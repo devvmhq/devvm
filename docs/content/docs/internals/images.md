@@ -24,6 +24,7 @@ A build's downloads survive a network that cuts or stalls them:
 - **`devvm-fetch`**, which base installs and every layer downloads through, gives up on a connection that takes more than 20 seconds to open or stays slower than 1 KB/s for 30 seconds, and tries again from where it stopped, five tries in all, waiting a little longer after each. A server that won't resume (curl's exits 33 and 36) starts the file again from nothing, and so does a file that doesn't match its checksum, once, as a resume may have joined two versions of it. It follows a redirect only to https, and it keeps only a file whose checksum is the pinned one.
 - **apt** tries a package's download again three times once a source has answered ([base's packages](#bases-packages)).
 - **crane**, in a `--from` conversion, is tried again five times, and **oh-my-bash**'s clone, in the `omb` feature, is tried five times in all, each failing on a connection that stays slower than 1 KB/s for 30 seconds.
+- **mise**, in a tool image's build and on this machine, tries each download again six times (`MISE_HTTP_RETRIES`), as its own three end within a two-minute stall.
 
 ## Keys and caching
 

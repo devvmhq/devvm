@@ -65,7 +65,9 @@ tool=$1 version=$2 file=$3
 wait_share
 sudo rm -rf "$work"; sudo mkdir -p "$work"; sudo chown "$USER" "$work"
 cd "$share/.build"
-export MISE_LOCKED=1 MISE_TRUSTED_CONFIG_PATHS="$share/.build" MISE_YES=1
+# Six retries of a download, each try at most 30 s without bytes (mise's own timeout): mise's 3 end
+# within a two-minute stall, as it tries again on the connection that stalled.
+export MISE_LOCKED=1 MISE_TRUSTED_CONFIG_PATHS="$share/.build" MISE_YES=1 MISE_HTTP_RETRIES=6
 
 if [[ $tool == rust ]]; then
   # The toolchain as rustup lays it out, plus rustup itself for the VM to install (it links the

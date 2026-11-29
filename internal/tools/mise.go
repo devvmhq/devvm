@@ -258,6 +258,9 @@ func (t Versions) miseCmd(ctx context.Context, mise, dir string, args ...string)
 		"MISE_TRUSTED_CONFIG_PATHS="+dir,
 		"MISE_CEILING_PATHS="+filepath.Dir(dir),
 		"MISE_LOG_FILE="+filepath.Join(dir, miseLog),
+		// Six retries, as the tool builds' (shared-tools/build.sh): mise's
+		// three end within a two-minute stall.
+		"MISE_HTTP_RETRIES=6",
 	)
 	cmd.Env = append(cmd.Env, proxyEnv...)
 	cmd.Env = append(cmd.Env, caEnv...)
