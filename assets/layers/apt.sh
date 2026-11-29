@@ -20,10 +20,13 @@ aside=/etc/apt/devvm-sources
 
 # build_conf RETRIES: the build's apt settings, with RETRIES tries again of a failed download, each
 # after a longer wait (apt's own backoff). Package lists kept as they're signed, uncompressed, for
-# record to give back.
+# record to give back. Only the lists apt installs from: no translations, AppStream components or
+# command-not-found metadata, a third of what an update fetches, which the image keeps none of.
 build_conf() {
   printf 'Acquire::Retries "%s";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::GzipIndexes "false";\n' \
     "$1" > /etc/apt/apt.conf.d/50devvm-build
+  printf 'Acquire::Languages "none";\nAcquire::IndexTargets::deb::DEP-11::DefaultEnabled "false";\nAcquire::IndexTargets::deb::CNF::DefaultEnabled "false";\n' \
+    >> /etc/apt/apt.conf.d/50devvm-build
 }
 
 begin() {
