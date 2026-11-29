@@ -25,11 +25,12 @@ crane_sha256_amd64=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4c
 
 die() { echo "devvm: $*" >&2; exit 1; }
 
-# crane, checked against its pinned checksum, into ./crane. Its releases name amd64 x86_64.
+# crane, checked against its pinned checksum, into ./crane. Its releases name amd64 x86_64. Any
+# failure, a dropped connection or one slower than 1 KB/s for 30 s included, is tried again.
 fetch_crane() {
   local sum
   sum=$(devvm_sha crane)
-  curl -fsSL --retry 3 -o crane.tar.gz \
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 20 --speed-limit 1024 --speed-time 30 -o crane.tar.gz \
     "https://github.com/google/go-containerregistry/releases/download/v$crane_version/go-containerregistry_Linux_${devvm_arch/amd64/x86_64}.tar.gz"
   echo "$sum  crane.tar.gz" | sha256sum -c --quiet - >/dev/null || die "crane's download doesn't match its pinned checksum"
   tar -xzf crane.tar.gz crane

@@ -10,17 +10,24 @@
 #                       the InRelease files and package lists apt used, which devvm checks again
 #   neither             a --from image's own sources, as they are
 # Both end with the image's own sources, no package lists and an empty apt cache, so a first build
-# and a replay make the same image. A source that doesn't answer exits 75 at once: no retries.
+# and a replay make the same image. A source that doesn't answer exits 75 at once: no retries. Once
+# a source has answered, the packages' downloads are tried again after a failure, three times.
 set -euo pipefail
 dir=/var/cache/devvm/packages archives=/var/cache/apt/archives lists=/var/lib/apt/lists
 command -v apt-get >/dev/null || exit 0   # Alpine (--from alpine): apk, not pinned
 export DEBIAN_FRONTEND=noninteractive
 aside=/etc/apt/devvm-sources
 
+# build_conf RETRIES: the build's apt settings, with RETRIES tries again of a failed download, each
+# after a longer wait (apt's own backoff). Package lists kept as they're signed, uncompressed, for
+# record to give back.
+build_conf() {
+  printf 'Acquire::Retries "%s";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::GzipIndexes "false";\n' \
+    "$1" > /etc/apt/apt.conf.d/50devvm-build
+}
+
 begin() {
-  # Package lists kept as they're signed, uncompressed, for record to give back.
-  printf 'Acquire::Retries "0";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::GzipIndexes "false";\n' \
-    > /etc/apt/apt.conf.d/50devvm-build
+  build_conf 0
   if [[ -f $dir/in/Packages ]]; then
     # The host checked each file against the SHA-256 recorded for it, and Packages lists those.
     sources_aside
@@ -45,6 +52,7 @@ begin() {
     echo "devvm: no package source answered (above)" >&2
     exit 75
   fi
+  build_conf 3
 }
 
 # mirrored FROM TO writes FROM, a deb822 sources file, to TO with each archive's URI the list

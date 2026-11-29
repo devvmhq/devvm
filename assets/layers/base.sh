@@ -42,15 +42,42 @@ fi
 
 # devvm-fetch URL SHA256 OUT: every layer downloads through this, so an image only ever contains
 # files whose checksums are pinned in devvm's scripts. A SHA-512 (128 hex digits) is checked as one:
-# the shared tools' build gets the .NET SDK's from the tools lock.
+# the shared tools' build gets the .NET SDK's from the tools lock. A try that fails for any reason, a
+# dropped connection or one slower than 1 KB/s for 30 s included, is tried again from where it
+# stopped (-C -), five tries in all: curl's own --retry starts again from nothing. A server that
+# can't resume (33, 36) starts it again from nothing, and so does a download that doesn't check out,
+# once: a resume may have joined two files, when the server's has changed. A redirect goes only to
+# https, so no try or resume moves to plain http.
 sudo tee /usr/local/bin/devvm-fetch >/dev/null <<'SH'
 #!/bin/sh
 set -eu
 url=$1 want=$2 out=$3
-curl -fsSL --retry 3 -o "$out" "$url"
 sum=sha256sum
 [ "${#want}" -ne 128 ] || sum=sha512sum
-got=$("$sum" "$out" | cut -d' ' -f1)
+checksum() { "$sum" "$out" | cut -d' ' -f1; }
+# fetch: one download into $out from nothing, each failed try tried again from where it stopped.
+fetch() {
+  rm -f "$out"
+  n=1
+  until curl -fsSL --proto-redir =https --connect-timeout 20 --speed-limit 1024 --speed-time 30 -C - -o "$out" "$url"; do
+    code=$?
+    # All of it came, and only the end of the answer went wrong.
+    [ ! -f "$out" ] || [ "$(checksum)" != "$want" ] || break
+    [ "$n" -lt 5 ] || { echo "devvm-fetch: $url failed $n times, the last with curl's exit $code" >&2; exit 1; }
+    case $code in 33|36) rm -f "$out" ;; esac
+    have=$(wc -c 2>/dev/null < "$out" | tr -d ' ')
+    echo "devvm-fetch: $url failed (curl's exit $code); trying again from byte ${have:-0}" >&2
+    sleep $((n * 2))
+    n=$((n + 1))
+  done
+}
+fetch
+got=$(checksum)
+if [ "$got" != "$want" ]; then
+  echo "devvm-fetch: $url doesn't match its checksum; fetching it again from nothing" >&2
+  fetch
+  got=$(checksum)
+fi
 if [ "$got" != "$want" ]; then
   rm -f "$out"
   printf 'devvm-fetch: checksum mismatch for %s\n  expected %s\n  got      %s\n' "$url" "$want" "$got" >&2
