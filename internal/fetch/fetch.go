@@ -148,7 +148,8 @@ func TransientStatus(code int) bool {
 // when tried again: one that got no answer or lost it partway, or got a
 // status TransientStatus names. A refused redirect, a request that can't
 // be made, a client NewClient didn't make, a proxy that can't be gone
-// through, a body over its cap and a SHA-256 that doesn't match are not.
+// through, a body over its cap, a SHA-256 that doesn't match and a
+// download that can't be written are not.
 func Transient(err error) bool {
 	var se *StatusError
 	switch {
@@ -157,7 +158,7 @@ func Transient(err error) bool {
 	case errors.As(err, &se):
 		return TransientStatus(se.Code)
 	case errors.Is(err, ErrRedirect), errors.Is(err, errRequest), errors.Is(err, ErrNoClient),
-		errors.Is(err, ErrProxy), errors.Is(err, ErrTooLarge), errors.Is(err, ErrChecksum):
+		errors.Is(err, ErrProxy), errors.Is(err, ErrTooLarge), errors.Is(err, ErrChecksum), errors.Is(err, ErrWrite):
 		return false
 	}
 	return true

@@ -45,6 +45,9 @@ func slowCall(f srcFile, n ast.Node) string {
 			}
 		}
 	}
+	if resumable(f, call) {
+		return "makes a request over HTTP"
+	}
 	for _, c := range []struct{ path, fn, what string }{
 		{"io/fs", "WalkDir", "walks a folder"},
 		{"path/filepath", "Walk", "walks a folder"},
@@ -75,6 +78,27 @@ func slowCall(f srcFile, n ast.Node) string {
 		}
 	}
 	return ""
+}
+
+// resumable is whether call is a fetch.Resumable's Download, made on the
+// download's own literal (fetch.Resumable{…}.Download), as its callers
+// make it.
+func resumable(f srcFile, call *ast.CallExpr) bool {
+	pkg := importName(f, "github.com/devvmhq/devvm/internal/fetch")
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if pkg == "" || !ok || sel.Sel.Name != "Download" {
+		return false
+	}
+	lit, ok := sel.X.(*ast.CompositeLit)
+	if !ok {
+		return false
+	}
+	t, ok := lit.Type.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	x, ok := t.X.(*ast.Ident)
+	return ok && x.Name == pkg && t.Sel.Name == "Resumable"
 }
 
 // showsStatus is whether n shows a status line: a Reporter's Status, a
@@ -161,6 +185,13 @@ func statusCases() []ruleCase {
 			files: file("type L struct{ Runner interface{ Output(*x.Cmd) ([]byte, error) } }\n\nfunc (l L) list(c *x.Cmd) { _, _ = l.Runner.Output(c) }\n"),
 			r:     on,
 			want:  &want{ruleStatus, "list a/a.go: L.list in statusSites"},
+		},
+		{
+			name: "a resumable download with no status line",
+			files: map[string]string{"a/a.go": "package a\n\nimport (\n\t\"context\"\n\n\tf \"github.com/devvmhq/devvm/internal/fetch\"\n)\n\n" +
+				"func get(ctx context.Context, c *f.Client) error { return f.Resumable{URL: \"u\"}.Download(ctx, c) }\n"},
+			r:    on,
+			want: &want{ruleStatus, "list a/a.go: get in statusSites"},
 		},
 		{
 			name: "a lock's wait that shows nothing",
