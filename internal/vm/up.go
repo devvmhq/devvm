@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -202,6 +203,154 @@ type newVM struct {
 	history string
 }
 
+// resolveWhile resolves the tools lock in the background, when want is
+// true, once start is called (Versions.Lock: at once when it has one),
+// downloading the host's mise first where it must, so a first run does
+// that while its image builds: start is called as an image starts to
+// build (build.Env.Building), and never when every image is built. It
+// says nothing while the build has the terminal: its messages wait for
+// done (held), it shows no status line, it asks nothing, and its
+// commands' lines in the run log are named for it (msg.WithLogTag). done
+// waits for it, cancelling it first when stop is true. Waited for, what
+// it held is said, and from then on it shows what it does, under
+// resolving_tools while devvm waits; it returns its error, said once, and
+// Files reads the lock it left rather than resolving again. Stopped, it
+// says what it held and returns nil. Never started, done returns nil, and
+// Files resolves in the foreground.
+func resolveWhile(ctx context.Context, v tools.Versions, want bool) (start func(), done func(stop bool) error) {
+	if !want {
+		return func() {}, func(bool) error { return nil }
+	}
+	ctx, cancel := context.WithCancel(msg.WithLogTag(ctx, "resolve"))
+	h := &held{Reporter: v.Reporter}
+	env := *v.Env
+	env.Reporter = h
+	var (
+		once    sync.Once
+		started bool
+		err     error
+	)
+	ended := make(chan struct{})
+	start = func() {
+		once.Do(func() {
+			started = true
+			go func() {
+				defer close(ended)
+				_, err = tools.Versions{Env: &env}.Lock(ctx)
+			}()
+		})
+	}
+	return start, func(stop bool) error {
+		defer cancel()
+		once.Do(func() {}) // no start from now on
+		if !started {
+			return nil
+		}
+		if stop {
+			cancel()
+			<-ended
+			h.release()
+			return nil
+		}
+		h.release()
+		select {
+		case <-ended:
+		default:
+			wait := v.Status(msg.ResolvingTools())
+			<-ended
+			wait()
+		}
+		return err
+	}
+}
+
+// held is a Reporter for work beside another's on the terminal: until
+// release, what its messages say waits, it shows no status line, and it
+// refuses every question as devvm does without a terminal, so nothing it
+// asks lands over the other's. Once released, it says what it kept, in
+// order, and everything goes through.
+type held struct {
+	msg.Reporter
+	mu   sync.Mutex
+	kept []func()
+	live bool
+	// saying is held while what's kept is said, so nothing said once
+	// released comes before it.
+	saying sync.Mutex
+}
+
+// keep runs f once released, or keeps it until then.
+func (h *held) keep(f func()) {
+	h.mu.Lock()
+	if !h.live {
+		h.kept = append(h.kept, f)
+		h.mu.Unlock()
+		return
+	}
+	h.mu.Unlock()
+	h.saying.Lock()
+	defer h.saying.Unlock()
+	f()
+}
+
+// released reports whether release has run.
+func (h *held) released() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.live
+}
+
+func (h *held) Info(m msg.M) { h.keep(func() { h.Reporter.Info(m) }) }
+func (h *held) Say(m msg.M)  { h.keep(func() { h.Reporter.Say(m) }) }
+func (h *held) Note(m msg.M) { h.keep(func() { h.Reporter.Note(m) }) }
+func (h *held) Warn(m msg.M) { h.keep(func() { h.Reporter.Warn(m) }) }
+func (h *held) LogNote()     { h.keep(h.Reporter.LogNote) }
+
+// Status shows nothing until release: the work's own status line would
+// hide the one on the terminal.
+func (h *held) Status(m msg.M) func() {
+	if !h.released() {
+		return func() {}
+	}
+	return h.Reporter.Status(m)
+}
+
+// Ask, Confirm and Answer refuse until release, as without a terminal.
+func (h *held) Ask(q msg.Question) (bool, error) {
+	if !h.released() {
+		return false, q.Refused(false)
+	}
+	return h.Reporter.Ask(q)
+}
+
+func (h *held) Confirm(q msg.Question) (bool, error) {
+	if !h.released() {
+		return false, q.Refused(false)
+	}
+	return h.Reporter.Confirm(q)
+}
+
+func (h *held) Answer(q msg.Question) (string, error) {
+	if !h.released() {
+		return "", q.Refused(false)
+	}
+	return h.Reporter.Answer(q)
+}
+
+// release says what was held, in order, once, and lets everything through
+// from then on.
+func (h *held) release() {
+	h.saying.Lock()
+	defer h.saying.Unlock()
+	h.mu.Lock()
+	kept := h.kept
+	h.kept, h.live = nil, true
+	h.mu.Unlock()
+	for _, f := range kept {
+		f()
+	}
+}
+
 // creation makes a new VM: its plan, its build and its cleanup.
 type creation struct{ Launch }
 
@@ -227,7 +376,19 @@ func (e creation) create(ctx context.Context, o Options, f project.Folder, b bac
 	if len(n.tools) > 0 && versions.CheckDue() {
 		versions.Check(ctx)
 	}
-	if err := (build.Builds{Env: n.builder}).Build(ctx, n.img); err != nil {
+	// The tools' versions resolve while its image builds, as neither
+	// needs the other: from when an image starts to build, after the
+	// build's questions, and in the foreground (Files) when every image
+	// is built already.
+	start, resolved := resolveWhile(ctx, versions, len(n.tools) > 0)
+	n.builder.Building = start
+	err = (build.Builds{Env: n.builder}).Build(ctx, n.img)
+	n.builder.Building = nil
+	if err != nil {
+		_ = resolved(true) // stopped for the build's failure, which is said
+		return err
+	}
+	if err := resolved(false); err != nil {
 		return err
 	}
 	chain, err := n.builder.Chain(n.img)

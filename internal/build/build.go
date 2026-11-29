@@ -62,6 +62,11 @@ type Env struct {
 	// FreeSpace returns the free space on the volume holding a path
 	// (platform.Host's), checked before each build; nil checks none.
 	FreeSpace func(path string) (uint64, error)
+	// Building, when set, is called as an image starts to build, once its
+	// features are chosen and it's found unbuilt, and never when every
+	// image is built: what runs beside a build (a new VM's tools'
+	// resolve) starts then. It may be called for each image built.
+	Building func()
 
 	// looked is set once lookUp has run, which holds lookMu: builds on
 	// one Env may run at once.
@@ -361,6 +366,9 @@ func (b Builds) buildOnce(ctx context.Context, name image.Name) error {
 	done, leftover, err := b.built(ctx, key)
 	if err != nil || done {
 		return err
+	}
+	if b.Building != nil {
+		b.Building()
 	}
 	if err := b.Review.RequireFor(b.Backend, name.String(), spec.Features()...); err != nil {
 		return err

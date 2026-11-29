@@ -369,6 +369,7 @@ func devvmGoroutineSites() map[string]string {
 		"internal/vm/clonelfs.go: vmLFS.bring":              "bring, on done, once the VM's stream has ended and the pipe is closed",
 		"internal/vm/cloneseed.go: seeder.sendTar":          detached + "the tar's writer, which ends at its next write once sendTar closes the pipe",
 		"internal/vm/desktop.go: Desktop.serve":             detached + "the VM's check, which serve's deferred cancel ends",
+		"internal/vm/up.go: resolveWhile":                   "the done it returns, which create calls once its image is built or has failed",
 		"internal/vm/desktop.go: sshChannel.Close":          "Close, which waits for ssh's Wait, killing it after channelClose",
 		"internal/vm/env.go: folderWithin":                  detached + "a look at a folder whose disk may hang, such as an NFS share's, left to finish on its own after folderWait",
 		"internal/vm/home.go: remaking.saveHome":            "saveHome, on copied, once the VM's tar has ended and the pipe is closed",

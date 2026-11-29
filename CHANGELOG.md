@@ -222,7 +222,7 @@ These changes are on `main` and go out in the next release.
 
 ### Highlights
 
-- A first run is faster: shared tool images build side by side, and it downloads less ([details](https://next.devvm.dev/docs/releases/0.2.0/#a-faster-first-run)).
+- A first run is about a quarter faster: shared tool images build side by side and the tools resolve while base builds, and it downloads less ([details](https://next.devvm.dev/docs/releases/0.2.0/#a-faster-first-run)).
 - A first run now survives a network that cuts or stalls connections: each download is tried again, and Ubuntu's cloud image and base's and layers' downloads go on from where they stopped ([details](https://next.devvm.dev/docs/releases/0.2.0/#a-first-run-on-a-bad-network)).
 - devvm keeps Ubuntu's cloud image in its own folder, so Lima's cache no longer grows with each release, and `devvm space` and `devvm gc --caches` show and free it ([details](https://next.devvm.dev/docs/releases/0.2.0/#ubuntus-cloud-image-in-devvms-folder)).
 

@@ -350,6 +350,31 @@ func TestBuild(t *testing.T) {
 	}
 }
 
+// Building is called as an image starts to build, before the backend
+// builds it, and never when every image is built: a new VM's tools
+// resolve beside a build alone.
+func TestBuildingCalled(t *testing.T) {
+	b, f := testEnv(t)
+	var at []int // how many backend calls there were at each Building
+	b.Building = func() { at = append(at, len(f.Methods())) }
+	if err := (Builds{b}).Build(t.Context(), "foo"); err != nil {
+		t.Fatal(err)
+	}
+	if len(at) == 0 {
+		t.Fatal("Building not called for a build")
+	}
+	if first := slices.Index(f.Methods(), "BuildImage"); first < at[0] {
+		t.Errorf("Building called after the backend began to build (call %d, build %d)", at[0], first)
+	}
+	at = nil
+	if err := (Builds{b}).Build(t.Context(), "foo"); err != nil {
+		t.Fatal(err)
+	}
+	if len(at) != 0 {
+		t.Errorf("Building called %d times with every image built", len(at))
+	}
+}
+
 // A built-in layer runs devvm's script, not the user's of the same name.
 func TestBuildBuiltinLayer(t *testing.T) {
 	b, f := testEnv(t)
