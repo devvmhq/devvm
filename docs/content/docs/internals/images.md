@@ -25,6 +25,7 @@ A build's downloads survive a network that cuts or stalls them:
 - **apt** tries a package's download again three times once a source has answered ([base's packages](#bases-packages)).
 - **crane**, in a `--from` conversion, is tried again five times, and **oh-my-bash**'s clone, in the `omb` feature, is tried five times in all, each failing on a connection that stays slower than 1 KB/s for 30 seconds.
 - **mise**, in a tool image's build and on this machine, tries each download again six times (`MISE_HTTP_RETRIES`), as its own three end within a two-minute stall.
+- **`tldr --update`**, in the `cli-tools` feature, gives up after a minute, as it has no timeout of its own, and the feature warns that you can run it in the VM.
 
 ## Keys and caching
 

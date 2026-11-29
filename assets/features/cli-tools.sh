@@ -39,5 +39,6 @@ rm -rf "$tmp"
 eza --version
 
 # The pages download at build time; a failure leaves tldr without pages until `tldr --update`.
-tldr --update || echo "cli-tools: couldn't download tldr pages; run 'tldr --update' in the VM" >&2
+# tldr has no timeout of its own, so a stalled download gives up after a minute.
+timeout 60 tldr --update || echo "cli-tools: couldn't download tldr pages; run 'tldr --update' in the VM" >&2
 echo 'eval "$(zoxide init bash)"' > ~/.bashrc.d/zoxide.sh
