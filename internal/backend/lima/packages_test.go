@@ -1,6 +1,7 @@
 package lima
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"slices"
@@ -89,6 +90,29 @@ func TestBuildImagePackagesFail(t *testing.T) {
 				t.Errorf("got %v, want %s", err, c.want)
 			}
 		})
+	}
+}
+
+// A VM that can't give its packages back says why in the run log: the
+// tar's own error output goes there, and so does the failure itself.
+func TestBuildImagePackagesTakeLogged(t *testing.T) {
+	l, f := buildLima(t, "darwin", "")
+	var log bytes.Buffer
+	l.Reporter = &msg.Fake{Log: &log}
+	inst := "devvm-img-" + baseKey
+	f.fail = []string{"limactl shell --start=false --workdir / " + inst + " sh -c cd '/' && exec 'sudo' 'sh' '-c' 'mkdir -p"}
+	spec := baseSpec(t, l)
+	spec.Packages = &backend.Packages{Take: func(io.Reader) error { return nil }}
+	if _, err := l.BuildImage(t.Context(), spec); msg.IDOf(err) != "packages_take_failed" {
+		t.Fatalf("got %v, want packages_take_failed", err)
+	}
+	if !strings.Contains(log.String(), "taking the packages out of "+inst) {
+		t.Errorf("the run log doesn't say why: %q", log.String())
+	}
+	for _, c := range f.calls {
+		if strings.Contains(strings.Join(c.argv, " "), "tar -c") && c.stderr == nil {
+			t.Error("the tar's error output goes nowhere")
+		}
 	}
 }
 

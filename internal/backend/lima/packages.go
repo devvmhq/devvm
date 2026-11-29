@@ -3,6 +3,7 @@ package lima
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/devvmhq/devvm/internal/backend"
@@ -53,9 +54,15 @@ func takePackages(ctx context.Context, l *Lima, vm vmname.VM, p *backend.Package
 			_, _ = io.Copy(io.Discard, pr)
 			taken <- err
 		}()
-		err := l.Exec(ctx, vm, []string{"sudo", "sh", "-c", "mkdir -p " + d + "/out && tar -c -C " + d + "/out ."}, backend.ExecOpts{Stdout: pw})
+		// The tar's own error output goes to the run log, and so does
+		// either side's failure.
+		err := l.Exec(ctx, vm, []string{"sudo", "sh", "-c", "mkdir -p " + d + "/out && tar -c -C " + d + "/out ."}, backend.ExecOpts{Stdout: pw, Stderr: l.LogWriter()})
 		_ = pw.CloseWithError(err)
-		if terr := <-taken; terr != nil {
+		terr := <-taken
+		if err != nil || terr != nil {
+			_, _ = fmt.Fprintf(l.LogWriter(), "taking the packages out of %s: the VM's tar: %v; reading them: %v\n", vm, err, terr)
+		}
+		if terr != nil {
 			return terr
 		}
 		if err != nil {
