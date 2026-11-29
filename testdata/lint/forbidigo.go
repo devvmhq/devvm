@@ -5,6 +5,7 @@ package lint
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net/http"
@@ -44,6 +45,8 @@ func signalsProcess(p *os.Process) error { return p.Signal(os.Interrupt) } // wa
 func client() any { return &http.Client{} } // want forbidigo
 
 func transport() any { return &http.Transport{} } // want forbidigo
+
+func untrusted(err error) bool { return errors.As(err, new(x509.UnknownAuthorityError)) } // want forbidigo
 
 func home() (string, error) { return os.UserHomeDir() } // want forbidigo
 

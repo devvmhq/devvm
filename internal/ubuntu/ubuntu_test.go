@@ -2,7 +2,15 @@ package ubuntu
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -182,6 +190,95 @@ func TestNewestUnreachable(t *testing.T) {
 	wantMsg(t, err, "no_ubuntu_release")
 }
 
+// A certificate the lookup can't trust says why, as the download does:
+// one no CA this machine trusts signed names the folder of the user's
+// CAs, and one a trusted CA signed for another host names the server, for
+// the listing and a release's checksums alike, never tried again.
+func TestLookupCertificates(t *testing.T) {
+	t.Parallel()
+	k := newTestKey(t)
+	var asked atomic.Int32
+	files := http.FileServer(http.Dir(mirror(t, k)))
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		files.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	cas := filepath.Join(t.TempDir(), "ca")
+	lookup := func(url string, trusted bool) *Finder {
+		f := finder(url, "arm64", k)
+		f.CAs = cas
+		f.Client.Transport().Proxy = nil
+		if trusted {
+			f.Client.Transport().TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig
+		}
+		return f
+	}
+	if _, err := lookup(srv.URL, true).Newest(t.Context(), ""); err != nil {
+		t.Fatalf("trusted: %v", err)
+	}
+	asked.Store(0)
+	_, err := lookup(srv.URL, false).Newest(t.Context(), "")
+	wantMsg(t, err, "ubuntu_untrusted", "dir="+cas, "url="+srv.URL+"/")
+	_, err = lookup(srv.URL, false).Release(t.Context(), "release-20260101")
+	wantMsg(t, err, "ubuntu_untrusted", "dir="+cas, "url="+srv.URL+"/release-20260101/SHA256SUMS")
+	other := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
+	_, err = lookup(other, true).Newest(t.Context(), "")
+	wantMsg(t, err, "ubuntu_bad_certificate", "url="+other+"/")
+	_, err = lookup(other, true).Release(t.Context(), "release-20260101")
+	wantMsg(t, err, "ubuntu_bad_certificate", "url="+other+"/release-20260101/SHA256SUMS")
+	if n := asked.Load(); n != 0 {
+		t.Errorf("the server answered %d requests, want none", n)
+	}
+
+	// A certificate that's otherwise not valid, here for a client alone,
+	// is named by its reason.
+	client, conf := clientOnlyServer(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked.Add(1) }))
+	f := finder(client.URL, "arm64", k)
+	f.Client.Transport().Proxy = nil
+	f.Client.Transport().TLSClientConfig = conf
+	_, err = f.Newest(t.Context(), "")
+	wantMsg(t, err, "ubuntu_certificate_invalid")
+	if m, _ := errors.AsType[msg.M](err); m.Value("url") != client.URL+"/" || !strings.Contains(m.Value("reason"), "key usage") {
+		t.Errorf("url %q, reason %q, want %s/ and the key usage", m.Value("url"), m.Value("reason"), client.URL)
+	}
+	if n := asked.Load(); n != 0 {
+		t.Errorf("the server answered %d requests, want none", n)
+	}
+}
+
+// clientOnlyServer is a TLS server whose certificate the client trusts
+// and that's for 127.0.0.1 and in date, but whose key may only sign in
+// as a client: neither untrusted nor out of date or for another host.
+func clientOnlyServer(t *testing.T, h http.Handler) (*httptest.Server, *tls.Config) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "client only"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, IsCA: true, BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(h)
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	roots := x509.NewCertPool()
+	roots.AddCert(cert)
+	return srv, &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+}
+
 // Ubuntu's real key checks a real release's signature, and refuses its
 // checksums once they're changed.
 func TestRealRelease(t *testing.T) {
@@ -227,6 +324,30 @@ func TestPinArg(t *testing.T) {
 	p := pinOf("release-20260101", "arm64", sumOf('1'))
 	if got, want := PinArg(p), "release-20260101 ubuntu-26.04-server-cloudimg-arm64.img sha256:"+sumOf('1'); got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// ParseImage reads back what String writes, and nothing else: a --from
+// base's digest alone, a sum that isn't 64 lowercase hex digits, or an
+// address with no sum.
+func TestParseImage(t *testing.T) {
+	t.Parallel()
+	img := Image{URL: DefaultURL + "/release-20260101/" + File("arm64"), Digest: "sha256:" + sumOf('a')}
+	if got, ok := ParseImage(img.String()); !ok || got != img || got.Sum() != sumOf('a') {
+		t.Errorf("ParseImage(%q) = %+v, %v", img.String(), got, ok)
+	}
+	for _, bad := range []string{
+		"sha256:" + sumOf('a'),
+		img.URL + " sha256:" + strings.ToUpper(sumOf('a')),
+		img.URL + " sha256:abc",
+		img.URL + " " + sumOf('a'),
+		img.URL,
+		"",
+		" sha256:" + sumOf('a'),
+	} {
+		if got, ok := ParseImage(bad); ok {
+			t.Errorf("ParseImage(%q) = %+v, want none", bad, got)
+		}
 	}
 }
 

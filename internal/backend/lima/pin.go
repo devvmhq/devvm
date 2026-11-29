@@ -50,6 +50,9 @@ func (l *images) PinOrigin(ctx context.Context, f *backend.From, how backend.Pin
 	if err != nil {
 		return "", err
 	}
+	if err := l.trust(); err != nil {
+		return "", err
+	}
 	var p state.UbuntuPin
 	switch {
 	case how == backend.PinFirst && ok:

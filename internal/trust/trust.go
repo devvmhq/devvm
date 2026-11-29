@@ -61,6 +61,22 @@ func GuestEnv(env map[string]string) map[string]string {
 // parsed form alone: nothing else of a file is ever sent.
 type CAs [][]byte
 
+// Pool is this machine's own CAs with the user's in dir (Read), for a
+// client on the host that trusts both: nil, this machine's alone, when
+// dir has none.
+func Pool(dir string) (*x509.CertPool, error) {
+	cas, err := Read(dir)
+	if err != nil || len(cas) == 0 {
+		return nil, err
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil {
+		return nil, err
+	}
+	pool.AppendCertsFromPEM(cas.Bundle())
+	return pool, nil
+}
+
 // Read returns the CA certificates in dir's *.pem and *.crt files, by file
 // name, then in their order in the file, each once; none when dir is
 // missing or has none. A file holding anything but certificates (a

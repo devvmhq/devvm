@@ -183,6 +183,11 @@ func limaOn(t *testing.T, goos string) (*Lima, *fakeRunner, *msg.Recorder, *stub
 	}
 	l.Reporter = &msg.Fake{OnWarn: warned.Add}
 	l.Ubuntu = &testFinder{}
+	// The pinned image as if devvm had downloaded it (cloudimage_test.go
+	// tests the download).
+	l.LocalImage = func(_ context.Context, img ubuntu.Image) (string, error) {
+		return l.Dirs.UbuntuImage(strings.TrimPrefix(img.Digest, "sha256:")), nil
+	}
 	pinUbuntu(t, l, testUbuntuURL, testUbuntuSum)
 	return l, f, warned, stubs
 }

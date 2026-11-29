@@ -3,6 +3,7 @@ package fetch
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"errors"
@@ -163,9 +164,73 @@ func TestTransient(t *testing.T) {
 		fmt.Errorf("x: %w", errRequest):              false,
 		fmt.Errorf("x: %w", ErrProxy):                false,
 		fmt.Errorf("x: %w", ErrWrite):                false,
+		fmt.Errorf("x: %w", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}): false,
+		fmt.Errorf("x: %w", &tls.CertificateVerificationError{Err: errors.New("expired")}):        false,
+		fmt.Errorf("x: %w", x509.UnknownAuthorityError{}):                                         false,
+		&tls.CertificateVerificationError{Err: x509.InsecureAlgorithmError(x509.SHA1WithRSA)}:     false,
+		fmt.Errorf("x: %w", x509.CertificateInvalidError{Reason: x509.Expired}):                   false,
 	} {
 		if got := Transient(err); got != want {
 			t.Errorf("Transient(%v) = %v, want %v", err, got, want)
+		}
+	}
+}
+
+// What Untrusted and BadCertificate call a server's certificate: one no
+// CA this machine trusts signed, and one a trusted CA signed that's for
+// another host, out of date or not valid yet, each however it's wrapped.
+// Any other failure to verify it is neither, as neither message's advice
+// mends it.
+func TestCertificateClasses(t *testing.T) {
+	t.Parallel()
+	unknown := &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}
+	host := &tls.CertificateVerificationError{Err: x509.HostnameError{Certificate: &x509.Certificate{}, Host: "localhost"}}
+	expired := &tls.CertificateVerificationError{Err: x509.CertificateInvalidError{Reason: x509.Expired}}
+	sha1 := &tls.CertificateVerificationError{Err: x509.InsecureAlgorithmError(x509.SHA1WithRSA)}
+	constrained := &tls.CertificateVerificationError{Err: x509.CertificateInvalidError{Reason: x509.CANotAuthorizedForThisName}}
+	usage := &tls.CertificateVerificationError{Err: x509.CertificateInvalidError{Reason: x509.IncompatibleUsage}}
+	roots := &tls.CertificateVerificationError{Err: x509.SystemRootsError{}}
+	for _, c := range []struct {
+		err            error
+		untrusted, bad bool
+	}{
+		{nil, false, false},
+		{errors.New("reset"), false, false},
+		{&StatusError{Code: 404}, false, false},
+		{unknown, true, false},
+		{fmt.Errorf("x: %w", unknown), true, false},
+		{x509.UnknownAuthorityError{}, true, false},
+		{host, false, true},
+		{fmt.Errorf("x: %w", host), false, true},
+		{expired, false, true},
+		{fmt.Errorf("x: %w", expired), false, true},
+		{sha1, false, false},
+		{constrained, false, false},
+		{usage, false, false},
+		{roots, false, false},
+		{&tls.CertificateVerificationError{Err: errors.New("other")}, false, false},
+	} {
+		if got := Untrusted(c.err); got != c.untrusted {
+			t.Errorf("Untrusted(%v) = %v, want %v", c.err, got, c.untrusted)
+		}
+		if got := BadCertificate(c.err); got != c.bad {
+			t.Errorf("BadCertificate(%v) = %v, want %v", c.err, got, c.bad)
+		}
+	}
+	// Unverified is every failure to verify one, with Go's own reason, so
+	// it holds each that Untrusted or BadCertificate names, bare ones too.
+	for _, err := range []error{unknown, host, expired, sha1, constrained, usage, roots, fmt.Errorf("x: %w", sha1), x509.UnknownAuthorityError{}, host.Err, expired.Err} {
+		if reason, ok := Unverified(err); !ok || reason == "" || strings.Contains(reason, "tls: failed to verify") {
+			t.Errorf("Unverified(%v) = %q, %v, want the certificate's own reason", err, reason, ok)
+		}
+	}
+	// One without a reason of its own is named by its own words.
+	if reason, ok := Unverified(&tls.CertificateVerificationError{}); !ok || reason == "" {
+		t.Errorf("Unverified without a reason = %q, %v", reason, ok)
+	}
+	for _, err := range []error{nil, errors.New("reset"), &StatusError{Code: 404}} {
+		if _, ok := Unverified(err); ok {
+			t.Errorf("Unverified(%v) is true", err)
 		}
 	}
 }

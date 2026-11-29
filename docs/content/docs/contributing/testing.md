@@ -209,7 +209,8 @@ The tests run a test build of devvm, which is one made with `-ldflags "-X github
 | --- | --- |
 | `DEVVM_HOST_MISE` | devvm's pinned and checked mise on the host |
 | `DEVVM_KVM` | Linux's `/dev/kvm` |
-| `DEVVM_UBUNTU_URL` | `https://cloud-images.ubuntu.com/releases/resolute`, where devvm finds Ubuntu's dated releases |
+| `DEVVM_UBUNTU_URL` | `https://cloud-images.ubuntu.com/releases/resolute`, where devvm finds Ubuntu's dated releases and downloads the cloud image from. A `file://` address is read from disk, and devvm copies the image into its own folder as it does a download |
+| `DEVVM_LIMA_TEMPLATES` | the folder of Lima's own templates beside `limactl`, whose cloud images `devvm gc --caches` never frees from Lima's cache: the CLI tests' stub `limactl` has none |
 | `DEVVM_UBUNTU_RELEASE` | the newest dated release, which devvm pins base to: the end-to-end tests pin their own, `e2eUbuntuRelease`, so its images stay cached between runs, and devvm checks it as it does the newest |
 | `DEVVM_UNREVIEWED` | the refusal of unreviewed emulations ([unreviewed emulations](#unreviewed-emulations)) |
 | `DEVVM_SSH_PORTS` | the 17 ports every browser refuses, which VMs' ssh comes from (`ports.SSHPorts`). It's a comma-separated list of the CLI test sandbox's own ports, so sandboxes running at once never share them |

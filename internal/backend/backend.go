@@ -175,11 +175,13 @@ type Housekeeping interface {
 	// has no state for (devvm space), which devvm never deletes: they may
 	// be another devvm's.
 	Strays(ctx context.Context) ([]Stray, error)
-	// DevvmCache lists devvm's share of the backend's own caches, which
-	// devvm's builds fill (devvm gc --caches): entries only devvm's
-	// builds make, that no image or VM of devvm's needs, never the
-	// user's own. It changes nothing; none for a backend whose caches it
-	// can't tell apart.
+	// DevvmCache lists what the backend's builds downloaded that no
+	// image or VM of devvm's needs (devvm gc --caches): devvm's share of
+	// the backend's own caches, only entries devvm's own state shows its
+	// builds made and that nothing of the backend's own uses, never one
+	// that may be the user's, and the backend's downloads it keeps in
+	// devvm's data folder, such as Lima's cloud images. It changes
+	// nothing; none for a backend whose caches it can't tell apart.
 	DevvmCache(ctx context.Context) ([]CacheEntry, error)
 	// DeleteCache deletes entries DevvmCache listed, each checked again
 	// first: one that isn't devvm's any more stays.

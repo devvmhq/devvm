@@ -65,6 +65,34 @@ func write(t *testing.T, dir, name string, data []byte) {
 	}
 }
 
+// Pool trusts the user's CAs as well as this machine's: a certificate one
+// of them is verifies with it. None in the folder is this machine's own
+// alone (nil), and a folder Read refuses is its error.
+func TestPool(t *testing.T) {
+	dir := t.TempDir()
+	if p, err := Pool(dir); p != nil || err != nil {
+		t.Errorf("Pool of none = %v, %v, want nil", p, err)
+	}
+	ca := cert(t, "company", true)
+	write(t, dir, "company.pem", ca)
+	p, err := Pool(dir)
+	if err != nil || p == nil {
+		t.Fatalf("Pool = %v, %v", p, err)
+	}
+	b, _ := pem.Decode(ca)
+	c, err := x509.ParseCertificate(b.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Verify(x509.VerifyOptions{Roots: p}); err != nil {
+		t.Errorf("the user's CA doesn't verify with the pool: %v", err)
+	}
+	write(t, dir, "key.pem", key(t))
+	if _, err := Pool(dir); err == nil {
+		t.Error("Pool of a folder with a key in it succeeded")
+	}
+}
+
 func TestRead(t *testing.T) {
 	a, b := cert(t, "a", true), cert(t, "b", true)
 	cases := []struct {

@@ -114,13 +114,14 @@ func TestBuildImageBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Its record keeps the image's address; Lima gets devvm's own copy.
 	img := testUbuntuURL + "/release-20260101/ubuntu-26.04-server-cloudimg-arm64.img"
 	if want := (backend.Built{Origin: img + " sha256:" + testUbuntuSum, Libc: "gnu"}); built != want {
 		t.Errorf("Built = %+v, want %+v", built, want)
 	}
 	checkLines(t, f.lines(), []string{
 		"limactl create --tty=false --mount-none --name=" + inst +
-			` --set .images = [{"location":"` + img + `","arch":"aarch64","digest":"sha256:` + testUbuntuSum + `"}]` +
+			` --set .images = [{"location":"` + l.Dirs.UbuntuImage(testUbuntuSum) + `","arch":"aarch64","digest":"sha256:` + testUbuntuSum + `"}]` +
 			" --cpus=4 --memory=8 --disk=100 -",
 		"limactl edit --tty=false " + inst + " --set .ssh.localPort=",
 		"sandbox-exec -f " + l.Dirs.VM(inst).Profile() + " ",

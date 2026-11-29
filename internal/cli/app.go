@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"os"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/devvmhq/devvm/internal/settings"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/tools"
+	"github.com/devvmhq/devvm/internal/trust"
 	"github.com/devvmhq/devvm/internal/ui"
 	"github.com/devvmhq/devvm/internal/vm"
 )
@@ -107,7 +109,8 @@ func (a *app) registry() (*backend.Registry, error) {
 			return nil, err
 		}
 		cp := settings.NewCompanyProxy(d, os.Getenv, store.ProxyPassword)
-		return registry.New(d, assets.FS, a.u, a.testOverrides().Overrides, cp)
+		roots := func() (*x509.CertPool, error) { return trust.Pool(d.TrustedCAs()) }
+		return registry.New(d, assets.FS, a.u, a.testOverrides().Overrides, cp, roots)
 	})
 }
 

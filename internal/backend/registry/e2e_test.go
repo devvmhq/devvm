@@ -30,7 +30,7 @@ func TestE2EExecQuoting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, nil)
+	r, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

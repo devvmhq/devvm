@@ -8,6 +8,7 @@
 #   mapkey   a map read with a key from the same map, or after its ok
 #   nilsafe  a method that checks for a nil receiver, or values that are set together
 nilsafe internal/agentlogin/logins.go: - fetch/fetch.go: literal `nil` returned from `Transport()` in position 0 - agentlogin/logins.go: result 0 of `Transport()` accessed field `Proxy`
+checked internal/backend/lima/cloudimage.go: - lima/cloudimage.go: result 0 of `Lstat()` lacking guarding; called `Mode()` via the assignment(s): - `os.Lstat(...)` to `fi` at lima/cloudimage.go
 checked internal/build/build.go: - build/build.go: result 0 of `Stat()` lacking guarding; called `Mode()` via the assignment(s): - `os.Stat(...)` to `fi` at build/build.go
 checked internal/build/features.go: - build/features.go: result 0 of `Stat()` lacking guarding; called `Mode()` via the assignment(s): - `fs.Stat(...)` to `fi` at build/features.go
 bounds internal/build/images.go: - build/images.go: unassigned variable `labels` sliced into

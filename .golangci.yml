@@ -131,6 +131,8 @@ linters:
           msg: signal processes through internal/daemon (Proc, Handle, Alive, Signal), which checks a pid is still the process it was.
         - pattern: ^http\.(Client|DefaultClient|DefaultTransport|Transport|Get|Head|Post|PostForm)$
           msg: reach the web through internal/fetch (fetch.NewClient, and its Transport to change), which sets the timeout, the redirect policy and retries.
+        - pattern: ^(x509\.(UnknownAuthorityError|HostnameError|CertificateInvalidError)|tls\.CertificateVerificationError)$
+          msg: ask fetch.Untrusted, fetch.BadCertificate or fetch.Unverified why a server's certificate failed, the one place that tells a missing CA from a certificate out of date or for another host, and both from any other failure to verify one.
         - pattern: ^os\.UserHomeDir$
           msg: take the home folder from paths.Dirs.Home, the one place devvm reads HOME.
         - pattern: ^os\.(WriteFile|Create|O_TRUNC)$
@@ -243,6 +245,10 @@ linters:
       - path: ^internal/(fetch|proxy)/|_test\.go$
         linters: [forbidigo]
         text: reach the web through internal/fetch
+      # fetch's error classes themselves, and tests that make those errors.
+      - path: ^internal/fetch/|_test\.go$
+        linters: [forbidigo]
+        text: ask fetch\.Untrusted, fetch\.BadCertificate or fetch\.Unverified
       # The packages that take no Reporter show a lock's wait through the context.
       - path: ^internal/(state|trust|msg)/|_test\.go$
         linters: [forbidigo]

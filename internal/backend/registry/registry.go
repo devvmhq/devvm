@@ -3,6 +3,7 @@
 package registry
 
 import (
+	"crypto/x509"
 	"errors"
 	"io/fs"
 	"strconv"
@@ -34,6 +35,10 @@ type Overrides struct {
 	// Ubuntu's cloud image that base is pinned to, in place of the newest:
 	// e2e's, so its runs keep their images.
 	UbuntuRelease string
+	// LimaTemplates (DEVVM_LIMA_TEMPLATES) is the folder of Lima's own
+	// templates, whose cloud images devvm gc --caches never frees, in
+	// place of the one beside limactl: the CLI tests' stub has none.
+	LimaTemplates string
 	// Pins (DEVVM_PINS) stands in for Lima's probe of whether this host
 	// pins paths in QEMU's namespace: on, or else the error it gives.
 	Pins string
@@ -74,15 +79,20 @@ func (o Overrides) SSHList() []int {
 // New returns the registry of devvm's backends, on devvm's folders, its
 // own files (assets) and r: lima, the default (backend.Default), with a
 // test build's overrides o in place of its own, their own requests on
-// this machine through the company proxy cp. The registry's Host is o's
-// (platform.NewHost).
-func New(d paths.Dirs, assets fs.FS, r msg.Reporter, o Overrides, cp *settings.CompanyProxy) (*backend.Registry, error) {
+// this machine through the company proxy cp, trusting roots (the user's
+// CAs with this machine's own; nil for this machine's alone). The
+// registry's Host is o's (platform.NewHost).
+func New(d paths.Dirs, assets fs.FS, r msg.Reporter, o Overrides, cp *settings.CompanyProxy, roots func() (*x509.CertPool, error)) (*backend.Registry, error) {
 	host := platform.NewHost(o.Host)
 	l := lima.New(d, assets, r, host, o.UbuntuURL, cp)
+	l.Roots = roots
 	if o.KVM != "" {
 		l.KVM = o.KVM
 	}
 	l.UbuntuRelease = o.UbuntuRelease
+	if o.LimaTemplates != "" {
+		l.Templates = func() string { return o.LimaTemplates }
+	}
 	l.Ports.SSHList, l.Ports.Range = o.SSHList(), o.Range()
 	switch o.Pins {
 	case "":

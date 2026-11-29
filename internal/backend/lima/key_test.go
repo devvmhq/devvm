@@ -96,7 +96,8 @@ func (lb limaBuild) build(t *testing.T) (sent, key string) {
 			out = append(out, c.line()+"\n"+c.stdin)
 		}
 	}
-	sent = strings.Join(out, "\n---\n")
+	// devvm's copy of the cloud image is in this build's sandbox.
+	sent = strings.ReplaceAll(strings.Join(out, "\n---\n"), l.Dirs.UbuntuImages(), "IMAGES")
 	if tmp != "" {
 		sent = strings.ReplaceAll(sent, tmp, "OUT")
 	}

@@ -256,13 +256,18 @@ func layerArgs(parent, inst vmname.VM) []string {
 // on this machine, which base's origin holds, with yaml's settings
 // (base.yaml) and nothing from the host mounted, or the mounts a --set in
 // opts gives it (--set applies after --mount-none). It returns the image
-// it used. It gets size's CPUs, memory and disk (buildSize's).
+// it used, by its address: Lima gets devvm's own copy (LocalImage). It
+// gets size's CPUs, memory and disk (buildSize's).
 func (l *images) createFromUbuntu(ctx context.Context, vm vmname.VM, yaml []byte, size backend.Size, opts ...string) (ubuntu.Image, error) {
 	img, err := l.pinnedImage()
 	if err != nil {
 		return ubuntu.Image{}, err
 	}
-	images := []limaImage{{Location: img.URL, Arch: limaArch(l.Arch), Digest: img.Digest}}
+	at, err := l.LocalImage(ctx, img)
+	if err != nil {
+		return ubuntu.Image{}, err
+	}
+	images := []limaImage{{Location: at, Arch: limaArch(l.Arch), Digest: img.Digest}}
 	if err := l.create(ctx, msg.CreatingFromUbuntu(vm), vm, yaml, createArgs(vm, images, size, opts...)); err != nil {
 		return ubuntu.Image{}, err
 	}

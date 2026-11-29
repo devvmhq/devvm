@@ -12,25 +12,25 @@ devvm, the tools it runs and Lima keep files on this machine outside your projec
 
 | Column | |
 | --- | --- |
-| `WHAT` | `VMs`, `images`, `tools gnu` or `tools musl` for the shared tools' builds for each C library, `history` for the exports of agents' history, `network logs` for the VMs' logs and the daily tools check's log, `run logs`, `mise`, `packages` for the copies of [base's packages](images.md#base), `Nix cache` for the [shared Nix cache](toolchains.md#nix-projects), `leftover state` for the whole folder of each VM that `devvm gc --orphans` would forget, and `state` for the rest of devvm's data folder, which includes the rest of the VMs' folders |
+| `WHAT` | `VMs`, `images`, `tools gnu` or `tools musl` for the shared tools' builds for each C library, `history` for the exports of agents' history, `network logs` for the VMs' logs and the daily tools check's log, `run logs`, `mise`, `packages` for the copies of [base's packages](images.md#base), `cloud images` for devvm's copies of [Ubuntu's cloud images](#ubuntus-cloud-images), `Nix cache` for the [shared Nix cache](toolchains.md#nix-projects), `leftover state` for the whole folder of each VM that `devvm gc --orphans` would forget, and `state` for the rest of devvm's data folder, which includes the rest of the VMs' folders |
 | `COUNT`, `SIZE` | how many there are and the disk they take, in powers of 1024 (`2.1G`) |
-| `KEPT` | `remade` when devvm makes it again when it's needed, `only copy` for VMs and exports, which nothing else has, `log` for logs, `state` for what devvm knows of its VMs and images, and `leftover` |
+| `KEPT` | `remade` when devvm makes it again when it's needed, `only copy` for VMs and exports, which nothing else has, `log` for logs, `state` for what devvm knows of its VMs and images and for the cloud images, as a release that Ubuntu removed can't be downloaded again, and `leftover` |
 | `GC` | what `devvm gc` frees of it now, which for the Nix cache is what it takes beyond its cap |
-| `FREED BY` | what frees the rest, such as `devvm rm`, `images rm`, which deletes images that are current, or `gc --nix-cache` |
+| `FREED BY` | what frees the rest, such as `devvm rm`, `images rm`, which deletes images that are current, `gc --caches` or `gc --nix-cache` |
 | `RETAIN` | the [retention setting](settings.md#retention) that applies to the row when it's on, such as `30d`, with what it would delete now in brackets, and `-` when none is on |
 
 Sizes count each file's blocks once, as `du` does. On macOS a Lima VM's disk shares its image's blocks until the VM writes them, so those blocks count for both the VM and its image, and the total can be more than the disk they take. When Lima doesn't answer while one of your VMs uses it, devvm says so, and its VMs and images aren't counted.
 
 ### Lima's caches
 
-The second table lists the caches that belong to Lima, with what each cache holds, how many entries it has, its size and where it is. That's Lima's download cache. devvm's builds fill it, but it can also hold your own downloads, so it isn't in the total. The [Lima](#lima) section below says what it holds.
+The second table lists the caches that belong to Lima, with what each cache holds, how many entries it has, its size and where it is. That's Lima's download cache, which can hold your own downloads and the cloud images that earlier releases of devvm had Lima download, so it isn't in the total. The [Lima](#lima) section below says what it holds.
 
 ```sh
-devvm gc --caches           # gc as usual, then free devvm's share of Lima's caches, after asking
+devvm gc --caches           # gc as usual, then free the cloud images nothing needs, after asking
 devvm gc --caches --force   # the same without asking, as a script must
 ```
 
-devvm never prunes these caches on its own. `devvm gc --caches` cleans up as `devvm gc` does, then frees devvm's share of them, which is what devvm's builds put there and nothing of devvm's needs. It lists the entries it would delete with their sizes and asks. Without a terminal it refuses unless you give `--force`, which frees them without asking.
+devvm never prunes these on its own. `devvm gc --caches` cleans up as `devvm gc` does, then frees devvm's copies of [Ubuntu's cloud images](#ubuntus-cloud-images) and devvm's share of Lima's caches that nothing of devvm's needs. It lists the entries it would delete with their sizes and asks. Without a terminal it refuses unless you give `--force`, which frees them without asking.
 
 ### devvm space --json
 
@@ -182,13 +182,30 @@ These warnings never make doctor fail, and `devvm doctor --json` lists them in `
 
 The Lima backend's VMs and images are in devvm's Lima home, `~/.local/share/devvm/lima`. Each image is a stopped VM named `devvm-img-<key>`, and each project VM is a clone of one. On macOS a clone's disk shares its image's blocks until the VM writes them, so `du` counts those blocks twice. On Linux hosts a VM's disk is an overlay of its image's. `devvm rm` deletes a VM, `devvm gc` deletes stale and unfinished images, and `devvm images rm` deletes any image you name.
 
-Lima keeps a download cache of its own, `~/Library/Caches/lima` on macOS and `~/.cache/lima` on Linux, or `$XDG_CACHE_HOME/lima` when `XDG_CACHE_HOME` is set. When devvm builds base, Lima downloads Ubuntu's cloud image into that cache, which is 600 to 900 MB for each release, and on macOS it also keeps a copy converted to a raw disk, which takes about 2.4 GB more. The cache is Lima's and it isn't in devvm's Lima home, so your own Lima VMs' downloads share it.
+Lima keeps a download cache of its own, `~/Library/Caches/lima` on macOS and `~/.cache/lima` on Linux, or `$XDG_CACHE_HOME/lima` when `XDG_CACHE_HOME` is set. devvm gives Lima its own copy of Ubuntu's cloud image, so its builds add nothing to that cache. The cache can still hold the cloud images that earlier releases of devvm had Lima download, about 900 MB for each release, and on macOS a copy of each converted to a raw disk, which takes about 2.4 GB more. The cache is Lima's and it isn't in devvm's Lima home, so your own Lima VMs' downloads share it.
 
 ```sh
 devvm gc --caches   # free devvm's share of Lima's cache, after asking
 ```
 
-devvm deletes something in it only when you run `devvm gc --caches`. Lima keeps each download in a folder named by the SHA-256 of its address, and gc frees only the folders of Ubuntu's cloud images at the address devvm downloads base from, for its Ubuntu release, that no image record of devvm's names and that haven't changed in the last hour. A cloud image that one of your own Lima VMs downloaded from that same address can be among them, and Lima downloads it again the next time it needs it. No VM needs its entry once it's made, because Lima copies the disk out of the cache. `limactl prune` deletes the whole cache, your own downloads included, so devvm never runs it.
+devvm deletes something in it only when you run `devvm gc --caches`, and only a folder of Ubuntu's cloud image that all of these hold for:
+
+- **It's devvm's.** Lima keeps each download in a folder named by the SHA-256 of its address, and the folder's address is the one devvm downloads base from, for its Ubuntu release.
+- **devvm's own state names it.** An image record of devvm's names that address, as a build of base by an earlier release left it, and devvm now has its own copy of that image, which builds use instead. An image that no record names stays, as your own Lima VMs may have downloaded it.
+- **Lima's own templates don't use it.** devvm reads the templates of the `limactl` on your `PATH`, and when it can't read them, it frees nothing of Lima's cache, and the run log says why.
+- **It hasn't changed in the last hour.**
+
+No VM needs its entry once it's made, because Lima copies the disk out of the cache. `limactl prune` deletes the whole cache, your own downloads included, so devvm never runs it, and you can run it yourself to free the rest.
+
+### Ubuntu's cloud images
+
+devvm keeps the Ubuntu cloud image that base starts from in `~/.local/share/devvm/images/ubuntu`, as `<sha256>.img`, about 900 MB for each release, and a download that stopped as `<sha256>.img.part`, which the next build goes on from. `devvm space` shows them as `cloud images`.
+
+```sh
+devvm gc --caches   # free the cloud images no image needs, after asking
+```
+
+devvm keeps the image pinned now, which the next build of base needs, and each image that an image's record names, as Ubuntu removes its dated releases after a few months and building that image again needs the copy. `devvm gc --caches` frees the others, and a stopped download of any image once that image is there whole, unless one changed in the last hour. When devvm can't read which image is pinned, `devvm gc --caches` fails rather than free an image the pin may name ([Ubuntu's cloud image](../internals/images.md#ubuntus-cloud-image)).
 
 ## Outside devvm's folders
 

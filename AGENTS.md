@@ -39,7 +39,7 @@ Each package's concerns and identifiers: [The packages](docs/content/docs/contri
 | `internal/ports/` | a VM's ports and the one allocator of host ports |
 | `internal/paths/`, `internal/state/` | every folder and file devvm uses; `vm.json`, the layout version, files written whole |
 | `internal/settings/` | the defaults: `config.toml` over `settings.json`, each value's check |
-| `internal/platform/`, `internal/ubuntu/`, `internal/testbuild/` | build-tagged OS code; Ubuntu's cloud image (never downloads); whether this is a test build |
+| `internal/platform/`, `internal/ubuntu/`, `internal/testbuild/` | build-tagged OS code; Ubuntu's cloud image, its pin and its resumable download; whether this is a test build |
 | `assets/` | the files devvm ships, embedded (`assets.FS`) |
 | `internal/structure/` | the structure test |
 | `internal/stubtest/`, `internal/leaktest/`, `internal/memnet/` | the test stubs; the goroutine leak checks (`Main`, `Check`); the network in memory for synctest bubbles |

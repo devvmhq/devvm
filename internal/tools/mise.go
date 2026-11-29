@@ -3,7 +3,6 @@ package tools
 import (
 	"bytes"
 	"context"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"maps"
@@ -96,7 +95,7 @@ func (t Versions) HostMise(ctx context.Context) (string, error) {
 	case errors.Is(err, fetch.ErrProxy) && isMsg:
 		// The company proxy's own refusal, such as its password unsaved.
 		return "", m
-	case errors.As(err, new(x509.UnknownAuthorityError)):
+	case fetch.Untrusted(err):
 		// A network that inspects TLS, whose CA this machine doesn't have.
 		return "", msg.ToolsUntrusted(t.Dirs.TrustedCAs()).Because(err)
 	case err != nil && ctx.Err() != nil:
@@ -193,16 +192,11 @@ func (t Versions) caEnv(dir string) ([]string, error) {
 // trustCAs makes the client that downloads the host's mise trust the
 // user's CAs (trust.Read) as well as this machine's own.
 func (t Versions) trustCAs() error {
-	cas, err := trust.Read(t.Dirs.TrustedCAs())
-	if err != nil || len(cas) == 0 {
-		return err
-	}
-	pool, err := x509.SystemCertPool()
+	pool, err := trust.Pool(t.Dirs.TrustedCAs())
 	if err != nil {
 		return err
 	}
-	pool.AppendCertsFromPEM(cas.Bundle())
-	t.Client.Trust(pool)
+	t.Client.Trust(pool) // nil keeps this machine's own
 	return nil
 }
 

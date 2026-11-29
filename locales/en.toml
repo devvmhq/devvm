@@ -658,6 +658,38 @@ other = "image {{.image}} ready"
 [creating_from_ubuntu]
 other = "creating {{.vm}} from Ubuntu's cloud image"
 
+[downloading_ubuntu]
+description = "release is a dated release's folder name (release-20260101)"
+other = "downloading Ubuntu's cloud image {{.release}}"
+
+[importing_ubuntu]
+description = "release is a dated release's folder name (release-20260101)"
+other = "copying Ubuntu's cloud image {{.release}} from Lima's cache"
+
+[ubuntu_download_failed]
+description = "release is a dated release's folder name (release-20260101)"
+other = "Downloading Ubuntu's cloud image {{.release}} from {{.url}} failed. Check that you're online, and run the command again to go on from where this one stopped."
+
+[ubuntu_release_gone]
+description = "release is a dated release's folder name (release-20260101), which Ubuntu's server says is gone (404 or 410)"
+other = "Ubuntu's cloud image {{.release}} is no longer at {{.url}}. Run devvm rebuild base to build base from Ubuntu's newest release."
+
+[ubuntu_bad_certificate]
+description = "url is what devvm asked for: the list of releases, a release's checksums or its image; the server's certificate is from a CA this machine trusts but is out of date or for another host"
+other = "The certificate of the server at {{.url}} is out of date or for another host, so devvm didn't fetch Ubuntu's cloud image from it. Check that this machine's date and time are right and that nothing on this network answers for that host."
+
+[ubuntu_certificate_invalid]
+description = "url is what devvm asked for: the list of releases, a release's checksums or its image; reason is why the server's certificate isn't valid, in Go's English, such as a weak signature or a CA that may not sign for that host"
+other = "The certificate of the server at {{.url}} isn't valid ({{.reason}}), so devvm didn't fetch Ubuntu's cloud image from it. Trying again gets the same answer, so check what answers for that host on this network."
+
+[ubuntu_image_checksum]
+description = "release is a dated release's folder name (release-20260101)"
+other = "Ubuntu's cloud image {{.release}} from {{.url}} doesn't match the SHA-256 Ubuntu signed, so devvm didn't use it. Try again later."
+
+[ubuntu_untrusted]
+description = "url is what devvm asked for: the list of releases, a release's checksums or its image; dir is devvm's folder of your own CAs"
+other = "This machine doesn't trust the certificate of the server at {{.url}}, so devvm didn't fetch Ubuntu's cloud image from it. A network that inspects TLS needs its CA in this machine's store or in {{.dir}}."
+
 [building_image_from]
 other = "building image {{.image}} ({{.key}}) from {{.from}}"
 
@@ -1721,6 +1753,10 @@ other = "waiting for another devvm to finish changing a rebuild counter"
 [ubuntu_pin_waiting]
 description = "a status step: devvm waits while another devvm pins Ubuntu's cloud image"
 other = "waiting for another devvm to finish pinning Ubuntu's image"
+
+[ubuntu_image_waiting]
+description = "a status step: devvm waits while another devvm downloads Ubuntu's cloud image"
+other = "waiting for another devvm to finish downloading Ubuntu's image"
 
 [custom_secrets_waiting]
 description = "a status step: devvm waits while another devvm changes your own secrets"

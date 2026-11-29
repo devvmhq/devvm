@@ -46,6 +46,9 @@ stdout '^history +1 +\S+ +only copy +- +gc --history +-$'
 stdout '^network logs +2 +\S+ +log +- +devvm rm +-$'
 stdout '^run logs +\d+ +\S+ +log +- +the newest 20 stay +-$'
 stdout '^mise +1 +'
+# Ubuntu's cloud image base was made from, devvm's own copy: freed by gc
+# --caches once nothing needs it, never counted as state.
+stdout '^cloud images +1 +\S+ +state +- +gc --caches +-$'
 stdout '^leftover state +1 +\S+ +leftover +- +gc --orphans +-$'
 stdout '^total +- +\S+ +- +\S+ +- +-$'
 ! stdout '^devvm.s files'

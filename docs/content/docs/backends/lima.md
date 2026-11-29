@@ -122,7 +122,13 @@ SQLite's default journal works in the project folder. WAL mode doesn't, because 
 
 ## Cleaning up
 
-`devvm gc` deletes devvm's stale and unfinished Lima images and the shared tools that no VM has and that aren't current, and it leaves your VMs as they are. `devvm images rm` deletes an image that's current, except on Linux hosts one whose disk VMs use ([cleaning up](../using/images.md#cleaning-up)). Lima also keeps a download cache of its own, which holds Ubuntu's cloud images that devvm's builds downloaded, and which your own Lima VMs share. `devvm gc --caches` deletes the cloud images that devvm downloads and that no image of devvm's names, after listing them and asking, and devvm never runs `limactl prune`, which empties the whole cache ([what devvm keeps](../using/space.md#lima)).
+`devvm gc` deletes devvm's stale and unfinished Lima images and the shared tools that no VM has and that aren't current, and it leaves your VMs as they are. `devvm images rm` deletes an image that's current, except on Linux hosts one whose disk VMs use ([cleaning up](../using/images.md#cleaning-up)).
+
+```sh
+devvm gc --caches   # free the cloud images nothing of devvm's needs, after asking
+```
+
+devvm keeps Ubuntu's cloud images in its own folder and gives Lima that file, so its builds add nothing to Lima's own download cache, which your own Lima VMs share. That cache can still hold the cloud images that earlier releases of devvm had Lima download. `devvm gc --caches` deletes devvm's own copies that no image of devvm's needs, and the entries in Lima's cache that an image record of devvm's names once devvm has its own copy, unless one of Lima's own templates uses that image. devvm never runs `limactl prune`, which empties the whole cache ([what devvm keeps](../using/space.md#lima)).
 
 ## Limits
 

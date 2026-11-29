@@ -1798,6 +1798,11 @@ func DownloadingMise(version string) M {
 	return M{id: "downloading_mise", vals: []val{{"version", version}}}
 }
 
+// DownloadingUbuntu is [downloading_ubuntu]: "downloading Ubuntu's cloud image {{.release}}"
+func DownloadingUbuntu(release string) M {
+	return M{id: "downloading_ubuntu", vals: []val{{"release", release}}}
+}
+
 // ExportFailed is [export_failed]: "Exporting the agent history of this folder's VM failed: {{.reason}}."
 func ExportFailed(reason string) M {
 	return M{id: "export_failed", vals: []val{{"reason", reason}}}
@@ -2651,6 +2656,11 @@ func ImportFailed(reason string) M {
 // Imported is [imported]: "imported the agent history in {{.file}} into {{.vm}}"
 func Imported(file string, vm vmname.VM) M {
 	return M{id: "imported", vals: []val{{"file", file}, {"vm", string(vm)}}}
+}
+
+// ImportingUbuntu is [importing_ubuntu]: "copying Ubuntu's cloud image {{.release}} from Lima's cache"
+func ImportingUbuntu(release string) M {
+	return M{id: "importing_ubuntu", vals: []val{{"release", release}}}
 }
 
 // InterruptedImage is [interrupted_image]: "interrupted: deleting the unfinished image {{.vm}}"
@@ -5238,9 +5248,34 @@ func TreesCheckSkipped(command string, vm vmname.VM) M {
 	return M{id: "trees_check_skipped", vals: []val{{"command", command}, {"vm", string(vm)}}}
 }
 
+// UbuntuBadCertificate is [ubuntu_bad_certificate]: "The certificate of the server at {{.url}} is out of date or for another host, so devvm didn't fetch Ubuntu's cloud image from it. Check that this machine's date and time are right and that nothing on this network answers for that host."
+func UbuntuBadCertificate(url string) M {
+	return M{id: "ubuntu_bad_certificate", vals: []val{{"url", url}}}
+}
+
 // UbuntuBadSignature is [ubuntu_bad_signature]: "Ubuntu's checksums for {{.release}} at {{.url}} don't have a valid signature from Ubuntu's cloud image key, so devvm didn't use them."
 func UbuntuBadSignature(release string, url string) M {
 	return M{id: "ubuntu_bad_signature", vals: []val{{"release", release}, {"url", url}}}
+}
+
+// UbuntuCertificateInvalid is [ubuntu_certificate_invalid]: "The certificate of the server at {{.url}} isn't valid ({{.reason}}), so devvm didn't fetch Ubuntu's cloud image from it. Trying again gets the same answer, so check what answers for that host on this network."
+func UbuntuCertificateInvalid(reason string, url string) M {
+	return M{id: "ubuntu_certificate_invalid", vals: []val{{"reason", reason}, {"url", url}}}
+}
+
+// UbuntuDownloadFailed is [ubuntu_download_failed]: "Downloading Ubuntu's cloud image {{.release}} from {{.url}} failed. Check that you're online, and run the command again to go on from where this one stopped."
+func UbuntuDownloadFailed(release string, url string) M {
+	return M{id: "ubuntu_download_failed", vals: []val{{"release", release}, {"url", url}}}
+}
+
+// UbuntuImageChecksum is [ubuntu_image_checksum]: "Ubuntu's cloud image {{.release}} from {{.url}} doesn't match the SHA-256 Ubuntu signed, so devvm didn't use it. Try again later."
+func UbuntuImageChecksum(release string, url string) M {
+	return M{id: "ubuntu_image_checksum", vals: []val{{"release", release}, {"url", url}}}
+}
+
+// UbuntuImageWaiting is [ubuntu_image_waiting]: "waiting for another devvm to finish downloading Ubuntu's image"
+func UbuntuImageWaiting() M {
+	return M{id: "ubuntu_image_waiting"}
 }
 
 // UbuntuMirrorInvalid is [ubuntu_mirror_invalid]: "{{.setting}} isn't a mirror's address devvm can use. Set it as http://host/path or https://host/path, without a user, a query or spaces."
@@ -5258,9 +5293,19 @@ func UbuntuPinWaiting() M {
 	return M{id: "ubuntu_pin_waiting"}
 }
 
+// UbuntuReleaseGone is [ubuntu_release_gone]: "Ubuntu's cloud image {{.release}} is no longer at {{.url}}. Run devvm rebuild base to build base from Ubuntu's newest release."
+func UbuntuReleaseGone(release string, url string) M {
+	return M{id: "ubuntu_release_gone", vals: []val{{"release", release}, {"url", url}}}
+}
+
 // UbuntuUnreachable is [ubuntu_unreachable]: "devvm couldn't read the list of Ubuntu {{.version}}'s cloud images at {{.url}}. Check that you're online, then try again."
 func UbuntuUnreachable(url string, version string) M {
 	return M{id: "ubuntu_unreachable", vals: []val{{"url", url}, {"version", version}}}
+}
+
+// UbuntuUntrusted is [ubuntu_untrusted]: "This machine doesn't trust the certificate of the server at {{.url}}, so devvm didn't fetch Ubuntu's cloud image from it. A network that inspects TLS needs its CA in this machine's store or in {{.dir}}."
+func UbuntuUntrusted(dir string, url string) M {
+	return M{id: "ubuntu_untrusted", vals: []val{{"dir", dir}, {"url", url}}}
 }
 
 // UnfetchedCommits is [unfetched_commits]: "The VM has commits on {{.refs}} that this repo hasn't fetched."
@@ -6133,6 +6178,7 @@ var specs = map[string]spec{
 	"doctor_pins_sysctl":              {},
 	"doctor_proxy_ca":                 {fields: []string{"dir"}},
 	"downloading_mise":                {fields: []string{"version"}},
+	"downloading_ubuntu":              {fields: []string{"release"}},
 	"export_failed":                   {fields: []string{"reason"}},
 	"export_failed_kept":              {fields: []string{"command", "vm"}},
 	"exported":                        {fields: []string{"file", "vm"}},
@@ -6304,6 +6350,7 @@ var specs = map[string]spec{
 	"images_unused":                   {fields: []string{"size"}},
 	"import_failed":                   {fields: []string{"reason"}},
 	"imported":                        {fields: []string{"file", "vm"}},
+	"importing_ubuntu":                {fields: []string{"release"}},
 	"interrupted_image":               {fields: []string{"vm"}},
 	"interrupted_start":               {fields: []string{"vm"}},
 	"interrupted_vm":                  {fields: []string{"vm"}},
@@ -6821,11 +6868,18 @@ var specs = map[string]spec{
 	"trees_check_failed":              {fields: []string{"command", "vm"}},
 	"trees_check_not_started":         {fields: []string{"command", "vm"}},
 	"trees_check_skipped":             {fields: []string{"command", "vm"}},
+	"ubuntu_bad_certificate":          {fields: []string{"url"}},
 	"ubuntu_bad_signature":            {fields: []string{"release", "url"}},
+	"ubuntu_certificate_invalid":      {fields: []string{"reason", "url"}},
+	"ubuntu_download_failed":          {fields: []string{"release", "url"}},
+	"ubuntu_image_checksum":           {fields: []string{"release", "url"}},
+	"ubuntu_image_waiting":            {},
 	"ubuntu_mirror_invalid":           {fields: []string{"setting"}},
 	"ubuntu_newest_older":             {fields: []string{"newest", "pinned"}},
 	"ubuntu_pin_waiting":              {},
+	"ubuntu_release_gone":             {fields: []string{"release", "url"}},
 	"ubuntu_unreachable":              {fields: []string{"url", "version"}},
+	"ubuntu_untrusted":                {fields: []string{"dir", "url"}},
 	"unfetched_commits":               {fields: []string{"refs"}},
 	"unfetched_commits_in":            {fields: []string{"refs", "repo"}},
 	"unfinished_image":                {fields: []string{"vm"}},

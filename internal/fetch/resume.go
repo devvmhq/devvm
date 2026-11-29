@@ -105,7 +105,7 @@ func (d Resumable) Download(ctx context.Context, c *Client) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if gone(err) {
+		if Gone(err) {
 			_ = os.Remove(p.path)
 			return err
 		}
@@ -166,13 +166,6 @@ func openPart(path string, limit int64) (*part, error) {
 	}
 	p.have = n
 	return p, nil
-}
-
-// gone reports whether a Resumable download's server says its file is
-// gone for good (404, 410), so its part is no use to a later run.
-func gone(err error) bool {
-	var se *StatusError
-	return errors.As(err, &se) && (se.Code == http.StatusNotFound || se.Code == http.StatusGone)
 }
 
 // errRestart is a server that won't resume the part: it has nothing past

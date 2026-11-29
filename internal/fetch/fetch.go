@@ -148,9 +148,13 @@ func TransientStatus(code int) bool {
 // when tried again: one that got no answer or lost it partway, or got a
 // status TransientStatus names. A refused redirect, a request that can't
 // be made, a client NewClient didn't make, a proxy that can't be gone
-// through, a body over its cap, a SHA-256 that doesn't match and a
-// download that can't be written are not.
+// through, a body over its cap, a SHA-256 that doesn't match, a download
+// that can't be written and a server's certificate that can't be
+// verified are not.
 func Transient(err error) bool {
+	if _, unverified := Unverified(err); unverified {
+		return false
+	}
 	var se *StatusError
 	switch {
 	case err == nil:
@@ -162,6 +166,55 @@ func Transient(err error) bool {
 		return false
 	}
 	return true
+}
+
+// The classes of failure callers say apart, each one that trying again
+// can't mend: the only place devvm reads a certificate's error, so every
+// download names the same cause for it.
+
+// Gone reports whether a server says a download's file is gone for good
+// (404, 410): a Resumable download's part is no use to a later run, and
+// trying again gets the same answer.
+func Gone(err error) bool {
+	var se *StatusError
+	return errors.As(err, &se) && (se.Code == http.StatusNotFound || se.Code == http.StatusGone)
+}
+
+// Untrusted reports whether err is a server's certificate that no CA this
+// machine trusts signed, as on a network that inspects TLS whose CA it
+// lacks: adding that CA mends it.
+func Untrusted(err error) bool {
+	return errors.As(err, new(x509.UnknownAuthorityError))
+}
+
+// BadCertificate reports whether err is a server's certificate that a CA
+// this machine trusts signed but that's for another host, out of date or
+// not valid yet: no CA mends it, as a wrong clock or another server
+// answering for the host is the cause. Any other failure to verify a
+// certificate, such as a weak signature or a CA's name constraints, is
+// neither this nor Untrusted, and Unverified names it.
+func BadCertificate(err error) bool {
+	var invalid x509.CertificateInvalidError
+	return errors.As(err, new(x509.HostnameError)) ||
+		errors.As(err, &invalid) && invalid.Reason == x509.Expired
+}
+
+// Unverified reports whether err is any failure to verify a server's
+// certificate, which trying again never mends, and returns why it failed,
+// in Go's words: for a failure neither Untrusted nor BadCertificate is,
+// the reason is the only cause to name. It holds every error those two
+// do, wrapped in TLS's error or bare.
+func Unverified(err error) (reason string, ok bool) {
+	if err == nil {
+		return "", false
+	}
+	if v, ok := errors.AsType[*tls.CertificateVerificationError](err); ok && v.Err != nil {
+		return v.Err.Error(), true
+	}
+	if Untrusted(err) || BadCertificate(err) || errors.As(err, new(*tls.CertificateVerificationError)) {
+		return err.Error(), true
+	}
+	return "", false
 }
 
 // Retry runs try until it succeeds, it fails and says not to try again,

@@ -96,7 +96,9 @@ images/locks
 images/locks/X
 images/locks/packages
 images/locks/ubuntu
+images/ubuntu
 images/ubuntu.json
+images/ubuntu/X.img
 logs
 logs/runs
 logs/runs/X.log
@@ -188,7 +190,9 @@ images/locks
 images/locks/X
 images/locks/packages
 images/locks/ubuntu
+images/ubuntu
 images/ubuntu.json
+images/ubuntu/X.img
 logs
 logs/runs
 logs/runs/X.log

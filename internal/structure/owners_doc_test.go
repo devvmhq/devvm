@@ -55,6 +55,11 @@ func ownerDocs() []ownerDoc {
 			elsewhere: "`internal/proxy`, which is the standard library only, and tests, which make their own servers' clients",
 		},
 		{
+			check:     "forbidigo, `x509`'s `UnknownAuthorityError`, `HostnameError` and `CertificateInvalidError` and `tls.CertificateVerificationError`",
+			owner:     "`fetch.Untrusted`, `fetch.BadCertificate` and `fetch.Unverified` in `internal/fetch/fetch.go`, beside `fetch.Gone`: a server's certificate that no CA this machine trusts signed, which the user's CA mends, one a trusted CA signed that's for another host, out of date or not valid yet, which no CA mends, and any failure to verify one, with its reason. `Transient` asks `Unverified`, so none is tried again. Ubuntu's lookups and the cloud image's download ask all three, so each names the same cause, and host mise's asks `Untrusted`",
+			elsewhere: "tests, which make those errors",
+		},
+		{
 			check:     "forbidigo, `netip.Addr`'s `IsPrivate`",
 			owner:     "`proxy.Public` in `internal/proxy/proxy.go`, the one judge of whether an address is on the internet: netip's classes, the table of the other ranges that aren't (`notPublic`), and the IPv4 address in a NAT64 or 6to4 address. The proxy's floor, `devvm network lock`, a `--clone` VM's partial-clone remotes and `--from`'s registries all ask it, so a range added to it holds for each",
 			elsewhere: "`internal/proxy`",

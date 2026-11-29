@@ -390,12 +390,18 @@ func (e spaceEnv) dataRows(ctx context.Context) ([]spaceRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Ubuntu's cloud images, as a backend downloaded them for base: with
+	// what a stopped download left.
+	cloud, err := filesIn(d.UbuntuImages(), func(string) bool { return true })
+	if err != nil {
+		return nil, err
+	}
 	left := e.leftovers()
 	nix, err := e.nixCacheRow()
 	if err != nil {
 		return nil, err
 	}
-	other := otherState(d) - left.Size - vmLogs.size
+	other := otherState(d) - left.Size - vmLogs.size - cloud.size
 	exportsRow := spaceRow{
 		What: "history", Count: len(es), Size: vm.ExportsSize(es), Sized: true, Kept: keptOnlyCopy, Rest: "gc --history",
 		Retain: e.retainOf(settings.RetainHistoryAge, settings.RetainHistoryCount), RetainFrees: vm.ExportsSize(vm.ExportsToRetire(es, e.ret, e.now)),
@@ -411,6 +417,8 @@ func (e spaceEnv) dataRows(ctx context.Context) ([]spaceRow, error) {
 		runsRow,
 		spaceRow{What: "mise", Count: mise.count, Size: mise.size, Sized: true, Kept: keptRemade, GC: dirsSize(oldMise), Rest: "-"},
 		spaceRow{What: "packages", Count: debs.count, Size: debs.size, Sized: true, Kept: keptRemade, GC: stalePackages.Size, Rest: "rebuild base"},
+		// Not remade: a release Ubuntu removed can't be downloaded again.
+		spaceRow{What: "cloud images", Count: cloud.count, Size: cloud.size, Sized: true, Kept: keptState, Rest: "gc --caches"},
 		nix,
 		left,
 		spaceRow{What: "state", Count: 1, Size: max(other, 0), Sized: true, Kept: keptState, Rest: "-"},

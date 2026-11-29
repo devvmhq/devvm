@@ -49,11 +49,14 @@ func dummyLima(t *testing.T, d paths.Dirs, r Runner) (*Lima, fixture) {
 	// not limactl's.
 	l.Runner, l.OS = r, "darwin"
 	l.Getenv = func(string) string { return "" }
-	fx.ubuntu = pinUbuntu(t, l, fx.ubuntuDir, fx.ubuntuSum)
-	if err := os.MkdirAll(filepath.Dir(fx.ubuntu.URL), 0o700); err != nil {
+	// As a test build's DEVVM_UBUNTU_URL names it, which devvm copies into
+	// its own folder as it downloads Ubuntu's.
+	fx.ubuntu = pinUbuntu(t, l, "file://"+fx.ubuntuDir, fx.ubuntuSum)
+	img := strings.TrimPrefix(fx.ubuntu.URL, "file://")
+	if err := os.MkdirAll(filepath.Dir(img), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(filepath.Join(d.Home, "ubuntu.img"), fx.ubuntu.URL); err != nil {
+	if err := os.Rename(filepath.Join(d.Home, "ubuntu.img"), img); err != nil {
 		t.Fatal(err)
 	}
 	return l, fx

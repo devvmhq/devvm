@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -262,6 +264,9 @@ func sandbox(env *testscript.Env, bin, stubs string) error {
 		return err
 	}
 	env.Setenv("DEVVM_UBUNTU_URL", "file://"+filepath.Join(root, "ubuntu"))
+	if err := ownCloudImage(root); err != nil {
+		return err
+	}
 	// Linux's /dev/kvm: a file anyone can open, so the host's doesn't
 	// matter.
 	kvm := filepath.Join(root, "stub", "kvm")
@@ -330,6 +335,33 @@ func sandbox(env *testscript.Env, bin, stubs string) error {
 	// Apple's sets init.defaultBranch=main, CI runners' none.
 	env.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	return nil
+}
+
+// ownCloudImage puts this host's cloud image of the sandbox's one release
+// of Ubuntu (root/ubuntu) in devvm's own folder of them, named for its
+// SHA-256 in the release's checksums, as if devvm had downloaded it: the
+// real one is a gigabyte, so a stand-in, which only Lima would check.
+// Every base build goes the way it does after a first download, and a
+// script that tests the download or the import from Lima's cache removes
+// it.
+func ownCloudImage(root string) error {
+	rels, err := filepath.Glob(filepath.Join(root, "ubuntu", "release-*"))
+	if err != nil || len(rels) != 1 {
+		return fmt.Errorf("the sandbox's Ubuntu releases: %v, %w", rels, err)
+	}
+	sums, err := os.ReadFile(filepath.Join(rels[0], "SHA256SUMS"))
+	if err != nil {
+		return err
+	}
+	sum := ubuntu.Checksum(sums, ubuntu.File(runtime.GOARCH))
+	if sum == "" {
+		return fmt.Errorf("no %s in %s's checksums", ubuntu.File(runtime.GOARCH), rels[0])
+	}
+	d := paths.Dirs{Data: filepath.Join(root, "data", "devvm")}
+	if err := os.MkdirAll(d.UbuntuImages(), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(d.UbuntuImage(sum), []byte("a stand-in for Ubuntu's cloud image\n"), 0o600)
 }
 
 // scriptFolders are the variables naming devvm's folders in the sandbox

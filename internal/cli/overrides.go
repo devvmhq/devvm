@@ -104,6 +104,7 @@ func readOverrides(getenv func(string) string) (Overrides, error) {
 			KVM:           getenv("DEVVM_KVM"),
 			UbuntuURL:     getenv("DEVVM_UBUNTU_URL"),
 			UbuntuRelease: getenv("DEVVM_UBUNTU_RELEASE"),
+			LimaTemplates: getenv("DEVVM_LIMA_TEMPLATES"),
 			Pins:          getenv("DEVVM_PINS"),
 			SSHPorts:      getenv("DEVVM_SSH_PORTS"),
 			PortRange:     getenv("DEVVM_PORT_RANGE"),

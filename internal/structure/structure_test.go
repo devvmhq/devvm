@@ -34,7 +34,7 @@ func devvm() rules {
 		// fake's own types each implement.
 		maxMethods: 24,
 		largeTypes: map[string]large{
-			"internal/paths.Dirs": {63, "one method per folder or file devvm uses: a list (a VM's own files are paths.VM's)"},
+			"internal/paths.Dirs": {66, "one method per folder or file devvm uses: a list (a VM's own files are paths.VM's)"},
 			"internal/ui.UI":      {47, "the one terminal: messages and where they go, as text or names, the logo, errors with the caller's exit code, prompts and their refusals, whether the picker shows, status line, tables, run log and how many are kept, cleanups, signals and what waits for them"},
 		},
 		allowedVars: devvmVars(),
@@ -449,6 +449,7 @@ func devvmStatusSites() map[string]string {
 		"internal/from/from.go: DockerRunning":                    build,
 		"internal/from/registry.go: Registry.token":               build,
 		"internal/ubuntu/ubuntu.go: Finder.fetch":                 build,
+		"internal/ubuntu/ubuntu.go: Download":                     "under its caller's status line: Lima's download of the cloud image (downloading_ubuntu)",
 		"internal/gitprotect/gitprotect.go: git":                  launch,
 		"internal/gitprotect/gitprotect.go: hasHooks":             launch,
 		"internal/gitprotect/own.go: ownObjects":                  launch,

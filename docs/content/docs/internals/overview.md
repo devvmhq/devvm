@@ -178,7 +178,7 @@ In the data folder, each VM has a folder of its own, `vms/<hash>/` ([a VM's fold
 - `agent-keys.json` lists the keys added to [devvm's own SSH agent](../using/ssh.md#devvms-own-agent), with each one's file, fingerprint, `confirm` and `lifetime`, and `agent.sock` is that agent's socket.
 - `secrets/` holds each [secret](network.md#where-secrets-are-saved) in a file of its own, on hosts without a Keychain.
 - `custom-secrets.json` holds the definitions of [your own secrets](network.md#where-secrets-are-saved), their hosts, headers, variables and prefixes, never their values.
-- `images/<key>/record.json` is each image's record, and `images/rebuilds.json` holds the [rebuild counters](images.md#rebuilding), by backend, `--from` and image. `images/ubuntu.json` is the [Ubuntu cloud image](images.md#ubuntus-cloud-image) that base starts from on this machine.
+- `images/<key>/record.json` is each image's record, and `images/rebuilds.json` holds the [rebuild counters](images.md#rebuilding), by backend, `--from` and image. `images/ubuntu.json` is the [Ubuntu cloud image](images.md#ubuntus-cloud-image) that base starts from on this machine, and `images/ubuntu/` holds the cloud images themselves, each `<sha256>.img`, with a download that stopped as `.img.part` and a copy from Lima's cache that stopped as `.img.import`.
 - `tools/` holds the [shared tools](images.md#the-share), each image with its record. Beside it are the tools lock, `mise.lock`, the `mise.toml` it was resolved from, `mise.lock.toml`, and `mise.lock.checked`, which says when devvm last [checked](images.md#versions) for newer versions.
 - `logs/runs/` holds the [run logs](../using/troubleshooting.md#a-command-fails), and `logs/tools-check.log` the daily tools check's output.
 - `exports/` holds the agents' history that `devvm history export` and `devvm rm` save.
@@ -256,6 +256,8 @@ Every lock devvm takes is an OS file lock on an open file, which the system lets
 | `run/create-<hash>.lock` | the devvm making a project folder's [new VM](#a-new-vm), from before its questions until it has recorded that it made the VM, and `devvm rm` deleting a VM, which a second devvm finds held and refuses |
 | `images/locks/<key>` | the devvm [building an image](images.md#building) |
 | `images/locks/rebuilds` | a devvm [changing a rebuild counter](images.md#rebuilding) |
+| `images/locks/ubuntu` | the devvm [pinning Ubuntu's cloud image](images.md#ubuntus-cloud-image) |
+| `images/locks/ubuntu-image` | the devvm [downloading Ubuntu's cloud image](images.md#ubuntus-cloud-image) or taking it from Lima's cache |
 | `oci-build.lock` | a Lima build of a base [from a container image](images.md#how-its-converted) |
 | `tools.lock` | a devvm [writing to the share](images.md#building-tools) or swapping the tools lock |
 | `making.lock` | each devvm making a VM or giving one new shared tools, shared, and `devvm gc --tool-images --force`, alone ([cleaning up](images.md#listing-and-cleaning-up)) |

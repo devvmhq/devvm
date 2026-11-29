@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/daemon"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/from"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
@@ -97,6 +99,22 @@ type Lima struct {
 	Ubuntu        Finder
 	UbuntuURL     string
 	UbuntuRelease string
+	// LocalImage is the pinned cloud image as the file Lima is given
+	// (localImage: devvm's own download, through ImageClient).
+	LocalImage  func(ctx context.Context, img ubuntu.Image) (string, error)
+	ImageClient *fetch.Client
+	// Roots is the CAs the cloud image's lookups and download trust: the
+	// user's (internal/trust's, which a backend doesn't read) with this
+	// machine's own; nil, or a nil pool, for this machine's alone.
+	Roots func() (*x509.CertPool, error)
+	// trusted makes ImageClient and finderClient, the Finder's, trust
+	// Roots, once (trust).
+	trusted      func() error
+	finderClient *fetch.Client
+	// Templates is the folder of the installed Lima's own templates,
+	// whose cloud images devvm gc --caches never frees from Lima's
+	// cache, as Lima's own VMs start from them (limaTemplates).
+	Templates func() string
 	// Memory returns the host's memory in bytes.
 	Memory func() (uint64, error)
 	// CPUs returns the host's CPU count.
@@ -152,6 +170,7 @@ func New(d paths.Dirs, assets fs.FS, r msg.Reporter, host platform.Host, ubuntuU
 		}
 	}
 	finder := ubuntu.New(assets, ubuntuURL)
+	finder.CAs = d.TrustedCAs()
 	if t := finder.Client.Transport(); t != nil {
 		t.Proxy = cp.Route
 	}
@@ -162,11 +181,17 @@ func New(d paths.Dirs, assets fs.FS, r msg.Reporter, host platform.Host, ubuntuU
 		MacOS: platform.MacOSVersion, KVM: "/dev/kvm",
 		DockerRunning: from.DockerRunning,
 		User:          user.Current,
+		Templates:     limaTemplates,
 		Reporter:      r,
 	})
 	if l.Company == nil {
 		l.Company = settings.NewCompanyProxy(d, func(k string) string { return l.Getenv(k) }, nil)
 	}
+	l.LocalImage, l.ImageClient, l.finderClient = l.localImage, ubuntu.NewImageClient(), finder.Client
+	if t := l.ImageClient.Transport(); t != nil {
+		t.Proxy = l.Company.Route
+	}
+	l.trusted = sync.OnceValue(func() error { return trustRoots(l.Roots, l.ImageClient, l.finderClient) })
 	// The probe runs devvm's own _qemu probe: a test binary in its place
 	// has none.
 	l.Pins = sync.OnceValue(func() error {

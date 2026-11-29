@@ -135,6 +135,22 @@ func (d Dirs) UbuntuPin() string { return filepath.Join(d.Images(), "ubuntu.json
 // UbuntuPinLock is held by the devvm pinning Ubuntu's cloud image.
 func (d Dirs) UbuntuPinLock() string { return filepath.Join(d.ImageLocks(), "ubuntu") }
 
+// UbuntuImages holds Ubuntu's cloud images as devvm downloads them for
+// base, each under its SHA-256 (UbuntuImage). Not a cache: Ubuntu removes
+// its dated releases after a few months, and building a pinned base again
+// needs its image.
+func (d Dirs) UbuntuImages() string { return filepath.Join(d.Images(), "ubuntu") }
+
+// UbuntuImage is the cloud image with this SHA-256 (hex), in UbuntuImages;
+// a download in progress is beside it, with .part.
+func (d Dirs) UbuntuImage(sha256 string) string {
+	return filepath.Join(d.UbuntuImages(), sha256+".img")
+}
+
+// UbuntuImageLock is held by the devvm downloading a cloud image into
+// UbuntuImages.
+func (d Dirs) UbuntuImageLock() string { return filepath.Join(d.ImageLocks(), "ubuntu-image") }
+
 // Packages is the cache of base's packages: each package file under its
 // SHA-256 (PackageFile), and the packages each base key recorded at its
 // first build (PackageSet), which later builds of that key install from

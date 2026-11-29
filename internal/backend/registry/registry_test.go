@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"crypto/x509"
 	"net/netip"
 	"slices"
 	"strings"
@@ -34,12 +35,13 @@ func TestOverrides(t *testing.T) {
 		Unreviewed: "lima:egress-proxy",
 		KVM:        "/x/kvm", UbuntuURL: "file:///x/ubuntu/",
 		SSHPorts: "20001, 20002,x,0,70000", PortRange: "10000-10199",
+		LimaTemplates: "/x/templates",
 	}
 	for _, c := range []struct {
 		o    Overrides
 		want bool
 	}{{Overrides{}, false}, {o, true}} {
-		r, err := New(d, assets.FS, &msg.Fake{}, c.o, nil)
+		r, err := New(d, assets.FS, &msg.Fake{}, c.o, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,6 +60,7 @@ func TestOverrides(t *testing.T) {
 			// Entries that aren't ports skipped.
 			"lima's ssh ports":  slices.Equal(l.Ports.SSHList, []int{20001, 20002}),
 			"lima's port range": l.Ports.Range == platform.PortRange{Lo: 10000, Hi: 10199},
+			"lima's templates":  l.Templates() == "/x/templates",
 		} {
 			if got != c.want {
 				t.Errorf("overrides %v: %s overridden = %v", c.want, what, got)
@@ -67,6 +70,18 @@ func TestOverrides(t *testing.T) {
 			t.Errorf("none: KVM %q, Ubuntu %q", l.KVM, l.UbuntuURL)
 		}
 	}
+	// The user's CAs reach Lima, which its cloud image's clients trust.
+	pool := x509.NewCertPool()
+	r, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, nil, func() (*x509.CertPool, error) { return pool, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	lb, _ := r.Lookup("lima")
+	if l, _ := backend.As[*lima.Lima](lb); l.Roots == nil {
+		t.Error("lima's Roots: none, want the user's CAs")
+	} else if got, _ := l.Roots(); got != pool {
+		t.Error("lima's Roots aren't the ones the registry was given")
+	}
 	// A range that isn't LO-HI of ports is none.
 	for _, bad := range []string{"", "10000", "x-10", "10-x", "0-10", "10-70000", "20-10"} {
 		if r := (Overrides{PortRange: bad}).Range(); r != (platform.PortRange{}) {
@@ -75,7 +90,7 @@ func TestOverrides(t *testing.T) {
 	}
 	// The probe of the host's pins: on, or the error it stands in for.
 	for v, want := range map[string]string{"on": "", "refused": "refused"} {
-		r, err := New(d, assets.FS, &msg.Fake{}, Overrides{Pins: v}, nil)
+		r, err := New(d, assets.FS, &msg.Fake{}, Overrides{Pins: v}, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -110,7 +125,7 @@ func TestBuild(t *testing.T) {
 func TestLimaIsTheDefault(t *testing.T) {
 	t.Parallel()
 	d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir(), Lima: t.TempDir()}
-	r, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, nil)
+	r, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +162,7 @@ func TestSocketsFit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, nil); err != nil {
+	if _, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	vm := vmname.VM("devvm-" + strings.Repeat("a", 20) + "-0123456789abcd") // the longest folder part

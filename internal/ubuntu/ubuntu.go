@@ -7,8 +7,8 @@
 // list. What's found is pinned on this machine (state.UbuntuPin), and
 // base's key hashes the pin.
 //
-// The image itself isn't downloaded here: the backend fetches it and checks
-// it against the pinned digest.
+// The image itself is downloaded by Download, which the backend calls,
+// resuming across failures and checked against the pinned digest.
 package ubuntu
 
 import (
@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"regexp"
@@ -68,6 +69,25 @@ type Image struct {
 // String is how base's record keeps it: "URL sha256:DIGEST".
 func (i Image) String() string { return i.URL + " " + i.Digest }
 
+// ParseImage reads an image as String writes it: an address without
+// spaces, then sha256: and a SHA-256 (IsSHA256). False for anything else,
+// such as a --from base's digest alone.
+func ParseImage(s string) (Image, bool) {
+	url, d, ok := strings.Cut(s, " ")
+	sum, isSum := strings.CutPrefix(d, "sha256:")
+	if !ok || url == "" || !isSum || !IsSHA256(sum) {
+		return Image{}, false
+	}
+	return Image{URL: url, Digest: d}, true
+}
+
+// Sum is the image's SHA-256, in hex, without its sha256: prefix.
+func (i Image) Sum() string { return strings.TrimPrefix(i.Digest, "sha256:") }
+
+// IsSHA256 reports whether s is a SHA-256 as Ubuntu's checksums write it,
+// and so devvm's pin and its copies' names: 64 lowercase hex digits.
+func IsSHA256(s string) bool { return digest.MatchString(s) }
+
 // ImageOf is p's image at url, where the dated releases are listed.
 func ImageOf(url string, p state.UbuntuPin) Image {
 	return Image{URL: strings.TrimRight(url, "/") + "/" + p.Release + "/" + p.File, Digest: p.Digest}
@@ -85,6 +105,9 @@ type Finder struct {
 	Arch string
 	// Client fetches the listing and the checksums.
 	Client *fetch.Client
+	// CAs is the folder of the user's own CAs, which ubuntu_untrusted
+	// names.
+	CAs string
 	// RetryDelay is the wait before the first retry; it doubles after each.
 	RetryDelay time.Duration
 	// Now is the time a signature's expiry is checked at.
@@ -115,14 +138,51 @@ func NewClient() *fetch.Client {
 	return c
 }
 
+// ImageCap is the largest cloud image devvm takes: Ubuntu's are under
+// 1 GB.
+const ImageCap = 4 << 30
+
+// The cloud image's download: each try that reads nothing for imageStall
+// ends, and imageTries in a row that bring nothing fail it.
+const (
+	imageStall   = 60 * time.Second
+	imageTries   = 5
+	imageTimeout = 6 * time.Hour // a whole try, on the slowest link
+)
+
+// NewImageClient returns the HTTP client the cloud image downloads with:
+// as NewClient's, https only, but a try may take hours, as only a stall
+// ends it. A file:// address, which only DEVVM_UBUNTU_URL can name, is
+// read from disk.
+func NewImageClient() *fetch.Client {
+	c := fetch.NewClient(imageTimeout, fetch.HTTPSOnly)
+	if t := c.Transport(); t != nil {
+		t.RegisterProtocol("file", http.NewFileTransport(http.Dir("/"))) //nolint:gosec // file:// URLs are absolute paths
+	}
+	return c
+}
+
+// Download fetches img into path through c, checked against its digest:
+// what came stays beside path (.part) across failures and runs, and the
+// next try goes on from there (fetch.Resumable). Each failed try is a line
+// in log.
+func Download(ctx context.Context, c *fetch.Client, img Image, path string, log io.Writer) error {
+	return fetch.Resumable{
+		URL: img.URL, Path: path, SHA256: strings.TrimPrefix(img.Digest, "sha256:"), Limit: ImageCap,
+		Stall: imageStall, Tries: imageTries, Delay: 2 * time.Second, Log: log,
+	}.Download(ctx, c)
+}
+
 // errNoImage is a release whose checksums list no image for the host.
 var errNoImage = errors.New("no image for this host")
 
 // Newest returns the newest dated release, older than before
 // (release-YYYYMMDD; "" for any), whose signed checksums list an image for
 // the host, with that image's SHA-256: releases without one are passed
-// over. It fails with ubuntu_unreachable when the listing can't be read,
-// no_ubuntu_release when no release has an image, and with the first
+// over. It fails with ubuntu_untrusted or ubuntu_bad_certificate for a
+// server's certificate it can't trust (failed), ubuntu_unreachable when
+// the listing can't be read otherwise, no_ubuntu_release when no release
+// has an image, and with the first
 // release's refusal (no_ubuntu_image, ubuntu_bad_signature) otherwise: a
 // bad signature is never passed over for an older release.
 func (f *Finder) Newest(ctx context.Context, before string) (state.UbuntuPin, error) {
@@ -165,10 +225,7 @@ var (
 func (f *Finder) releases(ctx context.Context) ([]string, error) {
 	page, err := f.fetch(ctx, f.URL+"/")
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, msg.UbuntuUnreachable(f.URL, Version).Because(err)
+		return nil, f.failed(ctx, f.URL+"/", err, msg.UbuntuUnreachable(f.URL, Version))
 	}
 	var out []string
 	for _, m := range listed.FindAllSubmatch(page, -1) {
@@ -187,12 +244,10 @@ func (f *Finder) check(ctx context.Context, rel string) (state.UbuntuPin, error)
 	if !releaseName.MatchString(rel) {
 		return state.UbuntuPin{}, msg.NoUbuntuImage(rel, f.URL, Version)
 	}
-	sums, err := f.fetch(ctx, f.URL+"/"+rel+"/SHA256SUMS")
+	u := f.URL + "/" + rel + "/SHA256SUMS"
+	sums, err := f.fetch(ctx, u)
 	if err != nil {
-		if ctx.Err() != nil {
-			return state.UbuntuPin{}, ctx.Err()
-		}
-		return state.UbuntuPin{}, msg.NoUbuntuImage(rel, f.URL, Version).Because(err)
+		return state.UbuntuPin{}, f.failed(ctx, u, err, msg.NoUbuntuImage(rel, f.URL, Version))
 	}
 	if err := f.verify(ctx, rel, sums); err != nil {
 		return state.UbuntuPin{}, err
@@ -235,12 +290,10 @@ func Checksum(sums []byte, file string) string {
 // Ubuntu's key (Keyring) and no other.
 func (f *Finder) verify(ctx context.Context, rel string, sums []byte) error {
 	bad := msg.UbuntuBadSignature(rel, f.URL)
-	sig, err := f.fetch(ctx, f.URL+"/"+rel+"/SHA256SUMS.gpg")
+	u := f.URL + "/" + rel + "/SHA256SUMS.gpg"
+	sig, err := f.fetch(ctx, u)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return bad.Because(err)
+		return f.failed(ctx, u, err, bad)
 	}
 	key, err := fs.ReadFile(f.Assets, Keyring)
 	if err != nil {
@@ -265,4 +318,23 @@ func (f *Finder) fetch(ctx context.Context, u string) ([]byte, error) {
 		return nil, err
 	}
 	return body, nil
+}
+
+// failed is the error for fetching u that failed with err: the context's
+// once it has ended, ubuntu_untrusted, ubuntu_bad_certificate or
+// ubuntu_certificate_invalid for the server's certificate, as the image's
+// download says them, and otherwise what the caller says of it.
+func (f *Finder) failed(ctx context.Context, u string, err error, otherwise msg.M) error {
+	reason, unverified := fetch.Unverified(err)
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case fetch.Untrusted(err):
+		return msg.UbuntuUntrusted(f.CAs, u).Because(err)
+	case fetch.BadCertificate(err):
+		return msg.UbuntuBadCertificate(u).Because(err)
+	case unverified:
+		return msg.UbuntuCertificateInvalid(reason, u).Because(err)
+	}
+	return otherwise.Because(err)
 }
