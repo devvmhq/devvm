@@ -258,6 +258,7 @@ Every lock devvm takes is an OS file lock on an open file, which the system lets
 | `images/locks/rebuilds` | a devvm [changing a rebuild counter](images.md#rebuilding) |
 | `images/locks/ubuntu` | the devvm [pinning Ubuntu's cloud image](images.md#ubuntus-cloud-image) |
 | `images/locks/ubuntu-image` | the devvm [downloading Ubuntu's cloud image](images.md#ubuntus-cloud-image) or taking it from Lima's cache |
+| `cache/mise/download.lock` | the devvm [downloading its own mise](images.md#versions) |
 | `oci-build.lock` | a Lima build of a base [from a container image](images.md#how-its-converted) |
 | `tools.lock` | a devvm [writing to the share](images.md#building-tools) or swapping the tools lock |
 | `making.lock` | each devvm making a VM or giving one new shared tools, shared, and `devvm gc --tool-images --force`, alone ([cleaning up](images.md#listing-and-cleaning-up)) |

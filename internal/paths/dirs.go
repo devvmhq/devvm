@@ -261,6 +261,9 @@ func (d Dirs) ToolsCheckLog() string { return filepath.Join(d.Logs(), "tools-che
 // Mise holds the mise versions devvm runs on the host.
 func (d Dirs) Mise() string { return filepath.Join(d.Cache(), "mise") }
 
+// MiseDownloadLock is held by the devvm downloading its own mise.
+func (d Dirs) MiseDownloadLock() string { return filepath.Join(d.Mise(), "download.lock") }
+
 // Exports is where exported VM state goes by default.
 func (d Dirs) Exports() string { return filepath.Join(d.Data, "exports") }
 

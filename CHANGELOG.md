@@ -220,6 +220,12 @@ The first release of devvm, which gives each project folder an isolated VM of it
 
 These changes are on `main` and go out in the next release.
 
+### Highlights
+
+- A first run downloads less: devvm's own mise comes as its `.tar.gz`, in base and on this machine ([details](https://next.devvm.dev/docs/releases/0.2.0/#a-faster-first-run)).
+- devvm now downloads Ubuntu's cloud image itself, and a cut or stalled download goes on from where it stopped, in this run or the next, where Lima's failed at the first fault ([details](https://next.devvm.dev/docs/releases/0.2.0/#ubuntus-cloud-image-in-devvms-folder)).
+- devvm keeps Ubuntu's cloud image in its own folder, so Lima's cache no longer grows with each release, and `devvm space` and `devvm gc --caches` show and free it ([details](https://next.devvm.dev/docs/releases/0.2.0/#ubuntus-cloud-image-in-devvms-folder)).
+
 ### What to do
 
 1. Run `devvm update` in each existing VM's folder, and give the first one several minutes, because it builds base and its shared tools again ([details](https://next.devvm.dev/docs/releases/0.2.0/#pins-since-020-rc1)).
@@ -228,11 +234,6 @@ These changes are on `main` and go out in the next release.
 4. If a script runs `devvm rm`, or a remake with `--clean-home`, on a VM with opencode, give it `--no-worktree-check` where losing the uncommitted changes in opencode's worktrees is fine, because without a terminal devvm now refuses when they have some, and `devvm rm VM` refuses a stopped VM whose folder is gone unless you give it ([opencode's worktrees](https://next.devvm.dev/docs/using/coding-agents/#opencodes-worktrees), [details](https://next.devvm.dev/docs/releases/0.2.0/#opencodes-worktrees-before-a-vm-goes)).
 5. Behind a company proxy, check that it lets cloud-images.ubuntu.com through, because Ubuntu's cloud image now downloads through it, where Lima's download went around it ([details](https://next.devvm.dev/docs/releases/0.2.0/#ubuntus-cloud-image-in-devvms-folder)).
 6. Optionally, run `devvm gc --caches` once to free the copy that Lima's cache holds of the release your current base was built from, 3.3 GB on a Mac and 862 MB on Linux, unless the installed Lima's own templates use that release, which most do today. `limactl prune` frees the rest, your own downloads included ([details](https://next.devvm.dev/docs/releases/0.2.0/#ubuntus-cloud-image-in-devvms-folder)).
-
-### Fixed
-
-- devvm now downloads Ubuntu's cloud image itself, and a cut or stalled download goes on from where it stopped, in this run or the next, where Lima's failed at the first fault ([details](https://next.devvm.dev/docs/releases/0.2.0/#ubuntus-cloud-image-in-devvms-folder)).
-- devvm keeps Ubuntu's cloud image in its own folder, so Lima's cache no longer grows with each release, and `devvm space` and `devvm gc --caches` show and free it ([details](https://next.devvm.dev/docs/releases/0.2.0/#ubuntus-cloud-image-in-devvms-folder)).
 
 <details><summary>If you use opencode</summary>
 

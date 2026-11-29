@@ -120,6 +120,7 @@ func TestFiles(t *testing.T) {
 		{d.Tools(), "/d/tools"},
 		{d.ToolLock(), "/d/mise.lock"},
 		{d.Mise(), "/d/cache/mise"},
+		{d.MiseDownloadLock(), "/d/cache/mise/download.lock"},
 		{d.Exports(), "/d/exports"},
 		{d.AgentSock(), "/d/agent.sock"},
 		{d.AgentRelay("devvm-web-0123456789abcd"), "/d/run/agent-0123456789abcd.sock"},

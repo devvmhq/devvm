@@ -1,8 +1,10 @@
 package tools
 
 import (
+	"archive/tar"
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -16,12 +18,15 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/backendtest"
 	"github.com/devvmhq/devvm/internal/daemon"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
@@ -1643,9 +1648,11 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
-// The host's mise is downloaded once and checked against its pin.
+// The host's mise is downloaded once, as its .tar.gz, checked against its
+// pin, and its binary taken out of it: an archive without one fails.
 func TestHostMise(t *testing.T) {
-	body := []byte("#!/bin/sh\necho mise\n")
+	bin := []byte("#!/bin/sh\necho mise\n")
+	body := miseArchive(t, miseInArchive, bin)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v"+miseVersion+"/mise-v"+miseVersion+"-linux-x64" {
 			http.NotFound(w, r)
@@ -1659,6 +1666,14 @@ func TestHostMise(t *testing.T) {
 	e.OS, e.Arch = "linux", "amd64"
 	e.miseURL = srv.URL + "/v%[1]s/mise-v%[1]s-%[2]s"
 	e.miseSums = map[string]string{"linux-x64": strings.Repeat("0", 64)}
+	// What a killed download left, which the next one takes away.
+	killed := filepath.Join(e.Dirs.Mise(), miseVersion, ".download-killed")
+	if err := os.MkdirAll(killed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(killed, "mise.tar.gz"), []byte("part of it"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.HostMise(t.Context()); msg.NamesOf(err) != "mise_checksum version="+miseVersion {
 		t.Errorf("a download that doesn't match = %v", msg.NamesOf(err))
 	}
@@ -1678,6 +1693,12 @@ func TestHostMise(t *testing.T) {
 	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o700 {
 		t.Errorf("mise: %v %v", fi, err)
 	}
+	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, bin) { //nolint:gosec // the test's own sandbox
+		t.Errorf("mise's binary: %q, %v", data, err)
+	}
+	if ents, _ := os.ReadDir(filepath.Dir(path)); len(ents) != 1 {
+		t.Errorf("left %v beside mise", ents)
+	}
 	srv.Close()
 	if again, err := e.HostMise(t.Context()); err != nil || again != path {
 		t.Errorf("downloaded again: %q, %v", again, err)
@@ -1688,6 +1709,147 @@ func TestHostMise(t *testing.T) {
 	if _, err := e.HostMise(t.Context()); msg.NamesOf(err) != "mise_download_failed version="+miseVersion {
 		t.Errorf("offline = %v", msg.NamesOf(err))
 	}
+	other := miseArchive(t, "mise/bin/other", bin)
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(other) }))
+	defer srv.Close()
+	e.miseURL = srv.URL + "/%[1]s/%[2]s"
+	if e.miseSums["linux-x64"], err = image.SHA256File(writeTemp(t, other)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.HostMise(t.Context()); msg.NamesOf(err) != "mise_download_failed version="+miseVersion {
+		t.Errorf("an archive without mise = %v", msg.NamesOf(err))
+	}
+	if ents, _ := os.ReadDir(filepath.Dir(path)); len(ents) != 0 {
+		t.Errorf("left %v", ents)
+	}
+}
+
+// Two devvms that need the host's mise at once download it once: the
+// second waits for the first, showing why, then takes what it kept, so
+// neither unpacks or keeps the other's bytes.
+func TestHostMiseTogether(t *testing.T) {
+	bin := []byte("#!/bin/sh\necho mise\n")
+	body := miseArchive(t, miseInArchive, bin)
+	waiting := make(chan struct{})
+	var once sync.Once
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		select {
+		case <-waiting: // the other devvm waits for this one
+		case <-r.Context().Done():
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+	e := newEnv(t)
+	e.Mise = ""
+	e.OS, e.Arch = "linux", "amd64"
+	e.miseURL = srv.URL + "/v%[1]s/mise-v%[1]s-%[2]s"
+	sum, err := image.SHA256File(writeTemp(t, body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.miseSums = map[string]string{"linux-x64": sum}
+	var showed msg.Recorder
+	e.Reporter = &msg.Fake{OnStatus: func(m msg.M) {
+		showed.Add(m)
+		if m.ID() == "mise_waiting" {
+			once.Do(func() { close(waiting) })
+		}
+	}}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute) // a wait that shows nothing fails, never hangs
+	defer cancel()
+	var wg sync.WaitGroup
+	got := make([]string, 2)
+	errs := make([]error, 2)
+	for i := range 2 {
+		wg.Go(func() { got[i], errs[i] = e.HostMise(ctx) })
+	}
+	wg.Wait()
+	path := filepath.Join(e.Dirs.Mise(), miseVersion, "mise")
+	for i := range 2 {
+		if errs[i] != nil || got[i] != path {
+			t.Errorf("HostMise %d = %q, %v", i, got[i], errs[i])
+		}
+	}
+	if n := requests.Load(); n != 1 {
+		t.Errorf("mise was downloaded %d times, want once", n)
+	}
+	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, bin) { //nolint:gosec // the test's own sandbox
+		t.Errorf("mise's binary: %q, %v", data, err)
+	}
+	if !slices.Contains(showed.Names(), "mise_waiting version="+miseVersion) {
+		t.Errorf("status lines: %q, want the wait among them", showed.Names())
+	}
+}
+
+// Only a regular file at exactly mise's place in its archive is taken,
+// no more than miseCap of it: never a link, an entry with another name,
+// or one whose header says it's over the cap; the first of two is.
+func TestUnpackMise(t *testing.T) {
+	bin := []byte("#!/bin/sh\necho mise\n")
+	for _, tc := range []struct {
+		name    string
+		entries []*tar.Header
+		wantErr bool
+	}{
+		{name: "mise", entries: []*tar.Header{{Name: miseInArchive, Typeflag: tar.TypeReg, Size: int64(len(bin))}}},
+		{name: "a symlink", entries: []*tar.Header{{Name: miseInArchive, Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"}}, wantErr: true},
+		{name: "a hard link", entries: []*tar.Header{{Name: miseInArchive, Typeflag: tar.TypeLink, Linkname: "mise/README.md"}}, wantErr: true},
+		{name: "another place", entries: []*tar.Header{{Name: "./" + miseInArchive, Typeflag: tar.TypeReg, Size: int64(len(bin))}}, wantErr: true},
+		{name: "over the cap", entries: []*tar.Header{{Name: miseInArchive, Typeflag: tar.TypeReg, Size: miseCap + 1}}, wantErr: true},
+		{name: "twice", entries: []*tar.Header{
+			{Name: miseInArchive, Typeflag: tar.TypeReg, Size: int64(len(bin))},
+			{Name: miseInArchive, Typeflag: tar.TypeReg, Size: 5},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			gz := gzip.NewWriter(&buf)
+			tw := tar.NewWriter(gz)
+			for i, h := range tc.entries {
+				h.Mode = 0o755
+				if err := tw.WriteHeader(h); err != nil {
+					t.Fatal(err)
+				}
+				data := bin
+				if i > 0 {
+					data = []byte("other")
+				}
+				if h.Typeflag == tar.TypeReg && h.Size <= miseCap {
+					if _, err := tw.Write(data); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			_ = tw.Close() // an entry over the cap is short: its header is what's read
+			if err := gz.Close(); err != nil {
+				t.Fatal(err)
+			}
+			archive := writeTemp(t, buf.Bytes())
+			sum, err := image.SHA256File(archive)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(t.TempDir(), "mise")
+			err = unpackMise(archive, sum, out)
+			data, rerr := os.ReadFile(out) //nolint:gosec // the test's own temp folder
+			switch {
+			case tc.wantErr && err == nil:
+				t.Errorf("unpackMise took it: %q", data)
+			case !tc.wantErr && (err != nil || !bytes.Equal(data, bin)):
+				t.Errorf("unpackMise: %v, %q %v", err, data, rerr)
+			}
+		})
+	}
+	t.Run("an archive that isn't the one checked", func(t *testing.T) {
+		archive := writeTemp(t, miseArchive(t, miseInArchive, bin))
+		if err := unpackMise(archive, strings.Repeat("0", 64), filepath.Join(t.TempDir(), "mise")); !errors.Is(err, fetch.ErrChecksum) {
+			t.Errorf("unpackMise of another archive: %v, want ErrChecksum", err)
+		}
+	})
 }
 
 // mise's download follows redirects to https only, and keeps nothing it
@@ -1718,7 +1880,7 @@ func TestHostMiseRedirect(t *testing.T) {
 // mise's download is tried again after failures that may pass, and not
 // after an answer that won't change.
 func TestHostMiseRetry(t *testing.T) {
-	body := []byte("#!/bin/sh\necho mise\n")
+	body := miseArchive(t, miseInArchive, []byte("#!/bin/sh\necho mise\n"))
 	sum, err := image.SHA256File(writeTemp(t, body))
 	if err != nil {
 		t.Fatal(err)
@@ -1756,6 +1918,35 @@ func TestHostMiseRetry(t *testing.T) {
 			}
 		})
 	}
+}
+
+// miseArchive is a .tar.gz laid out as mise's releases are, with bin as
+// its binary at name (miseInArchive for mise's own).
+func miseArchive(t *testing.T, name string, bin []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for _, h := range []*tar.Header{
+		{Name: "mise/", Typeflag: tar.TypeDir, Mode: 0o755},
+		{Name: "mise/README.md", Typeflag: tar.TypeReg, Mode: 0o644, Size: 2},
+		{Name: name, Typeflag: tar.TypeReg, Mode: 0o755, Size: int64(len(bin))},
+	} {
+		if err := tw.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		data := map[string][]byte{"mise/README.md": []byte("hi"), name: bin}[h.Name]
+		if _, err := tw.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }
 
 func writeTemp(t *testing.T, data []byte) string {

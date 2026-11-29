@@ -120,7 +120,7 @@ func TestMiseTrustsCAs(t *testing.T) {
 // machine's own: a server whose certificate only the CA folder has is
 // refused without it, as tools_untrusted.
 func TestHostMiseTrustsCAs(t *testing.T) {
-	body := []byte("#!/bin/sh\necho mise\n")
+	body := miseArchive(t, miseInArchive, []byte("#!/bin/sh\necho mise\n"))
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
 	defer srv.Close()
 	sum, err := image.SHA256File(writeTemp(t, body))

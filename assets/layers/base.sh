@@ -5,10 +5,10 @@ set -euxo pipefail
 : "${devvm_arch:?}" "${devvm_libc:?}"   # devvm's prelude (prelude.sh) comes before this script
 # Pinned downloads (scripts/bump.sh updates them).
 mise_version=2026.11.14
-mise_sha256_arm64=7bd3b2d5ffff077a7662ba186c09600e5b40c1eee9df0c264ed67642ce0a8698
-mise_sha256_amd64=6fa596291e9758106f761fea4f8e7fac6c3e7ff4714d5c0b9a76e16068db14f6
-mise_sha256_arm64_musl=7a5252b6a4f30baa96486234e9f217c9f9aaef2343f32b744cd1a54fb4248268
-mise_sha256_amd64_musl=3b2dbc7011bfd96c4b1160db2bca9f0937f226cc61ae5beddfd1fec536e81b2a
+mise_sha256_arm64=6afd537b39e2b1fe6594d4448318293d7e8c85469cbb51a6a01b28a6f26fbaf5
+mise_sha256_amd64=42a3ff51c24b4315d679a07bbc598e299dda12fea0dfc0d6f90a543495834831
+mise_sha256_arm64_musl=bf73525892d7942b881b885867bb028cab98ed528356c4490364eb1001ef9deb
+mise_sha256_amd64_musl=86a5c3d8cf3d62b45a10ddd6afe8225bada9423e517ec8df7d589aa7d02c171d
 git_lfs_version=3.8.1
 git_lfs_sha256_arm64=67895dd77b63329796bc5efdd47b57f218e1f7b98717ebaf936a8238dbcaec0f
 git_lfs_sha256_amd64=e72cf723a4a660438862282e8aecf3885fc8123e88bfcad534cf6b941a354b75
@@ -90,11 +90,14 @@ grep -qs bashrc.d ~/.bashrc || echo 'for f in ~/.bashrc.d/*.sh; do [ -r "$f" ] &
 # /opt/devvm/tools by devvm-tools (guest/tools.sh). Each VM's tools and versions are in
 # /etc/mise/config.toml (written by guest/sync.sh); the user's own mise config and a project's version
 # files (.nvmrc, .python-version, ...) come first, and versions that aren't shared install into the VM.
-# mise names amd64 x64, and its musl builds end -musl.
+# mise names amd64 x64, and its musl builds end -musl. Its .tar.gz is a third of its binary's size.
 m=${devvm_arch/amd64/x64}; [[ $devvm_libc == gnu ]] || m+=-musl
-devvm-fetch "https://github.com/jdx/mise/releases/download/v$mise_version/mise-v$mise_version-linux-$m" "$(devvm_sha mise)" /tmp/mise
-sudo install -m 755 /tmp/mise /usr/local/bin/mise
-rm /tmp/mise
+t=$(mktemp -d)
+devvm-fetch "https://github.com/jdx/mise/releases/download/v$mise_version/mise-v$mise_version-linux-$m.tar.gz" \
+  "$(devvm_sha mise)" "$t/mise.tar.gz"
+tar -xzf "$t/mise.tar.gz" -C "$t" mise/bin/mise
+sudo install -m 755 "$t/mise/bin/mise" /usr/local/bin/mise
+rm -rf "$t"
 
 # git-lfs: a --clone VM's clone of a repo that uses Git LFS gets the repo's LFS objects, and git there
 # checks out each LFS file's content through git-lfs's filter, which the copy sets in that clone's own

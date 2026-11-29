@@ -31,7 +31,7 @@ func saved(context.Context, string) (redact.Secret, error) {
 // the user's password from devvm's secrets, when the environment sets
 // none; without the password saved, it says so, and downloads nothing.
 func TestHostMiseThroughCompanyProxy(t *testing.T) {
-	body := []byte("#!/bin/sh\necho mise\n")
+	body := miseArchive(t, miseInArchive, []byte("#!/bin/sh\necho mise\n"))
 	var got []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = append(got, r.Method+" "+r.RequestURI+" "+r.Header.Get("Proxy-Authorization"))

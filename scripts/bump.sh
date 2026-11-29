@@ -381,22 +381,22 @@ bump_nix-direnv() {
 }
 
 # mise in base, and on the host (devvm's host mise, the same version: it writes the lock base's mise
-# installs from), from the release's published checksums.
+# installs from), from the release's published checksums: of its .tar.gz, which both download.
 bump_mise() {
   local f=assets/layers/base.sh cur new sums
   cur=$(get $f mise_version); new=$(gh_latest jdx/mise); new=${new#v}
   report mise "$cur" "$new" || return 0
   valid mise_version "$new"
   sums=$(fetch "https://github.com/jdx/mise/releases/download/v$new/SHASUMS256.txt")
-  pin3 $f mise "$new" "$(awk '$2 ~ /-linux-arm64$/ { print $1 }' <<<"$sums")" \
-    "$(awk '$2 ~ /-linux-x64$/ { print $1 }' <<<"$sums")"
-  set_var $f mise_sha256_arm64_musl "$(awk '$2 ~ /-linux-arm64-musl$/ { print $1 }' <<<"$sums")"
-  set_var $f mise_sha256_amd64_musl "$(awk '$2 ~ /-linux-x64-musl$/ { print $1 }' <<<"$sums")"
+  pin3 $f mise "$new" "$(awk '$2 ~ /-linux-arm64\.tar\.gz$/ { print $1 }' <<<"$sums")" \
+    "$(awk '$2 ~ /-linux-x64\.tar\.gz$/ { print $1 }' <<<"$sums")"
+  set_var $f mise_sha256_arm64_musl "$(awk '$2 ~ /-linux-arm64-musl\.tar\.gz$/ { print $1 }' <<<"$sums")"
+  set_var $f mise_sha256_amd64_musl "$(awk '$2 ~ /-linux-x64-musl\.tar\.gz$/ { print $1 }' <<<"$sums")"
   local g=internal/tools/mise.go os a
   set_var $g miseVersion "$new" mise_version
   for os in macos linux; do
     for a in arm64 x64; do
-      set_var $g "$os-$a" "$(awk -v s="-$os-$a" '$2 ~ s "$" { print $1 }' <<<"$sums")" mise_sha256
+      set_var $g "$os-$a" "$(awk -v s="-$os-$a" '$2 ~ s "\\.tar\\.gz$" { print $1 }' <<<"$sums")" mise_sha256
     done
   done
 }

@@ -1,10 +1,15 @@
 package tools
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -17,6 +22,7 @@ import (
 	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/trust"
 )
@@ -25,14 +31,19 @@ import (
 // checked against its checksum before it runs.
 const miseVersion = "2026.11.14"
 
+// miseSHA256 are the SHA-256s of mise's .tar.gz for each host, which is a
+// third of its binary's size.
 var miseSHA256 = map[string]string{
-	"macos-arm64": "ad39dddb61236cc546ecbd0294aa3fc72a5ae7f1f8c7e6dc6fd4211f99eb3b79",
-	"macos-x64":   "7f38115f28c6cef9d344bc528670d1033d24a9385455013768e78ad6203d9791",
-	"linux-arm64": "7bd3b2d5ffff077a7662ba186c09600e5b40c1eee9df0c264ed67642ce0a8698",
-	"linux-x64":   "6fa596291e9758106f761fea4f8e7fac6c3e7ff4714d5c0b9a76e16068db14f6",
+	"macos-arm64": "76ff289e5ef2ffdeec54ad75275795d3e05699cb74b9f2f656652d3d1ddd7d11",
+	"macos-x64":   "4ad598c502813f63cb9a82518f60e66f25d2c715e5bd5b949ca66323e94bd154",
+	"linux-arm64": "6afd537b39e2b1fe6594d4448318293d7e8c85469cbb51a6a01b28a6f26fbaf5",
+	"linux-x64":   "42a3ff51c24b4315d679a07bbc598e299dda12fea0dfc0d6f90a543495834831",
 }
 
-const miseURL = "https://github.com/jdx/mise/releases/download/v%[1]s/mise-v%[1]s-%[2]s"
+const miseURL = "https://github.com/jdx/mise/releases/download/v%[1]s/mise-v%[1]s-%[2]s.tar.gz"
+
+// miseInArchive is mise's binary in its .tar.gz.
+const miseInArchive = "mise/bin/mise"
 
 // downloadTimeout bounds mise's download, start to end.
 const downloadTimeout = 10 * time.Minute
@@ -41,7 +52,7 @@ const downloadTimeout = 10 * time.Minute
 // a failure that may pass.
 const downloadRetries = 3
 
-// miseCap caps mise's download: its binary is far less.
+// miseCap caps mise's download and its binary: both are far less.
 const miseCap = 256 << 20
 
 // newClient is the client mise is downloaded with: redirects to https
@@ -64,49 +75,155 @@ func (t Versions) HostMise(ctx context.Context) (string, error) {
 	default:
 		return "", fmt.Errorf("no mise for %s", t.OS)
 	}
-	platform := osName + "-" + MiseArch(t.Arch)
+	plat := osName + "-" + MiseArch(t.Arch)
 	dir := filepath.Join(t.Dirs.Mise(), miseVersion)
 	path := filepath.Join(dir, "mise")
-	if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o100 != 0 {
+	if executable(path) {
 		return path, nil
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
+	// One devvm downloads it at a time: another that needs it meanwhile
+	// waits, then takes what that one kept.
+	unlock, err := platform.LockFile(ctx, t.Dirs.MiseDownloadLock(), msg.Waiting(t.Status, msg.MiseWaiting(miseVersion)))
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	if executable(path) {
+		return path, nil
+	}
+	// What a killed download left in its own folder: no devvm downloads
+	// into one while this one holds the lock.
+	left, err := filepath.Glob(filepath.Join(dir, ".download-*"))
+	if err != nil {
+		return "", err
+	}
+	for _, d := range left {
+		if err := os.RemoveAll(d); err != nil {
+			return "", err
+		}
+	}
 	if err := t.trustCAs(); err != nil {
 		return "", err
 	}
+	return path, t.downloadMise(ctx, plat, dir, path)
+}
+
+// executable reports whether path is a regular file its owner can run.
+func executable(path string) bool {
+	fi, err := os.Lstat(path)
+	return err == nil && fi.Mode().IsRegular() && fi.Mode()&0o100 != 0
+}
+
+// downloadMise downloads mise's .tar.gz for plat into a folder of its own
+// in dir, and moves its binary to path once it checks out. fetch keeps
+// the archive only once its SHA-256 is the pin's, and leaves nothing when
+// it fails; a failure that may pass (no answer, 408, 429, 5xx) is tried
+// again. The binary comes out of the archive as it was hashed again,
+// through the descriptor it's read by (unpackMise).
+func (t Versions) downloadMise(ctx context.Context, plat, dir, path string) error {
 	stop := t.Status(msg.DownloadingMise(miseVersion))
 	defer stop()
-	// fetch keeps the download only once its SHA-256 is the pin's, and
-	// leaves nothing when it fails; a failure that may pass (no answer,
-	// 408, 429, 5xx) is tried again.
-	tmp := path + ".tmp"
-	defer func() { _ = os.Remove(tmp) }()
-	url := fmt.Sprintf(t.miseURL, miseVersion, platform)
-	err := fetch.Retry(ctx, downloadRetries, t.RetryDelay, func() (bool, error) {
-		err := fetch.Download(ctx, t.Client, url, tmp, t.miseSums[platform], miseCap)
+	work, err := os.MkdirTemp(dir, ".download-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(work) }()
+	tmp, archive := filepath.Join(work, "mise"), filepath.Join(work, "mise.tar.gz")
+	url := fmt.Sprintf(t.miseURL, miseVersion, plat)
+	err = fetch.Retry(ctx, downloadRetries, t.RetryDelay, func() (bool, error) {
+		err := fetch.Download(ctx, t.Client, url, archive, t.miseSums[plat], miseCap)
 		return fetch.Transient(err), err
 	})
-	m, isMsg := errors.AsType[msg.M](err)
-	switch {
-	case errors.Is(err, fetch.ErrChecksum):
-		return "", msg.MiseChecksum(miseVersion)
-	case errors.Is(err, fetch.ErrProxy) && isMsg:
-		// The company proxy's own refusal, such as its password unsaved.
-		return "", m
-	case fetch.Untrusted(err):
-		// A network that inspects TLS, whose CA this machine doesn't have.
-		return "", msg.ToolsUntrusted(t.Dirs.TrustedCAs()).Because(err)
-	case err != nil && ctx.Err() != nil:
-		return "", ctx.Err()
-	case err != nil:
-		return "", msg.MiseDownloadFailed(miseVersion)
+	if err == nil {
+		err = unpackMise(archive, t.miseSums[plat], tmp)
+	}
+	if err := miseFailed(ctx, t.Dirs.TrustedCAs(), err); err != nil {
+		_, _ = fmt.Fprintf(t.LogWriter(), "mise %s: %v\n", miseVersion, err)
+		return err
 	}
 	if err := os.Chmod(tmp, 0o700); err != nil { //nolint:gosec // a program: the user runs it
-		return "", err
+		return err
 	}
-	return path, os.Rename(tmp, path)
+	return os.Rename(tmp, path)
+}
+
+// miseFailed is the message for mise's download that failed with err,
+// nil for none; cas is the folder of the user's CAs.
+func miseFailed(ctx context.Context, cas string, err error) error {
+	m, isMsg := errors.AsType[msg.M](err)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, fetch.ErrChecksum):
+		return msg.MiseChecksum(miseVersion)
+	case errors.Is(err, fetch.ErrProxy) && isMsg:
+		// The company proxy's own refusal, such as its password unsaved.
+		return m
+	case fetch.Untrusted(err):
+		// A network that inspects TLS, whose CA this machine doesn't have.
+		return msg.ToolsUntrusted(cas).Because(err)
+	case ctx.Err() != nil:
+		return ctx.Err()
+	}
+	return msg.MiseDownloadFailed(miseVersion).Because(err)
+}
+
+// errNoMise is a mise archive without its binary (miseInArchive).
+var errNoMise = errors.New("no " + miseInArchive + " in mise's archive")
+
+// unpackMise writes the binary in mise's .tar.gz at archive to a new file
+// out, no more than miseCap bytes of it, once the archive is the one its
+// pin names (sum): hashed again through the descriptor it's then read by,
+// so the bytes it unpacks are the ones it checked.
+func unpackMise(archive, sum, out string) error {
+	f, err := os.Open(archive) //nolint:gosec // devvm's own download, in a folder of its own
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, io.LimitReader(f, miseCap+1)); err != nil {
+		return err
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
+		return fmt.Errorf("unpacking mise: %w: %s", fetch.ErrChecksum, got)
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return fmt.Errorf("unpacking mise: %w", err)
+	}
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return errNoMise
+		} else if err != nil {
+			return fmt.Errorf("unpacking mise: %w", err)
+		}
+		if h.Name != miseInArchive || h.Typeflag != tar.TypeReg {
+			continue
+		}
+		if h.Size > miseCap {
+			return fmt.Errorf("unpacking mise: %w: %d bytes", fetch.ErrTooLarge, h.Size)
+		}
+		// What a killed run left goes first.
+		_ = os.Remove(out)
+		w, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // devvm's own folder
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(w, io.LimitReader(tr, miseCap))
+		if cerr := w.Close(); err == nil {
+			err = cerr
+		}
+		return err
+	}
 }
 
 // miseCmd returns mise running in dir, a folder of devvm's own, with its

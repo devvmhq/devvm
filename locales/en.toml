@@ -3231,6 +3231,10 @@ other = "WARNING: The submodule {{.sub}} names {{.git}} as its git folder, but t
 [downloading_mise]
 other = "downloading mise {{.version}}"
 
+[mise_waiting]
+description = "a status step: devvm waits while another devvm downloads the host's mise"
+other = "waiting for another devvm to finish downloading mise {{.version}}"
+
 [mise_download_failed]
 other = "The download of mise {{.version}} failed, and devvm needs mise to resolve the shared tools' versions. Check that you're online."
 

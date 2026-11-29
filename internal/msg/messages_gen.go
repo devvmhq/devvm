@@ -3028,6 +3028,11 @@ func MiseDownloadFailed(version string) M {
 	return M{id: "mise_download_failed", vals: []val{{"version", version}}}
 }
 
+// MiseWaiting is [mise_waiting]: "waiting for another devvm to finish downloading mise {{.version}}"
+func MiseWaiting(version string) M {
+	return M{id: "mise_waiting", vals: []val{{"version", version}}}
+}
+
 // MountCacheClone is [mount_cache_clone]: "{{.vm}} is a --clone VM, so it mounts no project folder to cache. It uses {{.mode}} once devvm clone off mounts the folder."
 func MountCacheClone(mode string, vm vmname.VM) M {
 	return M{id: "mount_cache_clone", vals: []val{{"mode", mode}, {"vm", string(vm)}}}
@@ -6424,6 +6429,7 @@ var specs = map[string]spec{
 	"marketplace_unchecked":           {fields: []string{"file", "name", "why"}},
 	"mise_checksum":                   {fields: []string{"version"}},
 	"mise_download_failed":            {fields: []string{"version"}},
+	"mise_waiting":                    {fields: []string{"version"}},
 	"mount_cache_clone":               {fields: []string{"mode", "vm"}},
 	"mount_cache_failed":              {fields: []string{"reason"}},
 	"mount_cache_invalid":             {fields: []string{"value"}},
