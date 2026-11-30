@@ -77,7 +77,7 @@ func devvm() rules {
 		// paths.Dirs.Home is the home folder, read once: tests set HOME,
 		// and e2e gives a run a HOME of its own.
 		envOwners: map[string]string{"HOME": "internal/paths/dirs.go"},
-		vmNames:   devvmVMNames(), hosts: devvmHosts(), secretOwner: "internal/redact",
+		vmNames:   devvmVMNames(), hosts: devvmHosts(), secretOwner: "internal/redact", signatureOwner: "internal/minisign", signatureFree: devvmSignatureFree(),
 		layers: []layer{
 			{
 				name: "only cmd/devvm and internal/cli hold the UI",
@@ -118,9 +118,9 @@ func devvm() rules {
 				to: []string{"internal/backend/backendtest"},
 			},
 			{
-				name: "upgradetest is for tests",
-				from: []string{"..."}, exceptFrom: []string{"internal/upgrade/upgradetest"},
-				to: []string{"internal/upgrade/upgradetest"},
+				name: "upgradetest and minisigntest are for tests",
+				from: []string{"..."}, exceptFrom: []string{"internal/upgrade/upgradetest", "internal/minisign/minisigntest"},
+				to: []string{"internal/upgrade/upgradetest", "internal/minisign/minisigntest"},
 			},
 			{
 				name: "stubtest, leaktest and memnet are for tests",
@@ -149,7 +149,7 @@ func devvm() rules {
 				from: []string{
 					"assets", "locales", "packaging", "internal/platform", "internal/msg/gen", "internal/testbuild", "internal/hostgit",
 					"internal/shell", "internal/vmname", "internal/daemon", "internal/fetch", "internal/jsonc",
-					"internal/redact", "internal/agents", "internal/safefile", "internal/landlock", "internal/leaktest", "internal/memnet",
+					"internal/redact", "internal/agents", "internal/safefile", "internal/landlock", "internal/leaktest", "internal/memnet", "internal/minisign/...",
 				},
 				to: []string{"..."},
 			},
@@ -186,6 +186,17 @@ func devvm() rules {
 				to: []string{"..."},
 			},
 		},
+	}
+}
+
+// devvmSignatureFree are the files that check a signature outside
+// internal/minisign, which checks every signature of devvm's own, a
+// release's two of three among them, with its key's role and kind: each
+// checks another project's format, in the package that reads it.
+func devvmSignatureFree() map[string]string {
+	return map[string]string{
+		"internal/ubuntu/pgp.go":     "Ubuntu's OpenPGP signatures on its cloud images' SHA256SUMS and its archive's InRelease, which Ubuntu's own keys make",
+		"internal/proxy/nixcache.go": "cache.nixos.org's Ed25519 signatures on its narinfo files, in Nix's format, checked in the proxy, which imports the standard library alone",
 	}
 }
 
@@ -481,6 +492,8 @@ func devvmStatusSites() map[string]string {
 		"internal/tools/dotnet.go: Versions.dotnetSDK":            "under withSDKDownloads' status line (resolving_tools)",
 		"internal/upgrade/source.go: Source.feed":                 release,
 		"internal/upgrade/source.go: Source.Fetch":                release,
+		"internal/upgrade/signatures.go: Source.checkSums":        release,
+		"internal/upgrade/legacy.go: Source.checkLegacy":          release,
 		"internal/upgrade/source.go: Source.Latest":               release,
 		"internal/upgrade/upgrade.go: runs":                       "under the upgrade's status line (upgrade_installing)",
 		"internal/upgrade/upgrade.go: Upgrader.prune":             "under the upgrade's status line (upgrade_installing)",

@@ -58,6 +58,16 @@ linters:
             - github.com/devvmhq/devvm/internal/leaktest
             - github.com/devvmhq/devvm/internal/redact
             - github.com/devvmhq/devvm/internal/memnet
+        # The signature checks: the standard library and BLAKE2b alone,
+        # and their own test signer.
+        minisign:
+          list-mode: strict
+          files:
+            - "**/internal/minisign/**"
+          allow:
+            - $gostd
+            - golang.org/x/crypto/blake2b
+            - github.com/devvmhq/devvm/internal/minisign
         main:
           list-mode: strict
           files:
@@ -85,8 +95,9 @@ linters:
             - golang.org/x/text
             - golang.org/x/term
             - golang.org/x/sys
-            # BLAKE2b, for minisign's prehashed signatures, which devvm
-            # upgrade checks (approved; nothing else of x/crypto).
+            # BLAKE2b, for minisign's prehashed signatures, which
+            # internal/minisign checks (approved; nothing else of
+            # x/crypto, and the structure test keeps it there).
             - golang.org/x/crypto/blake2b
         tests:
           list-mode: strict

@@ -57,13 +57,13 @@ devvm upgrade tells how devvm was installed from where the devvm you ran is, and
 - **With Homebrew**, devvm is in Homebrew's Cellar, and devvm upgrade runs `brew upgrade devvm` after asking, or `brew upgrade devvm-rc` when you installed the formula for prereleases. Homebrew may upgrade Lima at the same time, because the formula needs it. Homebrew installs the release its formula names, which can come out a little after the release itself, so until then `brew upgrade devvm` finds nothing to upgrade.
 - **Any other way**, such as `go install`, a build from devvm's source, or a copy of devvm somewhere else, devvm upgrade can't upgrade. It says how that devvm was installed and how to upgrade it, such as with `go install github.com/devvmhq/devvm/cmd/devvm@latest`, and fails.
 
-A devvm built without devvm's release key can't check a release's signature, so devvm upgrade refuses to install a release with it and says to run the install script again.
+A devvm built without a release key it can read can't check a release's signatures, so devvm upgrade refuses to install a release with it and says to run the install script again.
 
 ### What devvm upgrade checks
 
 devvm upgrade downloads over HTTPS only, and checks each file before it uses the next:
 
-1. It downloads the release's `SHA256SUMS` and its signature, `SHA256SUMS.minisig`, and checks that devvm's release key signed it for that release's version. The key is built into the devvm you have, so a replaced release can't bring its own.
+1. It downloads the release's `SHA256SUMS` and its signatures, and checks that the release key that has signed every release so far signed it for that release's version, or, once devvm has its three new release keys built in, that two of them did. The keys are built into the devvm you have, so a replaced release can't bring its own ([the release keys and the signatures](../internals/install.md#the-release-keys-and-the-signatures)).
 2. It downloads the archive for this machine and checks it against its checksum in `SHA256SUMS`.
 3. It unpacks the archive, which must hold only devvm's files in one folder.
 4. It runs the new devvm with `--version`, which must say the release's version.

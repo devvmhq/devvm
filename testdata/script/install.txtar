@@ -39,11 +39,12 @@ exec bash run_fix.sh
 stdout '^\* ;id$'
 
 # This host's archive, checked and unpacked, the binary linked, older
-# versions dropped. No key in the script: no signature
+# versions dropped. A script that isn't from a release, with no old
+# release key, and a release with no signatures: only the checksum
 # checked.
 exec bash fresh.sh
 cmp stdout fresh.want
-stderr '^install: this install.sh has no release key \(not from a release\), so the signature isn''t checked$'
+stderr '^install: this install.sh isn''t from a release and devvm 0.1.0 has no signatures it can check, so only its checksum is checked$'
 
 # Reinstalling the same version swaps it in, leaving nothing behind.
 exec bash reinstall.sh
@@ -55,24 +56,95 @@ stdout '^==> keeping devvm 0.0.9: a running VM uses it$'
 stdout '^left: 0.0.9 0.1.0$'
 stdout '^ps: in use, not in use$'
 
-# A release's install.sh checks SHA256SUMS's signature.
-exec bash signed.sh 'good RWTESTKEY'
-stdout '^==> signature checked$'
-! exec bash signed.sh 'good RWOTHERKEY'
-stderr '^install: devvm''s SHA256SUMS isn''t signed with the release key: not installed$'
+# A release's install.sh checks SHA256SUMS's signatures: any two of the
+# three release keys', each with its own role's key and the trusted
+# comment devvm-release VERSION. testdata/script/install_minisign.txtar
+# checks the same with the real minisign.
+exec bash signed.sh 'good RWCI devvm-release 0.1.0' 'good RWCOSIGN devvm-release 0.1.0' '' ''
+stdout '^==> signatures checked: two of devvm''s three release keys$'
+exists prefix/bin/devvm
+exec bash signed.sh 'good RWCI devvm-release 0.1.0' '' 'good RWRECOVERY devvm-release 0.1.0' ''
+stdout '^==> signatures checked: two of devvm''s three release keys$'
+exec bash signed.sh '' 'good RWCOSIGN devvm-release 0.1.0' 'good RWRECOVERY devvm-release 0.1.0' ''
+stdout '^==> signatures checked: two of devvm''s three release keys$'
+
+# Less than that isn't installed: one key's alone, one signed for
+# another release, one with the old key's comment, one by another key,
+# or two roles with one key, which counts once.
+! exec bash signed.sh 'good RWCI devvm-release 0.1.0' '' '' ''
+stderr '^install: devvm''s SHA256SUMS isn''t signed with devvm''s release keys: not installed$'
 ! exists prefix/bin/devvm
 ! exists prefix/lib/devvm/0.1.0
+! exec bash signed.sh 'good RWCI devvm-release 0.1.0' 'good RWCOSIGN devvm-release 0.0.9' '' ''
+stderr 'isn''t signed with devvm''s release keys: not installed$'
+! exec bash signed.sh 'good RWCI devvm-release 0.1.0' 'good RWCOSIGN devvm 0.1.0' '' ''
+stderr 'isn''t signed with devvm''s release keys: not installed$'
+! exec bash signed.sh 'good RWCI devvm-release 0.1.0' 'good RWCI devvm-release 0.1.0' '' ''
+stderr 'isn''t signed with devvm''s release keys: not installed$'
+env SAME_KEY=1
+! exec bash signed.sh 'good RWCI devvm-release 0.1.0' 'good RWCI devvm-release 0.1.0' '' ''
+stderr 'isn''t signed with devvm''s release keys: not installed$'
+env SAME_KEY=
+! exists prefix/bin/devvm
 
-# Without minisign it says how to check by hand, and installs.
+# While releases bridge from the old release key, its signature alone
+# installs too, with its trusted comment devvm VERSION, as 0.1 and 0.2's
+# releases have it, and when the release keys' don't check out.
+exec bash signed.sh '' '' '' 'good RWTESTKEY devvm 0.1.0'
+stdout '^==> signature checked: devvm''s old release key$'
+exec bash signed.sh 'good RWOTHER devvm-release 0.1.0' 'good RWOTHER2 devvm-release 0.1.0' '' 'good RWTESTKEY devvm 0.1.0'
+stdout '^==> signature checked: devvm''s old release key$'
+exec bash signed.sh 'good RWCI devvm-release 0.1.0' 'good RWCOSIGN devvm-release 0.1.0' '' 'good RWTESTKEY devvm 0.1.0'
+stdout '^==> signatures checked: two of devvm''s three release keys$'
+! exec bash signed.sh '' '' '' 'good RWOTHERKEY devvm 0.1.0'
+stderr '^install: devvm''s SHA256SUMS isn''t signed with devvm''s release keys: not installed$'
+! exec bash signed.sh '' '' '' 'good RWTESTKEY devvm 0.0.9'
+stderr 'isn''t signed with devvm''s release keys: not installed$'
+! exec bash signed.sh '' '' '' 'good RWTESTKEY devvm-release 0.1.0'
+stderr 'isn''t signed with devvm''s release keys: not installed$'
+! exists prefix/bin/devvm
+
+# Without minisign it says that only the checksum is checked and how to
+# check the signatures by hand, and installs.
 exec bash no_minisign.sh
-stderr '^install: minisign isn''t installed, so devvm''s signature isn''t checked, only its checksum$'
-stderr '^  to check it yourself: minisign -Vm SHA256SUMS -P RWTESTKEY$'
+stderr '^install: minisign isn''t installed, so only devvm''s checksum is checked, which can''t tell who made the release$'
+stderr '^  to check it yourself, two of these must each print "Trusted comment: devvm-release 0.1.0":$'
+stderr '^  minisign -Vm SHA256SUMS -x SHA256SUMS.ci.minisig -P RWCI$'
+stderr '^  minisign -Vm SHA256SUMS -x SHA256SUMS.cosign.minisig -P RWCOSIGN$'
+! stderr 'recovery'
+stdout '^0.1.0$'
+exec bash no_minisign.sh legacy
+stderr '^  to check it yourself, this must print "Trusted comment: devvm 0.1.0":$'
+stderr '^  minisign -Vm SHA256SUMS -P RWTESTKEY$'
 stdout '^0.1.0$'
 
-# A release without a signature file isn't installed.
-! exec bash signed.sh ''
-stderr '^install: couldn''t download devvm 0.1.0''s signature \(SHA256SUMS.minisig\)$'
+# A release without its signature files isn't installed.
+! exec bash signed.sh '' '' '' ''
+stderr '^install: couldn''t download devvm 0.1.0''s signatures \(SHA256SUMS.ci.minisig, SHA256SUMS.cosign.minisig, SHA256SUMS.recovery.minisig or SHA256SUMS.minisig\)$'
 ! exists prefix/bin/devvm
+
+# A script without the release keys, as before they're made, checks the
+# old release key's signature alone: the release keys' signatures, good
+# or not, never install without it, and never stop it.
+env NO_KEYS=1
+exec bash signed.sh 'good RWCI devvm-release 0.1.0' 'good RWCOSIGN devvm-release 0.1.0' '' 'good RWTESTKEY devvm 0.1.0'
+stdout '^==> signature checked: devvm''s old release key$'
+! stdout 'release keys'
+exec bash signed.sh 'bad' 'bad' '' 'good RWTESTKEY devvm 0.1.0'
+stdout '^==> signature checked: devvm''s old release key$'
+! exec bash signed.sh 'good RWCI devvm-release 0.1.0' 'good RWCOSIGN devvm-release 0.1.0' 'good RWRECOVERY devvm-release 0.1.0' ''
+stderr '^install: couldn''t download devvm 0.1.0''s signatures \(SHA256SUMS.minisig\)$'
+! exists prefix/bin/devvm
+! exec bash signed.sh 'good RWCI devvm-release 0.1.0' 'good RWCOSIGN devvm-release 0.1.0' '' 'good RWOTHERKEY devvm 0.1.0'
+stderr '^install: devvm''s SHA256SUMS isn''t signed with devvm''s release key: not installed$'
+! exec bash signed.sh 'good RWCI devvm-release 0.1.0' 'good RWCOSIGN devvm-release 0.1.0' '' 'good RWTESTKEY devvm-release 0.1.0'
+stderr 'isn''t signed with devvm''s release key: not installed$'
+! exists prefix/bin/devvm
+exec bash no_minisign.sh
+stderr '^  to check it yourself, this must print "Trusted comment: devvm 0.1.0":$'
+! stderr 'SHA256SUMS.ci.minisig'
+stdout '^0.1.0$'
+env NO_KEYS=
 
 # An archive that doesn't match its checksum, or none for this host:
 # nothing installed.
@@ -154,7 +226,7 @@ stderr '^install: not a devvm version: ''1.2.3/../x''$'
 # A prerelease, by --version or DEVVM_VERSION, checked as a release is;
 # without either, the latest release, not the prerelease.
 exec bash prerelease.sh --no-deps --version 0.2.0-rc.1
-stdout '^==> signature checked$'
+stdout '^==> signatures checked: two of devvm''s three release keys$'
 stdout '^==> installed devvm 0.2.0-rc.1: \S+/prefix/bin/devvm$'
 stdout '^runs 0.2.0-rc.1$'
 env DEVVM_VERSION=v0.2.0-rc.1
@@ -163,9 +235,9 @@ stdout '^==> installed devvm 0.2.0-rc.1: '
 env DEVVM_VERSION=
 exec bash prerelease.sh --no-deps
 stdout '^==> installed devvm 0.1.0: '
-env SIG='good RWOTHERKEY'
+env SIG='good RWOTHERKEY devvm-release 0.2.0-rc.1'
 ! exec bash prerelease.sh --no-deps --version 0.2.0-rc.1
-stderr '^install: devvm''s SHA256SUMS isn''t signed with the release key: not installed$'
+stderr '^install: devvm''s SHA256SUMS isn''t signed with devvm''s release keys: not installed$'
 env SIG=
 
 # Homebrew's devvm, a keg in the Cellar next to the brew on PATH: the
@@ -221,6 +293,11 @@ rm -rf "$WORK/prefix" "$WORK/repo" "$WORK/dl" "$WORK/build" "$WORK/ran"
 # shellcheck source=/dev/null
 DEVVM_INSTALL_TEST=1 source "$DEVVM_REPO/install.sh"
 prefix=$WORK/prefix repo_url=file://$WORK/repo protos="=https,file"
+# The release keys, as the stub minisign reads them; $SAME_KEY gives the
+# co-signer CI's key, and $NO_KEYS none, as before the keys are made.
+release_ci_key=RWCI release_cosign_key=RWCOSIGN release_recovery_key=RWRECOVERY
+[[ -z ${SAME_KEY:-} ]] || release_cosign_key=RWCI
+[[ -z ${NO_KEYS:-} ]] || release_ci_key="" release_cosign_key="" release_recovery_key=""
 # Homebrew's usual prefixes: only $BREW_PREFIXES, never this host's.
 brew_prefixes=()
 [[ -z ${BREW_PREFIXES:-} ]] || brew_prefixes=("$BREW_PREFIXES")
@@ -394,17 +471,32 @@ b=$(in_use "$prefix/lib/devvm/0.0.8" && echo "in use" || echo "not in use")
 kill $!
 echo "ps: $a, $b"
 -- signed.sh --
-# signed.sh SIG: a release whose SHA256SUMS.minisig reads SIG (none if
-# empty), for a script that trusts RWTESTKEY.
+# signed.sh CI COSIGN RECOVERY OLD: a release whose SHA256SUMS.ci.minisig,
+# SHA256SUMS.cosign.minisig, SHA256SUMS.recovery.minisig and
+# SHA256SUMS.minisig read each argument (none if it's empty), for a
+# script whose old release key is RWTESTKEY.
 . "$WORK/lib.sh"
 release 0.1.0
-[[ -z $1 ]] || echo "$1" > "$WORK/repo/releases/download/v0.1.0/SHA256SUMS.minisig"
+d=$WORK/repo/releases/download/v0.1.0
+n=0
+for f in SHA256SUMS.ci.minisig SHA256SUMS.cosign.minisig SHA256SUMS.recovery.minisig SHA256SUMS.minisig; do
+  n=$((n + 1))
+  [[ -z ${!n} ]] || echo "${!n}" > "$d/$f"
+done
 minisign_key=RWTESTKEY
 install_devvm 0.1.0
 -- no_minisign.sh --
+# no_minisign.sh [legacy]: a release signed by CI's and the co-signer's
+# keys and the old release key, or with legacy by the old key alone, on a
+# host without minisign.
 . "$WORK/lib.sh"
 release 0.1.0
-echo "good RWTESTKEY" > "$WORK/repo/releases/download/v0.1.0/SHA256SUMS.minisig"
+d=$WORK/repo/releases/download/v0.1.0
+echo "good RWTESTKEY devvm 0.1.0" > "$d/SHA256SUMS.minisig"
+if [[ ${1:-} != legacy ]]; then
+  echo "good RWCI devvm-release 0.1.0" > "$d/SHA256SUMS.ci.minisig"
+  echo "good RWCOSIGN devvm-release 0.1.0" > "$d/SHA256SUMS.cosign.minisig"
+fi
 minisign_key=RWTESTKEY
 command() { [[ $1 == -v && $2 == minisign ]] && return 1; builtin command "$@"; }
 install_devvm 0.1.0 >/dev/null
@@ -549,14 +641,15 @@ sudo usermod -aG kvm me
 release 0.1.0
 main "$@"
 -- prerelease.sh --
-# main.sh with a release, 0.1.0, the latest, and a prerelease,
-# 0.2.0-rc.1, whose SHA256SUMS.minisig reads $SIG (default: good), for a
-# script that trusts RWTESTKEY.
+# main.sh with a release, 0.1.0, the latest, signed by the old release
+# key RWTESTKEY, and a prerelease, 0.2.0-rc.1, signed by CI's key, whose
+# signature reads $SIG (default: good), and the co-signer's.
 . "$WORK/lib.sh"
 release 0.1.0
 release 0.2.0-rc.1
-echo "good RWTESTKEY" > "$WORK/repo/releases/download/v0.1.0/SHA256SUMS.minisig"
-echo "${SIG:-good RWTESTKEY}" > "$WORK/repo/releases/download/v0.2.0-rc.1/SHA256SUMS.minisig"
+echo "good RWTESTKEY devvm 0.1.0" > "$WORK/repo/releases/download/v0.1.0/SHA256SUMS.minisig"
+echo "${SIG:-good RWCI devvm-release 0.2.0-rc.1}" > "$WORK/repo/releases/download/v0.2.0-rc.1/SHA256SUMS.ci.minisig"
+echo "good RWCOSIGN devvm-release 0.2.0-rc.1" > "$WORK/repo/releases/download/v0.2.0-rc.1/SHA256SUMS.cosign.minisig"
 minisign_key=RWTESTKEY
 latest_release() { echo 0.1.0; }
 main "$@"
@@ -582,10 +675,14 @@ cd "$WORK"
 install_deps "$prefix/lib/devvm/1.2.3/devvm"
 -- bin/minisign --
 #!/bin/bash
-# Stand-in for minisign: a signature file reading "good KEY" verifies
-# with -P KEY.
-while (($#)); do case $1 in -x) sig=$2; shift ;; -P) key=$2; shift ;; esac; shift; done
-[[ "$(cat "$sig")" == "good $key" ]]
+# Stand-in for minisign: a signature file reading "good KEY COMMENT"
+# verifies with -P KEY, and with -Q (-VQm) it prints COMMENT, its trusted
+# comment.
+q=false
+while (($#)); do case $1 in -x) sig=$2; shift ;; -P) key=$2; shift ;; -*Q*) q=true ;; esac; shift; done
+read -r word k comment < "$sig" || true
+[[ $word == good && $k == "$key" ]] || exit 1
+! $q || echo "$comment"
 -- bin/brew --
 #!/bin/sh
 # Stand-in for Homebrew: every command logs to $WORK/ran. Its Cellar is

@@ -1,0 +1,79 @@
+# install.sh's check of a release's signatures with the real minisign, as
+# minisign signs them, with keys made for the test: two of the three
+# release keys, each with its trusted comment devvm-release VERSION, or
+# while releases bridge from it, the old release key with devvm VERSION.
+# install.txtar checks the rest of the script against a stub minisign.
+[!exec:minisign] skip
+exec bash keys.sh
+
+# CI's and the co-signer's, and the recovery key's with either.
+exec bash check.sh 0.1.0 ci cosign
+stdout '^==> signatures checked: two of devvm''s three release keys$'
+exec bash check.sh 0.1.0 cosign recovery
+stdout '^==> signatures checked: two of devvm''s three release keys$'
+exec bash check.sh 0.1.0 ci cosign recovery old
+stdout '^==> signatures checked: two of devvm''s three release keys$'
+
+# One key's alone, one in two roles' files, or another release's
+# comment: refused.
+! exec bash check.sh 0.1.0 ci
+stderr '^install: devvm''s SHA256SUMS isn''t signed with devvm''s release keys: not installed$'
+! exec bash check.sh 0.1.0 ci ci:cosign
+stderr 'isn''t signed with devvm''s release keys'
+env COMMENT='devvm-release 0.0.9'
+! exec bash check.sh 0.1.0 ci cosign
+stderr 'isn''t signed with devvm''s release keys'
+env COMMENT='devvm 0.1.0'
+! exec bash check.sh 0.1.0 ci cosign
+stderr 'isn''t signed with devvm''s release keys'
+env COMMENT=
+
+# minisign's legacy signatures, over the file itself rather than its
+# BLAKE2b-512 (-S -l), are refused, as devvm upgrade refuses them.
+env LEGACY_FORMAT=1
+! exec bash check.sh 0.1.0 ci cosign
+stderr 'isn''t signed with devvm''s release keys'
+! exec bash check.sh 0.1.0 old
+stderr 'isn''t signed with devvm''s release keys'
+env LEGACY_FORMAT=
+
+# The old release key's alone, with its own comment, as 0.1 and 0.2's
+# releases are; with the release keys' comment it's refused.
+exec bash check.sh 0.1.0 old
+stdout '^==> signature checked: devvm''s old release key$'
+env COMMENT='devvm-release 0.1.0'
+! exec bash check.sh 0.1.0 old
+stderr 'isn''t signed with devvm''s release keys'
+env COMMENT=
+
+-- keys.sh --
+# Four key pairs, without passwords: the three release keys and the old one.
+set -eu
+mkdir keys
+for k in ci cosign recovery old; do minisign -G -W -p "keys/$k.pub" -s "keys/$k.key" >/dev/null; done
+-- check.sh --
+# check.sh VERSION SIGNER...: SHA256SUMS signed by each SIGNER, a key's
+# name, into its own role's file, or KEY:ROLE into ROLE's, with the
+# trusted comment $COMMENT, else the one its role signs with, then
+# install.sh's check of it.
+set -eu
+DEVVM_INSTALL_TEST=1 source "$DEVVM_REPO/install.sh"
+v=$1
+shift
+d=$WORK/dl
+rm -rf "$d"
+mkdir -p "$d"
+echo "0000000000000000000000000000000000000000000000000000000000000000  devvm-$v-x.tar.gz" > "$d/SHA256SUMS"
+for s in "$@"; do
+  k=${s%%:*} role=${s#*:}
+  case $role in
+    old) f=SHA256SUMS.minisig c="devvm $v" ;;
+    *) f=SHA256SUMS.$role.minisig c="devvm-release $v" ;;
+  esac
+  l=()
+  [[ -z ${LEGACY_FORMAT:-} ]] || l=(-l)
+  minisign -S ${l[@]+"${l[@]}"} -s "$WORK/keys/$k.key" -m "$d/SHA256SUMS" -x "$d/$f" -t "${COMMENT:-$c}" >/dev/null
+done
+pub() { sed -n 2p "$WORK/keys/$1.pub"; }
+release_ci_key=$(pub ci) release_cosign_key=$(pub cosign) release_recovery_key=$(pub recovery) minisign_key=$(pub old)
+check_signature "$d" "$v"

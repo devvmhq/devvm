@@ -200,7 +200,17 @@ func layerCases() []ruleCase {
 		{
 			name:  "upgradetest outside tests",
 			files: map[string]string{"internal/upgrade/a.go": imports("upgrade", "internal/upgrade/upgradetest")},
-			want:  &want{ruleLayers, "upgradetest is for tests"},
+			want:  &want{ruleLayers, "upgradetest and minisigntest are for tests"},
+		},
+		{
+			name:  "minisigntest outside tests",
+			files: map[string]string{"internal/upgrade/a.go": imports("upgrade", "internal/minisign/minisigntest")},
+			want:  &want{ruleLayers, "upgradetest and minisigntest are for tests"},
+		},
+		{
+			name:  "minisign importing devvm's",
+			files: map[string]string{"internal/minisign/a.go": imports("minisign", "internal/fetch")},
+			want:  &want{ruleLayers, "leaves import nothing of devvm's"},
 		},
 		{
 			name:  "leaktest outside tests",
@@ -1083,7 +1093,7 @@ func hostCases() []ruleCase {
 // what it allows.
 func TestRulesFail(t *testing.T) {
 	var broken []string // the layer violations' texts
-	for _, tc := range slices.Concat(methodCases(), varCases(), layerCases(), ownerCases(), commandCases(), envCases(), agentCases(), switchCases(), separatorCases(), runnerCases(), pathCases(), callerCases(), vmNameCases(), hostCases(), goroutineCases(), secretCases(), errorCases(), readCases(), folderIDCases(), folderIDMapCases(), statusCases()) {
+	for _, tc := range slices.Concat(methodCases(), varCases(), layerCases(), ownerCases(), commandCases(), envCases(), agentCases(), switchCases(), separatorCases(), runnerCases(), pathCases(), callerCases(), vmNameCases(), hostCases(), goroutineCases(), secretCases(), errorCases(), readCases(), folderIDCases(), folderIDMapCases(), statusCases(), signatureCases()) {
 		t.Run(tc.name, func(t *testing.T) {
 			fsys := fstest.MapFS{"go.mod": {Data: []byte("module example.com/m\n\ngo 1.27\n")}}
 			for name, src := range tc.files {

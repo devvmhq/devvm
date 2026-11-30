@@ -59,11 +59,11 @@ func TestKnown(t *testing.T) {
 // feed: the newest of all, and the newest release, which a feed of
 // prereleases alone leaves as it was.
 func TestRefreshPrereleases(t *testing.T) {
-	key := upgradetest.NewKey()
+	key := upgradetest.NewSigners()
 	srv := upgradetest.NewServer(t)
 	srv.Add("0.1.0", upgradetest.NewRelease(key, "0.1.0", nil), true)
 	srv.Add("0.2.0-rc.1", upgradetest.NewRelease(key, "0.2.0-rc.1", nil), false)
-	src := upgrade.NewSource(srv.URL, "")
+	src := upgrade.NewSource(srv.URL, nil, "")
 	src.Client.Trust(srv.Roots())
 	path := filepath.Join(t.TempDir(), "cache", "release.json")
 	now := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
@@ -76,7 +76,7 @@ func TestRefreshPrereleases(t *testing.T) {
 
 	only := upgradetest.NewServer(t)
 	only.Add("0.3.0-rc.1", upgradetest.NewRelease(key, "0.3.0-rc.1", nil), false)
-	src = upgrade.NewSource(only.URL, "")
+	src = upgrade.NewSource(only.URL, nil, "")
 	src.Client.Trust(only.Roots())
 	if err := src.Refresh(t.Context(), path, now, true); err != nil {
 		t.Fatal(err)
@@ -97,8 +97,8 @@ func TestRefreshPrereleases(t *testing.T) {
 // read is none.
 func TestRefresh(t *testing.T) {
 	srv := upgradetest.NewServer(t)
-	srv.Add("0.2.0", upgradetest.NewRelease(upgradetest.NewKey(), "0.2.0", nil), true)
-	src := upgrade.NewSource(srv.URL, "")
+	srv.Add("0.2.0", upgradetest.NewRelease(upgradetest.NewSigners(), "0.2.0", nil), true)
+	src := upgrade.NewSource(srv.URL, nil, "")
 	src.Client.Trust(srv.Roots())
 	path := filepath.Join(t.TempDir(), "cache", "release.json")
 	if k := upgrade.ReadKnown(path); k != (upgrade.Known{}) {
@@ -111,7 +111,7 @@ func TestRefresh(t *testing.T) {
 	if k := upgrade.ReadKnown(path); k.Latest != "0.2.0" || !k.Checked.Equal(first) || !k.Tried.Equal(first) {
 		t.Fatalf("recorded %+v", k)
 	}
-	offline := upgrade.NewSource("https://127.0.0.1:1", "")
+	offline := upgrade.NewSource("https://127.0.0.1:1", nil, "")
 	next := first.Add(upgrade.CheckEvery)
 	if err := offline.Refresh(t.Context(), path, next, false); err == nil {
 		t.Fatal("offline: no error")

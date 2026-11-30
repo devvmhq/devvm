@@ -1,17 +1,14 @@
 // Package upgradetest is a fake release server for devvm upgrade's tests:
-// GitHub's releases as devvm reads them, over TLS, with a release key of
-// the test's own that signs each release's SHA256SUMS as minisign does.
+// GitHub's releases as devvm reads them, over TLS, with release keys of
+// the test's own that sign each release's SHA256SUMS as minisign does.
 package upgradetest
 
 import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
 	"maps"
@@ -22,46 +19,36 @@ import (
 	"sync"
 	"testing"
 
-	"golang.org/x/crypto/blake2b"
-
+	"github.com/devvmhq/devvm/internal/minisign"
+	"github.com/devvmhq/devvm/internal/minisign/minisigntest"
 	"github.com/devvmhq/devvm/internal/upgrade"
 )
 
-// A Key is a minisign key pair of the test's own.
-type Key struct {
-	id   [8]byte
-	pub  ed25519.PublicKey
-	priv ed25519.PrivateKey
+// Signers are a fake release's signers, keys of the test's own: the three
+// release keys, by role, and the old release key, which signs each
+// release too while releases bridge from it to the three.
+type Signers struct {
+	Keys   map[minisign.Role]minisigntest.Key
+	Legacy minisigntest.Key
 }
 
-// NewKey makes a key pair.
-func NewKey() Key {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		panic(err)
+// NewSigners makes the four key pairs.
+func NewSigners() Signers {
+	s := Signers{Keys: map[minisign.Role]minisigntest.Key{}, Legacy: minisigntest.NewKey()}
+	for _, r := range minisign.Roles() {
+		s.Keys[r] = minisigntest.NewKey()
 	}
-	k := Key{pub: pub, priv: priv}
-	copy(k.id[:], pub[:8])
-	return k
+	return s
 }
 
-// Public is the public key's base64 line, as minisign -P takes it.
-func (k Key) Public() string {
-	raw := append(append([]byte("Ed"), k.id[:]...), k.pub...)
-	return base64.StdEncoding.EncodeToString(raw)
-}
-
-// Sign returns a minisign signature file for data, prehashed (ED), with
-// trusted as its trusted comment, as minisign -S -t writes it.
-func (k Key) Sign(data []byte, trusted string) []byte {
-	sum := blake2b.Sum512(data)
-	sig := ed25519.Sign(k.priv, sum[:])
-	global := ed25519.Sign(k.priv, append(bytes.Clone(sig), trusted...))
-	line := append(append([]byte("ED"), k.id[:]...), sig...)
-	return []byte("untrusted comment: signature from minisign secret key\n" +
-		base64.StdEncoding.EncodeToString(line) + "\n" +
-		"trusted comment: " + trusted + "\n" +
-		base64.StdEncoding.EncodeToString(global) + "\n")
+// Public is the release keys' public halves, by role, as upgrade.Source
+// takes them.
+func (s Signers) Public() map[minisign.Role]string {
+	pub := map[minisign.Role]string{}
+	for r, k := range s.Keys {
+		pub[r] = k.Public()
+	}
+	return pub
 }
 
 // Script is a devvm that only says it's version, as a release's devvm
@@ -104,23 +91,63 @@ func Archive(top string, entries map[string]Entry) []byte {
 // A Release is a fake release's files, by name.
 type Release map[string][]byte
 
+// The names of a release's signatures: the old release key's, and each
+// release key's (minisign.SigName).
+const (
+	Sums      = "SHA256SUMS"
+	LegacySig = "SHA256SUMS.minisig"
+)
+
 // NewRelease returns version's release for this platform, its archive
 // holding devvm (Script's when nil) and a README, its SHA256SUMS signed
-// with k.
-func NewRelease(k Key, version string, devvm []byte) Release {
+// as Signed signs it.
+func NewRelease(s Signers, version string, devvm []byte) Release {
 	if devvm == nil {
 		devvm = Script(version)
 	}
 	top := upgrade.Archive(version)
-	return Signed(k, version, top+".tar.gz", Archive(top, map[string]Entry{"devvm": {Body: devvm}, "README.md": {Body: []byte("devvm\n")}}))
+	return Signed(s, version, top+".tar.gz", Archive(top, map[string]Entry{"devvm": {Body: devvm}, "README.md": {Body: []byte("devvm\n")}}))
 }
 
 // Signed returns version's release with archive as name: SHA256SUMS
-// listing it, and that signed with k as scripts/release.sh signs it.
-func Signed(k Key, version, name string, archive []byte) Release {
+// listing it, signed as a release is while releases bridge from the old
+// release key: by CI's and the co-signer's keys, each with the trusted
+// comment devvm-release <version>, and by the old release key, with
+// devvm <version>, which 0.1 and 0.2's devvm upgrade checks.
+func Signed(s Signers, version, name string, archive []byte) Release {
 	sum := sha256.Sum256(archive)
 	sums := []byte(hex.EncodeToString(sum[:]) + "  " + name + "\n" + strings.Repeat("0", 64) + "  devvm-" + version + ".tar.gz\n")
-	return Release{name: archive, "SHA256SUMS": sums, "SHA256SUMS.minisig": k.Sign(sums, "devvm "+version)}
+	return s.Sign(Release{name: archive, Sums: sums}, version)
+}
+
+// Sign signs r's SHA256SUMS as version's release, as Signed does, in
+// place of r's signatures, and returns r.
+func (s Signers) Sign(r Release, version string) Release {
+	sums := r[Sums]
+	r[LegacySig] = s.Legacy.Sign(sums, "devvm "+version)
+	for _, role := range minisign.Roles() {
+		delete(r, minisign.SigName(Sums, role))
+	}
+	for _, role := range []minisign.Role{minisign.CI, minisign.Cosign} {
+		r[minisign.SigName(Sums, role)] = s.Keys[role].Sign(sums, minisign.Release.Comment(version))
+	}
+	return r
+}
+
+// LegacyOnly is r as 0.1 and 0.2's releases are: signed by the old
+// release key alone.
+func (r Release) LegacyOnly() Release {
+	for _, role := range minisign.Roles() {
+		delete(r, minisign.SigName(Sums, role))
+	}
+	return r
+}
+
+// KeysOnly is r once releases no longer bridge from the old release key:
+// signed by the release keys alone.
+func (r Release) KeysOnly() Release {
+	delete(r, LegacySig)
+	return r
 }
 
 // A Server is GitHub's releases of a repository, as devvm reads them:

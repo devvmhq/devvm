@@ -1,4 +1,10 @@
-package upgrade
+// Package minisign is the one place devvm checks a signature: minisign's
+// format, a key's role and the kind of file it signs, and the rule that
+// two of three keys must sign a manifest, such as a release's SHA256SUMS
+// (Keys). It imports the standard library and x/crypto's blake2b alone,
+// and the structure test keeps every other package from checking a
+// signature itself.
+package minisign
 
 import (
 	"bytes"
@@ -61,12 +67,33 @@ func ParsePublicKey(s string) (PublicKey, error) {
 	return k, nil
 }
 
-// Verify checks sig, a minisign signature file, against data, signed with
+// same is whether k and o are one key: the same key ID or the same
+// Ed25519 key, either of which makes two signatures one signer's.
+func (k PublicKey) same(o PublicKey) bool {
+	return k.ID == o.ID || bytes.Equal(k.Key, o.Key)
+}
+
+// Check checks sig, a minisign signature file, against data, signed with
+// k, and that its trusted comment is comment exactly, as whoever signed
+// it wrote it, so a file signed for one release or kind can't stand in
+// for another's (verify).
+func (k PublicKey) Check(data, sig []byte, comment string) error {
+	trusted, err := k.verify(data, sig)
+	if err != nil {
+		return err
+	}
+	if trusted != comment {
+		return fmt.Errorf("%w: its trusted comment is %q, not %q", errSignature, trusted, comment)
+	}
+	return nil
+}
+
+// verify checks sig, a minisign signature file, against data, signed with
 // k: a prehashed signature (ED) by k's key ID over data's BLAKE2b-512, and
 // its global signature over the signature and the trusted comment, which
 // it returns. A legacy signature (Ed, over the data itself) is refused,
 // as minisign's docs say a new implementation must do by default.
-func (k PublicKey) Verify(data, sig []byte) (trusted string, err error) {
+func (k PublicKey) verify(data, sig []byte) (trusted string, err error) {
 	lines := strings.Split(strings.TrimRight(string(sig), "\n"), "\n")
 	if len(lines) != 4 || !strings.HasPrefix(lines[0], untrustedPrefix) || !strings.HasPrefix(lines[2], trustedPrefix) {
 		return "", fmt.Errorf("%w: not a minisign signature file", errSignature)

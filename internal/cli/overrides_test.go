@@ -5,6 +5,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/lima"
+	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/testbuild"
 	"github.com/devvmhq/devvm/internal/upgrade"
@@ -25,7 +26,7 @@ func TestReleaseReadsNoOverrides(t *testing.T) {
 	}
 	for _, k := range []string{
 		"DEVVM_HOST_MISE", "DEVVM_KVM", "DEVVM_UBUNTU_URL", "DEVVM_UNREVIEWED",
-		"DEVVM_REPO_URL", "DEVVM_RELEASE_KEY", "DEVVM_RELEASE_CA", "DEVVM_TEST_VERSION", "DEVVM_HISTORY_MAX", "DEVVM_TOOL_SLOTS", "DEVVM_LIMA_TEMPLATES",
+		"DEVVM_REPO_URL", "DEVVM_RELEASE_KEY", "DEVVM_RELEASE_KEYS", "DEVVM_RELEASE_CA", "DEVVM_TEST_VERSION", "DEVVM_HISTORY_MAX", "DEVVM_TOOL_SLOTS", "DEVVM_LIMA_TEMPLATES",
 		platform.TestCPUs, platform.TestMemoryGiB, platform.TestFreeGiB, platform.TestListWait,
 	} {
 		t.Setenv(k, "1")
@@ -53,12 +54,26 @@ func TestReleaseReadsNoOverrides(t *testing.T) {
 	if got, want := a.host().CPUs(), (platform.Host{}).CPUs(); got != want {
 		t.Errorf("the host's CPUs = %d, want %d", got, want)
 	}
-	// devvm upgrade's releases are GitHub's, checked with the key built in.
+	// devvm upgrade's releases are GitHub's, checked with the keys built in.
 	up, err := a.upgrader()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if up.Source.URL != upgrade.Repo || up.Source.Key != packaging.MinisignKey() || up.Current != devvmVersion() {
 		t.Errorf("upgrade's source %q, key %q, version %q", up.Source.URL, up.Source.Key, up.Current)
+	}
+	// The release keys are keys/'s: none until they're made, or all three.
+	have := 0
+	for _, r := range minisign.Roles() {
+		want := packaging.Key(minisign.KeyFile(minisign.Release, r))
+		if want != "" {
+			have++
+		}
+		if k, ok := up.Source.Keys[r]; k != want || ok != (want != "") {
+			t.Errorf("upgrade's %s key %q, want keys/'s %q", r, k, want)
+		}
+	}
+	if have != 0 && have != len(minisign.Roles()) {
+		t.Errorf("%d of the release keys built in", have)
 	}
 }

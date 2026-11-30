@@ -11,10 +11,17 @@
 # Everything is in functions, so a download cut short runs nothing.
 set -euo pipefail
 
-# Set by scripts/release.sh in the copy attached to a release: that release, and the public key its
-# SHA256SUMS is signed with (packaging/minisign.pub).
+# Set by scripts/release.sh in the copy attached to a release: that release, and the old release key's
+# public half (packaging/minisign.pub), which also signs each release while releases bridge from it.
 release_version=""
 minisign_key=""
+# The release keys' public halves, as packaging/keys has them (a test keeps them the same): two of
+# the three sign each release's SHA256SUMS, CI's, the co-signer's and the recovery key's, each in its
+# own SHA256SUMS.<role>.minisig. Empty while packaging/keys has none, and then only the old release
+# key's signature is checked.
+release_ci_key=
+release_cosign_key=
+release_recovery_key=
 repo_url=${DEVVM_REPO_URL:-https://github.com/devvmhq/devvm}
 
 # Lima, when neither it nor Homebrew is there: its latest release, checked against its SHA256SUMS.
@@ -143,24 +150,104 @@ resolve_version() {
   latest_release "$repo_url"
 }
 
-# check_signature DIR: SHA256SUMS in DIR is signed by the release key (SHA256SUMS.minisig next to
-# it). A checksum from the same place as the archive only catches a damaged download; the signature,
-# made with a key the maintainer holds, also catches a release that someone else replaced. Needs
-# minisign: without it, says how to check by hand and carries on.
+# The release keys' roles, as their signatures' names have them.
+roles=(ci cosign recovery)
+
+# role_key ROLE: that role's release key.
+role_key() {
+  case $1 in
+    ci) echo "$release_ci_key" ;;
+    cosign) echo "$release_cosign_key" ;;
+    recovery) echo "$release_recovery_key" ;;
+  esac
+}
+
+# download_signatures BASE: each of SHA256SUMS's signatures that the release at BASE has, into $tmp:
+# the release keys' and, while releases bridge from it, the old release key's (check_legacy), each
+# only when this script has its key. One that doesn't download is left out, so check_signature finds
+# it missing.
+download_signatures() {
+  local r
+  for r in "${roles[@]}"; do
+    [[ -n $(role_key "$r") ]] || continue
+    fetch -o "$tmp/SHA256SUMS.$r.minisig" "$1/SHA256SUMS.$r.minisig" 2>/dev/null || rm -f "$tmp/SHA256SUMS.$r.minisig"
+  done
+  [[ -z $minisign_key ]] || fetch -o "$tmp/SHA256SUMS.minisig" "$1/SHA256SUMS.minisig" 2>/dev/null ||
+    rm -f "$tmp/SHA256SUMS.minisig"
+}
+
+# check_signature DIR VERSION: SHA256SUMS in DIR is VERSION's, signed by two of the three release keys
+# (signed_by_two) or, while releases bridge from it, by the old release key (check_legacy). A checksum
+# from the same place as the archive only catches a damaged download; the signatures, made with keys
+# that the release's builders and the maintainer hold, also catch a release that someone else
+# replaced. Needs minisign: without it, says that only the checksum is checked, says how to check the
+# signatures by hand and carries on.
 check_signature() {
-  local d=$1
-  if [[ -z $minisign_key ]]; then
-    warn "this install.sh has no release key (not from a release), so the signature isn't checked"
-    return 0
+  local d=$1 v=$2 r n=0 legacy=false names="" keys="release key"
+  for r in "${roles[@]}"; do
+    [[ -n $(role_key "$r") ]] || continue
+    names+="SHA256SUMS.$r.minisig, " keys="release keys"
+    [[ ! -f $d/SHA256SUMS.$r.minisig ]] || n=$((n + 1))
+  done
+  [[ -z $minisign_key || ! -f $d/SHA256SUMS.minisig ]] || legacy=true
+  if ((n == 0)) && ! $legacy; then
+    if [[ -z $minisign_key ]]; then
+      warn "this install.sh isn't from a release and devvm $v has no signatures it can check, so only its checksum is checked"
+      return 0
+    fi
+    die "couldn't download devvm $v's signatures (${names:+${names%, } or }SHA256SUMS.minisig)"
   fi
   if ! command -v minisign >/dev/null; then
-    warn "minisign isn't installed, so devvm's signature isn't checked, only its checksum"
-    echo "  to check it yourself: minisign -Vm SHA256SUMS -P $minisign_key" >&2
+    warn "minisign isn't installed, so only devvm's checksum is checked, which can't tell who made the release"
+    if ((n >= 2)) || ! $legacy; then
+      echo "  to check it yourself, two of these must each print \"Trusted comment: devvm-release $v\":" >&2
+      for r in "${roles[@]}"; do
+        [[ ! -f $d/SHA256SUMS.$r.minisig ]] || echo "  minisign -Vm SHA256SUMS -x SHA256SUMS.$r.minisig -P $(role_key "$r")" >&2
+      done
+    else
+      echo "  to check it yourself, this must print \"Trusted comment: devvm $v\":" >&2
+      echo "  minisign -Vm SHA256SUMS -P $minisign_key" >&2
+    fi
     return 0
   fi
-  minisign -Vqm "$d/SHA256SUMS" -x "$d/SHA256SUMS.minisig" -P "$minisign_key" >/dev/null 2>&1 ||
-    die "devvm's SHA256SUMS isn't signed with the release key: not installed"
-  say "signature checked"
+  if ((n >= 2)) && signed_by_two "$d" "$v"; then
+    say "signatures checked: two of devvm's three release keys"
+    return 0
+  fi
+  if $legacy && check_legacy "$d" "$v"; then
+    say "signature checked: devvm's old release key"
+    return 0
+  fi
+  die "devvm's SHA256SUMS isn't signed with devvm's $keys: not installed"
+}
+
+# signed_by_two DIR VERSION: two of the three release keys signed DIR's SHA256SUMS as VERSION's
+# release: each SHA256SUMS.<role>.minisig checks out with its own role's key, its trusted comment,
+# which minisign's global signature covers, is devvm-release VERSION, and two different keys made
+# them. -H takes only minisign's prehashed signatures, as devvm upgrade does.
+signed_by_two() {
+  local d=$1 v=$2 r k comment seen=" " n=0
+  for r in "${roles[@]}"; do
+    k=$(role_key "$r")
+    [[ -n $k && -f $d/SHA256SUMS.$r.minisig && $seen != *" $k "* ]] || continue
+    comment=$(minisign -VHQm "$d/SHA256SUMS" -x "$d/SHA256SUMS.$r.minisig" -P "$k" 2>/dev/null) || continue
+    [[ $comment == "devvm-release $v" ]] || continue
+    seen="$seen$k "
+    n=$((n + 1))
+  done
+  ((n >= 2))
+}
+
+# The bridge from the old release key, which devvm 0.1 and 0.2 check releases with: while it lasts,
+# each release is signed by it too, and its signature alone also passes, so --version installs a 0.1
+# or 0.2 release. It ends by deleting minisign_key, its download in download_signatures, its branch
+# in check_signature and check_legacy.
+# check_legacy DIR VERSION: the old release key signed DIR's SHA256SUMS as VERSION's release, with
+# the trusted comment devvm VERSION.
+check_legacy() {
+  local comment
+  comment=$(minisign -VHQm "$1/SHA256SUMS" -x "$1/SHA256SUMS.minisig" -P "$minisign_key" 2>/dev/null) || return 1
+  [[ $comment == "devvm $2" ]]
 }
 
 # in_use DIR: a running process names something in DIR, as a VM's proxy or QEMU does devvm's binary.
@@ -180,11 +267,8 @@ install_devvm() {
   say "downloading devvm $v ($name)"
   fetch -o "$tmp/devvm.tar.gz" "$base/$name.tar.gz" || die "couldn't download $name.tar.gz"
   fetch -o "$tmp/SHA256SUMS" "$base/SHA256SUMS" || die "couldn't download devvm $v's checksums"
-  if [[ -n $minisign_key ]]; then
-    fetch -o "$tmp/SHA256SUMS.minisig" "$base/SHA256SUMS.minisig" ||
-      die "couldn't download devvm $v's signature (SHA256SUMS.minisig)"
-  fi
-  check_signature "$tmp"
+  download_signatures "$base"
+  check_signature "$tmp" "$v"
   want=$(awk -v f="$name.tar.gz" '$2 == f { print $1 }' "$tmp/SHA256SUMS")
   got=$(sha256 "$tmp/devvm.tar.gz")
   [[ -n $want && $got == "$want" ]] || die "$name.tar.gz doesn't match its checksum: not installed"

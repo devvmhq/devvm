@@ -27,7 +27,7 @@ type fixture struct {
 	prefix  string
 	current string
 	srv     *upgradetest.Server
-	key     upgradetest.Key
+	signers upgradetest.Signers
 	infos   msg.Recorder
 	fake    *msg.Fake
 }
@@ -38,7 +38,7 @@ func newFixture(t *testing.T, current string) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{t: t, prefix: prefix, current: current, srv: upgradetest.NewServer(t), key: upgradetest.NewKey()}
+	f := &fixture{t: t, prefix: prefix, current: current, srv: upgradetest.NewServer(t), signers: upgradetest.NewSigners()}
 	f.fake = &msg.Fake{OnInfo: f.infos.Add}
 	writeExe(t, f.versionDir(current), upgradetest.Script(current))
 	if err := os.MkdirAll(filepath.Join(prefix, "bin"), 0o750); err != nil {
@@ -64,13 +64,14 @@ func (f *fixture) versionDir(v string) string { return filepath.Join(f.prefix, "
 func (f *fixture) exe(v string) string        { return filepath.Join(f.versionDir(v), "devvm") }
 func (f *fixture) link() string               { return filepath.Join(f.prefix, "bin", "devvm") }
 
-// release serves version's release, signed with the release key.
+// release serves version's release, signed with the release keys and the
+// old release key.
 func (f *fixture) release(version string, latest bool) {
-	f.srv.Add(version, upgradetest.NewRelease(f.key, version, nil), latest)
+	f.srv.Add(version, upgradetest.NewRelease(f.signers, version, nil), latest)
 }
 
 func (f *fixture) upgrader() upgrade.Upgrader {
-	src := upgrade.NewSource(f.srv.URL, f.key.Public())
+	src := upgrade.NewSource(f.srv.URL, f.signers.Public(), f.signers.Legacy.Public())
 	src.Client.Trust(f.srv.Roots())
 	return upgrade.Upgrader{Reporter: f.fake, Source: src, Install: upgrade.Detect(f.link()), Current: f.current}
 }
@@ -276,67 +277,63 @@ func TestUpgradeRefusesBadRelease(t *testing.T) {
 	devvm := upgradetest.Entry{Body: upgradetest.Script("0.2.0")}
 	for _, tc := range []struct {
 		name    string
-		release func(k upgradetest.Key) upgradetest.Release
+		release func(k upgradetest.Signers) upgradetest.Release
 		noKey   bool
 		want    string
 	}{
-		{"signed with another key", func(upgradetest.Key) upgradetest.Release {
-			return upgradetest.NewRelease(upgradetest.NewKey(), "0.2.0", nil)
+		{"signed with other keys", func(upgradetest.Signers) upgradetest.Release {
+			return upgradetest.NewRelease(upgradetest.NewSigners(), "0.2.0", nil)
 		}, false, "upgrade_bad_signature"},
-		{"signed for another version", func(k upgradetest.Key) upgradetest.Release {
+		{"signed for another version", func(k upgradetest.Signers) upgradetest.Release {
+			return k.Sign(upgradetest.NewRelease(k, "0.2.0", nil), "0.3.0")
+		}, false, "upgrade_bad_signature"},
+		{"SHA256SUMS changed after signing", func(k upgradetest.Signers) upgradetest.Release {
 			r := upgradetest.NewRelease(k, "0.2.0", nil)
-			r["SHA256SUMS.minisig"] = k.Sign(r["SHA256SUMS"], "devvm 0.3.0")
+			r[upgradetest.Sums] = append(r[upgradetest.Sums], "x\n"...)
 			return r
 		}, false, "upgrade_bad_signature"},
-		{"SHA256SUMS changed after signing", func(k upgradetest.Key) upgradetest.Release {
-			r := upgradetest.NewRelease(k, "0.2.0", nil)
-			r["SHA256SUMS"] = append(r["SHA256SUMS"], "x\n"...)
-			return r
-		}, false, "upgrade_bad_signature"},
-		{"no signature", func(k upgradetest.Key) upgradetest.Release {
-			r := upgradetest.NewRelease(k, "0.2.0", nil)
-			delete(r, "SHA256SUMS.minisig")
-			return r
+		{"no signature", func(k upgradetest.Signers) upgradetest.Release {
+			return upgradetest.NewRelease(k, "0.2.0", nil).KeysOnly().LegacyOnly()
 		}, false, "upgrade_download_failed"},
-		{"the archive replaced", func(k upgradetest.Key) upgradetest.Release {
+		{"the archive replaced", func(k upgradetest.Signers) upgradetest.Release {
 			r := upgradetest.NewRelease(k, "0.2.0", nil)
 			r[name] = archive(map[string]upgradetest.Entry{"devvm": {Body: []byte("#!/bin/sh\necho 0.2.0 evil\n")}})
 			return r
 		}, false, "upgrade_bad_checksum"},
-		{"no archive for this machine", func(k upgradetest.Key) upgradetest.Release {
+		{"no archive for this machine", func(k upgradetest.Signers) upgradetest.Release {
 			return upgradetest.Signed(k, "0.2.0", "devvm-0.2.0-plan9-mips.tar.gz", archive(map[string]upgradetest.Entry{"devvm": devvm}))
 		}, false, "upgrade_no_archive"},
-		{"a link in the archive", func(k upgradetest.Key) upgradetest.Release {
+		{"a link in the archive", func(k upgradetest.Signers) upgradetest.Release {
 			return upgradetest.Signed(k, "0.2.0", name, archive(map[string]upgradetest.Entry{"devvm": devvm, "x": {Link: "/etc/passwd"}}))
 		}, false, "upgrade_bad_archive"},
-		{"a path out of the archive's folder", func(k upgradetest.Key) upgradetest.Release {
+		{"a path out of the archive's folder", func(k upgradetest.Signers) upgradetest.Release {
 			return upgradetest.Signed(k, "0.2.0", name, archive(map[string]upgradetest.Entry{"devvm": devvm, "../x": {Body: []byte("x")}}))
 		}, false, "upgrade_bad_archive"},
-		{"a folder in the archive's folder", func(k upgradetest.Key) upgradetest.Release {
+		{"a folder in the archive's folder", func(k upgradetest.Signers) upgradetest.Release {
 			return upgradetest.Signed(k, "0.2.0", name, archive(map[string]upgradetest.Entry{"devvm": devvm, "sub/x": {Body: []byte("x")}}))
 		}, false, "upgrade_bad_archive"},
-		{"no devvm in the archive", func(k upgradetest.Key) upgradetest.Release {
+		{"no devvm in the archive", func(k upgradetest.Signers) upgradetest.Release {
 			return upgradetest.Signed(k, "0.2.0", name, archive(map[string]upgradetest.Entry{"README.md": {Body: []byte("x")}}))
 		}, false, "upgrade_bad_archive"},
-		{"a devvm that fails", func(k upgradetest.Key) upgradetest.Release {
+		{"a devvm that fails", func(k upgradetest.Signers) upgradetest.Release {
 			return upgradetest.NewRelease(k, "0.2.0", []byte("#!/bin/sh\nexit 1\n"))
 		}, false, "upgrade_new_failed"},
-		{"a devvm of another version", func(k upgradetest.Key) upgradetest.Release {
+		{"a devvm of another version", func(k upgradetest.Signers) upgradetest.Release {
 			return upgradetest.NewRelease(k, "0.2.0", upgradetest.Script("0.1.9"))
 		}, false, "upgrade_new_failed"},
-		{"a devvm that fails through the link", func(k upgradetest.Key) upgradetest.Release {
+		{"a devvm that fails through the link", func(k upgradetest.Signers) upgradetest.Release {
 			return upgradetest.NewRelease(k, "0.2.0", []byte("#!/bin/sh\ncase $0 in */bin/devvm) exit 1;; esac\necho 0.2.0\n"))
 		}, false, "upgrade_new_failed"},
-		{"no release key", func(k upgradetest.Key) upgradetest.Release {
+		{"no release key", func(k upgradetest.Signers) upgradetest.Release {
 			return upgradetest.NewRelease(k, "0.2.0", nil)
 		}, true, "upgrade_no_key"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, "0.1.0")
-			f.srv.Add("0.2.0", tc.release(f.key), true)
+			f.srv.Add("0.2.0", tc.release(f.signers), true)
 			up := f.upgrader()
 			if tc.noKey {
-				up.Source.Key = ""
+				up.Source.Keys, up.Source.Key = nil, ""
 			}
 			if got := msg.IDOf(up.Upgrade(t.Context(), upgrade.Options{Force: true})); got != tc.want {
 				t.Errorf("Upgrade = %s, want %s", got, tc.want)
@@ -371,7 +368,7 @@ func TestUpgradeRollbackFails(t *testing.T) {
 	f := newFixture(t, "0.1.0")
 	bin := filepath.Dir(f.link())
 	t.Cleanup(func() { _ = os.Chmod(bin, 0o755) }) //nolint:gosec // put back, for the temporary folder's removal
-	f.srv.Add("0.2.0", upgradetest.NewRelease(f.key, "0.2.0",
+	f.srv.Add("0.2.0", upgradetest.NewRelease(f.signers, "0.2.0",
 		[]byte("#!/bin/sh\ncase $0 in */bin/devvm) chmod 0555 "+bin+"; exit 1;; esac\necho 0.2.0\n")), true)
 	err := f.upgrader().Upgrade(t.Context(), upgrade.Options{Force: true})
 	if got := msg.NamesOf(err); got != "upgrade_rollback_failed link="+f.link()+" old="+f.exe("0.1.0") {
@@ -510,7 +507,7 @@ func TestUpgradeHomebrewRC(t *testing.T) {
 // has no newest release.
 func TestNewestFeed(t *testing.T) {
 	empty := upgradetest.NewServer(t)
-	src := upgrade.NewSource(empty.URL, "")
+	src := upgrade.NewSource(empty.URL, nil, "")
 	src.Client.Trust(empty.Roots())
 	if _, err := src.Newest(t.Context()); msg.IDOf(err) != "upgrade_no_latest" {
 		t.Errorf("no releases: %v", err)
@@ -519,14 +516,14 @@ func TestNewestFeed(t *testing.T) {
 		_, _ = w.Write([]byte("<feed><entry>"))
 	}))
 	t.Cleanup(garbled.Close)
-	src = upgrade.NewSource(garbled.URL, "")
+	src = upgrade.NewSource(garbled.URL, nil, "")
 	pool := x509.NewCertPool()
 	pool.AddCert(garbled.Certificate())
 	src.Client.Trust(pool)
 	if _, err := src.Find(t.Context(), true); msg.IDOf(err) != "upgrade_no_latest" {
 		t.Errorf("a garbled feed: %v", err)
 	}
-	src = upgrade.NewSource("https://127.0.0.1:1", "")
+	src = upgrade.NewSource("https://127.0.0.1:1", nil, "")
 	if _, err := src.Newest(t.Context()); msg.IDOf(err) != "upgrade_no_latest" {
 		t.Errorf("offline: %v", err)
 	}
@@ -591,7 +588,7 @@ func TestLatestFails(t *testing.T) {
 	}))
 	t.Cleanup(tls.Close)
 	for _, repo := range []string{"/none", "/elsewhere", "/plain"} {
-		src := upgrade.NewSource(tls.URL+repo, "")
+		src := upgrade.NewSource(tls.URL+repo, nil, "")
 		src.Client.Trust(rootsOf(tls))
 		if _, err := src.Latest(t.Context()); msg.IDOf(err) != "upgrade_no_latest" {
 			t.Errorf("%s: %v", repo, err)

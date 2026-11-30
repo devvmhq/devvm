@@ -61,9 +61,14 @@ type ReleaseOverrides struct {
 	// URL (DEVVM_REPO_URL) is the repository whose releases are read, as
 	// install.sh takes it.
 	URL string
-	// Key (DEVVM_RELEASE_KEY) is the minisign public key releases are
-	// checked against.
+	// Key (DEVVM_RELEASE_KEY) is the old release key's minisign public
+	// key, which releases are also checked against while they bridge from
+	// it.
 	Key string
+	// Keys (DEVVM_RELEASE_KEYS) are the release keys' minisign public
+	// keys, two of which sign each release, as ROLE=KEY words, such as
+	// ci=RW… cosign=RW… recovery=RW… (releaseKeys).
+	Keys string
 	// CA (DEVVM_RELEASE_CA) is a PEM file of the CA the release server's
 	// certificate is signed by.
 	CA string
@@ -121,7 +126,7 @@ func readOverrides(getenv func(string) string) (Overrides, error) {
 		PipedAnswers: getenv("DEVVM_PIPED_ANSWERS") == "1",
 		PickOnPipe:   getenv("DEVVM_PICK_ON_PIPE") == "1",
 		Release: ReleaseOverrides{
-			URL: getenv("DEVVM_REPO_URL"), Key: getenv("DEVVM_RELEASE_KEY"),
+			URL: getenv("DEVVM_REPO_URL"), Key: getenv("DEVVM_RELEASE_KEY"), Keys: getenv("DEVVM_RELEASE_KEYS"),
 			CA: getenv("DEVVM_RELEASE_CA"), Version: getenv("DEVVM_TEST_VERSION"),
 		},
 		HistoryMax: historyMax,

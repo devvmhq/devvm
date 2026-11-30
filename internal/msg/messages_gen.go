@@ -5428,7 +5428,7 @@ func UpgradeBadChecksum(archive string, version string) M {
 	return M{id: "upgrade_bad_checksum", vals: []val{{"archive", archive}, {"version", version}}}
 }
 
-// UpgradeBadSignature is [upgrade_bad_signature]: "The SHA256SUMS of devvm {{.version}} isn't signed with devvm's release key, so nothing was installed."
+// UpgradeBadSignature is [upgrade_bad_signature]: "The SHA256SUMS of devvm {{.version}} isn't signed with devvm's release keys, so nothing was installed."
 func UpgradeBadSignature(version string) M {
 	return M{id: "upgrade_bad_signature", vals: []val{{"version", version}}}
 }
@@ -5538,7 +5538,7 @@ func UpgradeNoArchive(archive string, version string) M {
 	return M{id: "upgrade_no_archive", vals: []val{{"archive", archive}, {"version", version}}}
 }
 
-// UpgradeNoKey is [upgrade_no_key]: "This devvm has no release key to check a download's signature with, so devvm upgrade can't install a release. Run the install script again to upgrade devvm."
+// UpgradeNoKey is [upgrade_no_key]: "This devvm has no release keys it can read to check a download's signatures with, so devvm upgrade can't install a release. Run the install script again to upgrade devvm."
 func UpgradeNoKey() M {
 	return M{id: "upgrade_no_key"}
 }

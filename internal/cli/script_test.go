@@ -23,6 +23,7 @@ import (
 	"github.com/devvmhq/devvm/internal/agents"
 	"github.com/devvmhq/devvm/internal/daemon"
 	"github.com/devvmhq/devvm/internal/image"
+	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/ports"
@@ -493,28 +494,48 @@ func running(cmd *exec.Cmd) bool {
 // releaseServer serves devvm's releases until the script ends, as GitHub
 // does (upgradetest): a release of each VERSION for this machine, the
 // first the newest, each devvm in it a script that says its version, and
-// SHA256SUMS signed with a release key of its own, or with -badsig with
-// another key. It points devvm upgrade at it: DEVVM_REPO_URL, the key's
-// public half in DEVVM_RELEASE_KEY, and its certificate in
+// SHA256SUMS signed as a release is while releases bridge from the old
+// release key, by CI's and the co-signer's keys and by the old key, all
+// keys of its own. With -legacy only the old key signs it, as 0.1 and
+// 0.2's releases are, with -keys only the release keys do, and with
+// -badsig other keys sign it. It points devvm upgrade at it:
+// DEVVM_REPO_URL, the release keys' public halves in DEVVM_RELEASE_KEYS,
+// the old key's in DEVVM_RELEASE_KEY, and its certificate in
 // $WORK/release-ca.pem, DEVVM_RELEASE_CA.
 func releaseServer(ts *testscript.TestScript, neg bool, args []string) {
-	signer := upgradetest.NewKey()
-	key := signer
-	if len(args) > 0 && args[0] == "-badsig" {
-		signer, args = upgradetest.NewKey(), args[1:]
+	keys := upgradetest.NewSigners()
+	signers := keys
+	shape := func(r upgradetest.Release) upgradetest.Release { return r }
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		switch args[0] {
+		case "-badsig":
+			signers = upgradetest.NewSigners()
+		case "-legacy":
+			shape = upgradetest.Release.LegacyOnly
+		case "-keys":
+			shape = upgradetest.Release.KeysOnly
+		default:
+			ts.Fatalf("release_server: unknown flag %s", args[0])
+		}
+		args = args[1:]
 	}
 	if neg || len(args) == 0 {
-		ts.Fatalf("usage: release_server [-badsig] LATEST [VERSION...]")
+		ts.Fatalf("usage: release_server [-badsig] [-legacy|-keys] LATEST [VERSION...]")
 	}
 	s := upgradetest.Start()
 	ts.Defer(s.Close)
 	for i, v := range args {
-		s.Add(v, upgradetest.NewRelease(signer, v, nil), i == 0)
+		s.Add(v, shape(upgradetest.NewRelease(signers, v, nil)), i == 0)
 	}
 	ca := ts.MkAbs("release-ca.pem")
 	ts.Check(os.WriteFile(ca, s.CA(), 0o600))
+	var pub []string
+	for _, r := range minisign.Roles() {
+		pub = append(pub, string(r)+"="+keys.Keys[r].Public())
+	}
 	ts.Setenv("DEVVM_REPO_URL", s.URL)
-	ts.Setenv("DEVVM_RELEASE_KEY", key.Public())
+	ts.Setenv("DEVVM_RELEASE_KEYS", strings.Join(pub, " "))
+	ts.Setenv("DEVVM_RELEASE_KEY", keys.Legacy.Public())
 	ts.Setenv("DEVVM_RELEASE_CA", ca)
 }
 

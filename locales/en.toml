@@ -4132,14 +4132,14 @@ description = "path is the running devvm binary's path, its links resolved"
 other = "This devvm, {{.path}}, wasn't installed by Homebrew or the install script, so devvm upgrade can't upgrade it. Upgrade it the way you installed it."
 
 [upgrade_no_key]
-other = "This devvm has no release key to check a download's signature with, so devvm upgrade can't install a release. Run the install script again to upgrade devvm."
+other = "This devvm has no release keys it can read to check a download's signatures with, so devvm upgrade can't install a release. Run the install script again to upgrade devvm."
 
 [upgrade_download_failed]
-description = "file is the release's file that couldn't be downloaded, such as SHA256SUMS or an archive"
+description = "file is the release's file that couldn't be downloaded, such as SHA256SUMS, an archive or SHA256SUMS's signatures"
 other = "{{.file}} of devvm {{.version}} couldn't be downloaded, so nothing was installed. Check your connection, then run devvm upgrade again."
 
 [upgrade_bad_signature]
-other = "The SHA256SUMS of devvm {{.version}} isn't signed with devvm's release key, so nothing was installed."
+other = "The SHA256SUMS of devvm {{.version}} isn't signed with devvm's release keys, so nothing was installed."
 
 [upgrade_no_archive]
 description = "archive is the archive for this machine, such as devvm-0.2.0-darwin-arm64.tar.gz"

@@ -287,6 +287,46 @@ if $sign; then
   command -v minisign >/dev/null || die "needs minisign to sign the release (mise exec -- scripts/release.sh)"
 fi
 git cat-file -e "$commit:install.sh" 2>/dev/null || die "no install.sh in $ref"
+# A release's devvm and install.sh check releases with the release keys in its commit's packaging/keys
+# and install.sh's release_<role>_key lines. A devvm with some of the three keys refuses every
+# upgrade, so a release has none of them or all three. With none, as until the real keys are made,
+# install.sh's lines are empty, and the release is checked with the old release key alone. With all
+# three, each is a minisign public key, a different one, not a placeholder, and the same as
+# install.sh's line. A placeholder is a key marked PLACEHOLDER in its comment, such as a stand-in
+# that nobody holds the secret half of. Only a snapshot, a test build, may have one.
+if ! $snapshot; then
+  keys=" " have=0 missing=
+  script=$(git show "$commit:install.sh") || die "couldn't read $ref's install.sh"
+  for r in ci cosign recovery; do
+    if git cat-file -e "$commit:packaging/keys/release-$r.pub" 2>/dev/null; then
+      have=$((have + 1))
+    else
+      missing+=", release-$r.pub"
+    fi
+  done
+  if ((have > 0 && have < 3)); then
+    die "$ref has $have of the 3 release keys in packaging/keys, which a devvm can't upgrade with: add ${missing#, } (see docs/content/docs/contributing/maintaining.md)"
+  fi
+  for r in ci cosign recovery; do
+    f=packaging/keys/release-$r.pub
+    line=$(grep -E "^release_${r}_key=" <<<"$script" || true)
+    if ((have == 0)); then
+      # No release keys: install.sh trusts none either.
+      [[ -z $line || $line == "release_${r}_key=" ]] ||
+        die "$ref's install.sh has $line, but packaging/keys has no release keys: add them all, or empty its line"
+      continue
+    fi
+    pub=$(git show "$commit:$f") || die "couldn't read $ref's $f"
+    k=$(sed -n 2p <<<"$pub")
+    [[ $k =~ ^RW[A-Za-z0-9+/]{54}$ ]] || die "$ref's $f holds no minisign public key on its second line"
+    [[ $(sed -n 1p <<<"$pub") != *PLACEHOLDER* ]] ||
+      die "$ref's $f is a placeholder key: make the real release keys first (see docs/content/docs/contributing/maintaining.md)"
+    [[ $keys != *" $k "* ]] || die "$ref's $f is another role's key: each role needs a key of its own"
+    [[ -z $pubkey || $k != "$pubkey" ]] || die "$ref's $f is the old release key, packaging/minisign.pub's: each role needs a key of its own"
+    keys+="$k "
+    [[ $line == "release_${r}_key=$k" ]] || die "$ref's install.sh has ${line:-no release_${r}_key=}, not $f's key"
+  done
+fi
 # The container image is the built commit's, as its build is (the header says why), pinned by its
 # digest. A commit from before reproducible builds names none, and builds with its own release.sh.
 image=$(git show "$commit:scripts/release.sh" 2>/dev/null | sed -n 's/^release_image=//p') || true

@@ -16,7 +16,8 @@ Each package's concerns and identifiers: [The packages](docs/content/docs/contri
 | `internal/sshconfig/`, `internal/sshagent/` | the ssh config for running VMs by name; each VM's SSH agent and devvm's own |
 | `internal/build/`, `internal/image/` | building images and their records; image keys and names, and the shared tools' registry (`SharedTools`) |
 | `internal/fetch/` | every HTTP client |
-| `internal/upgrade/` | devvm upgrade; `upgradetest/` (tests only) |
+| `internal/upgrade/` | devvm upgrade; `upgradetest/` (tests only); `legacy.go`, the bridge from the old release key |
+| `internal/minisign/` | every signature check of devvm's own: minisign, each key's role and kind, two of three (`Keys`); `minisigntest/` (tests only) |
 | `internal/from/` | `--from`'s references and digests |
 | `internal/redact/` | passwords out of logs; `Secret`, the type of every secret's value |
 | `internal/vmlog/` | every log a VM can drive (but the proxy's own): its rate, its cap while it runs, and the backend's logs, serial consoles' included |
@@ -45,7 +46,7 @@ Each package's concerns and identifiers: [The packages](docs/content/docs/contri
 | `internal/stubtest/`, `internal/leaktest/`, `internal/memnet/` | the test stubs; the goroutine leak checks (`Main`, `Check`); the network in memory for synctest bubbles |
 | `testdata/` | CLI tests, golden fixtures, coverage baselines, each release's frozen state (`v<release>/`), `lint/` |
 | `tests/e2e/`, `tests/e2e-mise.lock` | end-to-end tests on real VMs |
-| `scripts/`, `packaging/`, `.goreleaser.yaml`, `VERSION`, `CHANGELOG.md` | pins, releases, the test tasks' scripts, the Homebrew formula, devvm upgrade's key |
+| `scripts/`, `packaging/`, `.goreleaser.yaml`, `VERSION`, `CHANGELOG.md` | pins, releases, the test tasks' scripts, the Homebrew formula, devvm upgrade's keys (`packaging/keys/`: none until the real keys are made) |
 | `install.sh` | `curl \| bash`, asking before doctor's fixes |
 | `docs/` | the docs site (Hugo + Hextra); `content/docs/cli/` is generated, never edit it |
 | `mise.toml`, `.golangci.yml`, `.vale*`, `.markdownlint-cli2.yaml`, `.github/` | tools, tasks, linters, CI and Pages |

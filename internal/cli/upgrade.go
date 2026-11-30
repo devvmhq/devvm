@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/upgrade"
 	"github.com/devvmhq/devvm/packaging"
@@ -67,10 +68,11 @@ func newUpgradeCmd(a *app) *cobra.Command {
 
 // upgrader is devvm upgrade's: this devvm, as it was installed, and the
 // release source, GitHub's releases of devvm checked with the release
-// key built into devvm, or a test build's stand-ins.
+// keys built into devvm and the old release key, or a test build's
+// stand-ins.
 func (a *app) upgrader() (upgrade.Upgrader, error) {
 	o := a.testOverrides().Release
-	src := upgrade.NewSource(o.URL, cmp.Or(o.Key, packaging.MinisignKey()))
+	src := upgrade.NewSource(o.URL, releaseKeys(o.Keys), cmp.Or(o.Key, packaging.MinisignKey()))
 	if o.CA != "" {
 		pem, err := os.ReadFile(o.CA)
 		if err != nil {
@@ -93,6 +95,28 @@ func (a *app) upgrader() (upgrade.Upgrader, error) {
 		Current:    cmp.Or(o.Version, devvmVersion()),
 		FromSource: version == "" && o.Version == "",
 	}, nil
+}
+
+// releaseKeys are the release keys that devvm upgrade checks releases
+// with, by role: those built into devvm (packaging's keys/), or a test
+// build's override, DEVVM_RELEASE_KEYS, as ROLE=KEY words. A role without
+// a key has none, which minisign.NewKeys refuses unless every role has
+// none.
+func releaseKeys(override string) map[minisign.Role]string {
+	keys := map[minisign.Role]string{}
+	if override != "" {
+		for _, w := range strings.Fields(override) {
+			r, k, _ := strings.Cut(w, "=")
+			keys[minisign.Role(r)] = k
+		}
+		return keys
+	}
+	for _, r := range minisign.Roles() {
+		if k := packaging.Key(minisign.KeyFile(minisign.Release, r)); k != "" {
+			keys[r] = k
+		}
+	}
+	return keys
 }
 
 // upgradeJSON is devvm upgrade --json: this devvm's version, how and

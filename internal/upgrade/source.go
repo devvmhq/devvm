@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/fetch"
+	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/msg"
 )
 
@@ -34,21 +35,27 @@ const (
 
 // A Source is where releases come from: a repository's GitHub releases,
 // at URL (Repo, or a test's server), over Client, which follows redirects
-// over HTTPS only. Key is the release key's public half, which signs
-// each release's SHA256SUMS; "" when this devvm has none.
+// over HTTPS only.
 type Source struct {
 	URL    string
 	Client *fetch.Client
-	Key    string
+	// Keys are the release keys' public halves, by role, two of which
+	// sign each release's SHA256SUMS (checkSums); none when this devvm
+	// has none.
+	Keys map[minisign.Role]string
+	// Key is the old release key's public half, which also signs each
+	// release while releases bridge from it (legacy.go); "" when this
+	// devvm has none.
+	Key string
 }
 
-// NewSource returns the source at url, Repo when it's "", with key, over
-// an HTTPS-only client.
-func NewSource(url, key string) Source {
+// NewSource returns the source at url, Repo when it's "", with the
+// release keys and the old release key, over an HTTPS-only client.
+func NewSource(url string, keys map[minisign.Role]string, key string) Source {
 	if url == "" {
 		url = Repo
 	}
-	return Source{URL: strings.TrimSuffix(url, "/"), Client: fetch.NewClient(timeout, fetch.HTTPSOnly), Key: key}
+	return Source{URL: strings.TrimSuffix(url, "/"), Client: fetch.NewClient(timeout, fetch.HTTPSOnly), Keys: keys, Key: key}
 }
 
 // Latest returns the newest release's version, from where the
@@ -138,33 +145,22 @@ func Archive(version string) string {
 }
 
 // Fetch downloads version's archive for this platform into dir and
-// returns its path, once it's checked: SHA256SUMS's signature first, by
-// the release key, its trusted comment naming version as
-// scripts/release.sh writes it, then the archive's SHA-256 against its
-// line in SHA256SUMS. Nothing unchecked is left in dir.
+// returns its path, once it's checked: SHA256SUMS's signatures first,
+// two of the three release keys' for version, or while releases bridge
+// from it, the old release key's (checkSums), then the archive's SHA-256
+// against its line in SHA256SUMS. Nothing unchecked is left in dir.
 func (s Source) Fetch(ctx context.Context, version, dir string) (string, error) {
-	if s.Key == "" {
-		return "", msg.UpgradeNoKey()
-	}
-	key, err := ParsePublicKey(s.Key)
+	keys, old, err := s.keys()
 	if err != nil {
-		return "", msg.UpgradeNoKey().Because(err)
+		return "", err
 	}
 	base := s.URL + "/releases/download/v" + version
-	sums, err := fetch.Get(ctx, s.Client, base+"/SHA256SUMS", sumsCap)
+	sums, err := fetch.Get(ctx, s.Client, base+"/"+sumsName, sumsCap)
 	if err != nil {
-		return "", msg.UpgradeDownloadFailed("SHA256SUMS", version).Because(err)
+		return "", msg.UpgradeDownloadFailed(sumsName, version).Because(err)
 	}
-	sig, err := fetch.Get(ctx, s.Client, base+"/SHA256SUMS.minisig", signatureCap)
-	if err != nil {
-		return "", msg.UpgradeDownloadFailed("SHA256SUMS.minisig", version).Because(err)
-	}
-	trusted, err := key.Verify(sums, sig)
-	if err != nil {
-		return "", msg.UpgradeBadSignature(version).Because(err)
-	}
-	if trusted != "devvm "+version {
-		return "", msg.UpgradeBadSignature(version).Because(errors.New("its trusted comment is " + trusted))
+	if err := s.checkSums(ctx, base, version, sums, keys, old); err != nil {
+		return "", err
 	}
 	name := Archive(version) + ".tar.gz"
 	want, ok := sumOf(sums, name)

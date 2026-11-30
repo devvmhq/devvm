@@ -33,20 +33,27 @@ mkdir pfx/lib/devvm/0.1.0 pfx/bin
 cp_exe $DEVVM_BIN/devvm pfx/lib/devvm/0.1.0/devvm
 symlink pfx/bin/devvm -> $WORK/pfx/lib/devvm/0.1.0/devvm
 
-# No newest release where it looks, and a release not signed by devvm's own key: nothing installed.
+# No newest release where it looks, and a release not signed by devvm's own keys, the ones built in:
+# nothing installed. A key that isn't one is no key.
 env REPO=$DEVVM_REPO_URL
 env DEVVM_REPO_URL=$REPO/nope
 ! exec pfx/bin/devvm upgrade --check
 stderr '^devvm: upgrade_no_latest url=\S+/nope$'
 env DEVVM_REPO_URL=$REPO
 env KEY=$DEVVM_RELEASE_KEY
+env KEYS=$DEVVM_RELEASE_KEYS
 env DEVVM_RELEASE_KEY=
+env DEVVM_RELEASE_KEYS=
 ! exec pfx/bin/devvm upgrade --force
 stderr '^devvm: upgrade_bad_signature version=0\.2\.0'
 env DEVVM_RELEASE_KEY=not-a-minisign-key
 ! exec pfx/bin/devvm upgrade --force
 stderr '^devvm: upgrade_no_key'
 env DEVVM_RELEASE_KEY=$KEY
+env DEVVM_RELEASE_KEYS='ci=nope cosign=nope recovery=nope'
+! exec pfx/bin/devvm upgrade --force
+stderr '^devvm: upgrade_no_key'
+env DEVVM_RELEASE_KEYS=$KEYS
 ! exists pfx/lib/devvm/0.2.0
 
 # Answered no: nothing installed.
@@ -68,16 +75,35 @@ stderr '^upgrade_confirm current=0.1.0 version=0.2.0\ndevvm: no_input answer=--f
 exists pfx/lib/devvm/0.1.0/devvm
 ! exists pfx/lib/devvm/0.2.0
 
-# A release whose SHA256SUMS another key signed is refused.
+# A release whose SHA256SUMS other keys signed is refused, and so is one
+# that only an old release key signed, when it isn't this devvm's.
 release_server -badsig 0.2.0
 ! exec pfx/bin/devvm upgrade --force
 stderr '^devvm: upgrade_bad_signature version=0.2.0$'
 ! exists pfx/lib/devvm/0.2.0
 exec pfx/bin/devvm upgrade --check
 stdout upgrade_available
+release_server -legacy 0.2.0
+env DEVVM_RELEASE_KEY=
+! exec pfx/bin/devvm upgrade --force
+stderr '^devvm: upgrade_bad_signature version=0.2.0$'
+! exists pfx/lib/devvm/0.2.0
 
-# Answered yes: 0.2.0 beside 0.1.0, the link switched to it.
-release_server 0.2.0 0.1.0
+# With the release keys built in, a release that only this test's release
+# keys signed is refused. While devvm has none built in, it's refused for
+# want of the old release key's signature; once it has them, because
+# they aren't this test's. TestFetchWithoutReleaseKeys pins the first.
+release_server -keys 0.2.0
+env DEVVM_RELEASE_KEYS=
+! exec pfx/bin/devvm upgrade --force
+stderr '^devvm: upgrade_(download_failed|bad_signature) '
+! exists pfx/lib/devvm/0.2.0
+
+# Answered yes: 0.2.0 beside 0.1.0, the link switched to it. Its
+# release is signed as 0.1 and 0.2's are, by the old release key alone,
+# which devvm still checks, with the release keys built in.
+release_server -legacy 0.2.0 0.1.0
+env DEVVM_RELEASE_KEYS=
 env DEVVM_PIPED_ANSWERS=1
 stdin yes.txt
 exec pfx/bin/devvm upgrade
@@ -95,7 +121,9 @@ stdout '^==> upgrade_latest_is latest=0.2.0\n==> upgrade_other_install path=\S+/
 cp_exe $DEVVM_BIN/devvm pfx/lib/devvm/0.2.0/devvm
 exec pfx/bin/devvm upgrade --force
 stdout '^==> upgrade_already_latest version=0.2.0\n\z'
-release_server 0.1.0
+# This 0.1.0's release is signed as releases are once they no longer
+# bridge from the old release key, by the release keys alone.
+release_server -keys 0.1.0
 ! exec pfx/bin/devvm upgrade --force
 stderr '^devvm: upgrade_latest_older current=0.2.0 latest=0.1.0$'
 exec pfx/bin/devvm upgrade --to 0.2.0
