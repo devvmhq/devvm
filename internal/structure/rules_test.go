@@ -208,6 +208,25 @@ func layerCases() []ruleCase {
 			want:  &want{ruleLayers, "upgradetest and minisigntest are for tests"},
 		},
 		{
+			name:  "the co-signer imported by devvm",
+			files: map[string]string{"internal/upgrade/a.go": imports("upgrade", "internal/cosign")},
+			want:  &want{ruleLayers, "only cmd/devvm-cosign runs the co-signer"},
+		},
+		{
+			name:  "the co-signer importing devvm's",
+			files: map[string]string{"internal/cosign/a.go": imports("cosign", "internal/fetch")},
+			want:  &want{ruleLayers, "the co-signer imports only internal/minisign"},
+		},
+		{
+			name:  "the co-signer's program importing devvm's",
+			files: map[string]string{"cmd/devvm-cosign/a.go": imports("main", "internal/fetch")},
+			want:  &want{ruleLayers, "the co-signer imports only internal/minisign"},
+		},
+		{
+			name:  "the co-signer's program and signatures",
+			files: map[string]string{"cmd/devvm-cosign/a.go": imports("main", "internal/cosign"), "internal/cosign/a.go": imports("cosign", "internal/minisign")},
+		},
+		{
 			name:  "minisign importing devvm's",
 			files: map[string]string{"internal/minisign/a.go": imports("minisign", "internal/fetch")},
 			want:  &want{ruleLayers, "leaves import nothing of devvm's"},

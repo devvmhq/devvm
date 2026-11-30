@@ -68,11 +68,27 @@ linters:
             - $gostd
             - golang.org/x/crypto/blake2b
             - github.com/devvmhq/devvm/internal/minisign
+        # The co-signer, a program of its own: the standard library, its
+        # config's TOML and the signature checks alone, so none of devvm's
+        # other code runs where release keys are.
+        cosign:
+          list-mode: strict
+          files:
+            - "**/internal/cosign/**"
+            - "**/cmd/devvm-cosign/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/BurntSushi/toml
+            - github.com/devvmhq/devvm/internal/minisign
+            - github.com/devvmhq/devvm/internal/cosign
         main:
           list-mode: strict
           files:
             - $all
             - "!$test"
+            - "!**/internal/cosign/**"
+            - "!**/cmd/devvm-cosign/**"
             - "!**/internal/proxy/**"
             - "!**/internal/landlock/**"
             - "!**/internal/daemon/**"

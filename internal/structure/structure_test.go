@@ -119,6 +119,19 @@ func devvmLayers() []layer {
 			to: []string{"internal/backend/lima"},
 		},
 		{
+			// The co-signer holds a release key: only its own
+			// program runs its code, and it runs none of devvm's
+			// but the signature checks.
+			name: "only cmd/devvm-cosign runs the co-signer",
+			from: []string{"..."}, exceptFrom: []string{"cmd/devvm-cosign", "internal/cosign"},
+			to: []string{"internal/cosign"},
+		},
+		{
+			name: "the co-signer imports only internal/minisign",
+			from: []string{"internal/cosign", "cmd/devvm-cosign"}, exceptTo: []string{"internal/minisign", "internal/cosign"},
+			to: []string{"..."},
+		},
+		{
 			name: "backendtest is for tests",
 			from: []string{"..."}, exceptFrom: []string{"internal/backend/backendtest"},
 			to: []string{"internal/backend/backendtest"},
@@ -202,6 +215,7 @@ func devvmSignatureFree() map[string]string {
 	return map[string]string{
 		"internal/ubuntu/pgp.go":     "Ubuntu's OpenPGP signatures on its cloud images' SHA256SUMS and its archive's InRelease, which Ubuntu's own keys make",
 		"internal/proxy/nixcache.go": "cache.nixos.org's Ed25519 signatures on its narinfo files, in Nix's format, checked in the proxy, which imports the standard library alone",
+		"internal/cosign/sshsig.go":  "git's SSH signatures on release tags (OpenSSH's SSHSIG), which the co-signer checks against the tag signers its own config pins",
 	}
 }
 
