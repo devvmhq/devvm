@@ -48,6 +48,7 @@ func (s signers) keys(t testing.TB, kind Kind) Keys {
 func TestNames(t *testing.T) {
 	for got, want := range map[string]string{
 		Release.Comment("0.3.0"):              "devvm-release 0.3.0",
+		LegacyComment("0.2.0"):                "devvm 0.2.0",
 		Base.Comment("1 41 2026-12-01"):       "devvm-base 1 41 2026-12-01",
 		SigName("SHA256SUMS", CI):             "SHA256SUMS.ci.minisig",
 		SigName("SHA256SUMS", Cosign):         "SHA256SUMS.cosign.minisig",
@@ -213,4 +214,29 @@ func FuzzKeysCheck(f *testing.F) {
 			t.Fatalf("checked out %q for %q with %d of the signatures made", m, subject, genuine)
 		}
 	})
+}
+
+// CheckRole checks one role's signature with that role's key alone, and
+// its trusted comment, so a builder can check another's before it signs
+// too; another role's key, another subject, a role that isn't one and the
+// zero Keys check nothing out.
+func TestKeysCheckRole(t *testing.T) {
+	s := newSigners()
+	ks := s.keys(t, Base)
+	m := []byte("index\n")
+	sig := s[CI].Sign(m, Base.Comment("1 41 2026-12-31"))
+	if err := ks.CheckRole(CI, m, sig, "1 41 2026-12-31"); err != nil {
+		t.Errorf("CI's own signature: %v", err)
+	}
+	for name, err := range map[string]error{
+		"another role's key": ks.CheckRole(Cosign, m, sig, "1 41 2026-12-31"),
+		"another subject":    ks.CheckRole(CI, m, sig, "1 42 2026-12-31"),
+		"another kind":       s.keys(t, Release).CheckRole(CI, m, sig, "1 41 2026-12-31"),
+		"no role":            ks.CheckRole("admin", m, sig, "1 41 2026-12-31"),
+		"the zero Keys":      Keys{}.CheckRole(CI, m, sig, "1 41 2026-12-31"),
+	} {
+		if err == nil {
+			t.Errorf("%s: checked out", name)
+		}
+	}
 }

@@ -20,10 +20,6 @@ import (
 // legacySig is the old release key's signature of SHA256SUMS, beside it.
 const legacySig = sumsName + ".minisig"
 
-// legacyComment is the trusted comment the old release key signs
-// version's SHA256SUMS with, as scripts/release.sh writes it.
-func legacyComment(version string) string { return "devvm " + version }
-
 // legacyKey reads s.Key, the old release key's public half: nil when s
 // has none.
 func (s Source) legacyKey() (*minisign.PublicKey, error) {
@@ -45,7 +41,7 @@ func (s Source) checkLegacy(ctx context.Context, base, version string, sums []by
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", legacySig, err)
 	}
-	if err := key.Check(sums, sig, legacyComment(version)); err != nil {
+	if err := key.Check(sums, sig, minisign.LegacyComment(version)); err != nil {
 		return true, fmt.Errorf("the old release key's signature: %w", err)
 	}
 	return true, nil

@@ -49,6 +49,11 @@ const (
 // to what it's for.
 func (k Kind) Comment(subject string) string { return "devvm-" + string(k) + " " + subject }
 
+// LegacyComment is the trusted comment the old release key signs
+// version's SHA256SUMS with, devvm <version>, as devvm 0.1 and 0.2 check
+// it, while releases bridge from that key.
+func LegacyComment(version string) string { return "devvm " + version }
+
 // SigName is the name of role r's signature of the file manifest, beside
 // it: manifest.<role>.minisig, such as SHA256SUMS.ci.minisig.
 func SigName(manifest string, r Role) string { return manifest + "." + string(r) + ".minisig" }
@@ -92,6 +97,21 @@ func NewKeys(kind Kind, pub map[Role]string) (Keys, error) {
 		ks.keys[r] = k
 	}
 	return ks, nil
+}
+
+// CheckRole checks sig, role r's signature file of manifest, with r's key
+// alone and the trusted comment ks's kind gives subject, exactly: one
+// signer's check, for a builder that checks another's signature before it
+// adds its own. Whether a manifest has enough signatures is Check's.
+func (ks Keys) CheckRole(r Role, manifest, sig []byte, subject string) error {
+	k, ok := ks.keys[r]
+	if !ok {
+		return fmt.Errorf("no %s key for %s", ks.kind, strconv.Quote(string(r)))
+	}
+	if err := k.Check(manifest, sig, ks.kind.Comment(subject)); err != nil {
+		return fmt.Errorf("the %s %s signature: %w", ks.kind, r, err)
+	}
+	return nil
 }
 
 // Check checks manifest against sigs, its signature files by role, where

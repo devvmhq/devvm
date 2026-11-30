@@ -1,9 +1,9 @@
 // Package minisign is the one place devvm checks a signature: minisign's
 // format, a key's role and the kind of file it signs, and the rule that
 // two of three keys must sign a manifest, such as a release's SHA256SUMS
-// (Keys). It imports the standard library and x/crypto's blake2b alone,
-// and the structure test keeps every other package from checking a
-// signature itself.
+// (Keys), and the co-signer's signatures (SecretKey). It imports the
+// standard library and x/crypto's blake2b alone, and the structure test
+// keeps every other package from checking a signature itself.
 package minisign
 
 import (
