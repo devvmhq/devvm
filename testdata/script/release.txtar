@@ -54,7 +54,7 @@ exec bash -c 'printf ''untrusted comment: test\nRW%054d\n'' 7 | tr 0-9 A-J > rep
 env DEVVM_MINISIGN_KEY=$WORK/key
 exec bash keys.sh marked
 ! exec repo/scripts/release.sh
-stderr '^release: v1.2.3''s packaging/keys/release-cosign.pub is a placeholder key: make the real release keys first \(see docs/content/docs/contributing/maintaining.md\)$'
+stderr '^release: v1.2.3''s packaging/keys/release-cosign.pub is a placeholder key: make the real release keys first \(docs/content/docs/contributing/github-setup.md, step 1\)$'
 ! exec repo/scripts/release.sh --check
 stderr 'release-cosign.pub is a placeholder key'
 ! exec repo/scripts/release.sh --tag v1.2.3

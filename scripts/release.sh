@@ -36,6 +36,18 @@
 #                               only the formulas, for VERSION's published release, from its SHA256SUMS
 #                               and SHA256SUMS.minisig downloaded into DIR, checked against minisign.pub
 #                               and its trusted comment, devvm <version>
+#   scripts/release.sh --ci TAG DIR
+#                               CI's build of the tag TAG (.github/workflows/release.yml): TAG checked
+#                               against DEVVM_RELEASE_SIGNERS, an allowed signers file, never the tag's
+#                               pin, and that it's annotated, names itself and is on main
+#                               (DEVVM_RELEASE_MAIN, refs/remotes/origin/main by default), then --tag's
+#                               build, then DIR, a folder that doesn't exist yet, with SHA256SUMS and
+#                               exactly the files it lists, for the co-signer
+#   scripts/release.sh --ci-sign TAG DIR
+#                               DIR/SHA256SUMS signed with CI's release key, read from standard input and
+#                               never written to a file, as DIR/SHA256SUMS.ci.minisig, with the trusted
+#                               comment devvm-release <version>, checked with TAG's
+#                               packaging/keys/release-ci.pub, which mustn't be a placeholder
 # Needs podman or Docker (DEVVM_RELEASE_RUNTIME names one, else podman is tried first), git, curl, and
 # minisign to sign, pinned in mise.toml: mise exec -- scripts/release.sh. The downloads are kept in
 # ${XDG_CACHE_HOME:-~/.cache}/devvm-release, by their SHA-256, and checked again before each build.
@@ -204,6 +216,88 @@ version_file() {
   v=$(tr -d '[:space:]' < VERSION)
   valid_version "$v" || die "VERSION isn't x.y.z or x.y.z-rc.N: '$v'"
 }
+# tag_version TAG WHAT: v, the version of TAG, a release's tag, v<version>, or WHAT refuses it.
+tag_version() {
+  v=${1#v}
+  { [[ $1 == v* ]] && valid_version "$v"; } || die "$2 needs a release's tag, v<version>, not '$1'"
+}
+# A release's devvm and install.sh check releases with the release keys in its commit's packaging/keys
+# and install.sh's release_<role>_key lines. A devvm with some of the three keys refuses every
+# upgrade, so a release has none of them or all three. With none, as until the real keys are made,
+# install.sh's lines are empty, and the release is checked with the old release key alone. With all
+# three, each is a minisign public key, a different one, not a placeholder, and the same as
+# install.sh's line. A placeholder is a key marked PLACEHOLDER in its comment, such as a stand-in
+# that nobody holds the secret half of. Only a snapshot, a test build, may have one.
+# placeholder PUB: whether PUB, a .pub file's text, is marked PLACEHOLDER in its comment.
+placeholder() { [[ $(sed -n 1p <<<"$1") == *PLACEHOLDER* ]]; }
+
+# ci TAG DIR: CI's build of TAG for the co-signer, in DIR (--ci). The tag is checked against
+# DEVVM_RELEASE_SIGNERS, never the tag's own packaging/release-signer, as CI runs the tag's workflow
+# and this script from the tag's commit: the signers are the environment's, which no tag can change.
+ci() {
+  local tag=$1 dir=$2 signers=${DEVVM_RELEASE_SIGNERS:-} main=${DEVVM_RELEASE_MAIN:-refs/remotes/origin/main}
+  local named commit sum name n=0
+  tag_version "$tag" --ci
+  [[ -n $signers && -s $signers ]] || die "--ci needs DEVVM_RELEASE_SIGNERS, an allowed signers file of the keys that sign release tags"
+  [[ $dir == /* && ! -e $dir && ! -L $dir ]] || die "--ci's folder isn't an absolute path that doesn't exist yet: '$dir'"
+  [[ $(git cat-file -t "refs/tags/$tag" 2>/dev/null) == tag ]] || die "no annotated tag $tag (git tag -s $tag)"
+  # The tag object names the tag it was made as, which its signature covers: one pushed under
+  # another name is another release's.
+  named=$(git cat-file tag "refs/tags/$tag" | sed -n '/^$/q; s/^tag //p')
+  [[ $named == "$tag" ]] || die "the tag $tag is the tag object of $named, not its own"
+  git -c gpg.ssh.allowedSignersFile="$signers" verify-tag "refs/tags/$tag" >/dev/null 2>&1 ||
+    die "tag $tag isn't signed by a key in DEVVM_RELEASE_SIGNERS"
+  commit=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "no commit for $tag"
+  git merge-base --is-ancestor "$commit" "$main" 2>/dev/null || die "tag $tag's commit ${commit:0:12} isn't on main ($main)"
+  # --tag refuses one or two keys, or a placeholder; CI's build needs all three.
+  git cat-file -e "$commit:packaging/keys/release-ci.pub" 2>/dev/null ||
+    die "$tag has no release keys in packaging/keys, so its devvm can't check CI's and the co-signer's signatures: make them first (docs/content/docs/contributing/github-setup.md, step 1), or publish it with scripts/publish.sh --local"
+  # Not local: the trap reads it once ci has returned.
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/devvm-release-ci.XXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  # --tag's build, whose git checks the tag again with the same signers, as git's own.
+  DEVVM_RELEASE_DIST=$tmp/dist GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=gpg.ssh.allowedSignersFile GIT_CONFIG_VALUE_0=$signers \
+    "$root/scripts/release.sh" --tag "$tag" || die "the build of $tag failed"
+  # The co-signer takes SHA256SUMS and exactly the files it lists, each a plain name, and nothing
+  # else: the formulas aren't listed, as it renders them itself.
+  mkdir "$dir"
+  while read -r sum name; do
+    [[ $sum =~ ^[0-9a-f]{64}$ && $name =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ && -f $tmp/dist/$name && ! -L $tmp/dist/$name ]] ||
+      die "the build's SHA256SUMS has a line that isn't one of its files: '$sum $name'"
+    cp "$tmp/dist/$name" "$dir/$name"
+    [[ $(sha256 "$dir/$name") == "$sum" ]] || die "$name doesn't match the build's SHA256SUMS"
+    n=$((n + 1))
+  done < "$tmp/dist/SHA256SUMS"
+  cp "$tmp/dist/SHA256SUMS" "$dir/SHA256SUMS"
+  echo "==> $dir/ for the co-signer: SHA256SUMS and the $n files it lists, from $tag"
+}
+
+# ci_sign TAG DIR: DIR/SHA256SUMS signed with CI's release key, on standard input (--ci-sign). The
+# key is read into this script's memory and handed to minisign through a pipe, so it's never in a
+# file, and never in an argument.
+ci_sign() {
+  local tag=$1 dir=$2 commit pub key out sig
+  tag_version "$tag" --ci-sign
+  sig=$dir/SHA256SUMS.ci.minisig
+  [[ -f $dir/SHA256SUMS && ! -L $dir/SHA256SUMS ]] || die "--ci-sign needs $dir/SHA256SUMS"
+  [[ ! -e $sig && ! -L $sig ]] || die "$dir already has SHA256SUMS.ci.minisig"
+  command -v minisign >/dev/null || die "needs minisign to sign SHA256SUMS (mise exec -- scripts/release.sh)"
+  commit=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "no tag $tag"
+  pub=$(git show "$commit:packaging/keys/release-ci.pub" 2>/dev/null) ||
+    die "$tag has no packaging/keys/release-ci.pub: make the release keys first (docs/content/docs/contributing/github-setup.md, step 1)"
+  ! placeholder "$pub" ||
+    die "$tag's packaging/keys/release-ci.pub is a placeholder key: make the real release keys first (docs/content/docs/contributing/github-setup.md, step 1)"
+  [[ ! -t 0 ]] && key=$(cat) && [[ -n $key ]] ||
+    die "--ci-sign read no key on its standard input: CI's release key, an unencrypted minisign secret key"
+  minisign -S -s <(printf '%s\n' "$key") -m "$dir/SHA256SUMS" -x "$sig" -t "devvm-release $v" </dev/null >/dev/null ||
+    { rm -f "$sig"; die "couldn't sign $dir/SHA256SUMS with the key on standard input, which must be an unencrypted minisign secret key (minisign -G -W)"; }
+  key=
+  out=$(minisign -V -P "$(sed -n 2p <<<"$pub")" -m "$dir/SHA256SUMS" -x "$sig" 2>/dev/null) ||
+    { rm -f "$sig"; die "$sig doesn't verify with $tag's packaging/keys/release-ci.pub: the key on standard input isn't CI's release key"; }
+  [[ $(sed -n 's/^Trusted comment: //p' <<<"$out") == "devvm-release $v" ]] ||
+    { rm -f "$sig"; die "$sig isn't signed as devvm-release $v"; }
+  echo "==> $sig, signed as devvm-release $v"
+}
 
 # What's built: the tag ref, or a snapshot of the commit ref (--head, --commit), which takes its
 # version from the commit's VERSION. A release is signed, --tag's build never is, and a snapshot only
@@ -237,8 +331,16 @@ case ${1:-} in
       die "couldn't write the formulas"
     for n in "${names[@]}"; do echo "==> dist/$n.rb for devvm $v, from $dir/SHA256SUMS"; done
     exit 0 ;;
+  --ci)
+    [[ $# == 3 ]] || die "--ci needs a tag and a folder: --ci v<version> DIR"
+    ci "$2" "$3"
+    exit 0 ;;
+  --ci-sign)
+    [[ $# == 3 ]] || die "--ci-sign needs a tag and a folder: --ci-sign v<version> DIR"
+    ci_sign "$2" "$3"
+    exit 0 ;;
   "") ;;
-  *) die "unknown argument '$1' (--head, --commit COMMIT, --tag TAG, --check, --formula-from DIR)" ;;
+  *) die "unknown argument '$1' (--head, --commit COMMIT, --tag TAG, --check, --formula-from DIR, --ci TAG DIR, --ci-sign TAG DIR)" ;;
 esac
 if [[ -z ${ref:-} ]]; then version_file; ref=v$v; fi
 
@@ -287,13 +389,8 @@ if $sign; then
   command -v minisign >/dev/null || die "needs minisign to sign the release (mise exec -- scripts/release.sh)"
 fi
 git cat-file -e "$commit:install.sh" 2>/dev/null || die "no install.sh in $ref"
-# A release's devvm and install.sh check releases with the release keys in its commit's packaging/keys
-# and install.sh's release_<role>_key lines. A devvm with some of the three keys refuses every
-# upgrade, so a release has none of them or all three. With none, as until the real keys are made,
-# install.sh's lines are empty, and the release is checked with the old release key alone. With all
-# three, each is a minisign public key, a different one, not a placeholder, and the same as
-# install.sh's line. A placeholder is a key marked PLACEHOLDER in its comment, such as a stand-in
-# that nobody holds the secret half of. Only a snapshot, a test build, may have one.
+# The release keys, none or all three, none a placeholder (placeholder, above), and install.sh's
+# lines the same.
 if ! $snapshot; then
   keys=" " have=0 missing=
   script=$(git show "$commit:install.sh") || die "couldn't read $ref's install.sh"
@@ -319,8 +416,8 @@ if ! $snapshot; then
     pub=$(git show "$commit:$f") || die "couldn't read $ref's $f"
     k=$(sed -n 2p <<<"$pub")
     [[ $k =~ ^RW[A-Za-z0-9+/]{54}$ ]] || die "$ref's $f holds no minisign public key on its second line"
-    [[ $(sed -n 1p <<<"$pub") != *PLACEHOLDER* ]] ||
-      die "$ref's $f is a placeholder key: make the real release keys first (see docs/content/docs/contributing/maintaining.md)"
+    ! placeholder "$pub" ||
+      die "$ref's $f is a placeholder key: make the real release keys first (docs/content/docs/contributing/github-setup.md, step 1)"
     [[ $keys != *" $k "* ]] || die "$ref's $f is another role's key: each role needs a key of its own"
     [[ -z $pubkey || $k != "$pubkey" ]] || die "$ref's $f is the old release key, packaging/minisign.pub's: each role needs a key of its own"
     keys+="$k "
