@@ -190,6 +190,8 @@ Commit each public key to `packaging/keys/<kind>-cosign.pub`, and copy the relea
 
 The co-signer calls GitHub with a GitHub App's installation token, never a personal token. Each run signs a JSON Web Token with the app's private key (RS256, issued a minute in the past and valid for nine minutes), trades it for an installation token, which lasts an hour, and asks for that token to reach only `devvm` and the tap, with Contents read and write and Actions read, and nothing else. The app's actor isn't the maintainer, so it has none of the maintainer's bypasses of rulesets.
 
+[Setting up GitHub for releases](github-setup.md#2-the-github-app) has the clicks and the commands that check them.
+
 1. Create the app under the account that owns devvm, with no webhook, and the repository permissions Contents: read and write, Actions: read, and Metadata: read, which GitHub adds.
 2. Install it on `devvm` and `homebrew-tap` alone, and note the installation's ID, the number at the end of its settings page's URL.
 3. Generate a private key, and copy the `.pem` file to `/etc/devvm-cosign/app.pem`.
