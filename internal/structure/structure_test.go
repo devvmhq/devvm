@@ -339,6 +339,7 @@ func devvmExecSites() map[string]string {
 	return map[string]string{
 		"internal/hostgit/hostgit.go":            "the host git runner: git without the repo's fsmonitor, hooks or filters",
 		"internal/cosign/build.go":               "devvm-cosign's git and release.sh, its own program's, logged to the journal and the build's log",
+		"internal/cosign/notify.go":              "devvm-cosign's notify command, the maintainer's own, with a fixed environment, logged to the journal",
 		"internal/backend/lima/limactl.go":       "limactl's command, which Lima's Runner runs into the run log",
 		"internal/backend/lima/lima.go":          "qemu-img's command, which Lima's Runner runs",
 		"internal/backend/lima/oci.go":           "docker save's command, which Lima's Runner runs",
@@ -656,6 +657,7 @@ func devvmNames() map[string]literalOwner {
 func devvmNameFree() map[string]freeName {
 	return map[string]freeName{
 		"internal/vm.CursorCommand": {"the Cursor editor's command, not its CLI agent's", []string{"internal/vm/ssh.go", "internal/cli/cursor.go"}},
+		"internal/cosign.PushEvent": {"GitHub Actions' event for a tag's push, not git push", []string{"internal/cosign/release.go"}},
 	}
 }
 

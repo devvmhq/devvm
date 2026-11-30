@@ -10,6 +10,7 @@ internal/backend/registry 100.0
 internal/build 88.5
 internal/cli 91.1
 internal/cli/docgen 86.5
+internal/cosign 88.6
 internal/daemon 98.0
 internal/desktop 77.2
 internal/devcontainer 96.8
