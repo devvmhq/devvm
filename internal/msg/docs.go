@@ -118,6 +118,7 @@ var docs = map[string]string{ //nolint:gosec // message IDs and pages, not crede
 	"bad_duration":                    "using/command-line#flags-and-values",
 	"gc_names_need_tools":             "using/images#cleaning-up",
 	"gc_tools_making":                 "using/images#cleaning-up",
+	"tools_build_vms_deleted":         "using/space#vms-devvm-has-no-state-for",
 	"unknown_tool":                    "using/toolchains#adding-and-removing-tools",
 	"images_total":                    "using/space#devvm-space",
 	"space_backend_unknown":           "using/space#devvm-space",

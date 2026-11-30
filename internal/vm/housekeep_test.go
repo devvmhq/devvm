@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/backend"
@@ -14,6 +15,7 @@ import (
 	"github.com/devvmhq/devvm/internal/settings"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/tools"
+	"github.com/devvmhq/devvm/internal/vmname"
 )
 
 // An image the backend refuses to delete with a message (on Linux hosts,
@@ -90,6 +92,32 @@ func TestGCPlanSkip(t *testing.T) {
 	}
 	if got := ToolFiles(p.Tools); !slices.Equal(got, []string{"a"}) {
 		t.Errorf("tools %v, want a alone", got)
+	}
+}
+
+// gc asks every backend to delete what tool builds left, and gets back
+// what they deleted, and one that can't is a line in the run log, naming
+// it, never gc's failure.
+func TestDeleteToolsLeft(t *testing.T) {
+	a, b := backendtest.New("a", backend.Caps{}), backendtest.New("b", backend.Caps{})
+	a.ToolsLeft = []vmname.VM{"devvm-tools-build", "devvm-tools-build-3"}
+	b.Errs = map[string]error{"DeleteToolsLeft": errors.New("no limactl")}
+	reg, err := backend.NewRegistry(a, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	got := Housekeeping{&Env{Registry: reg, Reporter: &msg.Fake{Log: &log}}}.DeleteToolsLeft(t.Context())
+	if want := []vmname.VM{"devvm-tools-build", "devvm-tools-build-3"}; !slices.Equal(got, want) {
+		t.Errorf("deleted %q, want %q", got, want)
+	}
+	for _, f := range []*backendtest.Fake{a, b} {
+		if got := f.Methods(); !slices.Equal(got, []string{"DeleteToolsLeft"}) {
+			t.Errorf("%s: calls %v", f.Name(), got)
+		}
+	}
+	if got := log.String(); !strings.Contains(got, "b's") || !strings.Contains(got, "no limactl") || strings.Contains(got, "a's") {
+		t.Errorf("the run log: %q, want b's failure alone", got)
 	}
 }
 

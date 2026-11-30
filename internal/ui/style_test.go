@@ -131,7 +131,7 @@ func TestErrorLoggedColored(t *testing.T) {
 	if err := u.logged(t.Context(), msg.M{}, "sh", "-c", "printf 'one\\n\\033[31mtwo\\n'"); err != nil {
 		t.Fatal(err)
 	}
-	u.ErrorLogged(msg.MsgUnknown("x"))
+	u.ErrorLogged(msg.MsgUnknown("x"), "")
 	got := errOut.String()
 	// Each line of the log's end dim, the log's own codes dropped; then the
 	// message, its label red.

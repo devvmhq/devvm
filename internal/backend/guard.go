@@ -125,8 +125,14 @@ func (s ToolsSpec) Validate(format string) error {
 	if !filepath.IsAbs(s.Out) || !filepath.IsAbs(s.OutAt) {
 		return fmt.Errorf("the tools build's folders must be absolute: %q at %q", s.Out, s.OutAt)
 	}
+	if s.Slots < 0 || s.Slots > MaxToolSlots || s.Slot < 0 || s.Slot >= max(s.Slots, 1) {
+		return fmt.Errorf("tools build slot %d of %d isn't one of 0 to %d", s.Slot, s.Slots, MaxToolSlots-1)
+	}
 	return nil
 }
+
+// MaxToolSlots is how many tools builds run side by side at most.
+const MaxToolSlots = 4
 
 // buildNet returns an error unless n is a build's network.
 func buildNet(n Net) error {

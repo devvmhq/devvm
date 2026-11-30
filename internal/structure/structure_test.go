@@ -341,6 +341,7 @@ func devvmGoroutineSites() map[string]string {
 		"internal/backend/lima/qemu.go: Connect":            detached + "QEMU's side to the connection, which ends as Connect closes it; devvm _qemu connect exits once Connect returns",
 		"internal/cli/release.go: releaseNotice":            detached + "the release check's refresh, which the run waits for up to releaseWait and then leaves: the run's context and the fetch client's timeout bound it",
 		"internal/daemon/daemon.go: Spawn":                  "the Handle's Done, closed once it has reaped the process, which ends it",
+		"internal/tools/parallel.go: Share.buildAll":        "buildAll's wg.Wait, each slot's worker ending once the files to build are all handed out",
 		"internal/fetch/resume.go: Resumable.try":           detached + "the stall's AfterFunc, which only cancels the try's own context, and which the try's deferred stop ends",
 		"internal/desktop/relay.go: Relay.Serve":            "Serve's wg.Wait, for each connection's handle; the listener's closer ends with Serve's deferred cancel",
 		"internal/desktop/relay.go: Relay.dialVM":           detached + "the VM's handshake, which ends once dialVM closes the VM's connection at a timeout or ctx's end, its result in a buffered channel",

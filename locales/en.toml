@@ -877,6 +877,11 @@ other = "Cleaning up failed: {{.reason}}."
 [nothing_to_clean]
 other = "nothing to clean up"
 
+[tools_build_vms_deleted]
+description = "vms lists devvm's own build VMs, as \"devvm-tools-build, devvm-tools-build-3\""
+one = "deleted {{.count}} build VM a killed or failed tools build left: {{.vms}}"
+other = "deleted {{.count}} build VMs a killed or failed tools build left: {{.vms}}"
+
 [gc_images]
 other = "Stale and unfinished images:"
 
@@ -3290,6 +3295,10 @@ other = "{{.tool}} {{.version}} needs glibc {{.needs}} or newer, but this VM's c
 [building_tools]
 description = "tools lists tools and versions: node 24.21.0, bun 1.4.2"
 other = "building shared tools: {{.tools}}"
+
+[building_tools_together]
+description = "a status step: tool images build side by side; tools lists tools and versions: node 24.21.0, bun 1.4.2"
+other = "building shared tools side by side: {{.tools}}"
 
 [building_tool]
 description = "tool is a tool and its version: node 24.21.0"

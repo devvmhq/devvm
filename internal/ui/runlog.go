@@ -332,6 +332,42 @@ func (r *redacting) flush() {
 	}
 }
 
+// logTag is how the run log names a line of a command run beside others
+// (msg.WithLogTag).
+func logTag(tag string) string { return "[" + tag + "] " }
+
+// tagged writes a logged command's output to w, each write starting with
+// tag, and so does each line in it, one that "\r" ends (a progress bar's)
+// included. redacting hands it whole lines, and the parts of a line too
+// long to hold whole, so another command's line can land between two
+// parts: each part starting with the tag, nothing the command writes
+// reaches the run log at a line's start but its own tag, and no command
+// can pass its lines off as another's (taggedLines).
+type tagged struct {
+	w   io.Writer
+	tag string
+}
+
+func (t *tagged) Write(p []byte) (int, error) {
+	b := make([]byte, 0, len(p)+len(t.tag))
+	for rest := p; len(rest) > 0; {
+		b = append(b, t.tag...)
+		i := bytes.IndexAny(rest, "\n\r")
+		if i < 0 {
+			b = append(b, rest...)
+			break
+		}
+		if rest[i] == '\r' && i+1 < len(rest) && rest[i+1] == '\n' {
+			i++ // "\r\n" ends one line
+		}
+		b, rest = append(b, rest[:i+1]...), rest[i+1:]
+	}
+	if _, err := t.w.Write(b); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
 // steps counts the labelled steps in a phase (an image's build, say).
 type steps struct {
 	sync.Mutex
@@ -375,6 +411,12 @@ func count(ctx context.Context, step string) (label, logLine string) {
 func (u *UI) LoggedCmd(ctx context.Context, step msg.M, cmd *exec.Cmd) error {
 	f := u.openLog()
 	w := logTo(u, f)
+	// Beside others' (msg.WithLogTag): each line named, and no status
+	// line, as its group's covers it.
+	tag := msg.LogTagOf(ctx)
+	if tag != "" {
+		w = &tagged{w: w, tag: logTag(tag)}
+	}
 	label := []part{{text: strings.Join(cmd.Args[:min(2, len(cmd.Args))], " ")}}
 	logLine := ""
 	if step.ID() != "" {
@@ -391,7 +433,7 @@ func (u *UI) LoggedCmd(ctx context.Context, step msg.M, cmd *exec.Cmd) error {
 	cmd.Stdout, cmd.Stderr = out, out
 
 	var s *statusLine
-	if u.stderrTTY && !verbose(u) && !u.Interrupted() {
+	if tag == "" && u.stderrTTY && !verbose(u) && !u.Interrupted() {
 		s = u.startStatus(label)
 	}
 	start := time.Now()

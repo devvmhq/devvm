@@ -33,8 +33,11 @@ const (
 type State struct {
 	// Instances are Lima's, by name.
 	Instances map[string]*Instance `json:"instances,omitempty"`
-	// ToolsOut is the folder the shared tools' build VM mounts, where its
-	// build.sh writes the images.
+	// ToolsOuts is the folder each of the shared tools' build VMs mounts,
+	// by its name, where its build.sh writes the images.
+	ToolsOuts map[string]string `json:"toolsOuts,omitempty"`
+	// ToolsOut is the one folder of the stubs before builds ran side by
+	// side, as the frozen fixtures' state has it: read, never used.
 	ToolsOut string `json:"toolsOut,omitempty"`
 	// Keychain is the Keychain's generic passwords, by account.
 	Keychain map[string]string `json:"keychain,omitempty"`

@@ -169,6 +169,9 @@ func newEnv(t *testing.T) env {
 	tl.Arch = "arm64"
 	tl.Getenv = func(string) string { return "" }
 	tl.Mise = stubtest.Command(t, "mise")
+	// One build at a time, whatever the host: TestBuildSideBySide sets a
+	// host that builds several.
+	tl.Memory, tl.CPUs = nil, nil
 	// Never Microsoft's: a test that needs dotnet's releases serves them.
 	tl.dotnetURL = "http://127.0.0.1:0/%s/releases.json"
 	tl.RetryDelay = time.Millisecond
@@ -846,7 +849,7 @@ func TestBuildFolder(t *testing.T) {
 	e := newEnv(t)
 	e.locked(t, fixture(t))
 	f := fake()
-	f.ToolsBuild = func(spec backend.ToolsSpec) error {
+	f.ToolsBuild = func(_ context.Context, spec backend.ToolsSpec) error {
 		if !bytes.Equal(read(t, filepath.Join(spec.Out, ".build", "mise.lock")), fixture(t)) ||
 			!bytes.Equal(read(t, filepath.Join(spec.Out, ".build", "mise.toml")), read(t, e.configFile())) {
 			t.Error("the build's .build folder isn't the lock and mise.toml")
@@ -872,7 +875,7 @@ func TestBuildOneVMEach(t *testing.T) {
 	f := fake()
 	files := e.files(t, "node", "go", "bun")
 	outs := map[string]bool{}
-	f.ToolsBuild = func(spec backend.ToolsSpec) error {
+	f.ToolsBuild = func(_ context.Context, spec backend.ToolsSpec) error {
 		outs[spec.Out] = true
 		if len(spec.Args) != 3 {
 			t.Errorf("a build of %q", spec.Args)
@@ -912,7 +915,9 @@ func TestBuildHostileOutput(t *testing.T) {
 	victim := filepath.Join(t.TempDir(), "victim")
 	write(t, victim, []byte("victim\n"))
 	f := fake()
-	f.ToolsBuild = func(spec backend.ToolsSpec) error { return os.Symlink(victim, filepath.Join(spec.Out, spec.Args[2])) }
+	f.ToolsBuild = func(_ context.Context, spec backend.ToolsSpec) error {
+		return os.Symlink(victim, filepath.Join(spec.Out, spec.Args[2]))
+	}
 	node := e.files(t, "node")
 	if err := e.Build(t.Context(), backend.Review{}, f, baseKey, gnuT, node); msg.NamesOf(err) != "tool_bad_output file="+node[0] {
 		t.Errorf("Build = %v", msg.NamesOf(err))
@@ -922,7 +927,7 @@ func TestBuildHostileOutput(t *testing.T) {
 	}
 	e.noLeftovers(t)
 
-	f.ToolsBuild = func(spec backend.ToolsSpec) error {
+	f.ToolsBuild = func(_ context.Context, spec backend.ToolsSpec) error {
 		file := spec.Args[2]
 		write(t, filepath.Join(spec.Out, file), backendtest.ToolImage(file))
 		write(t, filepath.Join(spec.Out, file+".glibc"), nil)

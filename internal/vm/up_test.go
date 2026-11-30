@@ -268,8 +268,9 @@ func TestUpTools(t *testing.T) {
 	if got := strings.Join(partLines(said.Names()), ","); got != "new_vm_toolchain_for file=package.json tool=node,new_vm_agent_from agent=claude from=--agents,new_vm_layers_none" {
 		t.Errorf("said %q", said.Names())
 	}
-	// A tools build for each of node, pnpm, bun and claude.
-	if ms := f.Methods(); !slices.Equal(ms, []string{"Problems", "Inspect", "PinOrigin", "Images", "BuildImage", "Images", "BuildTools", "BuildTools", "BuildTools", "BuildTools", "CreateVM", "Running", "Start", "SSH", "Running", "Exec", "Running", "Running", "Running", "Exec", "Running", "Exec", "List", "SSH", "Running", "Shell"}) {
+	// A tools build for each of node, pnpm, bun and claude, after the list
+	// of the running VMs whose memory the host keeps for them.
+	if ms := f.Methods(); !slices.Equal(ms, []string{"Problems", "Inspect", "PinOrigin", "Images", "BuildImage", "Images", "List", "BuildTools", "BuildTools", "BuildTools", "BuildTools", "CreateVM", "Running", "Start", "SSH", "Running", "Exec", "Running", "Running", "Running", "Exec", "Running", "Exec", "List", "SSH", "Running", "Shell"}) {
 		t.Errorf("calls = %q", ms)
 	}
 	data, err := os.ReadFile(e.Dirs.ToolLock())

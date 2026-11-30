@@ -45,6 +45,7 @@ type Subject struct {
 const (
 	conformVM    vmname.VM = "devvm-conformance-0123456789abcd"
 	conformOther vmname.VM = "devvm-other-0123456789abce"
+	conformTools vmname.VM = "devvm-tools-0123456789abcd" // a folder named tools: devvm-tools-, as build VMs' names start
 	missingImage           = "fedcba987654"
 )
 
@@ -119,6 +120,7 @@ func imageChecks() []check {
 		{"delete-image", anySubject, checkDeleteImage},
 		{"origin", anySubject, checkOrigin},
 		{"build-image", booting, checkBuildImage},
+		{"delete-tools-left", anySubject, checkDeleteToolsLeft},
 	}
 }
 
@@ -275,6 +277,34 @@ func checkDeleteImage(ctx context.Context, s Subject) error {
 	}
 	if _, err := s.Backend.ImageSize(ctx, s.Image); !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("ImageSize of the deleted image: %w, want fs.ErrNotExist", err)
+	}
+	return nil
+}
+
+// DeleteToolsLeft deletes only what tool builds left, never another VM or
+// an image: with no build's VM there, it deletes nothing, and the checks'
+// VMs, a folder named tools' among them, and the image stay.
+func checkDeleteToolsLeft(ctx context.Context, s Subject) error {
+	vms := []vmname.VM{conformVM, conformTools}
+	for _, vm := range vms {
+		if _, err := create(ctx, s, vm); err != nil {
+			return err
+		}
+	}
+	deleted, err := s.Backend.DeleteToolsLeft(ctx)
+	if err != nil {
+		return fmt.Errorf("DeleteToolsLeft with none left: %w", err)
+	}
+	if len(deleted) > 0 {
+		return fmt.Errorf("DeleteToolsLeft deleted %q, with none left", deleted)
+	}
+	for _, vm := range vms {
+		if _, err := s.Backend.Inspect(ctx, vm); err != nil {
+			return fmt.Errorf("Inspect %s after DeleteToolsLeft: %w, want the VM still there", vm, err)
+		}
+	}
+	if ok, err := holds(ctx, s.Backend, s.Image); err != nil || !ok {
+		return fmt.Errorf("DeleteToolsLeft deleted the image: %w", err)
 	}
 	return nil
 }

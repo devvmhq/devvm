@@ -325,8 +325,10 @@ func toolsCommands(s *S) {
 		return nil
 	})
 	s.Check("the tools build left no VM behind", func() error {
-		if s.Status("devvm-tools-build") != "" {
-			return errors.New("devvm-tools-build is still there")
+		for _, vm := range []string{"devvm-tools-build", "devvm-tools-build-2", "devvm-tools-build-3", "devvm-tools-build-4"} {
+			if s.Status(vm) != "" {
+				return errors.New(vm + " is still there")
+			}
 		}
 		return nil
 	})

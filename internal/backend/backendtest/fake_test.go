@@ -156,3 +156,24 @@ func TestFakePresetErrors(t *testing.T) {
 		t.Errorf("a failed CreateVM made a VM: %v, %v", ins, err)
 	}
 }
+
+// DeleteToolsLeft is recorded, returns ToolsLeft once, and returns its
+// preset error: the fake's builds leave no VM to delete.
+func TestFakeDeleteToolsLeft(t *testing.T) {
+	boom := errors.New("boom")
+	f := New("fake", nil)
+	f.ToolsLeft = []vmname.VM{"devvm-tools-build"}
+	if got, err := f.DeleteToolsLeft(t.Context()); err != nil || !slices.Equal(got, []vmname.VM{"devvm-tools-build"}) {
+		t.Fatalf("DeleteToolsLeft: %v, %v", got, err)
+	}
+	if got, err := f.DeleteToolsLeft(t.Context()); err != nil || got != nil {
+		t.Fatalf("DeleteToolsLeft again: %v, %v, want none", got, err)
+	}
+	f.Errs = map[string]error{"DeleteToolsLeft": boom}
+	if _, err := f.DeleteToolsLeft(t.Context()); !errors.Is(err, boom) {
+		t.Errorf("DeleteToolsLeft: %v, want %v", err, boom)
+	}
+	if got := f.Methods(); len(got) != 3 || got[0] != "DeleteToolsLeft" {
+		t.Errorf("calls %v", got)
+	}
+}

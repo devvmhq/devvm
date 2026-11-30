@@ -532,10 +532,8 @@ func (l *Lima) inspect(ctx context.Context, name vmname.VM) (instance, error) {
 	if err != nil {
 		return instance{}, err
 	}
-	for _, in := range ins {
-		if in.Name == name {
-			return in, nil
-		}
+	if in, ok := findInstance(ins, name); ok {
+		return in, nil
 	}
 	return instance{}, fmt.Errorf("%s: %w", name, backend.ErrNotFound)
 }

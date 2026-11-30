@@ -25,7 +25,7 @@ func TestReleaseReadsNoOverrides(t *testing.T) {
 	}
 	for _, k := range []string{
 		"DEVVM_HOST_MISE", "DEVVM_KVM", "DEVVM_UBUNTU_URL", "DEVVM_UNREVIEWED",
-		"DEVVM_REPO_URL", "DEVVM_RELEASE_KEY", "DEVVM_RELEASE_CA", "DEVVM_TEST_VERSION", "DEVVM_HISTORY_MAX", "DEVVM_LIMA_TEMPLATES",
+		"DEVVM_REPO_URL", "DEVVM_RELEASE_KEY", "DEVVM_RELEASE_CA", "DEVVM_TEST_VERSION", "DEVVM_HISTORY_MAX", "DEVVM_TOOL_SLOTS", "DEVVM_LIMA_TEMPLATES",
 		platform.TestCPUs, platform.TestMemoryGiB, platform.TestFreeGiB, platform.TestListWait,
 	} {
 		t.Setenv(k, "1")
@@ -39,8 +39,8 @@ func TestReleaseReadsNoOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tl.Mise != "" {
-		t.Errorf("mise = %q", tl.Mise)
+	if tl.Mise != "" || tl.MaxSlots != 0 {
+		t.Errorf("mise = %q, slots %d", tl.Mise, tl.MaxSlots)
 	}
 	r, err := a.registry()
 	if err != nil {

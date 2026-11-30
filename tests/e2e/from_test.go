@@ -110,14 +110,15 @@ func toolField(p Paths, file, field string) string {
 	return v
 }
 
-// toolsBuiltIn is the keys of the images the log's tool builds cloned.
+// toolsBuiltIn is the keys of the images the log's tool builds cloned, in
+// every slot's build VM, a build side by side's line named for its tool.
 func toolsBuiltIn(log string) []string {
 	b, _ := os.ReadFile(log)
 	var keys []string
-	re := regexp.MustCompile(`^\+ limactl clone .* devvm-img-([0-9a-f]{12}) devvm-tools-build$`)
+	re := regexp.MustCompile(`^(\[[^]]+\] )?\+ limactl clone .* devvm-img-([0-9a-f]{12}) devvm-tools-build(-[2-4])?$`)
 	for _, line := range strings.Split(string(b), "\n") {
 		if m := re.FindStringSubmatch(line); m != nil {
-			keys = append(keys, m[1])
+			keys = append(keys, m[2])
 		}
 	}
 	return keys

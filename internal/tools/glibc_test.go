@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"debug/elf"
 	"os"
 	"os/exec"
@@ -41,7 +42,7 @@ func TestBuildGlibc(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.ToolsBuild = func(spec backend.ToolsSpec) error {
+	f.ToolsBuild = func(_ context.Context, spec backend.ToolsSpec) error {
 		write(t, filepath.Join(spec.Out, spec.Args[2]), backendtest.ToolImage(spec.Args[2]))
 		return nil
 	}
@@ -79,7 +80,7 @@ func TestBuildGlibcRefused(t *testing.T) {
 			e := newEnv(t)
 			e.locked(t, fixture(t))
 			f := fake()
-			f.ToolsBuild = func(spec backend.ToolsSpec) error {
+			f.ToolsBuild = func(_ context.Context, spec backend.ToolsSpec) error {
 				file := filepath.Join(spec.Out, spec.Args[2])
 				write(t, file, backendtest.ToolImage(spec.Args[2]))
 				out(t, file+".glibc")

@@ -1,0 +1,37 @@
+# gc deletes the build VMs a tools build left in its slots, holding the
+# share's lock, as the next tools build would: a killed run's, or a failed
+# build's whose cleanup found another devvm holding that lock. Never a
+# project VM, or a VM by another name of devvm's. It says which it
+# deleted, and so never that there was nothing to clean up.
+exec sh -c 'for vm in devvm-tools-build devvm-tools-build-3 devvm-tools-build-5 devvm-web-12345612345602; do stub vm "$vm" Stopped; done'
+exec devvm gc --force
+stdout '^==> tools_build_vms_deleted count=2 vms=devvm-tools-build, devvm-tools-build-3$'
+! stdout 'nothing_to_clean'
+exec stub vms
+cmp stdout want-vms
+stub_calls
+stdout '^limactl delete -f devvm-tools-build$'
+stdout '^limactl delete -f devvm-tools-build-3$'
+
+# With none left, there's nothing to say about them.
+exec devvm gc --force
+stdout '^==> nothing_to_clean$'
+! stdout 'tools_build_vms_deleted'
+
+# Answered no about the rest, it still never says nothing was deleted.
+exec stub vm devvm-tools-build-2 Stopped
+exec stub vm devvm-img-111111111111 Stopped
+mkdir $XDG_DATA_HOME/devvm/images/111111111111
+exec sh -c 'echo "not a record" > "$XDG_DATA_HOME/devvm/images/111111111111/record.json"'
+ttyin -stdin $WORK/no.txt
+exec devvm gc
+stdout '^==> tools_build_vms_deleted count=1 vms=devvm-tools-build-2$'
+stdout '^gc_unfinished key=111111111111$'
+! stdout 'nothing_deleted'
+exists $XDG_DATA_HOME/devvm/images/111111111111
+
+-- no.txt --
+n
+-- want-vms --
+devvm-tools-build-5 Stopped
+devvm-web-12345612345602 Stopped

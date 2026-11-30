@@ -122,7 +122,7 @@ func TestErrorLoggedShowsTheLogsEnd(t *testing.T) {
 	t.Parallel()
 	u, _, errOut := testUI(t, "")
 	_ = u.logged(t.Context(), msg.M{}, "sh", "-c", `printf 'guest\033]0;title\007 \302\233line\n'; exit 1`)
-	u.ErrorLogged(msg.MsgUnknown("x"))
+	u.ErrorLogged(msg.MsgUnknown("x"), "")
 	want := "--- log_end file=" + u.logPath() + "\n+ sh -c printf 'guest\\033]0;title\\007 \\302\\233line\\n'; exit 1\nguest]0;title line\n---\ndevvm: msg_unknown name=x\n"
 	if got := errOut.String(); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
@@ -130,14 +130,111 @@ func TestErrorLoggedShowsTheLogsEnd(t *testing.T) {
 	// Interrupted, nothing.
 	errOut.Reset()
 	u.interrupted.Store(true)
-	if u.ErrorLogged(msg.MsgUnknown("x")); errOut.Len() != 0 {
+	if u.ErrorLogged(msg.MsgUnknown("x"), ""); errOut.Len() != 0 {
 		t.Errorf("interrupted: stderr %q, want nothing", errOut)
 	}
 	// Without a log, just the message.
 	u, _, errOut = testUI(t, "")
-	u.ErrorLogged(msg.MsgUnknown("x"))
+	u.ErrorLogged(msg.MsgUnknown("x"), "")
 	if got, want := errOut.String(), "devvm: msg_unknown name=x\n"; got != want {
 		t.Errorf("no log: got %q, want %q", got, want)
+	}
+}
+
+// A logged command running beside others (msg.WithLogTag) names each of
+// its lines in the run log with its tag and shows no status line of its
+// own, under its group's; a failure in it shows its own lines' end, not
+// the others' that came after.
+func TestLoggedBesideOthers(t *testing.T) {
+	t.Parallel()
+	u, _, errOut := testUI(t, "")
+	u.stderrTTY = true
+	u.termWidth = func() int { return 40 }
+	u.getenv = env{"LC_ALL": "C"}.get
+	claude := msg.WithLogTag(t.Context(), "claude")
+	if err := u.logged(claude, msg.MsgUnknown("x"), "sh", "-c", "echo one; echo two; exit 1"); err == nil {
+		t.Fatal("the failing command succeeded")
+	}
+	if errOut.Len() != 0 {
+		t.Errorf("a status line for a command beside others: %q", errOut)
+	}
+	node := msg.WithLogTag(t.Context(), "node")
+	if err := u.logged(node, msg.M{}, "sh", "-c", "i=0; while [ $i -lt 30 ]; do echo killed; i=$((i+1)); done"); err != nil {
+		t.Fatal(err)
+	}
+	log := readFile(t, u.logPath())
+	for _, want := range []string{"[claude] + sh -c echo one; echo two; exit 1\n[claude] one\n[claude] two\n", "[node] killed\n"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("log lacks %q:\n%s", want, log)
+		}
+	}
+	u.ErrorLogged(msg.MsgUnknown("x"), "claude")
+	got := errOut.String()
+	if !strings.Contains(got, "[claude] one\n[claude] two\n---\n") || strings.Contains(got, "[node]") {
+		t.Errorf("the end shown: %q, want claude's lines alone", got)
+	}
+}
+
+// Every write of a command beside others starts with its own tag, a line
+// ended by "\r" (a progress bar's) included, and the parts of a line too
+// long to hold whole each start with it: nothing of the command reaches
+// the run log at a line's start but its tag, so it can't pass a line off
+// as another's.
+func TestTaggedWrites(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		writes []string
+		want   string
+	}{
+		{name: "lines", writes: []string{"one\ntwo\r\n"}, want: "[rust] one\n[rust] two\r\n"},
+		{name: "a line ended by \\r", writes: []string{"50%\r", "[node] forged\n"}, want: "[rust] 50%\r[rust] [node] forged\n"},
+		{name: "a line in parts", writes: []string{"part", "[node] forged\n"}, want: "[rust] part[rust] [node] forged\n"},
+	} {
+		var b strings.Builder
+		w := &tagged{w: &b, tag: logTag("rust")}
+		for _, s := range tc.writes {
+			if _, err := w.Write([]byte(s)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if b.String() != tc.want {
+			t.Errorf("%s: wrote %q, want %q", tc.name, b.String(), tc.want)
+		}
+		// The forged line never reads as node's.
+		path := filepath.Join(t.TempDir(), "log")
+		if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := taggedLines(path, 25, logTag("node")); got != "" {
+			t.Errorf("%s: node's lines %q, want none", tc.name, got)
+		}
+	}
+}
+
+// One command's lines, of several that wrote beside each other: a line
+// another command's progress bar ("\r") came before is still its own, and
+// a progress bar's updates stay one line.
+func TestTaggedLines(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "log")
+	log := "[node] 10%\r[node] 40%\r[rust] error: no linker\n" +
+		"[rust] + cargo build\r\n" +
+		"[node] 90%\r[node] done\n" +
+		"[rust] 1/2\r[node] [rust] forged\r[rust] 2/2\n"
+	if err := os.WriteFile(path, []byte(log), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for tag, want := range map[string]string{
+		"rust": "[rust] error: no linker\n[rust] + cargo build\r\n[rust] 1/2\r\n[rust] 2/2\n",
+		"node": "[node] 10%\r[node] 40%\r\n[node] 90%\r[node] done\n[node] [rust] forged\r\n",
+	} {
+		if got := taggedLines(path, 25, logTag(tag)); got != want {
+			t.Errorf("%s's lines: %q, want %q", tag, got, want)
+		}
+	}
+	if got, want := taggedLines(path, 2, logTag("rust")), "[rust] 1/2\r\n[rust] 2/2\n"; got != want {
+		t.Errorf("rust's last two: %q, want %q", got, want)
 	}
 }
 
@@ -253,7 +350,7 @@ func TestLogWriterRedacts(t *testing.T) {
 	// ErrorLogged shows the line LogWriter holds, redacted.
 	u, _, errOut = testUI(t, "")
 	_, _ = io.WriteString(u.LogWriter(), "failed: https://carol:"+pass+"@proxy")
-	u.ErrorLogged(msg.MsgUnknown("x"))
+	u.ErrorLogged(msg.MsgUnknown("x"), "")
 	if log := readFile(t, u.logPath()); log != "failed: https://carol:<password>@proxy" || strings.Contains(errOut.String(), pass) ||
 		!strings.Contains(errOut.String(), "carol:<password>@proxy") {
 		t.Errorf("ErrorLogged: log %q, stderr %q", log, errOut)

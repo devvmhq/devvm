@@ -42,6 +42,7 @@ checked internal/tools/tools.go: - tools/tools.go: result 0 of `Stat()` lacking 
 bounds internal/tools/tools.go: - tools/tools.go: result 1 of `ParseToolFile()` lacking guarding; returned from `split()` in position 1 via the assignment(s): - `image.ParseToolFile(f)` to `v` at tools/tools.go, - `append(...)` to `versions` at tools/tools.go - tools/tools.go: result 1 of `split()` sliced into via the assignment(s): - `split(...)` to `versions` at tools/tools.go
 checked internal/trust/ca.go: - trust/ca.go: result 0 of `GenerateKey()` lacking guarding; accessed field `PublicKey` via the assignment(s): - `ecdsa.GenerateKey(...)` to `key` at trust/ca.go
 bounds internal/ui/pick.go: - ui/pick.go: unassigned variable `out` returned from `lines()` in position 0 - ui/pick.go: result 0 of `lines()` sliced into via the assignment(s): - `p.lines()` to `all` at ui/pick.go
+bounds internal/ui/status.go: - ui/status.go: unassigned variable `lines` sliced into
 bounds internal/ui/table.go: - ui/table.go: unassigned variable `widths` sliced into
 mapkey internal/vm/agentlinks.go: - vm/agentlinks.go: deep read from local variable `owner` lacking guarding; passed as arg `h` to `copy()` - vm/agentlinks.go: function parameter `h` accessed field `roots`
 bounds internal/vm/agentlinks.go: - vm/agentlinks.go: unassigned variable `roots` returned from `linkRoots()` in position 0 - vm/agentlinks.go: result 0 of `linkRoots()` sliced into via the assignment(s): - `im.linkRoots()` to `roots` at vm/agentlinks.go

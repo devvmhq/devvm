@@ -143,7 +143,7 @@ func showFailure(u *ui.UI, err error) {
 		return
 	}
 	if e, ok := errors.AsType[*backend.LoggedError](err); ok {
-		u.ErrorLogged(e.Msg)
+		u.ErrorLogged(e.Msg, e.Tag)
 		return
 	}
 	if m, ok := errors.AsType[msg.M](err); ok {

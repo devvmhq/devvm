@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/backend"
@@ -45,7 +46,45 @@ type (
 	reachesStopped  struct{ *Fake } // SSH reaches a stopped VM
 	sizeless        struct{ *Fake } // a VM without its size
 	wrongProxy      struct{ *Fake } // a proxy without the VM's password
+	deletesAllVMs   struct{ *Fake } // DeleteToolsLeft deletes every VM
+	deletesImage    struct{ *Fake } // DeleteToolsLeft deletes the image
+	deletesByPrefix struct{ *Fake } // DeleteToolsLeft deletes every devvm-tools-* VM
 )
+
+func (m deletesByPrefix) DeleteToolsLeft(ctx context.Context) ([]vmname.VM, error) {
+	vms, err := names(ctx, m.Fake)
+	var deleted []vmname.VM
+	for _, vm := range vms {
+		if !strings.HasPrefix(vm.String(), "devvm-tools-") {
+			continue
+		}
+		if err := m.Delete(ctx, vm); err != nil {
+			return deleted, err
+		}
+		deleted = append(deleted, vm)
+	}
+	return deleted, err
+}
+
+func (m deletesAllVMs) DeleteToolsLeft(ctx context.Context) ([]vmname.VM, error) {
+	vms, err := names(ctx, m.Fake)
+	for _, vm := range vms {
+		if err := m.Delete(ctx, vm); err != nil {
+			return nil, err
+		}
+	}
+	return vms, err
+}
+
+func (m deletesImage) DeleteToolsLeft(ctx context.Context) ([]vmname.VM, error) {
+	keys, err := m.Images(ctx)
+	for _, k := range keys {
+		if err := m.DeleteImage(ctx, k); err != nil {
+			return nil, err
+		}
+	}
+	return nil, err
+}
 
 func (m staleRun) Running(ctx context.Context, vm vmname.VM) (backend.Run, error) {
 	r, err := m.Fake.Running(ctx, vm)
@@ -123,6 +162,9 @@ func TestConformanceFinds(t *testing.T) {
 		{"stopped", func(f *Fake) backend.Backend { return reachesStopped{f} }},
 		{"create", func(f *Fake) backend.Backend { return sizeless{f} }},
 		{"proxy-url", func(f *Fake) backend.Backend { return wrongProxy{f} }},
+		{"delete-tools-left", func(f *Fake) backend.Backend { return deletesAllVMs{f} }},
+		{"delete-tools-left", func(f *Fake) backend.Backend { return deletesImage{f} }},
+		{"delete-tools-left", func(f *Fake) backend.Backend { return deletesByPrefix{f} }},
 	} {
 		s, f := fakeSubject(t)
 		s.Backend = tc.wrap(f)

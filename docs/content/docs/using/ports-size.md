@@ -135,12 +135,16 @@ Before devvm builds an image or makes a VM, it checks the free space on the disk
 | --- | --- | --- |
 | building `base` | 8 GiB | 8 GiB |
 | building any other image | 2 GiB | 8 GiB |
-| building shared tool images | 3 GiB, and 0.5 GiB for each tool | 9 GiB, and 0.5 GiB for each tool |
+| building shared tool images | 3 GiB for each build VM, and 0.5 GiB for each tool | 9 GiB for each build VM, and 0.5 GiB for each tool |
 | making a VM | 2 GiB | 2 GiB |
 
-devvm rounds each number up to whole GiB, so building one shared tool with Lima on macOS needs 4 GiB, and building all ten needs 8 GiB. Each build checks again before it starts, so the first VM on a Mac, which builds base, needs 8 GiB free. A tools build also checks the disk of devvm's data folder, where the shared tool images come out, and [free space](../internals/images.md#free-space) explains which disks devvm checks, what each one needs and how the numbers were measured.
+devvm rounds each number up to whole GiB, so building one shared tool with Lima on macOS needs 4 GiB, and building all ten in one build VM needs 8 GiB. Each build checks again before it starts, which means:
 
-`devvm doctor` also warns when that disk has less free space than building base needs, but the warning doesn't make doctor fail. When devvm refuses, see [Not enough free space](troubleshooting.md#not-enough-free-space) for how to make room.
+- **The first VM on a Mac** builds base, so it needs 8 GiB free.
+- **Tool images** that build side by side need room for each build VM, up to four, and devvm runs fewer when this machine's memory, its CPUs or this disk has room for fewer.
+- **A tools build** also checks the disk of devvm's data folder, where the shared tool images come out.
+
+[Free space](../internals/images.md#free-space) explains which disks devvm checks, what each one needs and how the numbers were measured. `devvm doctor` also warns when the disk that holds images has less free space than building base needs, but the warning doesn't make doctor fail. When devvm refuses, see [Not enough free space](troubleshooting.md#not-enough-free-space) for how to make room.
 
 ## As JSON
 

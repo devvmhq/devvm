@@ -59,7 +59,7 @@ func TestSpaceCheck(t *testing.T) {
 		},
 		{
 			// 3 GiB and 0.5 more for each of three tools, 4.5, is rounded up.
-			"rounded up to whole GiB", b, func(f backend.Floors) uint64 { return f.ForTools(3) },
+			"rounded up to whole GiB", b, func(f backend.Floors) uint64 { return f.ForTools(1, 3) },
 			freeOf(map[string]uint64{"/lima": 9 << 29}, nil),
 			"disk_low dir=/lima free=4.5 name=node need=5",
 		},
@@ -93,8 +93,16 @@ func TestSpaceCheckDir(t *testing.T) {
 
 func TestForTools(t *testing.T) {
 	f := backend.Floors{Tools: 3 << 30, PerTool: 512 << 20}
-	if got := f.ForTools(10); got != 8<<30 {
-		t.Errorf("ForTools(10) = %d", got)
+	if got := f.ForTools(1, 10); got != 8<<30 {
+		t.Errorf("ForTools(1, 10) = %d", got)
+	}
+	// Four build VMs at once, each one a copy of base where the disk has
+	// no copy on write.
+	if got := f.ForTools(4, 10); got != 17<<30 {
+		t.Errorf("ForTools(4, 10) = %d", got)
+	}
+	if got := f.ForTools(0, 10); got != 8<<30 {
+		t.Errorf("ForTools(0, 10) = %d, want one build VM's", got)
 	}
 	if got := backend.ToolImages(10); got != 3<<30 {
 		t.Errorf("ToolImages(10) = %d", got)

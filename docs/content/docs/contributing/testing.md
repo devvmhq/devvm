@@ -208,6 +208,7 @@ The tests run a test build of devvm, which is one made with `-ldflags "-X github
 | Variable | Stands in for |
 | --- | --- |
 | `DEVVM_HOST_MISE` | devvm's pinned and checked mise on the host |
+| `DEVVM_TOOL_SLOTS` | `backend.MaxToolSlots`, the most tool images that build side by side, which the host's memory, CPUs and free space lower further |
 | `DEVVM_KVM` | Linux's `/dev/kvm` |
 | `DEVVM_UBUNTU_URL` | `https://cloud-images.ubuntu.com/releases/resolute`, where devvm finds Ubuntu's dated releases and downloads the cloud image from. A `file://` address is read from disk, and devvm copies the image into its own folder as it does a download |
 | `DEVVM_LIMA_TEMPLATES` | the folder of Lima's own templates beside `limactl`, whose cloud images `devvm gc --caches` never frees from Lima's cache: the CLI tests' stub `limactl` has none |
@@ -221,7 +222,7 @@ The tests run a test build of devvm, which is one made with `-ldflags "-X github
 | `DEVVM_CLIP_TOOLS` | where devvm paste finds the clipboard tools: macOS's `/usr/bin/osascript` and `/usr/bin/pbcopy`, and `wl-paste`, `wl-copy` and `xclip` in Linux's system folders, so the tests' stand-ins run in their place |
 | `DEVVM_PASTE_WAIT` | how long devvm paste waits for its script in the VM, in seconds, in place of 10 minutes for a write and 2 for a count or a delete, so a script whose VM never answers reaches the limit at once |
 
-The settings that the [environment table](../using/settings.md#environment) lists, such as `DEVVM_LIMA_HOME`, `DEVVM_SECRET_SERVICE` and `DEVVM_NO_TOOL_CHECK`, are yours to set, so every build reads them.
+The settings that the [environment table](../using/settings.md#environment) lists, such as `DEVVM_LIMA_HOME`, `DEVVM_SECRET_SERVICE` and `DEVVM_NO_TOOL_CHECK`, are yours to set, so every build reads them. Sandboxes for manual runs that have data folders of their own but share one `DEVVM_LIMA_HOME` lock only their own shared tools, so don't build shared tools or run `devvm gc` in two of them at once: either can delete a build VM that the other is still using ([building tools](../internals/images.md#building-tools)).
 
 ## Tests on real Lima
 

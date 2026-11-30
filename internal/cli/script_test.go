@@ -296,6 +296,9 @@ func sandbox(env *testscript.Env, bin, stubs string) error {
 	// No launch asks GitHub for devvm's newest release: a script that
 	// tests the check unsets it and serves its own (release_server).
 	env.Setenv("DEVVM_NO_RELEASE_CHECK", "1")
+	// Tool images build one at a time, so the stub's calls keep their
+	// order: a script that tests builds side by side sets more.
+	env.Setenv("DEVVM_TOOL_SLOTS", "1")
 	// A large host, whatever runs the tests: a script that tests a small
 	// one sets its own.
 	for name, v := range fakeHost() {

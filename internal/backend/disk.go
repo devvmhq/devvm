@@ -17,13 +17,18 @@ type Floors struct {
 	Base  uint64 // building base
 	Image uint64 // building any other image
 	VM    uint64 // making a VM, with its first launch
-	// Tools and PerTool are what a shared tools build wants: Tools, and
-	// PerTool more for each tool it builds.
+	// Tools and PerTool are what a shared tools build wants: Tools for
+	// each build VM running at once, and PerTool more for each tool it
+	// builds.
 	Tools, PerTool uint64
 }
 
-// ForTools is what building n shared tool images wants.
-func (f Floors) ForTools(n int) uint64 { return f.Tools + count(n)*f.PerTool }
+// ForTools is what building n shared tool images wants, in slots build
+// VMs at once (at least one): each a copy of base, which a disk without
+// copy on write holds whole.
+func (f Floors) ForTools(slots, n int) uint64 {
+	return count(max(slots, 1))*f.Tools + count(n)*f.PerTool
+}
 
 // count is n, a number of tools, as a uint64; none when negative.
 func count(n int) uint64 {

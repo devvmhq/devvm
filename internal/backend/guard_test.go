@@ -77,6 +77,11 @@ func TestToolsSpecValidate(t *testing.T) {
 		{"a bad key", func(s *backend.ToolsSpec) { s.Base = "../x" }, "", "invalid image key"},
 		{"a relative folder", func(s *backend.ToolsSpec) { s.Out = "out" }, "", "absolute"},
 		{"a relative mount", func(s *backend.ToolsSpec) { s.OutAt = "mnt" }, "", "absolute"},
+		{"the last of four slots", func(s *backend.ToolsSpec) { s.Slot, s.Slots = 3, 4 }, "", ""},
+		{"a slot past the run's", func(s *backend.ToolsSpec) { s.Slot, s.Slots = 2, 2 }, "", "slot"},
+		{"a slot with none counted", func(s *backend.ToolsSpec) { s.Slot = 1 }, "", "slot"},
+		{"more slots than there are", func(s *backend.ToolsSpec) { s.Slots = backend.MaxToolSlots + 1 }, "", "slot"},
+		{"a slot before the first", func(s *backend.ToolsSpec) { s.Slot = -1 }, "", "slot"},
 	} {
 		spec := toolsSpec()
 		tc.change(&spec)

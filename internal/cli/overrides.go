@@ -20,6 +20,9 @@ type Overrides struct {
 	registry.Overrides
 	// HostMise (DEVVM_HOST_MISE) stands in for devvm's pinned mise.
 	HostMise string
+	// ToolSlots (DEVVM_TOOL_SLOTS) is the most tool images that build side
+	// by side (tools.Env.MaxSlots), in place of backend.MaxToolSlots.
+	ToolSlots int
 	// PipedAnswers (DEVVM_PIPED_ANSWERS=1) answers questions from input
 	// that isn't a terminal, a line each (ui.Flags), where devvm would
 	// refuse them.
@@ -94,6 +97,10 @@ func readOverrides(getenv func(string) string) (Overrides, error) {
 	if err != nil {
 		return Overrides{}, err
 	}
+	toolSlots, err := number("DEVVM_TOOL_SLOTS")
+	if err != nil {
+		return Overrides{}, err
+	}
 	return Overrides{
 		Overrides: registry.Overrides{
 			Host: platform.Overrides{
@@ -110,6 +117,7 @@ func readOverrides(getenv func(string) string) (Overrides, error) {
 			PortRange:     getenv("DEVVM_PORT_RANGE"),
 		},
 		HostMise:     getenv("DEVVM_HOST_MISE"),
+		ToolSlots:    toolSlots,
 		PipedAnswers: getenv("DEVVM_PIPED_ANSWERS") == "1",
 		PickOnPipe:   getenv("DEVVM_PICK_ON_PIPE") == "1",
 		Release: ReleaseOverrides{

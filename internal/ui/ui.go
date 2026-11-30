@@ -301,7 +301,10 @@ func (u *UI) Error(m msg.M) {
 // ErrorLogged is Error after printing the last 25 lines of the run's log,
 // if it has one, without control characters, dim in a terminal. While
 // verbose, those lines are on stderr already, so only the log's path is.
-func (u *UI) ErrorLogged(m msg.M) {
+// For a failure in commands that ran beside others (msg.WithLogTag's tag,
+// a backend.LoggedError's Tag), the end shown is their lines', not the
+// others' that came after; tag "" is every line's.
+func (u *UI) ErrorLogged(m msg.M, tag string) {
 	flushLog(u, true)
 	path := u.logPath()
 	switch {
@@ -309,7 +312,11 @@ func (u *UI) ErrorLogged(m msg.M) {
 	case verbose(u):
 		u.write(u.stderr, u.errStyle.paintLines(sgrDim, u.errStyle.line(msg.LogDetails(path))+"\n"))
 	default:
-		tail := "--- " + u.errStyle.line(msg.LogEnd(path)) + "\n" + msg.Printable(tailLines(path, 25)) + "---\n"
+		end := tailLines(path, 25)
+		if tag != "" {
+			end = taggedLines(path, 25, logTag(tag))
+		}
+		tail := "--- " + u.errStyle.line(msg.LogEnd(path)) + "\n" + msg.Printable(end) + "---\n"
 		u.write(u.stderr, u.errStyle.paintLines(sgrDim, tail))
 	}
 	u.Error(m)

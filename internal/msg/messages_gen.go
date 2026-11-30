@@ -763,6 +763,11 @@ func BuildingTools(tools string) M {
 	return M{id: "building_tools", vals: []val{{"tools", tools}}}
 }
 
+// BuildingToolsTogether is [building_tools_together]: "building shared tools side by side: {{.tools}}"
+func BuildingToolsTogether(tools string) M {
+	return M{id: "building_tools_together", vals: []val{{"tools", tools}}}
+}
+
 // CAFolderLink is [ca_folder_link]: "{{.dir}}, devvm's CA folder, is a link, and devvm doesn't follow it. Replace it with a folder that holds copies of the CA certificates."
 func CAFolderLink(dir string) M {
 	return M{id: "ca_folder_link", vals: []val{{"dir", dir}}}
@@ -5178,6 +5183,11 @@ func ToolsBuildVM(tool string) M {
 	return M{id: "tools_build_vm", vals: []val{{"tool", tool}}}
 }
 
+// ToolsBuildVMsDeleted is [tools_build_vms_deleted]: "deleted {{.count}} build VMs a killed or failed tools build left: {{.vms}}"
+func ToolsBuildVMsDeleted(count int, vms string) M {
+	return M{id: "tools_build_vms_deleted", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"vms", vms}}}
+}
+
 // ToolsChanged is [tools_changed]: "The shared tools' versions changed while devvm waited. Run the command again."
 func ToolsChanged() M {
 	return M{id: "tools_changed"}
@@ -5976,6 +5986,7 @@ var specs = map[string]spec{
 	"building_image_from":             {fields: []string{"from", "image", "key"}},
 	"building_tool":                   {fields: []string{"tool"}},
 	"building_tools":                  {fields: []string{"tools"}},
+	"building_tools_together":         {fields: []string{"tools"}},
 	"ca_folder_link":                  {fields: []string{"dir"}},
 	"ca_folder_unreadable":            {fields: []string{"dir"}},
 	"ca_invalid":                      {fields: []string{"file"}},
@@ -6859,6 +6870,7 @@ var specs = map[string]spec{
 	"tool_unbuilt":                    {fields: []string{"tool", "version"}},
 	"tools_build_failed":              {},
 	"tools_build_vm":                  {fields: []string{"tool"}},
+	"tools_build_vms_deleted":         {plural: true, fields: []string{"count", "vms"}},
 	"tools_changed":                   {},
 	"tools_check_failed":              {},
 	"tools_failed":                    {fields: []string{"reason"}},

@@ -81,6 +81,15 @@ type Images interface {
 	// cleanup), so the run log ends with what failed. The images it
 	// leaves are in spec.Format, which is ToolFormat's.
 	BuildTools(ctx context.Context, spec ToolsSpec) error
+	// DeleteToolsLeft deletes the throwaway VMs BuildTools left: a killed
+	// run's, or a failed build's whose cleanup found another devvm
+	// holding the share's lock (ToolsSpec.Hold), and never another VM or
+	// an image. It returns the VMs it deleted, those before a failure
+	// included. The caller holds that lock, so no build of this data
+	// folder's is using them (devvm gc), but a devvm with another data
+	// folder and the same backend home holds a lock of its own. None for a
+	// backend that leaves none.
+	DeleteToolsLeft(ctx context.Context) ([]vmname.VM, error)
 	// ToolFormat is the format of the tool images the backend's VMs
 	// mount, which their keys hash: "" for the build script's own
 	// (compressed EROFS), else a name of the backend's that changes
@@ -242,12 +251,28 @@ func Check(ctx context.Context, b Backend) error {
 var ErrNotFound = errors.New("no such VM")
 
 // LoggedError is a failure whose details are in the run log, from a
-// command run into it: the CLI shows it with the UI's ErrorLogged(e.Msg),
+// command run into it: the CLI shows it with the UI's ErrorLogged,
 // the log's end first, rather than the message alone.
-type LoggedError struct{ Msg msg.M }
+type LoggedError struct {
+	Msg msg.M
+	// Tag names the run log's lines of what failed, when it ran beside
+	// others (msg.WithLogTag): the CLI shows those lines' end. "" for
+	// every line's.
+	Tag string
+}
 
 // Logged returns m as a LoggedError.
 func Logged(m msg.M) error { return &LoggedError{Msg: m} }
+
+// LoggedIn is err with its run log's lines tagged tag, when it's a
+// LoggedError of every line's: the failure of commands that ran beside
+// others under tag.
+func LoggedIn(err error, tag string) error {
+	if e, ok := errors.AsType[*LoggedError](err); ok && e.Tag == "" {
+		return &LoggedError{Msg: e.Msg, Tag: tag}
+	}
+	return err
+}
 
 func (e *LoggedError) Error() string { return e.Msg.Error() }
 
@@ -364,6 +389,22 @@ type ToolsSpec struct {
 	// Trust is the user's CAs for the build VM: added before the script
 	// runs (Remove isn't needed: the VM is deleted, only Out is kept).
 	Trust Trust
+	// Slot is which of the builds running at once this is, from 0: each
+	// slot has a build VM of its own, which only one devvm uses at a
+	// time, as builds hold the share's lock. Slots is how many this run
+	// uses (0 is 1): the first slot's build deletes what a killed run
+	// left in the others, which none of this run's builds uses.
+	Slot, Slots int
+	// Size is the build VM's CPUs and memory, for builds running side by
+	// side; zero fields are base's.
+	Size Size
+	// Hold takes the share's lock again for the run's cleanup that
+	// deletes a failed build's VM, which runs once the build has let go
+	// of it: false when another devvm holds it (a build, gc or the daily
+	// refresh), so the cleanup leaves the VM to the next tools build,
+	// which deletes what it finds in the slots, or to the next gc
+	// (DeleteToolsLeft). nil deletes it whatever holds the lock.
+	Hold func() (release func(), ok bool)
 }
 
 // Built is what a build reports, for the image's record and the build's

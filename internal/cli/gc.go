@@ -16,6 +16,7 @@ import (
 	"github.com/devvmhq/devvm/internal/tools"
 	"github.com/devvmhq/devvm/internal/ui"
 	"github.com/devvmhq/devvm/internal/vm"
+	"github.com/devvmhq/devvm/internal/vmname"
 )
 
 // gcOpts are devvm gc's flags: what it's asked for besides its default
@@ -33,6 +34,10 @@ type gcOpts struct {
 	caches bool
 	// retention is --retention: then the retention settings, at once.
 	retention bool
+	// cleaned is not a flag: gc deleted the build VMs tool builds left,
+	// and said so, so it never says there was nothing to clean up or
+	// nothing deleted.
+	cleaned bool
 }
 
 // newGCCmd is devvm gc.
@@ -47,9 +52,10 @@ func newGCCmd(a *app) *cobra.Command {
 		Short: "Delete stale images, unused tools, old files and the Nix cache over its cap",
 		Long: "Delete the stale and unfinished images, the shared tools devvm images lists as unused, " +
 			"the files devvm itself no longer needs, and the shared Nix cache's least recently used files while it's over its cap, " +
-			"after listing them and asking in a terminal without --no-input. " +
+			"after listing them and asking in a terminal without --no-input, " +
+			"and the build VMs that a killed tools build left, at once. " +
 			"Its flags delete more, such as --tool-images for the current shared tool images no VM has. " +
-			"gc never deletes a VM.",
+			"gc never deletes a VM of yours.",
 		Example: examples(
 			"devvm gc", "delete stale images and unused tools, after asking",
 			"devvm gc --tool-images", "also the current shared tool images no VM has",
@@ -129,13 +135,21 @@ func gc(ctx context.Context, a *app, o gcOpts) error {
 // gcLocked is gcRun holding the share's lock throughout, and with
 // --tool-images the lock VMs being made hold (vm.Housekeeping.LockGC).
 // While one is being made, gc keeps every current tool no VM has, as that
-// VM may not list the tools it picked yet.
+// VM may not list the tools it picked yet. Holding the share's lock, it
+// first deletes the build VMs tool builds left, as the next tools build
+// would, without asking: they're devvm's own, and hold nothing of yours.
+// It says which it deleted, so the rest of the run never says nothing was
+// cleaned up.
 func gcLocked(ctx context.Context, a *app, h vm.Housekeeping, b *build.Env, o gcOpts) (map[string]bool, error) {
 	unlock, making, err := h.LockGC(ctx, b, o.Tools)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
+	if left := h.DeleteToolsLeft(ctx); len(left) > 0 {
+		a.u.Info(msg.ToolsBuildVMsDeleted(len(left), vmname.Join(left, ", ")))
+		o.cleaned = true
+	}
 	o.Making = making
 	return gcRun(ctx, a, h, b, o)
 }
@@ -183,7 +197,7 @@ func gcRun(ctx context.Context, a *app, h vm.Housekeeping, b *build.Env, o gcOpt
 	}
 	if p.Empty() {
 		showOrphans(u, p.Orphans)
-		if !showMaking(u, p) {
+		if !showMaking(u, p) && !o.cleaned {
 			u.Info(msg.NothingToClean())
 		}
 		return p.Skipped, nil
@@ -193,7 +207,7 @@ func gcRun(ctx context.Context, a *app, h vm.Housekeeping, b *build.Env, o gcOpt
 	if !o.force {
 		yes, err := u.Confirm(msg.GCConfirm().AnsweredBy("--force"))
 		if err != nil || !yes {
-			if err == nil {
+			if err == nil && !o.cleaned {
 				u.Info(msg.NothingDeleted())
 			}
 			return p.Skipped, err

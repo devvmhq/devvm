@@ -60,6 +60,22 @@ type Reporter interface {
 
 var _ Reporter = (*Fake)(nil)
 
+type logTagKey struct{}
+
+// WithLogTag returns ctx for logged commands that run beside others, such
+// as tool images building side by side: the run log names each line of
+// theirs with tag ("[node] "), so their lines can be told apart, and they
+// show no status line of their own, as one for their group covers them.
+func WithLogTag(ctx context.Context, tag string) context.Context {
+	return context.WithValue(ctx, logTagKey{}, tag)
+}
+
+// LogTagOf is ctx's tag (WithLogTag), "" for none.
+func LogTagOf(ctx context.Context) string {
+	s, _ := ctx.Value(logTagKey{}).(string)
+	return s
+}
+
 // A Fake is a Reporter for tests. Its zero value is quiet: it prints
 // nothing, has no terminal, so it refuses every question, drops the run
 // log and data output, runs a logged command as it is, its output
@@ -194,9 +210,12 @@ func (f *Fake) LogNote() {}
 // LogWriter is Log, or nowhere.
 func (f *Fake) LogWriter() io.Writer { return cmp.Or(f.Log, io.Discard) }
 
-// LoggedCmd runs cmd as it is, its step shown meanwhile (Status).
-func (f *Fake) LoggedCmd(_ context.Context, step M, cmd *exec.Cmd) error {
-	defer f.Status(step)()
+// LoggedCmd runs cmd as it is, its step shown meanwhile (Status) unless
+// it runs beside others (WithLogTag), as the UI's does.
+func (f *Fake) LoggedCmd(ctx context.Context, step M, cmd *exec.Cmd) error {
+	if LogTagOf(ctx) == "" {
+		defer f.Status(step)()
+	}
 	return cmd.Run()
 }
 

@@ -56,6 +56,19 @@ func TestLoggedError(t *testing.T) {
 	if msg.IDOf(err) != m.ID() || err.Error() != m.Error() {
 		t.Errorf("as its message: %v", err)
 	}
+	// Tagged for the lines of commands that ran beside others, once: a
+	// tag it has stays, and an error that isn't one stays as it is.
+	tagged := LoggedIn(err, "node")
+	if le, ok := errors.AsType[*LoggedError](tagged); !ok || le.Tag != "node" || le.Msg.ID() != "start_failed" {
+		t.Errorf("LoggedIn: %v", tagged)
+	}
+	if le, _ := errors.AsType[*LoggedError](LoggedIn(tagged, "bun")); le.Tag != "node" {
+		t.Errorf("LoggedIn of a tagged error: %q, want node's tag kept", le.Tag)
+	}
+	if plain := errors.New("x"); LoggedIn(plain, "node") != plain { //nolint:errorlint // the very error given back, unwrapped
+
+		t.Error("LoggedIn changed an error that isn't a LoggedError")
+	}
 }
 
 // A start's RemountError is still its message, for errors.As and

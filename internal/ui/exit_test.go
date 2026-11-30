@@ -66,7 +66,7 @@ func helper(mode string) int {
 			argv = []string{"sh", "-c", "kill -INT $PPID; exit 130"}
 		}
 		if err := u.logged(ctx, msg.MsgUnknown("sleeping"), argv...); err != nil {
-			u.ErrorLogged(msg.MsgUnknown("sleep failed"))
+			u.ErrorLogged(msg.MsgUnknown("sleep failed"), "")
 			return 1
 		}
 		record("not interrupted")

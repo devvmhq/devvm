@@ -128,7 +128,7 @@ func (a *app) tools() (*tools.Env, error) {
 			return nil, err
 		}
 		t := tools.New(d, assets.FS, devvmVersion(), a.u, a.host())
-		t.Mise = a.testOverrides().HostMise
+		t.Mise, t.MaxSlots = a.testOverrides().HostMise, a.testOverrides().ToolSlots
 		t.Proxy.Password = store.ProxyPassword
 		return t, nil
 	})

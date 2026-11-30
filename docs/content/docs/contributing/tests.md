@@ -74,6 +74,7 @@ Each script runs in a sandbox under `/tmp`, never the real folders:
 | `STUB_LOG` | `stub/calls`, the stubs' call log |
 | `DEVVM_SECRET_SERVICE` | `devvm-test`, the Keychain service name |
 | `DEVVM_UBUNTU_URL` | `ubuntu/`, with a dated release as Ubuntu signed it. Its cloud image is a gigabyte, so the sandbox has a stand-in for this host's in `data/devvm/images/ubuntu/`, named for its SHA-256 in the release's checksums, as if devvm had downloaded it, and a script that tests the download or the import from Lima's cache removes it |
+| `DEVVM_TOOL_SLOTS` | 1, so tool images build one at a time and the stubs' calls keep their order, and `tools_side_by_side.txtar` sets 3 |
 | `DEVVM_KVM` | `stub/kvm`, a file standing in for Linux's `/dev/kvm` |
 | `DEVVM_TEST_CPUS`, `DEVVM_TEST_MEMORY_GIB`, `DEVVM_TEST_FREE_GIB` | 8, 16 and 500: a large host, whatever runs the tests ([details](testing.md#a-host-of-any-size)) |
 | `DEVVM_HOST_MISE` | the `mise` stub, which resolves the shared tools in place of devvm's own mise |

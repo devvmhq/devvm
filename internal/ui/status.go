@@ -302,6 +302,53 @@ func lastLine(path string) string {
 	return s[strings.LastIndexByte(s, '\n')+1:]
 }
 
+// taggedLines is the last n lines starting with tag in the file's last
+// MiB: one command's, of several that ran beside each other. A line ends
+// at "\n" or, as tagged writes them, at a "\r" (a progress bar's), so a
+// line that another command's "\r" came before is still found. Each run
+// of the command's own "\r" lines, as a progress bar's updates are, is one
+// line, ended with "\n".
+func taggedLines(path string, n int, tag string) string {
+	var lines []string
+	// end adds run, the command's parts of one line, as a line of its own.
+	end := func(run string) {
+		if run == "" {
+			return
+		}
+		if !strings.HasSuffix(run, "\n") {
+			run += "\n"
+		}
+		lines = append(lines, run)
+	}
+	for line := range strings.Lines(tail(path, 1<<20)) {
+		run := ""
+		for _, part := range crParts(line) {
+			if strings.HasPrefix(part, tag) {
+				run += part
+				continue
+			}
+			end(run)
+			run = ""
+		}
+		end(run)
+	}
+	return strings.Join(lines[max(len(lines)-n, 0):], "")
+}
+
+// crParts are a line's parts (strings.Lines'), each ended by a "\r" but
+// the "\r\n" that ends the line, and the last by the line's own end.
+func crParts(line string) []string {
+	var parts []string
+	for line != "" {
+		i := strings.IndexByte(line, '\r')
+		if i < 0 || line[i+1:] == "\n" {
+			return append(parts, line)
+		}
+		parts, line = append(parts, line[:i+1]), line[i+1:]
+	}
+	return parts
+}
+
 // tailLines is the file's last n lines.
 func tailLines(path string, n int) string {
 	lines := strings.SplitAfter(strings.TrimSuffix(tail(path, 64<<10), "\n"), "\n")

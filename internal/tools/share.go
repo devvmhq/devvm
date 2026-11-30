@@ -31,6 +31,17 @@ func (t *Env) LockShare(ctx context.Context) (unlock func(), err error) {
 	return platform.LockFile(ctx, t.Dirs.ShareLock(), msg.Waiting(t.Status, msg.ShareWaiting(t.Dirs.Tools())))
 }
 
+// holdShare takes the share's lock without waiting, for a cleanup after
+// the build let go of it (backend.ToolsSpec.Hold): false when another
+// devvm holds it, or it can't be taken.
+func (t *Env) holdShare() (release func(), ok bool) {
+	unlock, ok, err := platform.TryLockFile(t.Dirs.ShareLock())
+	if err != nil || !ok {
+		return nil, false
+	}
+	return unlock, true
+}
+
 // ShareBusy reports whether another devvm holds the share's lock
 // (LockShare) now; false when it can't tell.
 func (t *Env) ShareBusy() bool {
@@ -158,23 +169,20 @@ func (t Share) Build(ctx context.Context, rv backend.Review, b backend.Backend, 
 	if len(build) == 0 {
 		return nil
 	}
-	// The build VM is the backend's; the images come out into devvm's data
-	// folder, whatever the backend. Both grow with the tools built.
-	space, label := backend.Space{Free: t.FreeSpace}, Label(build)
-	if err := space.Check(b, label, func(f backend.Floors) uint64 { return f.ForTools(len(build)) }); err != nil {
+	// The build VMs are the backend's, as many as build at once (plan);
+	// the images come out into devvm's data folder, whatever the backend.
+	// Both grow with the tools built.
+	label := Label(build)
+	n, size, err := t.plan(ctx, b, label, len(build))
+	if err != nil {
 		return err
 	}
-	if err := space.CheckDir(t.Dirs.Data, label, backend.ToolImages(len(build))); err != nil {
+	if err := (backend.Space{Free: t.FreeSpace}).CheckDir(t.Dirs.Data, label, backend.ToolImages(len(build))); err != nil {
 		return err
 	}
-	t.Info(msg.BuildingTools(Label(build)))
+	t.Info(msg.BuildingTools(label))
 	t.LogNote()
-	for _, f := range build {
-		if err := t.buildOne(ctx, b, base, tg, lock, f); err != nil {
-			return err
-		}
-	}
-	return nil
+	return t.buildAll(ctx, b, base, tg, lock, build, n, size)
 }
 
 // buildsFor refuses to build tg's tool images in the image with key base
@@ -206,8 +214,9 @@ func (t Share) buildsFor(base string, tg Target) error {
 // buildOne builds one tool image in a throwaway VM with a folder of its
 // own, for tg, then moves it into the share. One VM and folder for each
 // tool: whatever a tool's installer does in its VM, as root or not, it
-// can't reach another tool's image, which its key doesn't hash.
-func (t Share) buildOne(ctx context.Context, b backend.Backend, base string, tg Target, lock Lock, file string) error {
+// can't reach another tool's image, which its key doesn't hash. The VM is
+// at's slot's (buildAll's).
+func (t Share) buildOne(ctx context.Context, b backend.Backend, base string, tg Target, lock Lock, file string, at slot) error {
 	out, err := os.MkdirTemp(t.Dirs.Data, paths.ToolsBuildPrefix)
 	if err != nil {
 		return err
@@ -261,6 +270,7 @@ func (t Share) buildOne(ctx context.Context, b backend.Backend, base string, tg 
 	spec := backend.ToolsSpec{
 		Name: Label([]string{file}), Base: base, Out: out, OutAt: ShareAt, Args: args, Format: tg.Format,
 		Net: backend.NetInternet, Script: backend.Script{Name: "build.sh", Data: script}, Trust: ca,
+		Slot: at.at, Slots: at.n, Size: at.size, Hold: t.holdShare,
 	}
 	if err := b.BuildTools(ctx, spec); err != nil {
 		return err

@@ -183,7 +183,7 @@ func scenario(fx fixture) []step {
 			if err != nil {
 				return err
 			}
-			return l.Runner.Run(ctx, msg.M{}, l.limactl(ctx, toolsArgs(dummyBase, mounts)...))
+			return l.Runner.Run(ctx, msg.M{}, l.limactl(ctx, toolsArgs(dummyBase, ToolsVM, mounts, backend.Size{})...))
 		}},
 		{"the conversion's VM", func(ctx context.Context, l *Lima) error {
 			mounts, err := mountsSet([]mount{{Location: fx.out, Writable: ptr(true)}, {Location: fx.scripts, Writable: ptr(false)}})

@@ -78,13 +78,13 @@ func limactl(c *call) int {
 		return 130
 	}
 	l := &lima{call: c, names: vmNames(c.args)}
-	if c.arg(0) == "clone" && c.has("devvm-tools-build") {
-		if err := l.toolsOut(); err != nil {
+	if vm := toolsVMOf(c.args); c.arg(0) == "clone" && vm != "" {
+		if err := l.toolsOut(vm); err != nil {
 			return c.status(err)
 		}
 	}
-	if c.arg(0) == "shell" && c.has("devvm-tools-build") && hasRun(c.args, "devvm-tools-build", "bash", "-s", "--") {
-		if err := l.toolsBuild(); err != nil {
+	if vm := toolsVMOf(c.args); c.arg(0) == "shell" && vm != "" && hasRun(c.args, vm, "bash", "-s", "--") {
+		if err := l.toolsBuild(vm); err != nil {
 			return c.status(err)
 		}
 	}
@@ -681,14 +681,34 @@ func (l *lima) list() int {
 // the tools build VM mounts.
 var locationRE = regexp.MustCompile(`(?s).*"location": *"([^"]*)"`)
 
-// toolsOut remembers the folder the tools build VM mounts, where its
+// toolsVMRE is a tools build VM's name: each slot's, as Lima's ToolsVM to
+// ToolsVM4 name them (devvm-tools-build, devvm-tools-build-2 to -4).
+var toolsVMRE = regexp.MustCompile(`^devvm-tools-build(-[2-4])?$`)
+
+// toolsVMOf is the tools build VM args name, "" for none.
+func toolsVMOf(args []string) string {
+	for _, a := range args {
+		if toolsVMRE.MatchString(a) {
+			return a
+		}
+	}
+	return ""
+}
+
+// toolsOut remembers the folder the tools build VM vm mounts, where its
 // build.sh writes the images.
-func (l *lima) toolsOut() error {
+func (l *lima) toolsOut(vm string) error {
 	out := ""
 	if m := locationRE.FindStringSubmatch(l.joined()); m != nil {
 		out = m[1]
 	}
-	return l.update(func(st *stubstate.State) error { st.ToolsOut = out; return nil })
+	return l.update(func(st *stubstate.State) error {
+		if st.ToolsOuts == nil {
+			st.ToolsOuts = map[string]string{}
+		}
+		st.ToolsOuts[vm] = out
+		return nil
+	})
 }
 
 // toolsBuild is the tools build VM's build.sh: for each TOOL VERSION FILE
@@ -697,12 +717,12 @@ func (l *lima) toolsOut() error {
 // build: with $STUB_DIR/tools-symlink, FILE is a symlink to it instead,
 // and with tools-hash-symlink, FILE.json, a tool image's record, is one
 // to that.
-func (l *lima) toolsBuild() error {
+func (l *lima) toolsBuild(vm string) error {
 	st, err := l.state()
 	if err != nil {
 		return err
 	}
-	out := st.ToolsOut
+	out := st.ToolsOuts[vm]
 	i := 0
 	for i < len(l.args) && l.args[i] != "--" {
 		i++

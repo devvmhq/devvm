@@ -3,6 +3,7 @@ package vm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"time"
@@ -235,6 +236,25 @@ func (h Housekeeping) LockGC(ctx context.Context, b *build.Env, withTools bool) 
 		return unshare, true, nil
 	}
 	return func() { unmaking(); unshare() }, false, nil
+}
+
+// DeleteToolsLeft deletes, on each backend, the build VMs that tool
+// builds left (backend.Images' DeleteToolsLeft), as the next tools build
+// would, and returns those it deleted, for gc to say. Its caller holds
+// the share's lock (LockGC), so none is a build of this data folder's
+// that's running. A backend that can't is a line in the run log, not
+// gc's failure: a backend that isn't installed has none, and the next
+// tools build deletes what's left.
+func (h Housekeeping) DeleteToolsLeft(ctx context.Context) []vmname.VM {
+	var all []vmname.VM
+	for _, be := range h.Registry.All() {
+		deleted, err := be.DeleteToolsLeft(ctx)
+		all = append(all, deleted...)
+		if err != nil {
+			_, _ = fmt.Fprintf(h.LogWriter(), "devvm: deleting the build VMs %s's tool builds left: %v\n", be.Name(), err)
+		}
+	}
+	return all
 }
 
 // PlanGC gathers what gc deletes, by one inventory: the VMs' states,

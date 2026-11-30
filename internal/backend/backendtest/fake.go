@@ -77,10 +77,13 @@ type Fake struct {
 	Errs     map[string]error // by method name: returned in place of its answer, changing nothing
 	// ToolsBuild, when set, is what BuildTools does after recording the
 	// call, in place of writing the images.
-	ToolsBuild func(backend.ToolsSpec) error
+	ToolsBuild func(context.Context, backend.ToolsSpec) error
 	// ToolGlibc is the glibc version each tool's build says it needs, by
 	// its name in the lock: none for a tool it doesn't name.
 	ToolGlibc map[string]string
+	// ToolsLeft is the build VMs DeleteToolsLeft says it deleted, as a
+	// killed run would have left them: the fake's own builds leave none.
+	ToolsLeft []vmname.VM
 	// OnCall, when set, is given each call's method as it's recorded,
 	// with the fake locked: a test checks what showed meanwhile, such as
 	// a status line (msg.Fake.Showing).
@@ -297,15 +300,17 @@ func ToolImage(file string) []byte {
 // BuildTools records the call, then runs ToolsBuild on the spec, or
 // writes each image its script would (every third argument, from the
 // third) into spec.Out as ToolImage, with FILE.glibc, the tool's
-// ToolGlibc.
-func (f *images) BuildTools(_ context.Context, spec backend.ToolsSpec) error {
+// ToolGlibc. Builds run side by side as a backend's would: only the
+// record is under the fake's lock.
+func (f *images) BuildTools(ctx context.Context, spec backend.ToolsSpec) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.record("BuildTools", spec); err != nil {
+	err := f.record("BuildTools", spec)
+	f.mu.Unlock()
+	if err != nil {
 		return err
 	}
 	if f.ToolsBuild != nil {
-		return f.ToolsBuild(spec)
+		return f.ToolsBuild(ctx, spec)
 	}
 	for i := 2; i < len(spec.Args); i += 3 {
 		file := spec.Args[i]
@@ -321,6 +326,19 @@ func (f *images) BuildTools(_ context.Context, spec backend.ToolsSpec) error {
 		}
 	}
 	return nil
+}
+
+// DeleteToolsLeft records the call and returns ToolsLeft, then none: the
+// fake's builds leave no VM.
+func (f *images) DeleteToolsLeft(context.Context) ([]vmname.VM, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record("DeleteToolsLeft"); err != nil {
+		return nil, err
+	}
+	left := f.ToolsLeft
+	f.ToolsLeft = nil
+	return left, nil
 }
 
 // ToolFormat returns Format.

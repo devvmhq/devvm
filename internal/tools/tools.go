@@ -85,6 +85,13 @@ type Env struct {
 	// FreeSpace returns the free space on the volume holding a path
 	// (platform.Host's), checked before a build; nil checks none.
 	FreeSpace func(path string) (uint64, error)
+	// Memory and CPUs are the host's (platform.Host's), which cap how many
+	// tool images build side by side (slots); nil builds one at a time.
+	Memory func() (uint64, error)
+	CPUs   func() int
+	// MaxSlots is the most that build side by side: a test build's
+	// stand-in (internal/cli's Overrides); 0 for backend.MaxToolSlots.
+	MaxSlots int
 	// Mise is a test build's stand-in for devvm's pinned mise on the
 	// host (internal/cli's Overrides); "" in a release.
 	Mise string
@@ -130,7 +137,7 @@ func New(d paths.Dirs, assets fs.FS, version string, r msg.Reporter, host platfo
 		Dirs: d, Assets: assets, Self: self, Version: version, OS: runtime.GOOS, Arch: runtime.GOARCH,
 		Getenv: os.Getenv, Client: newClient(), RetryDelay: time.Second, Now: time.Now, Detach: daemon.Detach,
 		miseURL: miseURL, miseSums: miseSHA256, dotnetURL: dotnetReleases,
-		Reporter: r, FreeSpace: host.FreeSpace,
+		Reporter: r, FreeSpace: host.FreeSpace, Memory: host.Memory, CPUs: host.CPUs,
 	}
 	// The environment it reads is Getenv's, and the Proxy the one at each
 	// request: tests and callers change them.
