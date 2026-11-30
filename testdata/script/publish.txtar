@@ -10,7 +10,9 @@
 exec bash -c 'ln -s "$(command -v minisign)" bin/minisign'
 env GIT_CONFIG_NOSYSTEM=1
 env PATH=$WORK/bin:/usr/bin:/bin
+env DEVVM_RELEASE_TEST_FILE_URLS=$WORK/tools
 chmod 755 bin/goreleaser
+chmod 755 bin/podman
 chmod 755 bin/gh
 exec bash repo.sh
 env DEVVM_TAP_DIR=$WORK/tap
@@ -83,6 +85,31 @@ cmp calls calls.view
 exec bash refs.sh
 cmp stdout refs.before
 exists repo/dist/SHA256SUMS.minisig
+
+# The build's repository held the tag alone, though the repo has a stray
+# one at the same commit.
+grep '^release --clean --skip=publish tags=v1\.2\.3$' log
+
+# --tag: the tag's build, as the release's, with the same checks, but not
+# signed, so it matches the signed build's SHA256SUMS, and its install.sh
+# trusts the release key. It never replaces the signed build's dist/.
+cp repo/dist/SHA256SUMS signed.sums
+! exec repo/scripts/release.sh --tag v1.2.3
+stderr '^release: dist/ holds a signed build, which this unsigned one would replace: move it first, or set DEVVM_RELEASE_DIST to a new folder$'
+exists repo/dist/SHA256SUMS.minisig
+rm repo/dist
+exec repo/scripts/release.sh --tag v1.2.3
+stdout '^\(not signed: --tag builds the release without its signature\)$'
+! exists repo/dist/SHA256SUMS.minisig
+cmp repo/dist/SHA256SUMS signed.sums
+exec bash -c 'grep -c "^minisign_key=\"$(sed -n 2p repo/packaging/minisign.pub)\"$" repo/dist/install.sh'
+stdout '^1$'
+exec bash tag.sh other v1.2.4
+! exec repo/scripts/release.sh --tag v1.2.4
+stderr '^release: tag v1\.2\.4 is signed by SHA256:\S+, not a key in packaging/release-signer$'
+exec git -C repo tag -d v1.2.4
+! exec repo/scripts/release.sh --tag 1.2.3
+stderr '^release: --tag needs a release''s tag, v<version>, not ''1\.2\.3''$'
 
 # Answering n: nothing published.
 rm calls
@@ -273,15 +300,18 @@ n
 y
 -- repo.sh --
 # The repo (VERSION 1.2.3, a changelog, release.sh and publish.sh), its
-# origin one commit behind, two SSH keys git trusts (good, which
-# packaging/release-signer pins, and other), the release key, and the tap.
+# origin one commit behind, a stray tag at its HEAD, two SSH keys git
+# trusts (good, which packaging/release-signer pins, and other), the
+# release key, and the tap.
 set -eu
 mkdir -p repo/scripts repo/packaging/homebrew keys gh
 cp "$DEVVM_REPO/scripts/release.sh" "$DEVVM_REPO/scripts/publish.sh" repo/scripts/
 cp "$DEVVM_REPO/packaging/homebrew/devvm.rb" repo/packaging/homebrew/
 echo 1.2.3 > repo/VERSION
+printf 'module example.com/x\n\ngo 1.22\n' > repo/go.mod
 echo dist/ > repo/.gitignore
 printf '#!/bin/sh\nrelease_version=""\nminisign_key=""\n' > repo/install.sh
+bash tools.sh > repo/mise.lock
 printf '# Changelog\n\n## 1.2.3\n\nReleased today.\n\n- **New:** a thing.\n\n## 1.2.2\n\nOlder.\n' > repo/CHANGELOG.md
 for n in good other; do ssh-keygen -q -t ed25519 -N '' -C "$n" -f "keys/$n"; done
 { printf 'e@e %s\n' "$(cat keys/good.pub)"; printf 'e@e %s\n' "$(cat keys/other.pub)"; } > keys/allowed
@@ -305,6 +335,7 @@ git -C repo push -q origin main
 echo more > repo/more
 git -C repo add more
 git -C repo commit -qm 'release 1.2.3'
+git -C repo tag v9.9.9
 git init -q tap
 echo tap > tap/README
 git -C tap add -A
@@ -312,6 +343,58 @@ git -C tap commit -qm tap
 git -C tap remote add origin "$PWD/tap.git"
 git -C tap push -q origin main
 rm -f calls
+-- tools.sh --
+# A mise.lock's go and goreleaser, for both Linux processors: tarballs of a
+# go that does nothing and of bin/goreleaser, by file URL and SHA-256.
+set -eu
+mkdir -p tools/go/bin
+printf '#!/bin/sh\n' > tools/go/bin/go
+chmod 755 tools/go/bin/go
+tar -czf tools/go.tar.gz -C tools go
+tar -czf tools/goreleaser.tar.gz -C bin goreleaser
+for t in go goreleaser; do
+  sum=$({ sha256sum "tools/$t.tar.gz" 2>/dev/null || shasum -a 256 "tools/$t.tar.gz"; } | cut -c1-64)
+  printf '[[tools.%s]]\nversion = "1.30.0"\n\n' "$t"
+  for p in linux-arm64 linux-x64; do
+    printf '[tools.%s."platforms.%s"]\nchecksum = "sha256:%s"\nurl = "file://%s"\n\n' "$t" "$p" "$sum" "$PWD/tools/$t.tar.gz"
+  done
+done
+-- bin/podman --
+#!/bin/bash
+# Rootless podman, here: --version and info say so, and run runs
+# --entrypoint, then the command, with each -v's container folder replaced
+# by its host folder, in -w's folder, with each -e's variable set.
+set -eu
+case $1 in
+  --version) echo 'podman version 5.6.0'; exit 0 ;;
+  info) echo true; exit 0 ;;
+  run) ;;
+  *) echo "podman: no fake for $*" >&2; exit 1 ;;
+esac
+shift
+from=() to=() dir= entry=()
+while [[ $1 == -* ]]; do
+  case $1 in
+    --rm) shift ;;
+    --platform | --user | --name | --security-opt | --cap-drop | --pids-limit | --memory | --network) shift 2 ;;
+    --entrypoint) entry=("$2"); shift 2 ;;
+    -v) IFS=: read -r h c _ <<<"$2"; from+=("$c"); to+=("$h"); shift 2 ;;
+    -w) dir=$2; shift 2 ;;
+    -e) export "${2?}"; shift 2 ;;
+    *) echo "podman: no fake for $1" >&2; exit 1 ;;
+  esac
+done
+shift
+set -- ${entry[@]+"${entry[@]}"} "$@"
+map() {
+  local a=$1 i
+  for i in "${!from[@]}"; do [[ $a != "${from[i]}"* ]] || a=${to[i]}${a#"${from[i]}"}; done
+  printf '%s' "$a"
+}
+args=()
+for a in "$@"; do args+=("$(map "$a")"); done
+cd "$(map "$dir")"
+exec "${args[@]}"
 -- tag.sh --
 # Tag $2, v1.2.3 without it, (again), signed with key $1.
 set -eu
@@ -430,11 +513,12 @@ case "$1 $2" in
 esac
 -- bin/goreleaser --
 #!/bin/bash
-# Logs its call and writes a dist/ like GoReleaser's, the same each time:
-# each system's and processor's build, a script printing $DEVVM_VERSION, an
-# archive for each (a line of text), the source tarball and SHA256SUMS.
+# Logs its call and its repository's tags, and writes a dist/ like
+# GoReleaser's, the same each time: each system's and processor's build, a
+# script printing $DEVVM_VERSION, an archive for each (a line of text), the
+# source tarball and SHA256SUMS.
 set -eu
-echo "$*" >> "$WORK/log"
+echo "$* tags=$(git tag -l | paste -sd, -)" >> "$WORK/log"
 rm -rf dist
 mkdir dist
 for os in darwin linux; do

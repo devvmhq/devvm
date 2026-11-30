@@ -25,6 +25,28 @@ cmp stdout mise-base.want
 exec grep -E 'miseVersion =|"(macos|linux)-' repo/internal/tools/mise.go
 cmp stdout mise-go.want
 
+# release-image moves the container release.sh builds in to its tag's
+# index on Docker Hub, by the index's digest, and leaves the rest of the
+# script as it was.
+exec repo/scripts/bump.sh release-image
+stdout '^\[release\]$'
+stdout '^  trixie-scm [0-9a-f]{12} +-> 22d8ca894214 \(digest\)$'
+exec grep '^release_image=' repo/scripts/release.sh
+cmp stdout release-image.want
+exec bash -c 'diff "$DEVVM_REPO/scripts/release.sh" repo/scripts/release.sh | grep -c "^[<>]"'
+stdout '^2$'
+exec repo/scripts/bump.sh --check release-image
+stdout '^  trixie-scm +22d8ca894214 +up to date$'
+
+# An index without both builders' images, linux/amd64 and linux/arm64:
+# refused, and nothing is edited.
+cp repo/scripts/release.sh release.sh.before
+cp release-index-amd64 up/release-index
+! exec repo/scripts/bump.sh release-image
+stderr '^bump: library/buildpack-deps:trixie-scm''s index has no linux/amd64 or no linux/arm64 image$'
+cmp repo/scripts/release.sh release.sh.before
+cp release-index up/release-index
+
 # e2e-ubuntu moves the cloud image release e2e pins to the newest Ubuntu
 # lists; with none listed, nothing is edited.
 exec repo/scripts/bump.sh e2e-ubuntu
@@ -262,10 +284,13 @@ cp sums-good up/crane-sums
 cp mise-latest up/mise-latest
 cp mise-sums up/mise-sums
 cp cloud-listing up/cloud-listing
+cp "$DEVVM_REPO/scripts/release.sh" repo/scripts/
+cp release-index up/release-index
 -- bin/curl --
 #!/bin/bash
-# Answers crane's, mise's and Lima's releases and Ubuntu's list of cloud
-# image releases from $WORK/up/, to stdout or -o's file; anything else fails.
+# Answers crane's, mise's and Lima's releases, Ubuntu's list of cloud
+# image releases and Docker Hub's index of the release container, by its
+# tag, from $WORK/up/, to stdout or -o's file; anything else fails.
 # Every call goes in $WORK/curl.calls.
 echo "curl $*" >> "$WORK/curl.calls"
 out=/dev/stdout
@@ -287,6 +312,8 @@ for a in "$@"; do case $a in
   */jdx/mise/releases/latest) cat "$WORK/up/mise-latest"; exit ;;
   */jdx/mise/*/SHASUMS256.txt) cat "$WORK/up/mise-sums"; exit ;;
   https://cloud-images.ubuntu.com/releases/resolute/) cat "$WORK/up/cloud-listing"; exit ;;
+  'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/buildpack-deps:pull') echo '{"token":"t"}'; exit ;;
+  https://registry-1.docker.io/v2/library/buildpack-deps/manifests/trixie-scm) cat "$WORK/up/release-index"; exit ;;
   'https://go.dev/dl/?mode=json&include=all') cat "$WORK/go-releases"; exit ;;
   https://proxy.golang.org/github.com/spf13/cobra/@v/list) printf 'v1.10.2\nv1.11.0\nv1.12.0-rc.1\n'; exit ;;
   https://proxy.golang.org/github.com/spf13/cobra/v2/@v/list) printf 'v2.0.1\n'; exit ;;
@@ -415,3 +442,9 @@ const miseVersion = "2099.1.1"
 	"macos-x64":   "6666666666666666666666666666666666666666666666666666666666666666",
 	"linux-arm64": "1111111111111111111111111111111111111111111111111111111111111111",
 	"linux-x64":   "2222222222222222222222222222222222222222222222222222222222222222",
+-- release-index --
+{"manifests":[{"digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111","platform":{"architecture":"amd64","os":"linux"}},{"digest":"sha256:2222222222222222222222222222222222222222222222222222222222222222","platform":{"architecture":"arm64","os":"linux"}}]}
+-- release-index-amd64 --
+{"manifests":[{"digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111","platform":{"architecture":"amd64","os":"linux"}}]}
+-- release-image.want --
+release_image=docker.io/library/buildpack-deps:trixie-scm@sha256:22d8ca894214b65e7eb25b1b56c3e7ce9665886408f1ccf98ba9bb263a78f951

@@ -1,0 +1,200 @@
+# scripts/repro-check.sh: two builds of a commit or a tag by this
+# checkout's release.sh, compared, in a throwaway repo with a goreleaser
+# that writes the same small dist/ each time (unless told to record what
+# a real one would leak), a mise.lock of file:// tarballs, and a podman
+# and a docker that run the container's command here. The system's
+# commands, not the stubs (ssh-keygen's): git signs with ssh-keygen.
+[!exec:git] skip
+env GIT_CONFIG_NOSYSTEM=1
+env PATH=$WORK/bin:/usr/bin:/bin
+env DEVVM_RELEASE_TEST_FILE_URLS=$WORK/tools
+env XDG_CACHE_HOME=$WORK/cache
+cp bin/podman bin/docker
+chmod 755 bin/goreleaser
+chmod 755 bin/podman
+chmod 755 bin/docker
+exec bash repo.sh
+
+# HEAD, twice: the second build under Docker, as you, where the first ran
+# under podman, as root, and from a repository with a stray tag, and the
+# two agree, every archive's files root's.
+exec repo/scripts/repro-check.sh
+stdout '^==> build 1: under podman as 0:0, from this repository$'
+stdout '^==> build 2: under docker as \d+:\d+, from one with a stray tag, v0\.0\.0-stray, at the commit$'
+! stdout 'same user'
+stdout '^[0-9a-f]{64}  devvm-1\.2\.3-linux-arm64\.tar\.gz$'
+stdout '^[0-9a-f]{64}  SHA256SUMS$'
+stdout '^==> both builds of HEAD \([0-9a-f]{40}\) made the same bytes$'
+! stdout DIFFERS
+
+# A build that records the user it ran as, as GoReleaser does without the
+# archives' owner set: the two differ.
+env GR_RECORD=user
+! exec repo/scripts/repro-check.sh
+stdout '  devvm-1\.2\.3-linux-arm64\.tar\.gz  DIFFERS: build 2 made [0-9a-f]{64}$'
+stderr '^repro-check: the two builds differ$'
+
+# Archives whose files are the user's on disk, not root's: refused, though
+# both builds ran as the same user here and agree.
+env GR_RECORD=disk
+env DEVVM_RELEASE_RUNTIME=docker
+! exec repo/scripts/repro-check.sh
+stdout '^\(both ran as the same user'
+! stdout DIFFERS
+stdout '^  devvm-1\.2\.3-linux-arm64\.tar\.gz, build 1: not root''s with mode 0755 or 0644: '
+stderr '^repro-check: an archive holds a file that isn''t root''s with mode 0755 or 0644$'
+env GR_RECORD=
+env DEVVM_RELEASE_RUNTIME=
+
+# A release.sh that ends without building but exits 0, as macOS's bash
+# 3.2 can after a syntax error: refused.
+exec bash -c 'printf ''#!/bin/bash\nexit 0\n'' > repo/scripts/release.sh'
+! exec repo/scripts/repro-check.sh
+stderr '^repro-check: build 1 made no release: its log is above$'
+exec git -C repo checkout -q scripts/release.sh
+
+# Another commit is built by this checkout's release.sh, never its own:
+# HEAD~1's would touch outside here, outside its container.
+exec bash outside.sh
+exec repo/scripts/repro-check.sh HEAD~1
+stdout '^==> both builds of HEAD~1 \([0-9a-f]{40}\) made the same bytes$'
+! exists outside
+
+# A tag builds as its release does, with its checks, unsigned.
+exec bash tag.sh
+exec repo/scripts/repro-check.sh v1.2.3
+stdout '^==> both builds of v1\.2\.3 \([0-9a-f]{40}\) made the same bytes$'
+grep 'GORELEASER_CURRENT_TAG=v1\.2\.3$' log
+
+! exec repo/scripts/repro-check.sh HEAD v1.2.3
+stderr '^repro-check: too many arguments'
+! exec repo/scripts/repro-check.sh no-such-commit
+stderr '^repro-check: no commit no-such-commit$'
+
+-- repo.sh --
+# A repo with release.sh and repro-check.sh, the formula, an install.sh to
+# fill in, VERSION 1.2.3, the release key's public key, a release signer,
+# a key git trusts, and a mise.lock pinning a Go and this test's
+# goreleaser (tools.sh).
+set -eu
+mkdir -p repo/scripts repo/packaging/homebrew keys
+cp "$DEVVM_REPO/scripts/release.sh" "$DEVVM_REPO/scripts/repro-check.sh" repo/scripts/
+cp "$DEVVM_REPO/packaging/homebrew/devvm.rb" repo/packaging/homebrew/
+echo 1.2.3 > repo/VERSION
+printf 'module example.com/x\n\ngo 1.22\n' > repo/go.mod
+printf '#!/bin/sh\nrelease_version=""\nminisign_key=""\n' > repo/install.sh
+printf 'untrusted comment: a test key\nRWQtestkeytestkeytestkeytestkeytestkeytestkeytestkey\n' > repo/packaging/minisign.pub
+ssh-keygen -q -t ed25519 -N '' -C good -f keys/good
+printf 'e@e %s\n' "$(cat keys/good.pub)" > keys/allowed
+ssh-keygen -lf keys/good.pub | awk '{ print $2 }' > repo/packaging/release-signer
+bash tools.sh > repo/mise.lock
+git -C repo init -q
+git -C repo config user.email e@e
+git -C repo config user.name e
+git -C repo config gpg.format ssh
+git -C repo config gpg.ssh.allowedSignersFile "$PWD/keys/allowed"
+git -C repo add -A
+git -C repo commit -qm r
+-- tag.sh --
+# The tag v1.2.3 at HEAD, signed with the release signer's key.
+git -C repo -c user.signingkey="$PWD/keys/good" tag -s v1.2.3 -m v1.2.3
+-- outside.sh --
+# HEAD~1: a release.sh that touches outside when it runs outside its
+# container; HEAD: back to HEAD~2.
+set -eu
+awk '{ print } /^root=/ { print "touch \"$WORK/outside\"" }' repo/scripts/release.sh > rs
+cat rs > repo/scripts/release.sh
+git -C repo commit -qam outside
+git -C repo revert --no-edit HEAD >/dev/null
+-- tools.sh --
+# A mise.lock's go and goreleaser, for both Linux processors: tarballs of a
+# go that does nothing and of bin/goreleaser, by file URL and SHA-256.
+set -eu
+mkdir -p tools/go/bin
+printf '#!/bin/sh\n' > tools/go/bin/go
+chmod 755 tools/go/bin/go
+tar -czf tools/go.tar.gz -C tools go
+tar -czf tools/goreleaser.tar.gz -C bin goreleaser
+for t in go goreleaser; do
+  sum=$({ sha256sum "tools/$t.tar.gz" 2>/dev/null || shasum -a 256 "tools/$t.tar.gz"; } | cut -c1-64)
+  printf '[[tools.%s]]\nversion = "1.30.0"\n\n' "$t"
+  for p in linux-arm64 linux-x64; do
+    printf '[tools.%s."platforms.%s"]\nchecksum = "sha256:%s"\nurl = "file://%s"\n\n' "$t" "$p" "$sum" "$PWD/tools/$t.tar.gz"
+  done
+done
+-- bin/podman --
+#!/bin/bash
+# A container runtime, here: rootless podman, or rootful Docker when it's
+# called docker. --version says which, and info whether it's rootless. run
+# runs --entrypoint, then the command, with each -v's container folder
+# replaced by its host folder, in -w's folder, with each -e's variable set
+# and RT_USER set to --user's.
+set -eu
+podman=true
+[[ ${0##*/} != docker ]] || podman=false
+case $1 in
+  --version)
+    if $podman; then echo 'podman version 5.6.0'; else echo 'Docker version 28.5.1, build e180ab8'; fi
+    exit 0 ;;
+  info)
+    if $podman; then echo true; else echo '["name=seccomp,profile=builtin"]'; fi
+    exit 0 ;;
+  run) ;;
+  *) echo "runtime: no fake for $*" >&2; exit 1 ;;
+esac
+shift
+from=() to=() dir= entry=()
+while [[ $1 == -* ]]; do
+  case $1 in
+    --rm) shift ;;
+    --platform | --name | --security-opt | --cap-drop | --pids-limit | --memory | --network) shift 2 ;;
+    --entrypoint) entry=("$2"); shift 2 ;;
+    --user) export RT_USER=$2; shift 2 ;;
+    -v) IFS=: read -r h c _ <<<"$2"; from+=("$c"); to+=("$h"); shift 2 ;;
+    -w) dir=$2; shift 2 ;;
+    -e) export "${2?}"; shift 2 ;;
+    *) echo "runtime: no fake for $1" >&2; exit 1 ;;
+  esac
+done
+shift
+set -- ${entry[@]+"${entry[@]}"} "$@"
+map() {
+  local a=$1 i
+  for i in "${!from[@]}"; do [[ $a != "${from[i]}"* ]] || a=${to[i]}${a#"${from[i]}"}; done
+  printf '%s' "$a"
+}
+args=()
+for a in "$@"; do args+=("$(map "$a")"); done
+cd "$(map "$dir")"
+exec "${args[@]}"
+-- bin/goreleaser --
+#!/bin/bash
+# Logs its call, and writes a dist/ like GoReleaser's, the same each time:
+# each system's and processor's build, a script printing $DEVVM_VERSION, an
+# archive for each holding it and its repository's tags, with root's files
+# and fixed times, the source tarball and SHA256SUMS. With GR_RECORD=user,
+# each archive holds the user the container ran as too; with
+# GR_RECORD=disk, its files are the user's on disk, not root's.
+set -eu
+echo "$* GORELEASER_CURRENT_TAG=${GORELEASER_CURRENT_TAG:-}" >> "$WORK/log"
+# GNU tar's options, or bsdtar's, which also leaves out macOS's metadata.
+if tar --version 2>/dev/null | grep -q GNU; then own=() root=(--owner=root:0 --group=root:0)
+else own=(--no-xattrs --no-acls --no-fflags --no-mac-metadata) root=(--uid 0 --gid 0 --uname root --gname root); fi
+[[ ${GR_RECORD:-} == disk ]] || own+=("${root[@]}")
+rm -rf dist
+for os in darwin linux; do
+  for a in arm64 amd64; do
+    d=dist/x/devvm-$DEVVM_VERSION-$os-$a
+    mkdir -p "dist/devvm_${os}_$a" "$d"
+    printf '#!/bin/sh\necho %s\n' "$DEVVM_VERSION" > "dist/devvm_${os}_$a/devvm"
+    chmod 755 "dist/devvm_${os}_$a/devvm"
+    cp "dist/devvm_${os}_$a/devvm" "$d/devvm"
+    git tag -l > "$d/tags"
+    [[ ${GR_RECORD:-} != user ]] || echo "$RT_USER" > "$d/user"
+    touch -t 202601010000 "$d"/* "$d"
+    tar -cf - ${own[@]+"${own[@]}"} -C dist/x "devvm-$DEVVM_VERSION-$os-$a" | gzip -n > "dist/devvm-$DEVVM_VERSION-$os-$a.tar.gz"
+  done
+done
+rm -rf dist/x
+git archive --prefix="devvm-$DEVVM_VERSION/" HEAD | gzip -n > "dist/devvm-$DEVVM_VERSION.tar.gz"
+(cd dist && { sha256sum devvm-*.tar.gz 2>/dev/null || shasum -a 256 devvm-*.tar.gz; } > SHA256SUMS)

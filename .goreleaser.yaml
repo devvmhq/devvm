@@ -19,15 +19,25 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 # One archive per platform: the binary (its own files embedded), the README, changelog and license.
+# Every file in it has the same owner, group and mode and the commit's time on every builder, in
+# place of the defaults, which copy them from the file on disk.
 archives:
   - id: devvm
     ids: [devvm]
     formats: [tar.gz]
     name_template: devvm-{{ .Version }}-{{ .Os }}-{{ .Arch }}
     wrap_in_directory: true
+    builds_info:
+      owner: root
+      group: root
+      mode: 0755
+      mtime: "{{ .CommitDate }}"
     files:
       - src: LICENSE
         info: &info
+          owner: root
+          group: root
+          mode: 0644
           mtime: "{{ .CommitDate }}"
       - src: README.md
         info: *info

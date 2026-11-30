@@ -16,7 +16,8 @@
 # devvm stays on the last release.
 # DEVVM_TAP_DIR: the checkout of devvmhq/homebrew-tap, clean and on main (default ../homebrew-tap, next to
 # this repo). DEVVM_MINISIGN_KEY: the release key (scripts/release.sh's).
-# Needs gh, logged in (gh auth login), and release.sh's goreleaser and minisign: mise exec -- scripts/publish.sh.
+# Needs gh, logged in (gh auth login), and release.sh's podman or Docker, curl and minisign:
+# mise exec -- scripts/publish.sh.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"

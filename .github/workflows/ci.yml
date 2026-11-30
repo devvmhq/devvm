@@ -77,6 +77,23 @@ jobs:
         env:
           MISE_TASK_RUN_AUTO_INSTALL: "false"
 
+  # A release builds to the same bytes twice: scripts/repro-check.sh builds
+  # the commit with scripts/release.sh in the release's pinned container,
+  # once under the runner's podman, as root, and once under its Docker, as
+  # the runner's user, from a repository with a stray tag, then compares
+  # every file and checks that every archive's files are root's. It needs
+  # no mise: the container gets Go and GoReleaser from mise.lock. The
+  # containers' process and memory limits need cgroups v2, with the pids
+  # and memory controllers delegated to the runner's user for podman.
+  repro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/repro-check.sh
+
   # Without cgo, as devvm ships. On Linux the proxy's child confines every
   # thread of itself through syscall.AllThreadsSyscall, which a build with
   # cgo, such as the race detector's in the check jobs, refuses: here a

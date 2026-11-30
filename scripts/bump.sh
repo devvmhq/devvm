@@ -32,6 +32,9 @@
 #   ci: ci-mise actions
 #     ci-mise: the mise the workflows install (jdx/mise-action's version), base's mise
 #     actions: every workflow's uses:, by its release's tag's commit, then actionlint and zizmor
+#   release: release-image
+#     release-image: the container scripts/release.sh builds every release in (release_image),
+#       Debian's buildpack-deps:trixie-scm, by its index's digest
 #   docs: hextra pele
 #     hextra: the docs site's theme, docs/go.mod
 #     pele (only when named): docs/package.json's pele, which draws the site's diagrams, through npm
@@ -95,6 +98,7 @@ holds="node 25" # NAME BOUND...: node stays on its major, 24, which is an LTS re
 # pin tests/e2e:fromUbuntuDigest e2e-from
 # pin tests/e2e:curlImage e2e-curl
 # pin tests/e2e:dotnetOther - an SDK other than the shared one for a global.json to ask for: any older one works
+# pin scripts/release.sh:release_image release-image
 # pin docs/package.json:npm:pele pele
 # pin docs/hugo.yaml:min - Hextra's oldest Hugo, which Hugo checks; mise.toml pins the Hugo that builds the site
 # Needs curl and jq, and per group mise (dev-tools, go, e2e lock checks, pele when applied), go
@@ -103,7 +107,7 @@ holds="node 25" # NAME BOUND...: node stays on its major, 24, which is an LTS re
 # keys, so the affected images rebuild on next use: test with `devvm build <image>`, then `devvm gc`.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-every="docker nix direnv nix-direnv mise git-lfs rustup crane omb eza tealdeer cursor e2e-tools e2e-from e2e-curl e2e-ubuntu e2e-lima go go-minor go-mods deadcode dev-tools ci-mise actions hextra pele"
+every="docker nix direnv nix-direnv mise git-lfs rustup crane omb eza tealdeer cursor e2e-tools e2e-from e2e-curl e2e-ubuntu e2e-lima go go-minor go-mods deadcode dev-tools ci-mise actions release-image hextra pele"
 # Applied only when named: --check reports them.
 named_only="cursor go-minor pele"
 # Naming one of these applies its major too.
@@ -588,6 +592,24 @@ bump_e2e-curl() {
   set_var $f curlImage "$repo:$new@sha256:$(shasum -a 256 "$tmp/e2e-curl-index" | cut -c1-64)"
 }
 
+# The container every release is built in (scripts/release.sh's release_image): its tag's index on
+# Docker Hub, by digest. Every release trusts what's in it: its git, awk, tar and gzip write and
+# check the release's files, so read what a new digest changes before committing it. The digest is
+# the SHA-256 of the index fetched, which every pull checks the registry's index against, and the
+# index has to list linux/amd64 and linux/arm64 images, the two that builders run.
+# scripts/repro-check.sh then checks that two builds still agree.
+bump_release-image() {
+  local f=scripts/release.sh repo=library/buildpack-deps tag=trixie-scm cur new
+  cur=$(get $f release_image); cur=${cur##*@sha256:}
+  hub_index "$repo" "$tag" "$tmp/release-image-index"
+  new=$(sha256 "$tmp/release-image-index")
+  jq -e '[.manifests[].platform | "\(.os)/\(.architecture)"] | any(. == "linux/amd64") and any(. == "linux/arm64")' \
+    "$tmp/release-image-index" >/dev/null ||
+    { echo "bump: $repo:$tag's index has no linux/amd64 or no linux/arm64 image" >&2; exit 1; }
+  report "$tag" "${cur:0:12}" "${new:0:12}" digest || return 0
+  set_var $f release_image "docker.io/$repo:$tag@sha256:$new" releaseImage
+}
+
 # Cursor's CLI, the one shared tool pinned for users (assets/shared-tools/mise.toml): the release
 # Cursor's install script fetches, with each platform's SHA-256 computed from its download, as Cursor
 # publishes none. Only when named: devvm's login and proxy code was read against the pinned release.
@@ -832,6 +854,7 @@ for cur_tool in $tools; do
     go | go-minor | go-mods | deadcode) g=go ;;
     dev-tools) g=dev-tools ;;
     ci-mise | actions) g=ci ;;
+    release-image) g=release ;;
     hextra | pele) g=docs ;;
     *) g=images ;;
   esac
