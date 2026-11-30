@@ -1,8 +1,10 @@
-# scripts/publish.sh: the checks, --dry-run, the question, and each step,
+# scripts/publish.sh --local, a release built, signed and published from
+# this machine: the checks, --dry-run, the question, and each step,
 # against a throwaway repo whose origin is a local bare repo, a local bare
 # tap, a gh that keeps its release in $WORK/gh, SSH-signed tags, a
 # minisign key without a password and a goreleaser that writes a small
 # dist/. Pushes and gh's calls go in $WORK/calls, in order.
+# publish_tag.txtar has the release CI builds and the co-signer publishes.
 # The system's commands, not the stubs (ssh-keygen's): git signs with
 # ssh-keygen. minisign is linked in from PATH first.
 [!exec:git] skip
@@ -19,25 +21,25 @@ env DEVVM_TAP_DIR=$WORK/tap
 env DEVVM_MINISIGN_KEY=$WORK/keys/release.key
 
 # --help: the script's header.
-exec repo/scripts/publish.sh --help
-stdout '^  scripts/publish.sh --dry-run '
-! exec repo/scripts/publish.sh --publish
+exec repo/scripts/publish.sh --local --help
+stdout '^  scripts/publish.sh --local '
+! exec repo/scripts/publish.sh --local --publish
 stderr '^publish: unknown argument ''--publish''$'
 
 # No tag yet: refused, by release.sh's check.
-! exec repo/scripts/publish.sh --dry-run
+! exec repo/scripts/publish.sh --local --dry-run
 stderr '^release: no tag v1.2.3: tag the release first'
 
 # A tag by a key git trusts but packaging/release-signer doesn't pin:
 # refused.
 exec bash tag.sh other
-! exec repo/scripts/publish.sh --dry-run
+! exec repo/scripts/publish.sh --local --dry-run
 stderr '^release: tag v1.2.3 is signed by SHA256:\S+, not a key in packaging/release-signer$'
 exec bash tag.sh good
 
 # A working tree that isn't clean: refused.
 exec touch repo/stray
-! exec repo/scripts/publish.sh --dry-run
+! exec repo/scripts/publish.sh --local --dry-run
 stderr '^publish: the working tree isn''t clean'
 rm repo/stray
 
@@ -45,19 +47,19 @@ rm repo/stray
 # refused.
 mkdir gh/release
 exec touch gh/release/notes.txt
-! exec repo/scripts/publish.sh --dry-run
+! exec repo/scripts/publish.sh --local --dry-run
 stderr '^publish: devvm v1.2.3 already has a GitHub release, without devvm-1.2.3-darwin-arm64.tar.gz'
 rm gh/release
 
 # gh not logged in: refused.
 exec touch gh/no-auth
-! exec repo/scripts/publish.sh --dry-run
+! exec repo/scripts/publish.sh --local --dry-run
 stderr '^publish: gh isn''t logged in to GitHub: run gh auth login$'
 rm gh/no-auth
 
 # No tap checkout: refused.
 env DEVVM_TAP_DIR=$WORK/nowhere
-! exec repo/scripts/publish.sh --dry-run
+! exec repo/scripts/publish.sh --local --dry-run
 stderr '^publish: no tap checkout at '
 env DEVVM_TAP_DIR=$WORK/tap
 
@@ -67,7 +69,7 @@ env DEVVM_TAP_DIR=$WORK/tap
 # --dry-run: everything it would publish, then nothing published: no
 # push, no release, no tap commit.
 rm calls
-exec repo/scripts/publish.sh --dry-run
+exec repo/scripts/publish.sh --local --dry-run
 stdout '^Version: 1\.2\.3$'
 stdout '^Tag:     v1\.2\.3, signed, at commit [0-9a-f]{40}$'
 stdout '^  devvm-1\.2\.3-linux-amd64\.tar\.gz +[0-9]+ bytes  [0-9a-f]{64}$'
@@ -85,6 +87,18 @@ cmp calls calls.view
 exec bash refs.sh
 cmp stdout refs.before
 exists repo/dist/SHA256SUMS.minisig
+
+# The repo has no release keys, as devvm has none until they're made:
+# the release is signed with the release key alone, as before them, and
+# its install.sh trusts no release key.
+exec minisign -Vm repo/dist/SHA256SUMS -p repo/packaging/minisign.pub
+stdout 'Trusted comment: devvm 1\.2\.3'
+! exists repo/dist/SHA256SUMS.ci.minisig
+! exists repo/dist/SHA256SUMS.cosign.minisig
+! exists repo/dist/SHA256SUMS.recovery.minisig
+grep '^release_ci_key=$' repo/dist/install.sh
+grep '^release_cosign_key=$' repo/dist/install.sh
+grep '^release_recovery_key=$' repo/dist/install.sh
 
 # The build's repository held the tag alone, though the repo has a stray
 # one at the same commit.
@@ -114,7 +128,7 @@ stderr '^release: --tag needs a release''s tag, v<version>, not ''1\.2\.3''$'
 # Answering n: nothing published.
 rm calls
 ttyin -stdin no.txt
-! exec repo/scripts/publish.sh
+! exec repo/scripts/publish.sh --local
 ttyout 'Publish devvm 1\.2\.3\? \[y/N\] '
 stderr '^publish: nothing published$'
 cmp calls calls.view
@@ -126,7 +140,7 @@ cmp stdout refs.before
 rm calls
 exec touch gh/fail-create
 ttyin -stdin yes.txt
-! exec repo/scripts/publish.sh
+! exec repo/scripts/publish.sh --local
 stderr '^publish: the GitHub release v1\.2\.3 failed\.$'
 stderr '^  published: main on origin$'
 stderr '^  published: the tag v1\.2\.3 on origin$'
@@ -139,7 +153,7 @@ stderr '^  not published: the tap''s Formula/devvm\.rb and Formula/devvm-rc\.rb$
 rm gh/fail-create
 exec touch gh/fail-edit
 ttyin -stdin yes.txt
-! exec repo/scripts/publish.sh
+! exec repo/scripts/publish.sh --local
 stdout '^origin''s main is already at [0-9a-f]{12}$'
 stdout '^origin already has v1\.2\.3$'
 stderr '^  not published: the GitHub release v1\.2\.3$'
@@ -150,7 +164,7 @@ exists gh/release/SHA256SUMS.minisig
 # the formulas to the tap, devvm's and devvm-rc's, and pushes it.
 rm gh/fail-edit
 ttyin -stdin yes.txt
-exec repo/scripts/publish.sh
+exec repo/scripts/publish.sh --local
 stdout '^  3\. the GitHub release v1\.2\.3: to do, the draft''s files replaced$'
 stdout '^==> devvm 1\.2\.3 is published$'
 stdout '^Check it with Homebrew, brew update && brew upgrade devvm \(or brew trust --formula devvmhq/tap/devvm, then brew install devvmhq/tap/devvm\), or the install script:$'
@@ -169,7 +183,7 @@ stdout '^devvm 1\.2\.3$'
 
 # And once more: everything's done, so it asks nothing.
 rm calls
-exec repo/scripts/publish.sh
+exec repo/scripts/publish.sh --local
 stdout '^devvm 1\.2\.3 is already published: nothing to do\.$'
 stdout '^Formula/devvm-rc\.rb:\n  \(already this release''s\)$'
 grep '^gh release download v1\.2\.3 ' calls
@@ -183,10 +197,10 @@ rm gh/release
 rm gh/notes
 rm calls
 env DEVVM_TAP_DIR=$WORK/nowhere
-! exec repo/scripts/publish.sh --dry-run
+! exec repo/scripts/publish.sh --local --dry-run
 stderr '^publish: no tap checkout at '
 env DEVVM_TAP_DIR=$WORK/tap
-exec repo/scripts/publish.sh --dry-run
+exec repo/scripts/publish.sh --local --dry-run
 stdout '^Version: 1\.3\.0-rc\.1, a prerelease$'
 stdout '^Formula/devvm\.rb: stays on the last release, as this is a prerelease\.$'
 stdout '^Formula/devvm-rc\.rb:$'
@@ -199,7 +213,7 @@ stdout '^  - \*\*New:\*\* another thing\.$'
 ! exists repo/dist/devvm.rb
 rm calls
 ttyin -stdin yes.txt
-exec repo/scripts/publish.sh
+exec repo/scripts/publish.sh --local
 stdout '^==> devvm 1\.3\.0-rc\.1 is published$'
 stdout '^Check it with Homebrew, brew update && brew upgrade devvm-rc \(or brew trust --formula devvmhq/tap/devvm-rc, then brew install devvmhq/tap/devvm-rc\), or the install script:$'
 cmp calls calls.pre
@@ -214,13 +228,13 @@ grep 'download/v1\.2\.3/' tap/Formula/devvm.rb
 
 # Run again: everything's done.
 rm calls
-exec repo/scripts/publish.sh
+exec repo/scripts/publish.sh --local
 stdout '^devvm 1\.3\.0-rc\.1 is already published: nothing to do\.$'
 ! grep 'push|create|edit' calls
 
 # A published prerelease that GitHub doesn't mark as one: refused.
 rm gh/prerelease
-! exec repo/scripts/publish.sh --dry-run
+! exec repo/scripts/publish.sh --local --dry-run
 stderr '^publish: devvm v1\.3\.0-rc\.1 is a prerelease, but its GitHub release isn''t marked as one'
 
 # A release older than devvm-rc's prerelease, 1.2.4: devvm moves to it,
@@ -228,13 +242,13 @@ stderr '^publish: devvm v1\.3\.0-rc\.1 is a prerelease, but its GitHub release i
 exec bash version.sh 1.2.4 'A fix.' 'a fix'
 rm gh/release
 rm gh/notes
-exec repo/scripts/publish.sh --dry-run
+exec repo/scripts/publish.sh --local --dry-run
 stdout '^Formula/devvm\.rb:$'
 stdout '^Formula/devvm-rc\.rb: stays at 1\.3\.0-rc\.1, which is newer than 1\.2\.4\.$'
 stdout '^  4\. the tap''s commit, devvm 1\.2\.4, and git push: to do$'
 rm calls
 ttyin -stdin yes.txt
-exec repo/scripts/publish.sh
+exec repo/scripts/publish.sh --local
 stdout '^==> the tap''s Formula/devvm\.rb$'
 exec git --git-dir=tap.git show --name-only --format= main
 stdout '^Formula/devvm\.rb\n\z'
@@ -245,12 +259,12 @@ grep 'download/v1\.3\.0-rc\.1/' tap/Formula/devvm-rc.rb
 exec bash version.sh 1.2.5-rc.1 'An older candidate.' 'an older thing'
 rm gh/release
 rm gh/notes
-exec repo/scripts/publish.sh --dry-run
+exec repo/scripts/publish.sh --local --dry-run
 stdout '^Formula/devvm-rc\.rb: stays at 1\.3\.0-rc\.1, which is newer than 1\.2\.5-rc\.1\.$'
 stdout '^  4\. the tap: nothing to change$'
 rm calls
 ttyin -stdin yes.txt
-exec repo/scripts/publish.sh
+exec repo/scripts/publish.sh --local
 stdout '^Check it with the install script, or devvm upgrade --to 1\.2\.5-rc\.1:$'
 ! grep 'push tap' calls
 
@@ -260,12 +274,12 @@ exec bash version.sh 1.3.0 'The release.' 'the release'
 rm gh/release
 rm gh/notes
 rm gh/prerelease
-exec repo/scripts/publish.sh --dry-run
+exec repo/scripts/publish.sh --local --dry-run
 stdout '^Formula/devvm-rc\.rb, which moves from 1\.3\.0-rc\.1 to this release too:$'
 stdout '^\+      url "https://github.com/devvmhq/devvm/releases/download/v1\.3\.0/devvm-1\.3\.0-darwin-arm64\.tar\.gz"$'
 rm calls
 ttyin -stdin yes.txt
-exec repo/scripts/publish.sh
+exec repo/scripts/publish.sh --local
 exec git --git-dir=tap.git log -1 --format=%s main
 stdout '^devvm 1\.3\.0$'
 exec git --git-dir=tap.git show --name-only --format= main
@@ -273,7 +287,7 @@ cmp stdout both.changed
 cmp tap/Formula/devvm.rb repo/dist/devvm.rb
 cmp tap/Formula/devvm-rc.rb repo/dist/devvm-rc.rb
 rm calls
-exec repo/scripts/publish.sh
+exec repo/scripts/publish.sh --local
 stdout '^devvm 1\.3\.0 is already published: nothing to do\.$'
 ! grep 'push|create|edit' calls
 
@@ -310,7 +324,7 @@ cp "$DEVVM_REPO/packaging/homebrew/devvm.rb" repo/packaging/homebrew/
 echo 1.2.3 > repo/VERSION
 printf 'module example.com/x\n\ngo 1.22\n' > repo/go.mod
 echo dist/ > repo/.gitignore
-printf '#!/bin/sh\nrelease_version=""\nminisign_key=""\n' > repo/install.sh
+printf '#!/bin/sh\nrelease_version=""\nminisign_key=""\nrelease_ci_key=\nrelease_cosign_key=\nrelease_recovery_key=\n' > repo/install.sh
 bash tools.sh > repo/mise.lock
 printf '# Changelog\n\n## 1.2.3\n\nReleased today.\n\n- **New:** a thing.\n\n## 1.2.2\n\nOlder.\n' > repo/CHANGELOG.md
 for n in good other; do ssh-keygen -q -t ed25519 -N '' -C "$n" -f "keys/$n"; done

@@ -1,0 +1,313 @@
+# scripts/publish.sh without --local: the maintainer's part of a release
+# that CI builds and the co-signer publishes, the tag's checks, then main
+# and the tag pushed to origin, which starts CI's Release workflow; and
+# --sign-legacy, the old release key's signature on the co-signer's draft
+# while releases bridge from that key. A throwaway repo whose origin is a
+# local bare repo, SSH-signed tags, minisign keys without a password, and
+# a gh that keeps one release in $WORK/gh. Pushes and gh's calls go in
+# $WORK/calls, in order.
+# The system's commands, not the stubs (ssh-keygen's): git signs with
+# ssh-keygen. minisign is linked in from PATH first.
+[!exec:git] skip
+[!exec:minisign] skip
+exec bash -c 'ln -s "$(command -v minisign)" bin/minisign'
+env GIT_CONFIG_NOSYSTEM=1
+env PATH=$WORK/bin:/usr/bin:/bin
+chmod 755 bin/gh
+exec bash repo.sh
+env DEVVM_MINISIGN_KEY=$WORK/keys/release.key
+
+# --help: the script's header, with each mode.
+exec repo/scripts/publish.sh --help
+stdout '^  scripts/publish.sh --sign-legacy$'
+stdout '^  scripts/publish.sh --local '
+! exec repo/scripts/publish.sh --local --sign-legacy
+stderr '^publish: --local and --sign-legacy are two modes: give one$'
+
+# No tag yet: refused, by release.sh's check, which needs no container
+# runtime, as nothing is built here.
+! exec repo/scripts/publish.sh --dry-run
+stderr '^release: no tag v1\.2\.3: tag the release first'
+
+# A tag by a key git trusts but packaging/release-signer doesn't pin:
+# refused.
+exec bash tag.sh other
+! exec repo/scripts/publish.sh --dry-run
+stderr '^release: tag v1\.2\.3 is signed by SHA256:\S+, not a key in packaging/release-signer$'
+exec bash tag.sh good
+
+# A working tree that isn't clean: refused.
+exec touch repo/stray
+! exec repo/scripts/publish.sh --dry-run
+stderr '^publish: the working tree isn''t clean'
+rm repo/stray
+
+# A tag whose commit has no release keys: CI's workflow would refuse it.
+exec bash keys.sh none
+! exec repo/scripts/publish.sh --dry-run
+stderr '^publish: v1\.2\.3''s commit has no release keys in packaging/keys, so CI''s Release workflow refuses it: make them first \(docs/content/docs/contributing/github-setup\.md, step 1\), or publish it from this machine with --local$'
+exec bash keys.sh real
+
+# No changelog entry for the version: refused, as the co-signer takes the
+# release's notes from it.
+exec bash changelog.sh 1.2.2
+! exec repo/scripts/publish.sh --dry-run
+stderr '^publish: CHANGELOG\.md has no entry ## 1\.2\.3: nothing pushed$'
+exec bash changelog.sh 1.2.3
+
+# A tag that isn't main's HEAD: refused.
+exec git -C repo commit -q --allow-empty -m after
+! exec repo/scripts/publish.sh --dry-run
+stderr '^publish: tag v1\.2\.3 is at [0-9a-f]{12}, not main''s HEAD \([0-9a-f]{12}\): tag main''s HEAD$'
+exec bash tag.sh good
+
+# --dry-run: what it pushes and what comes next, then nothing pushed.
+rm calls
+exec repo/scripts/publish.sh --dry-run
+stdout '^Version: 1\.2\.3$'
+stdout '^Tag:     v1\.2\.3, signed, at commit [0-9a-f]{40}$'
+stdout '^  1\. git push origin main: to do$'
+stdout '^  2\. git push origin v1\.2\.3: to do$'
+stdout '^--dry-run: nothing pushed\.$'
+! exists calls
+exec bash refs.sh
+cmp stdout refs.before
+
+# Answering n: nothing pushed.
+ttyin -stdin no.txt
+! exec repo/scripts/publish.sh
+ttyout 'Push main and v1\.2\.3 to origin\? \[y/N\] '
+stderr '^publish: nothing pushed$'
+! exists calls
+
+# Answering y: main, then the tag, and what comes next. It builds and
+# publishes nothing itself, and calls no gh.
+ttyin -stdin yes.txt
+exec repo/scripts/publish.sh
+stdout '^==> v1\.2\.3 is on origin\. What comes next:$'
+stdout '^  1\. Approve the Release workflow''s run for v1\.2\.3 in its release environment, at https://github\.com/devvmhq/devvm/actions/workflows/release\.yml\.$'
+stdout 'scripts/publish\.sh --sign-legacy'
+cmp calls calls.push
+exec bash refs.sh
+cmp stdout refs.after
+! exists repo/dist
+
+# Again: nothing to push, and what comes next.
+rm calls
+exec repo/scripts/publish.sh
+stdout '^v1\.2\.3 and main are already on origin: nothing to push\.$'
+stdout '^  1\. Approve the Release workflow'
+! exists calls
+
+# origin with another tag of that name: refused.
+exec bash -c 'git --git-dir=origin.git tag -f v1.2.3 "$(git --git-dir=origin.git rev-parse main~1)"'
+! exec repo/scripts/publish.sh --dry-run
+stderr '^publish: origin has another tag v1\.2\.3: this one is [0-9a-f]{40}, origin''s [0-9a-f]{40}$'
+exec bash -c 'git -C repo push -q -f origin refs/tags/v1.2.3'
+rm calls
+
+# --sign-legacy: gh not logged in, or no draft yet: refused.
+exec touch gh/no-auth
+! exec repo/scripts/publish.sh --sign-legacy
+stderr '^publish: gh isn''t logged in to GitHub: run gh auth login$'
+rm gh/no-auth
+! exec repo/scripts/publish.sh --sign-legacy
+stderr '^publish: devvm v1\.2\.3 has no draft release yet: the co-signer makes it once CI''s build and its own match$'
+
+# A draft without the co-signer's signature: refused, until it's there.
+exec bash draft.sh
+rm gh/release/SHA256SUMS.cosign.minisig
+! exec repo/scripts/publish.sh --sign-legacy
+stderr '^publish: devvm v1\.2\.3''s draft has no SHA256SUMS\.cosign\.minisig yet: the co-signer uploads it with its signature, so wait for its next run$'
+
+# Signatures that don't check out: another key's for the co-signer, or
+# CI's for another version. Nothing is signed or uploaded.
+exec bash draft.sh recovery
+! exec repo/scripts/publish.sh --sign-legacy
+stderr '^release: \S+/SHA256SUMS\.cosign\.minisig doesn''t verify with packaging/keys/release-cosign\.pub$'
+stderr '^publish: nothing signed or uploaded$'
+exec bash draft.sh cosign 1.2.4
+! exec repo/scripts/publish.sh --sign-legacy
+stderr '^release: \S+/SHA256SUMS\.ci\.minisig is signed as ''devvm-release 1\.2\.4'', not ''devvm-release 1\.2\.3''$'
+! grep upload calls
+
+# A checkout without the release keys can't check those signatures, so
+# the old key signs nothing.
+exec bash draft.sh
+exec mv repo/packaging/keys keys.aside
+! exec repo/scripts/publish.sh --sign-legacy
+stderr '^release: --sign-legacy checks CI''s and the co-signer''s signatures with the release keys in packaging/keys, which has none: make them first \(docs/content/docs/contributing/github-setup\.md, step 1\)$'
+stderr '^publish: nothing signed or uploaded$'
+exec mv keys.aside repo/packaging/keys
+! grep upload calls
+
+# --dry-run: both signatures check out, and the old key signs, but
+# nothing is uploaded.
+exec bash draft.sh
+rm calls
+exec repo/scripts/publish.sh --sign-legacy --dry-run
+stdout '^==> devvm 1\.2\.3''s SHA256SUMS, which CI and the co-signer signed, signed with the old release key:$'
+stdout '^--dry-run: nothing uploaded\.$'
+! grep upload calls
+! exists gh/release/SHA256SUMS.minisig
+
+# Answering y: SHA256SUMS.minisig, signed as devvm 1.2.3, on the draft,
+# which stays a draft for the co-signer to publish.
+ttyin -stdin yes.txt
+exec repo/scripts/publish.sh --sign-legacy
+ttyout 'Upload SHA256SUMS\.minisig to devvm 1\.2\.3''s draft release\? \[y/N\] '
+stdout '^==> uploaded: the co-signer publishes devvm 1\.2\.3 at its next run, within the hour\.$'
+grep '^gh release upload v1\.2\.3 --repo devvmhq/devvm SHA256SUMS\.minisig$' calls
+exec minisign -V -p repo/packaging/minisign.pub -m gh/release/SHA256SUMS -x gh/release/SHA256SUMS.minisig
+stdout '^Trusted comment: devvm 1\.2\.3$'
+exists gh/draft
+
+# Again: it's there, so there's nothing to do; and a published release
+# is refused.
+exec repo/scripts/publish.sh --sign-legacy
+stdout '^devvm v1\.2\.3''s draft already has SHA256SUMS\.minisig: nothing to do\.'
+rm gh/draft
+! exec repo/scripts/publish.sh --sign-legacy
+stderr '^publish: devvm v1\.2\.3''s GitHub release is already published$'
+
+-- no.txt --
+n
+-- yes.txt --
+y
+-- calls.push --
+push origin.git refs/heads/main
+push origin.git refs/tags/v1.2.3
+-- refs.before --
+r
+-- refs.after --
+after
+v1.2.3
+-- repo.sh --
+# The repo (VERSION 1.2.3, a changelog, release.sh and publish.sh, the
+# release keys and install.sh's lines, the old release key), its origin
+# one commit behind, and two SSH keys git trusts (good, which
+# packaging/release-signer pins, and other).
+set -eu
+mkdir -p repo/scripts repo/packaging/keys keys gh
+cp "$DEVVM_REPO/scripts/release.sh" "$DEVVM_REPO/scripts/publish.sh" repo/scripts/
+echo 1.2.3 > repo/VERSION
+for n in good other; do ssh-keygen -q -t ed25519 -N '' -C "$n" -f "keys/$n"; done
+{ printf 'e@e %s\n' "$(cat keys/good.pub)"; printf 'e@e %s\n' "$(cat keys/other.pub)"; } > keys/allowed
+printf '# the release signer\n%s\n' "$(ssh-keygen -lf keys/good.pub | awk '{ print $2 }')" > repo/packaging/release-signer
+minisign -G -W -p repo/packaging/minisign.pub -s keys/release.key >/dev/null
+for r in ci cosign recovery; do minisign -G -W -p "keys/release-$r.pub" -s "keys/$r.key" >/dev/null; done
+git config --global user.email e@e
+git config --global user.name e
+git config --global gpg.format ssh
+git config --global gpg.ssh.allowedSignersFile "$PWD/keys/allowed"
+git config --global init.defaultBranch main
+git init -q --bare origin.git
+printf '#!/bin/sh\nwhile read -r o n r; do echo "push %s $r" >> "$WORK/calls"; done\n' origin.git > origin.git/hooks/post-receive
+chmod 755 origin.git/hooks/post-receive
+lines=
+for r in ci cosign recovery; do
+  cp "keys/release-$r.pub" repo/packaging/keys/
+  lines+="release_${r}_key=$(sed -n 2p "keys/release-$r.pub")"$'\n'
+done
+printf '#!/bin/sh\nrelease_version=""\nminisign_key=""\n%s' "$lines" > repo/install.sh
+bash changelog.sh 1.2.3 nocommit
+git init -q repo
+git -C repo add -A
+git -C repo commit -qm r
+git -C repo remote add origin "$PWD/origin.git"
+git -C repo push -q origin main
+echo more > repo/more
+git -C repo add more
+git -C repo commit -qm 'release 1.2.3'
+rm -f calls
+-- keys.sh --
+# The release keys in packaging/keys and install.sh's lines (real), or
+# none, in a commit release 1.2.3 with its changelog entry, tagged v1.2.3
+# with the good key.
+set -eu
+rm -rf repo/packaging/keys
+lines=
+if [[ $1 == real ]]; then
+  mkdir -p repo/packaging/keys
+  for r in ci cosign recovery; do
+    cp "keys/release-$r.pub" repo/packaging/keys/
+    lines+="release_${r}_key=$(sed -n 2p "keys/release-$r.pub")"$'\n'
+  done
+fi
+printf '#!/bin/sh\nrelease_version=""\nminisign_key=""\n%s' "$lines" > repo/install.sh
+bash changelog.sh 1.2.3 nocommit
+git -C repo add -A
+git -C repo commit -qm 'release 1.2.3'
+bash tag.sh good
+-- changelog.sh --
+# CHANGELOG.md with an entry ## $1, committed and tagged v1.2.3 with the
+# good key, unless $2 is nocommit.
+set -eu
+printf '# Changelog\n\n## %s\n\nReleased today.\n\n- **New:** a thing.\n' "$1" > repo/CHANGELOG.md
+[[ ${2:-} == nocommit ]] && exit 0
+git -C repo commit -qam "release 1.2.3"
+bash tag.sh good
+-- tag.sh --
+# Tag v1.2.3 at HEAD (again), signed with key $1.
+set -eu
+git -C repo tag -d v1.2.3 >/dev/null 2>&1 || true
+git -C repo -c user.signingkey="$PWD/keys/$1" tag -s v1.2.3 -m v1.2.3
+-- draft.sh --
+# The co-signer's draft release v1.2.3 in gh/: SHA256SUMS, CI's signature
+# and the co-signer's, signed with key $1 (cosign by default) as the
+# co-signer's, and both for version $2 (1.2.3 by default).
+set -eu
+rm -rf gh/release
+mkdir -p gh/release
+touch gh/draft
+printf '%064d  devvm-1.2.3.tar.gz\n' 1 > gh/release/SHA256SUMS
+v=${2:-1.2.3}
+minisign -S -s keys/ci.key -m gh/release/SHA256SUMS -x gh/release/SHA256SUMS.ci.minisig -t "devvm-release $v" >/dev/null
+minisign -S -s "keys/${1:-cosign}.key" -m gh/release/SHA256SUMS -x gh/release/SHA256SUMS.cosign.minisig -t "devvm-release $v" >/dev/null
+-- refs.sh --
+# What origin holds: main's commit message and its tags.
+git --git-dir=origin.git log -1 --format=%s main
+git --git-dir=origin.git tag -l
+-- bin/gh --
+#!/bin/bash
+# A gh that logs each call to $WORK/calls (paths as their base names) and
+# keeps one release in $WORK/gh: release/ its files, draft while it's a
+# draft. gh/no-auth fails gh auth status.
+set -eu
+s=$WORK/gh
+line=gh
+for a in "$@"; do
+  [[ $a != /* ]] || a=${a##*/}
+  line+=" $a"
+done
+echo "$line" >> "$WORK/calls"
+case "$1 $2" in
+  "auth status") [[ ! -e $s/no-auth ]] ;;
+  "release view")
+    [[ -d $s/release ]] || { echo "release not found" >&2; exit 1; }
+    if [[ -e $s/draft ]]; then echo true; else echo false; fi
+    ls "$s/release" ;;
+  "release download")
+    dir= pats=()
+    while (($#)); do
+      case $1 in
+        --dir) dir=$2; shift ;;
+        --pattern) pats+=("$2"); shift ;;
+      esac
+      shift
+    done
+    mkdir -p "$dir"
+    for p in "${pats[@]}"; do cp "$s/release/$p" "$dir/"; done ;;
+  "release upload")
+    [[ -d $s/release ]] || { echo "release not found" >&2; exit 1; }
+    shift 3
+    while (($#)); do
+      case $1 in
+        --repo) shift 2 ;;
+        --*) shift ;;
+        *) [[ ! -e $s/release/${1##*/} ]] || { echo "asset under the same name already exists: ${1##*/}" >&2; exit 1; }
+           cp "$1" "$s/release/"; shift ;;
+      esac
+    done ;;
+  *) echo "gh: no fake for $*" >&2; exit 1 ;;
+esac

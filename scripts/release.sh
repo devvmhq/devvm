@@ -31,7 +31,17 @@
 #   scripts/release.sh --commit COMMIT
 #                               the same, from COMMIT
 #   scripts/release.sh --check  only the tag's checks and what the build needs, then prints the tag's commit
-#                               (scripts/publish.sh runs it first); nothing is built
+#                               (scripts/publish.sh --local runs it first); nothing is built
+#   scripts/release.sh --check-tag
+#                               only the tag's checks, the release keys' among them, then prints the tag's
+#                               commit, needing no container runtime (scripts/publish.sh runs it first)
+#   scripts/release.sh --sign-legacy DIR
+#                               while releases bridge from the old release key: VERSION's SHA256SUMS in
+#                               DIR, whose SHA256SUMS.ci.minisig and SHA256SUMS.cosign.minisig have to
+#                               check out with packaging/keys and the trusted comment devvm-release
+#                               <version>, signed with the old key (DEVVM_MINISIGN_KEY, which asks for its
+#                               password) as DIR/SHA256SUMS.minisig, devvm <version>, and checked with
+#                               packaging/minisign.pub (scripts/publish.sh --sign-legacy runs it)
 #   scripts/release.sh --formula-from DIR
 #                               only the formulas, for VERSION's published release, from its SHA256SUMS
 #                               and SHA256SUMS.minisig downloaded into DIR, checked against minisign.pub
@@ -299,10 +309,37 @@ ci_sign() {
   echo "==> $sig, signed as devvm-release $v"
 }
 
+# sign_legacy DIR: VERSION's SHA256SUMS in DIR, which CI and the co-signer signed, signed with the old
+# release key for devvm 0.1 and 0.2, while releases bridge from it (--sign-legacy). Both signatures
+# are checked with this checkout's packaging/keys first, so the old key signs only what two builders
+# built and signed.
+sign_legacy() {
+  local dir=$1 key=${DEVVM_MINISIGN_KEY:-$HOME/.minisign/devvm.key} r f out got
+  version_file
+  [[ -f $dir/SHA256SUMS ]] || die "--sign-legacy needs $dir/SHA256SUMS"
+  [[ ! -e $dir/SHA256SUMS.minisig ]] || die "$dir already has SHA256SUMS.minisig"
+  command -v minisign >/dev/null || die "needs minisign to sign SHA256SUMS (mise exec -- scripts/release.sh)"
+  [[ -f $key ]] || die "no release key at $key (DEVVM_MINISIGN_KEY)"
+  [[ -f $root/packaging/keys/release-ci.pub && -f $root/packaging/keys/release-cosign.pub ]] ||
+    die "--sign-legacy checks CI's and the co-signer's signatures with the release keys in packaging/keys, which has none: make them first (docs/content/docs/contributing/github-setup.md, step 1)"
+  for r in ci cosign; do
+    f=$dir/SHA256SUMS.$r.minisig
+    [[ -f $f ]] || die "--sign-legacy needs $f"
+    out=$(minisign -V -p "$root/packaging/keys/release-$r.pub" -m "$dir/SHA256SUMS" -x "$f" 2>/dev/null) ||
+      die "$f doesn't verify with packaging/keys/release-$r.pub"
+    got=$(sed -n 's/^Trusted comment: //p' <<<"$out")
+    [[ $got == "devvm-release $v" ]] || die "$f is signed as '$got', not 'devvm-release $v'"
+  done
+  minisign -Sm "$dir/SHA256SUMS" -s "$key" -x "$dir/SHA256SUMS.minisig" -t "devvm $v" ||
+    { rm -f "$dir/SHA256SUMS.minisig"; die "couldn't sign $dir/SHA256SUMS"; }
+  minisign -Vm "$dir/SHA256SUMS" -x "$dir/SHA256SUMS.minisig" -p "$root/packaging/minisign.pub" >/dev/null ||
+    { rm -f "$dir/SHA256SUMS.minisig"; die "$dir/SHA256SUMS.minisig doesn't verify with packaging/minisign.pub"; }
+}
+
 # What's built: the tag ref, or a snapshot of the commit ref (--head, --commit), which takes its
 # version from the commit's VERSION. A release is signed, --tag's build never is, and a snapshot only
 # with a test key.
-check=false snapshot=false unsigned=false
+check=false tagonly=false snapshot=false unsigned=false
 case ${1:-} in
   --head) snapshot=true ref=HEAD ;;
   --commit)
@@ -339,8 +376,13 @@ case ${1:-} in
     [[ $# == 3 ]] || die "--ci-sign needs a tag and a folder: --ci-sign v<version> DIR"
     ci_sign "$2" "$3"
     exit 0 ;;
+  --check-tag) check=true tagonly=true unsigned=true ;;
+  --sign-legacy)
+    [[ $# == 2 ]] || die "--sign-legacy needs one folder"
+    sign_legacy "$2"
+    exit 0 ;;
   "") ;;
-  *) die "unknown argument '$1' (--head, --commit COMMIT, --tag TAG, --check, --formula-from DIR, --ci TAG DIR, --ci-sign TAG DIR)" ;;
+  *) die "unknown argument '$1' (--head, --commit COMMIT, --tag TAG, --check, --check-tag, --formula-from DIR, --ci TAG DIR, --ci-sign TAG DIR, --sign-legacy DIR)" ;;
 esac
 if [[ -z ${ref:-} ]]; then version_file; ref=v$v; fi
 
@@ -424,6 +466,7 @@ if ! $snapshot; then
     [[ $line == "release_${r}_key=$k" ]] || die "$ref's install.sh has ${line:-no release_${r}_key=}, not $f's key"
   done
 fi
+if $tagonly; then echo "$commit"; exit 0; fi
 # The container image is the built commit's, as its build is (the header says why), pinned by its
 # digest. A commit from before reproducible builds names none, and builds with its own release.sh.
 image=$(git show "$commit:scripts/release.sh" 2>/dev/null | sed -n 's/^release_image=//p') || true
@@ -691,8 +734,10 @@ echo "==> ${DEVVM_RELEASE_DIST:-dist}/ for devvm $v (from $ref):"
 (cd "$out" && ls -l devvm-*.tar.gz SHA256SUMS* install.sh devvm*.rb 2>/dev/null) || true
 if $unsigned; then echo "(not signed: --tag builds the release without its signature)"
 elif ! $sign; then echo "(not signed: a test build without DEVVM_MINISIGN_KEY)"; fi
-if [[ $v == *-* ]]; then
-  echo "scripts/publish.sh publishes them: the archives, SHA256SUMS, SHA256SUMS.minisig and install.sh to the GitHub prerelease v$v, devvm-rc.rb to devvmhq/homebrew-tap's Formula/; the formula devvm keeps the last release."
+# --tag's build, CI's among them, is the co-signer's to publish; the rest, publish.sh --local's.
+if $unsigned; then :
+elif [[ $v == *-* ]]; then
+  echo "scripts/publish.sh --local publishes them: the archives, SHA256SUMS, SHA256SUMS.minisig and install.sh to the GitHub prerelease v$v, devvm-rc.rb to devvmhq/homebrew-tap's Formula/; the formula devvm keeps the last release."
 else
-  echo "scripts/publish.sh publishes them: the archives, SHA256SUMS, SHA256SUMS.minisig and install.sh to the GitHub release v$v, devvm.rb to devvmhq/homebrew-tap's Formula/, and devvm-rc.rb too when the tap's devvm-rc is older."
+  echo "scripts/publish.sh --local publishes them: the archives, SHA256SUMS, SHA256SUMS.minisig and install.sh to the GitHub release v$v, devvm.rb to devvmhq/homebrew-tap's Formula/, and devvm-rc.rb too when the tap's devvm-rc is older."
 fi
