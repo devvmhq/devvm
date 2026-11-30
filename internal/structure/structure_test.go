@@ -78,113 +78,118 @@ func devvm() rules {
 		// and e2e gives a run a HOME of its own.
 		envOwners: map[string]string{"HOME": "internal/paths/dirs.go"},
 		vmNames:   devvmVMNames(), hosts: devvmHosts(), secretOwner: "internal/redact", signatureOwner: "internal/minisign", signatureFree: devvmSignatureFree(),
-		layers: []layer{
-			{
-				name: "only cmd/devvm and internal/cli hold the UI",
-				from: []string{"..."}, exceptFrom: []string{"cmd/devvm", "internal/cli/...", "internal/ui"},
-				to: []string{"internal/ui"},
+		layers: devvmLayers(),
+	}
+}
+
+// devvmLayers are which packages may import which.
+func devvmLayers() []layer {
+	return []layer{
+		{
+			name: "only cmd/devvm and internal/cli hold the UI",
+			from: []string{"..."}, exceptFrom: []string{"cmd/devvm", "internal/cli/...", "internal/ui"},
+			to: []string{"internal/ui"},
+		},
+		{
+			name: "only internal/cli runs the commands on VMs",
+			from: []string{"..."}, exceptFrom: []string{"internal/cli/...", "internal/vm"},
+			to: []string{"internal/vm"},
+		},
+		{
+			name: "only cmd/devvm runs the commands",
+			from: []string{"..."}, exceptFrom: []string{"cmd/devvm", "internal/cli/..."},
+			to: []string{"internal/cli/..."},
+		},
+		{
+			// vmssh's port forwarder and link sessions are devvm's,
+			// on every backend: none runs its own.
+			name: "backends are below what uses them",
+			from: []string{"internal/backend/..."},
+			to: []string{
+				"internal/vm", "internal/build", "internal/tools", "internal/netpolicy", "internal/secrets",
+				"internal/project", "internal/gitprotect", "internal/hostsafety", "internal/sshconfig", "internal/sshagent", "internal/trust",
+				"internal/vmssh",
 			},
-			{
-				name: "only internal/cli runs the commands on VMs",
-				from: []string{"..."}, exceptFrom: []string{"internal/cli/...", "internal/vm"},
-				to: []string{"internal/vm"},
+		},
+		{
+			name: "only the registry and internal/cli name a backend",
+			from: []string{"..."}, exceptFrom: []string{
+				"internal/cli/...", "internal/backend/registry", "internal/backend/lima",
 			},
-			{
-				name: "only cmd/devvm runs the commands",
-				from: []string{"..."}, exceptFrom: []string{"cmd/devvm", "internal/cli/..."},
-				to: []string{"internal/cli/..."},
+			to: []string{"internal/backend/lima"},
+		},
+		{
+			name: "backendtest is for tests",
+			from: []string{"..."}, exceptFrom: []string{"internal/backend/backendtest"},
+			to: []string{"internal/backend/backendtest"},
+		},
+		{
+			name: "upgradetest and minisigntest are for tests",
+			from: []string{"..."}, exceptFrom: []string{"internal/upgrade/upgradetest", "internal/minisign/minisigntest"},
+			to: []string{"internal/upgrade/upgradetest", "internal/minisign/minisigntest"},
+		},
+		{
+			name: "stubtest, leaktest and memnet are for tests",
+			from: []string{"..."}, exceptFrom: []string{"internal/stubtest/...", "internal/leaktest", "internal/memnet"},
+			to: []string{"internal/stubtest/...", "internal/leaktest", "internal/memnet"},
+		},
+		{
+			name: "internal/stubtest imports only internal/msg and its own",
+			from: []string{"internal/stubtest/..."}, exceptTo: []string{"internal/msg", "internal/stubtest/..."},
+			to: []string{"..."},
+		},
+		{
+			// The stubs' binary is built apart from devvm: it can't
+			// share devvm's code, only stand in for the tools it runs.
+			name: "the stubs' binary and its state import nothing of devvm's",
+			from: []string{"internal/stubtest/stub", "internal/stubtest/stubstate"}, exceptTo: []string{"internal/stubtest/stubstate"},
+			to: []string{"..."},
+		},
+		{
+			name: "internal/proxy is standard library only, with internal/daemon, internal/landlock, internal/redact, internal/safefile and internal/vmname",
+			from: []string{"internal/proxy/..."}, exceptTo: []string{"internal/proxy/...", "internal/daemon", "internal/landlock", "internal/redact", "internal/safefile", "internal/vmname"},
+			to: []string{"..."},
+		},
+		{
+			name: "leaves import nothing of devvm's",
+			from: []string{
+				"assets", "locales", "packaging", "internal/platform", "internal/msg/gen", "internal/testbuild", "internal/hostgit",
+				"internal/shell", "internal/vmname", "internal/daemon", "internal/fetch", "internal/jsonc",
+				"internal/redact", "internal/agents", "internal/safefile", "internal/landlock", "internal/leaktest", "internal/memnet", "internal/minisign/...",
 			},
-			{
-				// vmssh's port forwarder and link sessions are devvm's,
-				// on every backend: none runs its own.
-				name: "backends are below what uses them",
-				from: []string{"internal/backend/..."},
-				to: []string{
-					"internal/vm", "internal/build", "internal/tools", "internal/netpolicy", "internal/secrets",
-					"internal/project", "internal/gitprotect", "internal/hostsafety", "internal/sshconfig", "internal/sshagent", "internal/trust",
-					"internal/vmssh",
-				},
-			},
-			{
-				name: "only the registry and internal/cli name a backend",
-				from: []string{"..."}, exceptFrom: []string{
-					"internal/cli/...", "internal/backend/registry", "internal/backend/lima",
-				},
-				to: []string{"internal/backend/lima"},
-			},
-			{
-				name: "backendtest is for tests",
-				from: []string{"..."}, exceptFrom: []string{"internal/backend/backendtest"},
-				to: []string{"internal/backend/backendtest"},
-			},
-			{
-				name: "upgradetest and minisigntest are for tests",
-				from: []string{"..."}, exceptFrom: []string{"internal/upgrade/upgradetest", "internal/minisign/minisigntest"},
-				to: []string{"internal/upgrade/upgradetest", "internal/minisign/minisigntest"},
-			},
-			{
-				name: "stubtest, leaktest and memnet are for tests",
-				from: []string{"..."}, exceptFrom: []string{"internal/stubtest/...", "internal/leaktest", "internal/memnet"},
-				to: []string{"internal/stubtest/...", "internal/leaktest", "internal/memnet"},
-			},
-			{
-				name: "internal/stubtest imports only internal/msg and its own",
-				from: []string{"internal/stubtest/..."}, exceptTo: []string{"internal/msg", "internal/stubtest/..."},
-				to: []string{"..."},
-			},
-			{
-				// The stubs' binary is built apart from devvm: it can't
-				// share devvm's code, only stand in for the tools it runs.
-				name: "the stubs' binary and its state import nothing of devvm's",
-				from: []string{"internal/stubtest/stub", "internal/stubtest/stubstate"}, exceptTo: []string{"internal/stubtest/stubstate"},
-				to: []string{"..."},
-			},
-			{
-				name: "internal/proxy is standard library only, with internal/daemon, internal/landlock, internal/redact, internal/safefile and internal/vmname",
-				from: []string{"internal/proxy/..."}, exceptTo: []string{"internal/proxy/...", "internal/daemon", "internal/landlock", "internal/redact", "internal/safefile", "internal/vmname"},
-				to: []string{"..."},
-			},
-			{
-				name: "leaves import nothing of devvm's",
-				from: []string{
-					"assets", "locales", "packaging", "internal/platform", "internal/msg/gen", "internal/testbuild", "internal/hostgit",
-					"internal/shell", "internal/vmname", "internal/daemon", "internal/fetch", "internal/jsonc",
-					"internal/redact", "internal/agents", "internal/safefile", "internal/landlock", "internal/leaktest", "internal/memnet", "internal/minisign/...",
-				},
-				to: []string{"..."},
-			},
-			{
-				// Agents' logins hold their tokens: the package that reads,
-				// refreshes and writes them knows nothing of VMs or the UI.
-				name: "internal/agentlogin imports only internal/agents, internal/fetch, internal/jsonc, internal/platform, internal/proxy, internal/redact, internal/safefile and internal/state",
-				from: []string{"internal/agentlogin"}, exceptTo: []string{"internal/agents", "internal/fetch", "internal/jsonc", "internal/platform", "internal/proxy", "internal/redact", "internal/safefile", "internal/state"},
-				to: []string{"..."},
-			},
-			{
-				name: "internal/msg imports only locales and internal/vmname",
-				from: []string{"internal/msg"}, exceptTo: []string{"locales", "internal/vmname"},
-				to: []string{"..."},
-			},
-			{
-				name: "internal/paths imports only internal/msg and internal/vmname",
-				from: []string{"internal/paths"}, exceptTo: []string{"internal/msg", "internal/vmname"},
-				to: []string{"..."},
-			},
-			{
-				name: "internal/state imports only internal/msg, internal/paths, internal/platform and internal/vmname",
-				from: []string{"internal/state"}, exceptTo: []string{"internal/msg", "internal/paths", "internal/platform", "internal/vmname"},
-				to: []string{"..."},
-			},
-			{
-				name: "internal/image imports only assets, internal/agents, internal/msg, internal/paths and internal/shell",
-				from: []string{"internal/image"}, exceptTo: []string{"assets", "internal/agents", "internal/msg", "internal/paths", "internal/shell"},
-				to: []string{"..."},
-			},
-			{
-				name: "internal/devcontainer imports only internal/image, internal/jsonc, internal/msg and internal/shell",
-				from: []string{"internal/devcontainer"}, exceptTo: []string{"internal/image", "internal/jsonc", "internal/msg", "internal/shell"},
-				to: []string{"..."},
-			},
+			to: []string{"..."},
+		},
+		{
+			// Agents' logins hold their tokens: the package that reads,
+			// refreshes and writes them knows nothing of VMs or the UI.
+			name: "internal/agentlogin imports only internal/agents, internal/fetch, internal/jsonc, internal/platform, internal/proxy, internal/redact, internal/safefile and internal/state",
+			from: []string{"internal/agentlogin"}, exceptTo: []string{"internal/agents", "internal/fetch", "internal/jsonc", "internal/platform", "internal/proxy", "internal/redact", "internal/safefile", "internal/state"},
+			to: []string{"..."},
+		},
+		{
+			name: "internal/msg imports only locales and internal/vmname",
+			from: []string{"internal/msg"}, exceptTo: []string{"locales", "internal/vmname"},
+			to: []string{"..."},
+		},
+		{
+			name: "internal/paths imports only internal/msg and internal/vmname",
+			from: []string{"internal/paths"}, exceptTo: []string{"internal/msg", "internal/vmname"},
+			to: []string{"..."},
+		},
+		{
+			name: "internal/state imports only internal/msg, internal/paths, internal/platform and internal/vmname",
+			from: []string{"internal/state"}, exceptTo: []string{"internal/msg", "internal/paths", "internal/platform", "internal/vmname"},
+			to: []string{"..."},
+		},
+		{
+			name: "internal/image imports only assets, internal/agents, internal/msg, internal/paths and internal/shell",
+			from: []string{"internal/image"}, exceptTo: []string{"assets", "internal/agents", "internal/msg", "internal/paths", "internal/shell"},
+			to: []string{"..."},
+		},
+		{
+			name: "internal/devcontainer imports only internal/image, internal/jsonc, internal/msg and internal/shell",
+			from: []string{"internal/devcontainer"}, exceptTo: []string{"internal/image", "internal/jsonc", "internal/msg", "internal/shell"},
+			to: []string{"..."},
 		},
 	}
 }
