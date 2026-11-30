@@ -1,0 +1,27 @@
+# devvm-cosign@.service's OnFailure=: tells the maintainer that a co-signer unit failed, through the
+# config's notify command, with the last failure the run recorded. It reads no key, so it runs
+# whatever failed: a refusal, an alert, a run killed at its time limit or a config that won't load.
+[Unit]
+Description=devvm's co-signer failed: tell the maintainer
+Documentation=https://devvm.dev/docs/contributing/cosigner/
+
+[Service]
+Type=oneshot
+User=devvm-cosign
+Group=devvm-cosign
+ExecStart=/usr/local/bin/devvm-cosign -config /etc/devvm-cosign/config.toml failed
+TimeoutStartSec=5min
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadOnlyPaths=/var/lib/devvm-cosign
+InaccessiblePaths=/var/lib/devvm-cosign-build
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+AmbientCapabilities=

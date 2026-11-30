@@ -263,5 +263,6 @@ These changes are on `main` and go out in the next release.
 - mise is 2026.11.14 in base and on this machine, the nix layer has Nix 2.36.0, and the docker layer has buildx 0.39.1 and its model plugin 1.2.10 ([details](https://next.devvm.dev/docs/releases/0.2.0/#pins-since-020-rc1)).
 - A release now builds to the same bytes on any machine, in one pinned container, so two builders can check each other's archives ([details](https://next.devvm.dev/docs/releases/0.2.0/#reproducible-release-builds)).
 - devvm upgrade and the install script can check a release against two of three new release keys once those keys are made, and the install script refuses a release's files signed for another version ([details](https://next.devvm.dev/docs/releases/0.2.0/#releases-signed-by-two-of-three-keys)).
+- A co-signer, a machine of the maintainer's, can now rebuild each release CI hands over and sign and publish it only when both builds match, though releases don't go through it yet ([details](https://next.devvm.dev/docs/releases/0.2.0/#a-co-signer-for-releases)).
 
 </details>

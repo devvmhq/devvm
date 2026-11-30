@@ -1,0 +1,44 @@
+# The rootless podman service that devvm-cosign@.service's builds run their containers in, as the
+# co-signer's own user, so its containers are that user's and never root's. A process that escapes a
+# build's container lands in this service: it sees no key, no config, no credentials and none of the
+# state folder, not even through another process's /proc/<pid>/root, as the service has a PID
+# namespace of its own; it writes only the build folder, which the co-signer runs nothing from; and it
+# runs for one run, so one build, and starts again with an empty build folder.
+[Unit]
+Description=devvm's co-signer's podman
+Documentation=https://devvm.dev/docs/contributing/cosigner/
+# Only for as long as a devvm-cosign@ run needs it, so nothing that escaped one build stays for the
+# next run; and when it fails to start, the run doesn't fail, so this tells the maintainer too.
+StopWhenUnneeded=yes
+OnFailure=devvm-cosign-failed.service
+
+[Service]
+User=devvm-cosign
+Group=devvm-cosign
+RuntimeDirectory=devvm-cosign
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/devvm-cosign
+# podman's storage and config are in the build folder, apart from the state folder it can't see.
+Environment=HOME=/var/lib/devvm-cosign-build
+# The service's cgroup is the user's to divide, so release.sh's --pids-limit and --memory apply.
+Delegate=yes
+# Each start begins with nothing of the last run's: the user's podman files in /dev/shm, its locks',
+# which outlive the service and which no folder below holds (systemd passes find the pattern as it
+# is), then podman's config, which the reset reads, then its images and containers (the reset, as
+# their files are the user's subordinate IDs'), then everything else in the build folder, so nothing
+# a build left, a lock, a link or a config pointing podman at another runtime, reaches the next.
+# Every run pulls its build's image again. Anything the user can't delete fails the start, which
+# tells the maintainer.
+ExecStartPre=/usr/bin/find /dev/shm -maxdepth 1 -user devvm-cosign -name libpod* -delete
+ExecStartPre=/usr/bin/rm -rf /var/lib/devvm-cosign-build/.config
+ExecStartPre=/usr/bin/podman system reset --force
+ExecStartPre=/usr/bin/find /var/lib/devvm-cosign-build -mindepth 1 -delete
+ExecStartPre=/usr/bin/mkdir -p /var/lib/devvm-cosign-build/work /var/lib/devvm-cosign-build/.config /var/lib/devvm-cosign-build/.local/share/containers
+ExecStart=/usr/bin/podman --cgroup-manager=cgroupfs system service --time=0 unix:///run/devvm-cosign/podman.sock
+KillMode=mixed
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivatePIDs=yes
+InaccessiblePaths=/etc/devvm-cosign /var/lib/devvm-cosign -/run/credentials
+ReadWritePaths=/var/lib/devvm-cosign-build

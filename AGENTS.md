@@ -8,7 +8,8 @@ Each package's concerns and identifiers: [The packages](docs/content/docs/contri
 
 | Path | What |
 | --- | --- |
-| `cmd/devvm/` | the entry point (`ui.Main`); the only `os.Exit` |
+| `cmd/devvm/` | the entry point (`ui.Main`); the only `os.Exit` but the co-signer's |
+| `cmd/devvm-cosign/`, `internal/cosign/` | the co-signer, a program of its own: stdlib, toml and `internal/minisign` only; `packaging/cosign/` its units ([The co-signer](docs/content/docs/contributing/cosigner.md)) |
 | `internal/cli/` | the command line: one file per Cobra command, the run's services (`app.go`), argument checks, help, `--json`, the CLI tests, `docgen/`; `doc.go` maps it |
 | `internal/vm/` | what each command does to a folder's VM, below the command line; `doc.go` maps the package and its owners |
 | `internal/shell/`, `internal/vmname/` | quoting for a POSIX shell; every VM's name (`vmname.VM`, parsed where it's read) and a project VM's name grammar |
@@ -17,7 +18,7 @@ Each package's concerns and identifiers: [The packages](docs/content/docs/contri
 | `internal/build/`, `internal/image/` | building images and their records; image keys and names, and the shared tools' registry (`SharedTools`) |
 | `internal/fetch/` | every HTTP client |
 | `internal/upgrade/` | devvm upgrade; `upgradetest/` (tests only); `legacy.go`, the bridge from the old release key |
-| `internal/minisign/` | every signature check of devvm's own: minisign, each key's role and kind, two of three (`Keys`); `minisigntest/` (tests only) |
+| `internal/minisign/` | every signature check of devvm's own: minisign, each key's role and kind, two of three (`Keys`), the co-signer's signing (`SecretKey`); `minisigntest/` (tests only) |
 | `internal/from/` | `--from`'s references and digests |
 | `internal/redact/` | passwords out of logs; `Secret`, the type of every secret's value |
 | `internal/vmlog/` | every log a VM can drive (but the proxy's own): its rate, its cap while it runs, and the backend's logs, serial consoles' included |

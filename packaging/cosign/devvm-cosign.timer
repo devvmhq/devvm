@@ -1,0 +1,13 @@
+# Runs devvm-cosign@run.service hourly, and at boot for a run the machine was off for.
+[Unit]
+Description=devvm's co-signer, hourly
+Documentation=https://devvm.dev/docs/contributing/cosigner/
+
+[Timer]
+Unit=devvm-cosign@run.service
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
