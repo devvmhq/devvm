@@ -11,6 +11,8 @@
 //
 // The files:
 //
+//   - build.go: the rebuild (ReleaseBuild, with release.sh --tag; BaseBuilder,
+//     for phase 5);
 //   - config.go: config.toml (LoadConfig, ReadConfig), its keys, read from
 //     systemd's credentials, and their files' modes;
 //   - manifest.go: the manifests it reads from CI, SHA256SUMS and

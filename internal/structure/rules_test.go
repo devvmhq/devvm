@@ -742,6 +742,26 @@ func commandCases() []ruleCase {
 			files: map[string]string{"internal/hostgit/a.go": runs("hostgit", "exec", `"git"`)},
 		},
 		{
+			name:  "git in a file commandsFree lists",
+			files: map[string]string{"internal/cosign/a.go": runs("cosign", "exec", `"git"`)},
+			r:     rules{commands: map[string]string{"git": "internal/hostgit"}, commandsFree: map[string]map[string]string{"git": {"internal/cosign/a.go": "a program of its own"}}},
+		},
+		{
+			name:  "git in another file of its package",
+			files: map[string]string{"internal/cosign/b.go": runs("cosign", "exec", `"git"`)},
+			r:     rules{commands: map[string]string{"git": "internal/hostgit"}, commandsFree: map[string]map[string]string{"git": {"internal/cosign/a.go": "a program of its own"}}},
+			want:  &want{ruleOwners, "runs git: run it through internal/hostgit"},
+		},
+		{
+			name:  "another command in a file commandsFree lists for git",
+			files: map[string]string{"internal/cosign/a.go": runs("cosign", "exec", `"limactl"`)},
+			r: rules{
+				commands:     map[string]string{"git": "internal/hostgit", "limactl": "internal/backend/lima"},
+				commandsFree: map[string]map[string]string{"git": {"internal/cosign/a.go": "a program of its own"}},
+			},
+			want: &want{ruleOwners, "runs limactl: run it through internal/backend/lima"},
+		},
+		{
 			name:  "git in a test",
 			files: map[string]string{"internal/vm/a_test.go": runs("vm", "exec", `"git"`)},
 			want:  &want{ruleOwners, "a test runs git: run it through internal/stubtest"},

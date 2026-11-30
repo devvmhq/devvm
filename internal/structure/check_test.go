@@ -30,6 +30,11 @@ type rules struct {
 	// commands are the host commands one package runs: a command's name,
 	// then the package folder that runs it.
 	commands map[string]string
+	// commandsFree are the files outside a command's package that run it
+	// too, by the command, then the file, with why: a program of its own
+	// that can't import the package. A file listed for one command runs no
+	// other guarded command.
+	commandsFree map[string]map[string]string
 	// testCommands are the host commands that tests run only through one
 	// test-support package, which may run them outside tests too: a
 	// command's name, then that package's folder.

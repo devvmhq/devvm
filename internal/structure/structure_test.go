@@ -39,7 +39,11 @@ func devvm() rules {
 		},
 		allowedVars: devvmVars(),
 		// hostgit runs git without fsmonitor, hooks, filters, GIT_* or prompts, ssh only; tests, stubtest.Git (GitEnv).
-		commands:     map[string]string{"git": "internal/hostgit"},
+		commands: map[string]string{"git": "internal/hostgit"},
+		// The co-signer is a program of its own, which imports none of
+		// devvm's packages but internal/minisign: its git fetches over
+		// HTTPS into repositories it makes, which hostgit refuses.
+		commandsFree: map[string]map[string]string{"git": {"internal/cosign/build.go": "devvm-cosign's git, on repositories it makes from its own checkout and devvm's on GitHub, over HTTPS, with no config but its own"}},
 		testCommands: map[string]string{"git": "internal/stubtest"},
 		execSites:    devvmExecSites(), goroutineSites: devvmGoroutineSites(), unboundedReads: devvmUnboundedReads(), folderIDOwner: "internal/platform", exactFolderIDs: devvmExactFolderIDs(), statusSites: devvmStatusSites(), statusFree: devvmStatusFree(),
 		// The registry's backends are behind its guard: only backend.As
@@ -334,6 +338,7 @@ func devvmEnvSettings() map[string]envSetting {
 func devvmExecSites() map[string]string {
 	return map[string]string{
 		"internal/hostgit/hostgit.go":            "the host git runner: git without the repo's fsmonitor, hooks or filters",
+		"internal/cosign/build.go":               "devvm-cosign's git and release.sh, its own program's, logged to the journal and the build's log",
 		"internal/backend/lima/limactl.go":       "limactl's command, which Lima's Runner runs into the run log",
 		"internal/backend/lima/lima.go":          "qemu-img's command, which Lima's Runner runs",
 		"internal/backend/lima/oci.go":           "docker save's command, which Lima's Runner runs",
@@ -445,6 +450,7 @@ func devvmStatusFree() map[string]string {
 		"internal/stubtest":  "the test stubs, which stand in for the commands devvm runs",
 		"internal/structure": "the structure test",
 		"cmd":                "the entry point, which runs the UI",
+		"internal/cosign":    "devvm-cosign, a program of its own that a systemd timer runs, with no terminal: it logs each step to the journal",
 	}
 }
 

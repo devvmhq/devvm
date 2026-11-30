@@ -158,8 +158,8 @@ func calls(f srcFile, fn func(*ast.CallExpr)) {
 }
 
 // checkCommands: outside tests, a host command that commands lists runs
-// only in its package, or in the test-support package testCommands names
-// for it; in tests, a command that testCommands lists runs only in that
+// only in its package, in the test-support package testCommands names
+// for it, or in a file commandsFree lists for that command; in tests, a command that testCommands lists runs only in that
 // package. An exec.Command or exec.CommandContext naming it, as a literal
 // or a constant, runs it.
 func checkCommands(m *module, r rules) []violation {
@@ -185,7 +185,7 @@ func checkCommands(m *module, r rules) []violation {
 			switch {
 			case f.test && testGuarded && f.dir != testOwner:
 				vs = append(vs, violation{ruleOwners, m.pos(call), fmt.Sprintf("a test runs %s: run it through %s, which every test's %s goes through", name, testOwner, name)})
-			case !f.test && guarded && f.dir != owner && (!testGuarded || f.dir != testOwner):
+			case !f.test && guarded && f.dir != owner && (!testGuarded || f.dir != testOwner) && r.commandsFree[name][f.name] == "":
 				vs = append(vs, violation{ruleOwners, m.pos(call), fmt.Sprintf("runs %s: run it through %s, the only package that does", name, owner)})
 			}
 		})
