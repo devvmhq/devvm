@@ -220,6 +220,17 @@ linters:
       - path: ^cmd/devvm/
         linters: [forbidigo]
         text: os\.Exit|context\.(Background|TODO)
+      # The co-signer is a program of its own, which imports the standard
+      # library alone (depguard's cosign): its one HTTP client is
+      # github.go's, which app.go's token calls with, and its lock is
+      # lock_unix.go's. Each exclusion names its file, so a second client
+      # or lock elsewhere in the package still fails.
+      - path: ^internal/cosign/(github|app)\.go$
+        linters: [forbidigo]
+        text: reach the web through internal/fetch
+      - path: ^internal/cosign/lock_unix\.go$
+        linters: [forbidigo]
+        text: (syscall|unix)\.Flock
       # The end-to-end runner is a test, not devvm: it prints its results,
       # TestMain exits with m.Run's code, and it stops its own checks'
       # process groups and reads whether a lock's process is alive.

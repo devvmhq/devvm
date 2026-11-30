@@ -3,6 +3,8 @@ package cosign
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -211,6 +213,22 @@ func parseIndex(data []byte) (BaseIndex, Manifest, error) {
 		m.Files[f.Name] = f.SHA256
 	}
 	return i, m, nil
+}
+
+// sha256Hex is data's SHA-256, in hex, as a manifest writes it.
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// sortedKeys is m's keys, sorted: a manifest's files, in order.
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
 }
 
 // errVersion is a release's version that isn't one release.sh builds.
