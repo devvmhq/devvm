@@ -523,10 +523,12 @@ not_yet() {
 # says musl): a release whose files aren't all out yet. Else false, as
 # for a 404 of a version the lock already has, which upstream published. The 404 must be mise's only
 # error but its trailer (its Version: and Run with --verbose lines), never a WARN mise went on after,
-# so a checksum mismatch or any other error beside it fails the run.
+# so a checksum mismatch or any other error beside it fails the run. The log is read without its
+# color codes, should mise print them anyway.
 unpublished() {
-  local errs url file p tv tvs=() tool="" ver=""
-  errs=$(grep '^mise ERROR ' "$1" | grep -v -e '^mise ERROR Version: ' -e '^mise ERROR Run with --verbose ' || true)
+  local log errs url file p tv tvs=() tool="" ver=""
+  log=$(sed $'s/\e\\[[0-9;]*m//g' "$1")
+  errs=$(grep '^mise ERROR ' <<<"$log" | grep -v -e '^mise ERROR Version: ' -e '^mise ERROR Run with --verbose ' || true)
   [[ -n $errs && $errs != *$'\n'* ]] || return 1
   url=$(sed -n 's/^mise ERROR HTTP status client error (404 Not Found) for url (\(https:\/\/[^ ()]*\))$/\1/p' <<<"$errs")
   file=${url##*/}
@@ -534,7 +536,7 @@ unpublished() {
   [[ $file != *musl* ]] || p+=-musl
   # mise's "Processing 13 tool(s): node@24.23.0, pnpm@12.25.1, …": the one whose version is in the
   # URL, between a v, -, _ or / and a ., -, _ or /.
-  read -ra tvs <<<"$(sed -n 's/.*Processing [0-9]* tool(s): //p' "$1" | head -1 | tr -d ',')"
+  read -ra tvs <<<"$(sed -n 's/.*Processing [0-9]* tool(s): //p' <<<"$log" | head -1 | tr -d ',')"
   for tv in ${tvs[@]+"${tvs[@]}"}; do
     [[ $tv =~ ^[a-z0-9_-]+@[0-9A-Za-z][0-9A-Za-z.+~_-]*$ && $url == *[-v/_]"${tv#*@}"[-./_]* ]] || continue
     [[ -z $tool ]] || return 1 # two tools' versions in it: which one is unclear
@@ -614,9 +616,10 @@ bump_e2e-tools() {
   mkdir -p "$tmp/e2e-tools/config"; d=$(cd "$tmp/e2e-tools" && pwd -P)
   cp "$root/assets/shared-tools/mise.toml" "$d/mise.toml"
   # A 404 wait under --check holds that tool back and resolves again, so the other tools' failures
-  # still show. Each tool is held back once at most.
+  # still show. Each tool is held back once at most. mise runs without color, which it turns on
+  # in CI, so unpublished reads its errors as plain mise ERROR lines.
   waited=" "
-  until (cd "$d" && MISE_DATA_DIR=$d/data MISE_CACHE_DIR=$d/cache MISE_STATE_DIR=$d/state MISE_CONFIG_DIR=$d/config \
+  until (cd "$d" && MISE_COLOR=0 MISE_DATA_DIR=$d/data MISE_CACHE_DIR=$d/cache MISE_STATE_DIR=$d/state MISE_CONFIG_DIR=$d/config \
       MISE_GLOBAL_CONFIG_FILE=$d/config/none.toml MISE_TRUSTED_CONFIG_PATHS=$d MISE_CEILING_PATHS=$(dirname "$d") \
       "$tmp/host-mise/mise/bin/mise" lock --platform "$(tr ' ' ',' <<<"$platforms")") >"$tmp/mise-lock.log" 2>&1; do
     # A tool held back already that 404s again is a real failure, so the loop ends.

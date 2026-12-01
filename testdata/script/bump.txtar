@@ -158,6 +158,14 @@ stdout '^  crane '
 ! stdout 'e2e lock'
 ! stderr .
 ! grep '^node' host-mise.toml
+# mise runs with MISE_COLOR=0, and a log in color, as mise prints on CI
+# without it, is read as if it had none.
+grep '^0$' host-mise.color
+exec bash -c 'printf ''%b\n'' "$(cat mise-lock-404-musl-color)" > host-mise.out'
+exec repo/scripts/bump.sh --check e2e-tools
+stdout '^  e2e node +none +waiting for upstream: 24\.23\.0 isn''t published for linux-arm64-musl yet$'
+! stderr .
+cp mise-lock-404-musl host-mise.out
 ! exec repo/scripts/bump.sh e2e-tools
 stderr '404 Not Found\) for url \(https://unofficial-builds\.nodejs\.org/'
 stderr '^bump: node 24\.23\.0 isn''t published for linux-arm64-musl yet: try again later$'
@@ -657,9 +665,10 @@ done
 # it runs, or with $WORK/host-mise.out, while the mise.toml it resolves is
 # still the repo's (no tool held back), prints it and fails; with
 # $WORK/host-mise.always, it does so on every call. Every call goes in
-# $WORK/host-mise.calls, and the mise.toml it resolved last in
-# $WORK/host-mise.toml.
+# $WORK/host-mise.calls, the mise.toml it resolved last in
+# $WORK/host-mise.toml, and its MISE_COLOR in $WORK/host-mise.color.
 echo "host mise $*" >> "$WORK/host-mise.calls"
+echo "${MISE_COLOR-unset}" > "$WORK/host-mise.color"
 if [[ -f mise.toml ]]; then cp mise.toml "$WORK/host-mise.toml"; fi
 if [[ -f $WORK/host-mise.always ]]; then cat "$WORK/host-mise.always"; exit 1; fi
 if [[ -f $WORK/host-mise.out ]] && cmp -s mise.toml "$WORK/repo/assets/shared-tools/mise.toml"; then
@@ -777,6 +786,12 @@ mise lock            node@24.23.0 linux-arm64-musl
 mise ERROR HTTP status client error (404 Not Found) for url (https://unofficial-builds.nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-arm64-musl.tar.gz)
 mise ERROR Version: 2026.11.14 macos-arm64 (2026-11-24)
 mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+-- mise-lock-404-musl-color --
+→ Targeting 4 platform(s) for /tmp/e2e-tools/mise.lock: linux-arm64, linux-arm64-musl, linux-x64, linux-x64-musl
+→ Processing 2 tool(s): \033[2mnode@24.23.0\033[0m, \033[2mdotnet@11.0.100\033[0m
+\033[31mmise\033[0m \033[31mERROR\033[0m HTTP status client error (404 Not Found) for url (https://unofficial-builds.nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-arm64-musl.tar.gz)
+\033[31mmise\033[0m \033[31mERROR\033[0m Version: 2026.11.14 linux-x64 (2026-11-24)
+\033[31mmise\033[0m \033[31mERROR\033[0m \033[2mRun with --verbose or MISE_VERBOSE=1 for more information\033[0m
 -- mise-lock-404-locked --
 → Processing 1 tool(s): dotnet@11.0.100
 mise ERROR HTTP status client error (404 Not Found) for url (https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-musl-x64.tar.gz)
