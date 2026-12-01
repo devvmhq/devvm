@@ -492,10 +492,74 @@ lock_checksum() {
     f { ok = ($0 ~ /^checksum = "sha256:[0-9a-f]+"$/ && length($0) == 84) || ($0 ~ /^checksum = "sha512:[0-9a-f]+"$/ && length($0) == 148); exit }
     END { exit !ok }' "$1"
 }
+# newer TOOL VERSION: the e2e lock has no TOOL, or an older version of it than VERSION.
+newer() {
+  local cur
+  cur=$(lock_version "$root/tests/e2e-mise.lock" "$1")
+  [[ -z $cur || ($cur != "$2" && $(printf '%s\n%s\n' "$cur" "$2" | sort -V | tail -1) == "$2") ]]
+}
+# not_yet TOOL VERSION PLATFORM: TOOL's newest VERSION isn't published for PLATFORM yet, such as a
+# release still uploading or Node's musl builds for days after a release. --check reports it as
+# waiting for upstream, which the Pins workflow's issue lists apart, and sets waiting, so e2e-tools
+# writes no lock; else the run stops, to try again later. A version no newer than the e2e lock's was
+# published, so its missing download stops the run.
+waiting=false
+not_yet() {
+  local cur
+  if ! newer "$1" "$2"; then
+    echo "bump: $1 $2 has no download with a checksum for $3, and the e2e lock already has $1 $2 or newer" >&2; exit 1
+  fi
+  if $check; then
+    cur=$(lock_version "$root/tests/e2e-mise.lock" "$1")
+    printf "  %-9s %-14s waiting for upstream: %s isn't published for %s yet\n" "e2e $1" "${cur:-none}" "$2" "$3"
+    waiting=true
+    return 0
+  fi
+  echo "bump: $1 $2 isn't published for $3 yet: try again later" >&2; exit 1
+}
+# unpublished LOG: "TOOL VERSION PLATFORM" for the download that mise lock (its output in LOG)
+# stopped on with a 404, when it's of a version mise resolved as a tool's newest, newer than the e2e
+# lock's, whose file name names an architecture (taken as linux-arm64 or linux-x64, and -musl when it
+# says musl): a release whose files aren't all out yet. Else false, as
+# for a 404 of a version the lock already has, which upstream published. The 404 must be mise's only
+# error but its trailer (its Version: and Run with --verbose lines), never a WARN mise went on after,
+# so a checksum mismatch or any other error beside it fails the run.
+unpublished() {
+  local errs url file p tv tvs=() tool="" ver=""
+  errs=$(grep '^mise ERROR ' "$1" | grep -v -e '^mise ERROR Version: ' -e '^mise ERROR Run with --verbose ' || true)
+  [[ -n $errs && $errs != *$'\n'* ]] || return 1
+  url=$(sed -n 's/^mise ERROR HTTP status client error (404 Not Found) for url (\(https:\/\/[^ ()]*\))$/\1/p' <<<"$errs")
+  file=${url##*/}
+  case $file in *aarch64* | *arm64*) p=linux-arm64 ;; *x86_64* | *x64* | *amd64*) p=linux-x64 ;; *) return 1 ;; esac
+  [[ $file != *musl* ]] || p+=-musl
+  # mise's "Processing 13 tool(s): node@24.23.0, pnpm@12.25.1, …": the one whose version is in the
+  # URL, between a v, -, _ or / and a ., -, _ or /.
+  read -ra tvs <<<"$(sed -n 's/.*Processing [0-9]* tool(s): //p' "$1" | head -1 | tr -d ',')"
+  for tv in ${tvs[@]+"${tvs[@]}"}; do
+    [[ $tv =~ ^[a-z0-9_-]+@[0-9A-Za-z][0-9A-Za-z.+~_-]*$ && $url == *[-v/_]"${tv#*@}"[-./_]* ]] || continue
+    [[ -z $tool ]] || return 1 # two tools' versions in it: which one is unclear
+    tool=${tv%%@*} ver=${tv#*@}
+  done
+  if [[ -z $tool ]] || ! newer "$tool" "$ver"; then return 1; fi
+  echo "$tool $ver $p"
+}
+# hold_back TOML TOOL: TOOL's line in TOML's [tools] pinned to the e2e lock's version of it, or left
+# out when the lock has none, so mise lock can resolve the other tools while TOOL waits for upstream.
+hold_back() {
+  local cur
+  cur=$(lock_version "$root/tests/e2e-mise.lock" "$2")
+  C=$cur awk -v t="$2" '/^\[/ { s = ($0 == "[tools]") }
+    s && $1 == t && $2 == "=" { n = 1; if (ENVIRON["C"] != "") print t " = \"" ENVIRON["C"] "\""; next }
+    { print } END { exit !n }' "$1" > "$tmp/held.toml" ||
+    { echo "bump: $2 has no line of its own in shared-tools/mise.toml's [tools] to hold it back by" >&2; exit 1; }
+  cat "$tmp/held.toml" > "$1"
+}
 # dotnet_downloads LOCK PLATFORM...: the lock's dotnet entry, which mise locks without a download,
 # gets Microsoft's SDK archive for each platform and its SHA-512, from the channel's releases.json,
-# as devvm adds them when it resolves the lock (internal/tools/dotnet.go). Exits when Microsoft has
-# none for a platform yet.
+# as devvm adds them when it resolves the lock (internal/tools/dotnet.go). When Microsoft has none
+# for a platform yet, it's not_yet's, the lock stays as mise wrote it, and dotnet_waited is set, so
+# e2e-tools doesn't report dotnet's missing downloads again; only this sets it.
+dotnet_waited=false
 dotnet_downloads() {
   local lock=$1 v ch p rid url hash tables=""
   shift
@@ -510,12 +574,15 @@ dotnet_downloads() {
       | "\(.url) \(.hash)"' "$tmp/dotnet-releases.json")
     hash=$(tr 'A-F' 'a-f' <<<"$hash")
     if [[ $url != https://builds.dotnet.microsoft.com/dotnet/*.tar.gz || ! $hash =~ ^[0-9a-f]{128}$ ]]; then
-      echo "bump: dotnet $v has no SDK archive with a SHA-512 for $p yet: try again later" >&2; exit 1
+      not_yet dotnet "$v" "$p"; dotnet_waited=true; return 0
     fi
     tables+=$'\n'"[tools.dotnet.\"platforms.$p\"]"$'\n'"checksum = \"sha512:$hash\""$'\n'"url = \"$url\""$'\n'
   done
-  T=$tables awk '{ print } $0 == "[[tools.dotnet]]" { f = 1 } f && /^specifiers = / { printf "%s", ENVIRON["T"]; f = 0 }' \
-    "$lock" > "$tmp/dotnet.lock"
+  # After the specifiers line of dotnet's own entry, which ends at the next [ header.
+  T=$tables awk '{ print } $0 == "[[tools.dotnet]]" { f = 1; next } /^\[/ { f = 0 }
+    f && /^specifiers = / { printf "%s", ENVIRON["T"]; f = 0; done = 1 }
+    END { exit !done }' "$lock" > "$tmp/dotnet.lock" ||
+    { echo "bump: mise locked dotnet without the specifiers line its downloads go after" >&2; exit 1; }
   cat "$tmp/dotnet.lock" > "$lock"
 }
 
@@ -523,12 +590,13 @@ dotnet_downloads() {
 # resolved as devvm resolves them (its pinned host mise, mise lock on assets/shared-tools/mise.toml), for
 # both architectures' glibc and musl VMs, with dotnet's downloads added as devvm adds them. Every tool
 # must be in it, and each one's downloads but rust's (rustup checks its own) need a SHA-256 (dotnet's a
-# SHA-512) on every platform, or this exits: a release without its files
-# yet, to try again later. Its first line is the SHA-256 of the mise.toml it was resolved from, which
-# e2e checks before it runs.
+# SHA-512) on every platform. A newest version without them yet, or that mise lock stops on with a
+# 404 (unpublished), is not_yet's: --check waits for upstream and reports the rest, else the run
+# stops. Its first line is the SHA-256 of the mise.toml it was resolved from, which e2e checks
+# before it runs.
 e2e_lock=""
 bump_e2e-tools() {
-  local g=internal/tools/mise.go f=tests/e2e-mise.lock d os a v sum p tool cur new want=false
+  local g=internal/tools/mise.go f=tests/e2e-mise.lock d os a v sum p tool cur new lag waited want=false
   local platforms="linux-arm64 linux-arm64-musl linux-x64 linux-x64-musl"
   v=$(get_const $g miseVersion)
   case $(uname -s) in Darwin) os=macos ;; Linux) os=linux ;; *) echo "bump: devvm has no host mise for $(uname -s)" >&2; exit 1 ;; esac
@@ -545,24 +613,39 @@ bump_e2e-tools() {
   chmod 700 "$tmp/host-mise/mise/bin/mise"
   mkdir -p "$tmp/e2e-tools/config"; d=$(cd "$tmp/e2e-tools" && pwd -P)
   cp "$root/assets/shared-tools/mise.toml" "$d/mise.toml"
-  if ! (cd "$d" && MISE_DATA_DIR=$d/data MISE_CACHE_DIR=$d/cache MISE_STATE_DIR=$d/state MISE_CONFIG_DIR=$d/config \
+  # A 404 wait under --check holds that tool back and resolves again, so the other tools' failures
+  # still show. Each tool is held back once at most.
+  waited=" "
+  until (cd "$d" && MISE_DATA_DIR=$d/data MISE_CACHE_DIR=$d/cache MISE_STATE_DIR=$d/state MISE_CONFIG_DIR=$d/config \
       MISE_GLOBAL_CONFIG_FILE=$d/config/none.toml MISE_TRUSTED_CONFIG_PATHS=$d MISE_CEILING_PATHS=$(dirname "$d") \
-      "$tmp/host-mise/mise/bin/mise" lock --platform "$(tr ' ' ',' <<<"$platforms")") >"$tmp/mise-lock.log" 2>&1; then
-    cat "$tmp/mise-lock.log" >&2; echo "bump: mise lock failed" >&2; exit 1
-  fi
+      "$tmp/host-mise/mise/bin/mise" lock --platform "$(tr ' ' ',' <<<"$platforms")") >"$tmp/mise-lock.log" 2>&1; do
+    # A tool held back already that 404s again is a real failure, so the loop ends.
+    if ! lag=$(unpublished "$tmp/mise-lock.log") || [[ $waited == *" ${lag%% *} "* ]]; then
+      cat "$tmp/mise-lock.log" >&2; echo "bump: mise lock failed" >&2; exit 1
+    fi
+    read -r tool new p <<<"$lag"
+    $check || cat "$tmp/mise-lock.log" >&2
+    not_yet "$tool" "$new" "$p"
+    hold_back "$d/mise.toml" "$tool"
+    waited+="$tool "
+  done
   # shellcheck disable=SC2086  # the platforms, a word each
   dotnet_downloads "$d/mise.lock" $platforms
   while read -r tool; do
+    # Reported as waiting already.
+    if [[ $waited == *" $tool "* ]] || { [[ $tool == dotnet ]] && $dotnet_waited; }; then continue; fi
     new=$(lock_version "$d/mise.lock" "$tool")
     valid "${tool}_version" "$new"
     if [[ $tool != rust ]]; then
       for p in $platforms; do
-        lock_checksum "$d/mise.lock" "$tool" "$p" || { echo "bump: $tool $new has no checksummed download for $p yet: try again later" >&2; exit 1; }
+        lock_checksum "$d/mise.lock" "$tool" "$p" && continue
+        not_yet "$tool" "$new" "$p"; continue 2
       done
     fi
     cur=$(lock_version "$root/$f" "$tool")
     if report "e2e $tool" "${cur:-none}" "$new"; then want=true; fi
   done < <(awk -F' *= *' '/^\[tools\]/ { s = 1; next } /^\[/ { s = 0 } s && NF == 2 { print $1 }' "$d/mise.toml")
+  $waiting && return 0
   sum=$(sha256 "$d/mise.toml")
   if report "e2e lock" "$(sed -n '1s/^# devvm e2e: shared-tools\/mise.toml sha256:\(.\{12\}\).*/\1/p' "$root/$f" 2>/dev/null)" "${sum:0:12}" checksum; then
     want=true

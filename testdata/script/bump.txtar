@@ -135,11 +135,143 @@ cmp repo/tests/e2e-mise.lock e2e-lock.want
 # An archive that isn't the pinned one is refused before its mise runs,
 # and the lock is left as it was.
 rm host-mise.calls
+cp up/mise.tar.gz mise.tar.gz.good
 cp mise-raw up/mise.tar.gz
 ! exec repo/scripts/bump.sh e2e-tools
 stderr '^bump: devvm''s host mise 2099\.1\.1 doesn''t match its pinned SHA-256$'
 ! exists host-mise.calls
 cmp repo/tests/e2e-mise.lock e2e-lock.want
+cp mise.tar.gz.good up/mise.tar.gz
+
+# A newest version that mise lock stops on with a 404, as Node's musl
+# builds are for days after a release: --check says e2e-tools waits for
+# upstream, resolves the rest with that tool left out (the lock has
+# none), reports them, and goes on to the next tool. Applying it stops
+# with mise's output, naming the tool, its version and the platform; the
+# lock stays as it was.
+cp shared-tools-mise-node.toml repo/assets/shared-tools/mise.toml
+cp mise-lock-404-musl host-mise.out
+exec repo/scripts/bump.sh --check e2e-tools crane
+stdout '^  e2e node +none +waiting for upstream: 24\.23\.0 isn''t published for linux-arm64-musl yet$'
+stdout '^  e2e dotnet +11\.0\.100 +up to date$'
+stdout '^  crane '
+! stdout 'e2e lock'
+! stderr .
+! grep '^node' host-mise.toml
+! exec repo/scripts/bump.sh e2e-tools
+stderr '404 Not Found\) for url \(https://unofficial-builds\.nodejs\.org/'
+stderr '^bump: node 24\.23\.0 isn''t published for linux-arm64-musl yet: try again later$'
+! stderr 'mise lock failed'
+cmp repo/tests/e2e-mise.lock e2e-lock.want
+# A tool the lock has is held back at the lock's version.
+cp e2e-lock-node repo/tests/e2e-mise.lock
+exec repo/scripts/bump.sh --check e2e-tools
+stdout '^  e2e node +24\.22\.0 +waiting for upstream: 24\.23\.0 isn''t published for linux-arm64-musl yet$'
+stdout '^  e2e dotnet +11\.0\.100 +up to date$'
+grep '^node = "24\.22\.0"$' host-mise.toml
+# A held tool's 404 again stops the run, even when mise names its newest
+# version still.
+cp mise-lock-404-musl host-mise.always
+! exec repo/scripts/bump.sh --check e2e-tools
+stderr '^bump: mise lock failed$'
+rm host-mise.always
+cp e2e-lock.want repo/tests/e2e-mise.lock
+# A dotnet entry missing a checksum while another tool waits still stops
+# the run: only dotnet's own wait skips it.
+cp e2e-host.lock e2e-host.lock.good
+cp e2e-host-stray.lock e2e-host.lock
+! exec repo/scripts/bump.sh --check e2e-tools
+stdout 'e2e node +none +waiting for upstream'
+stderr '^bump: dotnet 11\.0\.100 has no download with a checksum for linux-arm64, and the e2e lock already has dotnet 11\.0\.100 or newer$'
+cp e2e-host.lock.good e2e-host.lock
+# mise's other failures still fail, --check too, with mise's output: a
+# 404 for a version the lock already has, which upstream published, a
+# checksum that doesn't match, alone or beside a 404, and a 404 mise only
+# warned about beside one.
+cp mise-lock-404-locked host-mise.out
+! exec repo/scripts/bump.sh --check e2e-tools
+stderr '404 Not Found\) for url \(https://builds\.dotnet\.microsoft\.com/'
+stderr '^bump: mise lock failed$'
+! stdout 'waiting for upstream'
+cp mise-lock-mismatch host-mise.out
+! exec repo/scripts/bump.sh --check e2e-tools
+stderr 'Checksum mismatch'
+stderr '^bump: mise lock failed$'
+cp mise-lock-404-mismatch host-mise.out
+! exec repo/scripts/bump.sh --check e2e-tools
+stderr 'Checksum mismatch for file pnpm-linux-x64'
+stderr '^bump: mise lock failed$'
+! stdout 'waiting for upstream'
+! exec repo/scripts/bump.sh e2e-tools
+stderr 'Checksum mismatch for file pnpm-linux-x64'
+stderr '^bump: mise lock failed$'
+! stderr 'try again later'
+cp mise-lock-sig-warn-mismatch host-mise.out
+! exec repo/scripts/bump.sh --check e2e-tools
+stderr 'Checksum mismatch for file node-v24\.23\.0-linux-arm64-musl\.tar\.gz$'
+stderr '^bump: mise lock failed$'
+! stdout 'waiting for upstream'
+! exec repo/scripts/bump.sh e2e-tools
+stderr '^bump: mise lock failed$'
+! stderr 'try again later'
+# A 404 mise only warned about is never the one it stopped on, and a 404
+# whose URL holds two tools' versions names neither.
+cp mise-lock-sig-warn host-mise.out
+! exec repo/scripts/bump.sh --check e2e-tools
+stderr '^bump: mise lock failed$'
+! stdout 'waiting for upstream'
+cp mise-lock-404-two-tools host-mise.out
+! exec repo/scripts/bump.sh --check e2e-tools
+stderr '^bump: mise lock failed$'
+! stdout 'waiting for upstream'
+cmp repo/tests/e2e-mise.lock e2e-lock.want
+rm host-mise.out
+cp shared-tools-mise.toml repo/assets/shared-tools/mise.toml
+# A newest dotnet SDK without an archive for a platform waits the same,
+# when it's newer than the lock's; the lock's own version without one
+# stops the run, and so does releases.json that can't be fetched.
+cp e2e-lock-older repo/tests/e2e-mise.lock
+cp dotnet-releases-no-musl-x64 up/dotnet-releases
+exec repo/scripts/bump.sh --check e2e-tools
+stdout '^  e2e dotnet +11\.0\.99 +waiting for upstream: 11\.0\.100 isn''t published for linux-x64-musl yet$'
+! stdout 'published for linux-arm64 yet'
+! stdout 'e2e lock'
+! exec repo/scripts/bump.sh e2e-tools
+stderr '^bump: dotnet 11\.0\.100 isn''t published for linux-x64-musl yet: try again later$'
+cmp repo/tests/e2e-mise.lock e2e-lock-older
+cp e2e-lock.want repo/tests/e2e-mise.lock
+! exec repo/scripts/bump.sh --check e2e-tools
+stderr '^bump: dotnet 11\.0\.100 has no download with a checksum for linux-x64-musl, and the e2e lock already has dotnet 11\.0\.100 or newer$'
+! stdout 'waiting for upstream'
+cp e2e-lock-older repo/tests/e2e-mise.lock
+rm up/dotnet-releases
+! exec repo/scripts/bump.sh --check e2e-tools
+stderr '^bump: couldn''t fetch https://builds\.dotnet\.microsoft\.com/dotnet/release-metadata/11\.0/releases\.json$'
+! stdout 'waiting for upstream'
+cp dotnet-releases up/dotnet-releases
+cp e2e-lock.want repo/tests/e2e-mise.lock
+# A tool whose lock entry has no checksummed download for a platform: the
+# same, and --check still reports the tools after it, but writes no lock.
+cp e2e-host-uv.lock e2e-host.lock
+cp shared-tools-mise-uv.toml repo/assets/shared-tools/mise.toml
+exec repo/scripts/bump.sh --check e2e-tools
+stdout '^  e2e uv +none +waiting for upstream: 0\.99\.0 isn''t published for linux-arm64-musl yet$'
+! stdout 'linux-x64 yet'
+! stdout 'e2e uv .*->'
+stdout '^  e2e dotnet +11\.0\.100 +up to date$'
+! stdout 'e2e lock'
+! exec repo/scripts/bump.sh e2e-tools
+stderr '^bump: uv 0\.99\.0 isn''t published for linux-arm64-musl yet: try again later$'
+cmp repo/tests/e2e-mise.lock e2e-lock.want
+cp e2e-host.lock.good e2e-host.lock
+cp shared-tools-mise.toml repo/assets/shared-tools/mise.toml
+# A dotnet entry dotnet's downloads can't go into is never skipped, nor
+# are they put after the next tool's specifiers line.
+cp e2e-host-no-specifiers.lock e2e-host.lock
+! exec repo/scripts/bump.sh --check e2e-tools
+stderr '^bump: mise locked dotnet without the specifiers line its downloads go after$'
+! stdout 'waiting for upstream'
+cp e2e-host.lock.good e2e-host.lock
 
 # --check prints upstream's version without control characters.
 cp latest-escape up/crane-latest
@@ -522,8 +654,17 @@ done
 -- host-mise --
 #!/bin/bash
 # devvm's host mise, in its .tar.gz: mise lock writes e2e-host.lock where
-# it runs. Every call goes in $WORK/host-mise.calls.
+# it runs, or with $WORK/host-mise.out, while the mise.toml it resolves is
+# still the repo's (no tool held back), prints it and fails; with
+# $WORK/host-mise.always, it does so on every call. Every call goes in
+# $WORK/host-mise.calls, and the mise.toml it resolved last in
+# $WORK/host-mise.toml.
 echo "host mise $*" >> "$WORK/host-mise.calls"
+if [[ -f mise.toml ]]; then cp mise.toml "$WORK/host-mise.toml"; fi
+if [[ -f $WORK/host-mise.always ]]; then cat "$WORK/host-mise.always"; exit 1; fi
+if [[ -f $WORK/host-mise.out ]] && cmp -s mise.toml "$WORK/repo/assets/shared-tools/mise.toml"; then
+  cat "$WORK/host-mise.out"; exit 1
+fi
 if [[ $1 == lock ]]; then cp "$WORK/e2e-host.lock" mise.lock; fi
 -- mise-raw --
 #!/bin/sh
@@ -544,6 +685,104 @@ specifiers = ["latest"]
 {"rid":"linux-x64","name":"dotnet-sdk-linux-x64.tar.gz","url":"https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-x64.tar.gz","hash":"33333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333"},
 {"rid":"linux-musl-x64","name":"dotnet-sdk-linux-musl-x64.tar.gz","url":"https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-musl-x64.tar.gz","hash":"44444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"}
 ]}}]}
+-- dotnet-releases-no-musl-x64 --
+{"releases":[{"sdk":{"version":"11.0.100","files":[
+{"rid":"linux-arm64","name":"dotnet-sdk-linux-arm64.tar.gz","url":"https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-arm64.tar.gz","hash":"11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"},
+{"rid":"linux-musl-arm64","name":"dotnet-sdk-linux-musl-arm64.tar.gz","url":"https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-musl-arm64.tar.gz","hash":"22222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222"},
+{"rid":"linux-x64","name":"dotnet-sdk-linux-x64.tar.gz","url":"https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-x64.tar.gz","hash":"33333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333"}
+]}}]}
+-- e2e-lock-older --
+# devvm e2e: shared-tools/mise.toml sha256:5ac3a0d705af9d1a5df005e6a8a95e8767a11c62f896f2d690650b19d55d927c
+[[tools.dotnet]]
+version = "11.0.99"
+backend = "core:dotnet"
+specifiers = ["latest"]
+-- shared-tools-mise-uv.toml --
+[tools]
+uv = "latest"
+dotnet = "latest"
+-- e2e-host-uv.lock --
+[[tools.dotnet]]
+version = "11.0.100"
+backend = "core:dotnet"
+specifiers = ["latest"]
+
+[[tools.uv]]
+version = "0.99.0"
+backend = "aqua:astral-sh/uv"
+specifiers = ["latest"]
+
+[tools.uv."platforms.linux-arm64"]
+checksum = "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+url = "https://github.com/astral-sh/uv/releases/download/0.99.0/uv-aarch64-unknown-linux-gnu.tar.gz"
+-- e2e-host-no-specifiers.lock --
+[[tools.dotnet]]
+version = "11.0.100"
+backend = "core:dotnet"
+
+[[tools.uv]]
+version = "0.99.0"
+backend = "aqua:astral-sh/uv"
+specifiers = ["latest"]
+-- e2e-host-stray.lock --
+[tools.dotnet."platforms.linux-arm64"]
+url = "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-arm64.tar.gz"
+
+[[tools.dotnet]]
+version = "11.0.100"
+backend = "core:dotnet"
+specifiers = ["latest"]
+-- shared-tools-mise-node.toml --
+[tools]
+node = "24"
+dotnet = "latest"
+-- e2e-lock-node --
+# devvm e2e: shared-tools/mise.toml sha256:5ac3a0d705af9d1a5df005e6a8a95e8767a11c62f896f2d690650b19d55d927c
+[[tools.node]]
+version = "24.22.0"
+backend = "core:node"
+specifiers = ["24"]
+
+[[tools.dotnet]]
+version = "11.0.100"
+backend = "core:dotnet"
+specifiers = ["latest"]
+-- mise-lock-404-mismatch --
+→ Processing 2 tool(s): node@24.23.0, pnpm@12.25.1
+mise ERROR HTTP status client error (404 Not Found) for url (https://unofficial-builds.nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-arm64-musl.tar.gz)
+mise ERROR Checksum mismatch for file pnpm-linux-x64
+mise ERROR Version: 2026.11.14 macos-arm64 (2026-11-24)
+mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+-- mise-lock-sig-warn-mismatch --
+→ Processing 1 tool(s): node@24.23.0
+mise WARN  HTTP status client error (404 Not Found) for url (https://unofficial-builds.nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-arm64-musl.tar.gz.sig)
+mise ERROR Checksum mismatch for file node-v24.23.0-linux-arm64-musl.tar.gz
+mise ERROR Version: 2026.11.14 macos-arm64 (2026-11-24)
+mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+-- mise-lock-sig-warn --
+→ Processing 1 tool(s): node@24.23.0
+mise WARN  HTTP status client error (404 Not Found) for url (https://unofficial-builds.nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-arm64-musl.tar.gz.sig)
+mise ERROR Version: 2026.11.14 macos-arm64 (2026-11-24)
+mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+-- mise-lock-404-two-tools --
+→ Processing 2 tool(s): node@24.23.0, corepack@24.23.0
+mise ERROR HTTP status client error (404 Not Found) for url (https://unofficial-builds.nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-arm64-musl.tar.gz)
+mise ERROR Version: 2026.11.14 macos-arm64 (2026-11-24)
+mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+-- mise-lock-404-musl --
+→ Targeting 4 platform(s) for /tmp/e2e-tools/mise.lock: linux-arm64, linux-arm64-musl, linux-x64, linux-x64-musl
+→ Processing 2 tool(s): node@24.23.0, dotnet@11.0.100
+mise lock            node@24.23.0 linux-arm64
+mise lock            node@24.23.0 linux-arm64-musl
+mise ERROR HTTP status client error (404 Not Found) for url (https://unofficial-builds.nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-arm64-musl.tar.gz)
+mise ERROR Version: 2026.11.14 macos-arm64 (2026-11-24)
+mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+-- mise-lock-404-locked --
+→ Processing 1 tool(s): dotnet@11.0.100
+mise ERROR HTTP status client error (404 Not Found) for url (https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-musl-x64.tar.gz)
+-- mise-lock-mismatch --
+→ Processing 1 tool(s): node@24.23.0
+mise ERROR Checksum mismatch for file node-v24.23.0-linux-arm64-musl.tar.gz
 -- e2e-lock.want --
 # devvm e2e: shared-tools/mise.toml sha256:5ac3a0d705af9d1a5df005e6a8a95e8767a11c62f896f2d690650b19d55d927c
 [[tools.dotnet]]
