@@ -32,7 +32,9 @@ jobs:
           install: false
           cache: false
       - name: Check the pins
-        # gh api reads the actions' releases, and mise GitHub's for the dev tools.
+        # The token is for gh api, which reads the actions' releases, mise,
+        # which reads GitHub's for the dev tools, and bump.sh's own calls to
+        # GitHub's API.
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}

@@ -136,6 +136,37 @@ stdout '^  crane +0\.22\.1 +newer than upstream''s latest, 0\.1\.0$'
 ! stdout ' -> '
 cmp repo/assets/oci/build.sh before
 
+# GitHub's API gets a token when there is one, GH_TOKEN before
+# GITHUB_TOKEN, from a header file and never on curl's command line, and
+# nothing but GitHub's API gets it; without one, no call has a header.
+cp latest-good up/crane-latest
+rm curl.calls
+rm curl.headers
+env GH_TOKEN=
+env GITHUB_TOKEN=gh-actions-token
+exec repo/scripts/bump.sh --check crane e2e-lima
+grep -count=1 '^https://api\.github\.com/repos/google/go-containerregistry/releases/latest Authorization: Bearer gh-actions-token$' curl.headers
+grep -count=1 '^https://api\.github\.com/repos/lima-vm/lima/releases/latest Authorization: Bearer gh-actions-token$' curl.headers
+! exec grep -v '^https://api\.github\.com/' curl.headers
+! grep 'gh-actions-token' curl.calls
+rm curl.headers
+env GH_TOKEN=gh-cli-token
+exec repo/scripts/bump.sh --check crane
+grep -count=1 '^https://api\.github\.com/repos/google/go-containerregistry/releases/latest Authorization: Bearer gh-cli-token$' curl.headers
+! exec grep -v '^https://api\.github\.com/' curl.headers
+! grep 'gh-cli-token' curl.calls
+rm curl.headers
+env GH_TOKEN=
+env GITHUB_TOKEN=
+exec repo/scripts/bump.sh --check crane
+! exists curl.headers
+
+# A failed fetch names its URL.
+rm up/crane-latest
+! exec repo/scripts/bump.sh --check crane
+stderr '^bump: couldn''t fetch https://api\.github\.com/repos/google/go-containerregistry/releases/latest$'
+cp latest-good up/crane-latest
+
 # An unknown tool: refused.
 ! exec repo/scripts/bump.sh nope
 stderr '^bump: unknown tool ''nope'''
@@ -291,8 +322,10 @@ cp release-index up/release-index
 # Answers crane's, mise's and Lima's releases, Ubuntu's list of cloud
 # image releases and Docker Hub's index of the release container, by its
 # tag, from $WORK/up/, to stdout or -o's file; anything else fails.
-# Every call goes in $WORK/curl.calls.
+# Every call goes in $WORK/curl.calls, and each header file it reads
+# (-H @FILE) in $WORK/curl.headers, after its URL.
 echo "curl $*" >> "$WORK/curl.calls"
+for a in "$@"; do [[ $a == @* ]] && printf '%s %s\n' "${!#}" "$(cat "${a#@}")" >> "$WORK/curl.headers"; done
 out=/dev/stdout
 for a in "$@"; do [[ ${o:-} == next ]] && { out=$a; o=; }; [[ $a == -o ]] && o=next; done
 # The module proxy's @latest, as -w's status with -o's body: up/proxy/'s

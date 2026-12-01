@@ -132,9 +132,20 @@ summary=() notes=()
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-fetch() { curl -fsSL --retry 3 "$@"; }
-gh_latest() { fetch "https://api.github.com/repos/$1/releases/latest" | jq -r .tag_name; }
-gh_head() { fetch "https://api.github.com/repos/$1/commits/${2:-master}" | jq -r .sha; }
+# fetch [CURL_ARG…] URL: the URL's body, or a failure that names it.
+fetch() { curl -fsSL --retry 3 "$@" || { local rc=$?; echo "bump: couldn't fetch ${!#}" >&2; return "$rc"; }; }
+# gh_api PATH: GitHub's API, with a token when there is one, GH_TOKEN as gh reads it or else
+# GITHUB_TOKEN, as the Pins workflow sets: without one, a runner shares its address's 60 requests an
+# hour with every other job on it, and GitHub answers 403 once they're spent. The token goes to curl
+# in a header file, never on its command line, and only to api.github.com.
+gh_auth=()
+if [[ -n ${GH_TOKEN:-${GITHUB_TOKEN:-}} ]]; then
+  (umask 077; printf 'Authorization: Bearer %s\n' "${GH_TOKEN:-$GITHUB_TOKEN}" > "$tmp/gh-auth")
+  gh_auth=(-H @"$tmp/gh-auth")
+fi
+gh_api() { fetch ${gh_auth[@]+"${gh_auth[@]}"} "https://api.github.com/$1"; }
+gh_latest() { gh_api "repos/$1/releases/latest" | jq -r .tag_name; }
+gh_head() { gh_api "repos/$1/commits/${2:-master}" | jq -r .sha; }
 # sha256 FILE: its SHA-256, with sha256sum (coreutils) or shasum (macOS's; Perl's, which Fedora
 # lacks), whichever there is.
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -c1-64; }
@@ -317,7 +328,7 @@ bump_e2e-ubuntu() {
 # SHA256SUMS's own SHA-256, so the file is checked against them before a line of it is used.
 bump_e2e-lima() {
   local f=.github/workflows/e2e.yml new want got
-  fetch https://api.github.com/repos/lima-vm/lima/releases/latest > "$tmp/lima-release"
+  gh_api repos/lima-vm/lima/releases/latest > "$tmp/lima-release"
   new=$(jq -r .tag_name "$tmp/lima-release"); new=${new#v}
   report e2e-lima "$(get_env $f LIMA_VERSION)" "$new" || return 0
   valid lima_version "$new"
