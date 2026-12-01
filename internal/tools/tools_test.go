@@ -550,6 +550,60 @@ func TestRefreshStepsBack(t *testing.T) {
 	}
 }
 
+// mise fails the whole lock when one platform's download of a tool's
+// newest version isn't there (a 404, as node's musl builds for days after
+// a node release), so the tools lock one by one, node's platforms one by
+// one, and node steps back as for a missing download; the others move on.
+// 24.20.1 has no musl download either, which fails the step back's lock
+// of all its versions, so they lock one at a time. Any other failure is
+// the lock's failure, with no tool locked alone, and a failure other than
+// a 404 while the tools lock alone is too.
+func TestRefreshStepsBackPastA404(t *testing.T) {
+	e := newEnv(t)
+	e.locked(t, fixture(t))
+	newer := regexp.MustCompile(`(?m)^version = "(.*)"$`).ReplaceAll(fixture(t), []byte(`version = "$1.1"`))
+	e.stubLocks(t, newer, olderLock(t), "24.19.0 24.20.0 24.20.1 24.21.0.1 24.22.0")
+	config := filepath.Join(t.TempDir(), "older.toml")
+	t.Setenv("MISE_STUB_OLDER_CONFIG", config)
+	t.Setenv("MISE_STUB_FAIL", "404")
+	if err := e.Refresh(t.Context()); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if got := string(read(t, config)); !strings.HasSuffix(got, "node = [\"24.20.0\"]\n") {
+		t.Errorf("the step back's last mise.toml = %q, want 24.20.0 alone", got)
+	}
+	if !slices.Contains(*e.said, "devvm: tool_stepped_back older=24.20.0 tool=node version=24.21.0.1") {
+		t.Errorf("said %q", *e.said)
+	}
+	written := read(t, e.Dirs.ToolLock())
+	lock := parsed(t, written)
+	if v := lock.Version("node"); v != "24.20.0" || !lock.HasDownload("node", e.platforms()) {
+		t.Errorf("node = %s, with a download for every platform: %t", v, lock.HasDownload("node", e.platforms()))
+	}
+	if v, want := lock.Version("bun"), parsed(t, newer).Version("bun"); v != want || !lock.HasDownload("bun", e.platforms()) {
+		t.Errorf("bun = %s, want %s with every download", v, want)
+	}
+	if !slices.Equal(lockTools(t, written), lockTools(t, newer)) {
+		t.Errorf("tools = %q", lockTools(t, written))
+	}
+	glibc := "mise lock --platform " + e.platforms()[0] + " node\n"
+	if c := e.calls(t); !strings.Contains(c, glibc) {
+		t.Errorf("node's platforms weren't locked one by one: %q", c)
+	}
+	t.Setenv("MISE_STUB_FAIL", "1")
+	if err := e.Refresh(t.Context()); msg.NamesOf(err) != "tools_resolve_failed" {
+		t.Fatalf("Refresh offline: %q", msg.NamesOf(err))
+	}
+	if c := e.calls(t); strings.Count(c, "mise lock") != 1 {
+		t.Errorf("offline, the tools were locked one by one: %q", c)
+	}
+	t.Setenv("MISE_STUB_FAIL", "404")
+	t.Setenv("MISE_STUB_OFFLINE_TOOL", "bun")
+	if err := e.Refresh(t.Context()); msg.NamesOf(err) != "tools_resolve_failed" {
+		t.Fatalf("Refresh with bun offline: %q", msg.NamesOf(err))
+	}
+}
+
 // With no older version that has every download, the newest stays, and
 // says so.
 func TestRefreshStepsBackToNothing(t *testing.T) {

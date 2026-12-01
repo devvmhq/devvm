@@ -2,10 +2,14 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/devvmhq/devvm/internal/stubtest/stubstate"
 )
@@ -16,7 +20,10 @@ import (
 // (the step back's), whose mise.toml it copies to $MISE_STUB_OLDER_CONFIG
 // when that's set; with MISE_STUB_FAIL set, it fails like mise
 // offline, or, set to untrusted, like mise refusing a server's
-// certificate, which it logs to $MISE_LOG_FILE too. mise lock copies the
+// certificate, which it logs to $MISE_LOG_FILE too, or, set to 404, like
+// mise when node's newest version has no musl download yet (lockMissing),
+// and when one of the step back's versions has none either, so only a
+// step back's lock of one version writes its lock. mise lock copies the
 // bundles $MISE_EXTRA_CA_CERTS and $SSL_CERT_FILE name, when they're set,
 // to $STUB_DIR/mise-ca.pem and $STUB_DIR/mise-roots.pem. mise ls-remote
 // prints $MISE_STUB_VERSIONS, one a line. Anything else succeeds.
@@ -41,6 +48,8 @@ func mise(c *call) int {
 			}
 		}
 	}
+	config, err := readFile("mise.toml")
+	older := err == nil && bytes.Contains(config, []byte("= ["))
 	switch c.getenv("MISE_STUB_FAIL") {
 	case "":
 	case "untrusted":
@@ -48,15 +57,22 @@ func mise(c *call) int {
 		c.say(line)
 		c.logLine(c.getenv("MISE_LOG_FILE"), line)
 		return 1
+	case "404":
+		if !older {
+			return c.lockMissing()
+		}
+		if bytes.Contains(config, []byte(`","`)) {
+			return c.notFound()
+		}
 	default:
 		c.say("mise ERROR failed to fetch versions: offline")
 		return 1
 	}
 	lock := c.getenv("MISE_STUB_LOCK")
-	if toml, err := readFile("mise.toml"); err == nil && bytes.Contains(toml, []byte("= [")) {
+	if older {
 		lock = c.getenv("MISE_STUB_OLDER_LOCK")
 		if keep := c.getenv("MISE_STUB_OLDER_CONFIG"); keep != "" {
-			if err := writeFile(keep, toml); err != nil {
+			if err := writeFile(keep, config); err != nil {
 				return c.status(err)
 			}
 		}
@@ -66,6 +82,73 @@ func mise(c *call) int {
 		return c.status(err)
 	}
 	return c.status(writeFile("mise.lock", b))
+}
+
+// lockMissing is mise lock (--platform first) when node's newest version
+// has no musl download yet: a lock that takes in node on a musl platform
+// fails whole, as mise's does on a 404, which it logs to $MISE_LOG_FILE
+// too, and a lock of the tools it names adds their entries from
+// $MISE_STUB_LOCK, with only the platforms --platform names, to
+// ./mise.lock, keeping the other tools' and the platforms already there,
+// as mise 2026.11.14 does. A lock naming $MISE_STUB_OFFLINE_TOOL fails
+// like mise offline.
+func (c *call) lockMissing() int {
+	platforms := strings.Split(c.after("--platform"), ",")
+	tools := c.args[min(3, len(c.args)):]
+	if off := c.getenv("MISE_STUB_OFFLINE_TOOL"); off != "" && slices.Contains(tools, off) {
+		c.say("mise ERROR failed to fetch versions: offline")
+		return 1
+	}
+	musl := slices.ContainsFunc(platforms, func(p string) bool { return strings.HasSuffix(p, "-musl") })
+	if musl && (len(tools) == 0 || slices.Contains(tools, "node")) {
+		return c.notFound()
+	}
+	var from, to map[string]any
+	if _, err := toml.DecodeFile(c.getenv("MISE_STUB_LOCK"), &from); err != nil {
+		return c.status(err)
+	}
+	if _, err := toml.DecodeFile("mise.lock", &to); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return c.status(err)
+	}
+	if to == nil {
+		to = map[string]any{"lockfile_version": from["lockfile_version"]}
+	}
+	have, _ := to["tools"].(map[string]any)
+	if have == nil {
+		have = map[string]any{}
+		to["tools"] = have
+	}
+	all, _ := from["tools"].(map[string]any)
+	for _, tool := range tools {
+		es, _ := all[tool].([]map[string]any)
+		if len(es) == 0 {
+			return c.status(errors.New("no " + tool + " in $MISE_STUB_LOCK"))
+		}
+		e := map[string]any{}
+		if old, ok := have[tool].([]map[string]any); ok {
+			e = old[0]
+		}
+		for k, v := range es[0] {
+			if p, ok := strings.CutPrefix(k, "platforms."); !ok || slices.Contains(platforms, p) {
+				e[k] = v
+			}
+		}
+		have[tool] = []map[string]any{e}
+	}
+	var out bytes.Buffer
+	if err := toml.NewEncoder(&out).Encode(to); err != nil {
+		return c.status(err)
+	}
+	return c.status(writeFile("mise.lock", out.Bytes()))
+}
+
+// notFound fails as mise does on a download that isn't there, a 404,
+// which it logs to $MISE_LOG_FILE too.
+func (c *call) notFound() int {
+	line := "mise ERROR HTTP status client error (404 Not Found) for url (https://unofficial-builds.nodejs.org/download/release/v24.21.0.1/node-v24.21.0.1-linux-arm64-musl.tar.gz)"
+	c.say(line)
+	c.logLine(c.getenv("MISE_LOG_FILE"), line)
+	return 1
 }
 
 // open stands in for macOS's open: it never opens anything. It logs

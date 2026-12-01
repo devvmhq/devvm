@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -344,12 +345,9 @@ func (t Versions) Resolve(ctx context.Context, out string) (Lock, error) {
 	if err := state.WriteFile(filepath.Join(tmp, "mise.toml"), config); err != nil {
 		return Lock{}, err
 	}
-	cmd, err := t.miseCmd(ctx, mise, tmp, "lock", "--platform", strings.Join(t.platforms(), ","))
-	if err != nil {
+	names, specs := configTools(config)
+	if err := t.lockAll(ctx, mise, tmp, names); err != nil {
 		return Lock{}, err
-	}
-	if err := t.LoggedCmd(ctx, msg.ResolvingTools(), cmd); err != nil {
-		return Lock{}, t.resolveFailed(ctx, tmp)
 	}
 	lock, err := parseLockFile(filepath.Join(tmp, "mise.lock"))
 	if err != nil {
@@ -359,7 +357,6 @@ func (t Versions) Resolve(ctx context.Context, out string) (Lock, error) {
 		_, _ = fmt.Fprintln(t.LogWriter(), err)
 		return Lock{}, t.resolveFailed(ctx, tmp)
 	}
-	names, specs := configTools(config)
 	for _, n := range names {
 		if !lock.Has(n) {
 			return Lock{}, t.resolveFailed(ctx, tmp)
@@ -374,6 +371,74 @@ func (t Versions) Resolve(ctx context.Context, out string) (Lock, error) {
 	return lock, state.WriteFile(out, lock.Bytes())
 }
 
+// notFound is what mise's log says of a download that isn't there: an
+// HTTP 404.
+const notFound = "(404 Not Found)"
+
+// lockAll locks the tools of dir's mise.toml (names) for every platform
+// into dir's mise.lock. mise fails the whole lock, writing nothing, when
+// one platform's download of a tool's newest version isn't there (a 404,
+// as node's musl builds for days after a node release), so then it locks
+// each tool on its own, which mise adds to the lock, and it locks a tool
+// that still fails one platform at a time, which mise adds to the tool's
+// entry: the platforms whose download is there, leaving the rest for
+// stepBack. Any other failure, the first lock's or one of these, is the
+// resolve's (resolveFailed).
+func (t Versions) lockAll(ctx context.Context, mise, dir string, names []string) error {
+	missing, err := t.lockTool(ctx, mise, dir, "", t.platforms()...)
+	if !missing {
+		return err
+	}
+	for _, tool := range names {
+		missing, err := t.lockTool(ctx, mise, dir, tool, t.platforms()...)
+		if !missing {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		for _, p := range t.platforms() {
+			if _, err := t.lockTool(ctx, mise, dir, tool, p); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// lockTool locks a tool ("" for all of them) for these platforms into
+// dir's mise.lock, which keeps the other tools' entries and platforms.
+// missing is a failure that its own log says was a download that isn't
+// there (a 404), which isn't an error; any other failure is
+// resolveFailed's. It starts the log in dir again, so it reads only this
+// run's.
+func (t Versions) lockTool(ctx context.Context, mise, dir, tool string, platforms ...string) (missing bool, err error) {
+	args := []string{"lock", "--platform", strings.Join(platforms, ",")}
+	if tool != "" {
+		args = append(args, tool)
+	}
+	cmd, err := t.miseCmd(ctx, mise, dir, args...)
+	if err != nil {
+		return false, err
+	}
+	if err := os.Remove(filepath.Join(dir, miseLog)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	if err := t.LoggedCmd(ctx, msg.ResolvingTools(), cmd); err == nil {
+		return false, nil
+	}
+	if ctx.Err() == nil && logSays(dir, notFound) {
+		return true, nil
+	}
+	return false, t.resolveFailed(ctx, dir)
+}
+
+// logSays reports whether the log of mise's runs in dir has text.
+func logSays(dir, text string) bool {
+	log, err := os.ReadFile(filepath.Join(dir, miseLog)) //nolint:gosec // mise's log, in devvm's own folder
+	return err == nil && bytes.Contains(log, []byte(text))
+}
+
 // resolveFailed is the failure of mise's run in dir: tools_untrusted when
 // its log says a server's certificate wasn't trusted, as on a network
 // that inspects TLS, else tools_resolve_failed.
@@ -381,8 +446,7 @@ func (t Versions) resolveFailed(ctx context.Context, dir string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	log, err := os.ReadFile(filepath.Join(dir, miseLog)) //nolint:gosec // mise's log, in devvm's own folder
-	if err == nil && bytes.Contains(log, []byte(untrustedCert)) {
+	if logSays(dir, untrustedCert) {
 		return backend.Logged(msg.ToolsUntrusted(t.Dirs.TrustedCAs()).Because(errUntrusted))
 	}
 	return backend.Logged(msg.ToolsResolveFailed())
@@ -427,9 +491,19 @@ func (t Versions) stepBack(ctx context.Context, mise string, lock Lock, names []
 
 // olderWithDownload returns the entry of the newest of these older
 // versions of a tool (newest first) that has a download for every
-// platform, and its version: nil when none has.
+// platform, and its version: nil when none has. mise fails the lock of
+// them all when one has a download that isn't there (a 404), so then it
+// locks them one at a time.
 func (t Versions) olderWithDownload(ctx context.Context, mise, tool, backendName string, older []string) (lockEntry, string) {
-	entries, ok := t.lockVersions(ctx, mise, tool, backendName, older)
+	entries, ok, missing := t.lockVersions(ctx, mise, tool, backendName, older)
+	if !ok && missing && len(older) > 1 {
+		for _, c := range older {
+			if one, v := t.olderWithDownload(ctx, mise, tool, backendName, []string{c}); one != nil {
+				return one, v
+			}
+		}
+		return nil, ""
+	}
 	if !ok {
 		return nil, ""
 	}
@@ -480,14 +554,15 @@ func (t Versions) olderVersions(ctx context.Context, mise, backendName, spec, v 
 // takes a list of versions), from the backend its newest came from (the
 // name mise's registry gives it may stand for another), in a folder of
 // its own: mise also reads the mise.toml of the folders above. False when
-// there are none, or mise fails.
-func (t Versions) lockVersions(ctx context.Context, mise, tool, backendName string, versions []string) (Lock, bool) {
+// there are none, or mise fails, and then missing when mise's log says a
+// download wasn't there (a 404).
+func (t Versions) lockVersions(ctx context.Context, mise, tool, backendName string, versions []string) (l Lock, ok, missing bool) {
 	if len(versions) == 0 {
-		return Lock{}, false
+		return Lock{}, false, false
 	}
 	dir, err := os.MkdirTemp("", "devvm-tools.")
 	if err != nil {
-		return Lock{}, false
+		return Lock{}, false, false
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	list := `"` + strings.Join(versions, `","`) + `"`
@@ -496,16 +571,16 @@ func (t Versions) lockVersions(ctx context.Context, mise, tool, backendName stri
 		config = append(append(aliasTable(map[string]string{tool: backendName}), '\n'), config...)
 	}
 	if err := state.WriteFile(filepath.Join(dir, "mise.toml"), config); err != nil {
-		return Lock{}, false
+		return Lock{}, false, false
 	}
 	cmd, err := t.miseCmd(ctx, mise, dir, "lock", "--platform", strings.Join(t.platforms(), ","))
 	if err != nil {
-		return Lock{}, false
+		return Lock{}, false, false
 	}
-	_ = t.LoggedCmd(ctx, msg.ResolvingTools(), cmd) // what it locked is checked below
-	l, err := parseLockFile(filepath.Join(dir, "mise.lock"))
-	if err == nil {
+	lockErr := t.LoggedCmd(ctx, msg.ResolvingTools(), cmd) // what it locked is checked below
+	missing = lockErr != nil && ctx.Err() == nil && logSays(dir, notFound)
+	if l, err = parseLockFile(filepath.Join(dir, "mise.lock")); err == nil {
 		l, err = t.withSDKDownloads(ctx, l)
 	}
-	return l, err == nil
+	return l, err == nil, missing
 }

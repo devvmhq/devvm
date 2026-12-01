@@ -1045,6 +1045,50 @@ func TestMise(t *testing.T) {
 	}
 }
 
+// mise when node's newest version has no musl download yet: a lock that
+// takes node in on musl fails with a 404 in its log, a lock of named tools
+// adds their platforms to the lock that's there, and a step back's lock
+// of several versions fails while one of one version doesn't.
+func TestMise404(t *testing.T) {
+	s := newSandbox(t)
+	s.env["MISE_STUB_FAIL"] = "404"
+	s.env["MISE_LOG_FILE"] = filepath.Join(s.dir, "mise.log")
+	s.write("new.lock", "lockfile_version = 4\n\n[[tools.bun]]\nversion = \"1\"\n\n[tools.bun.\"platforms.linux-arm64\"]\nurl = \"a\"\n\n[tools.bun.\"platforms.linux-arm64-musl\"]\nurl = \"b\"\n\n[[tools.node]]\nversion = \"24\"\n\n[tools.node.\"platforms.linux-arm64\"]\nurl = \"c\"\n")
+	s.env["MISE_STUB_LOCK"] = filepath.Join(s.dir, "new.lock")
+	s.write("mise.toml", "[tools]\nnode = \"24\"\n")
+	s.fails(1, "mise", "lock", "--platform", "linux-arm64,linux-arm64-musl")
+	if !strings.Contains(s.read("mise.log"), "(404 Not Found)") {
+		t.Error("no 404 in its log")
+	}
+	s.fails(1, "mise", "lock", "--platform", "linux-arm64-musl", "node")
+	s.ok("", "mise", "lock", "--platform", "linux-arm64", "bun")
+	s.ok("", "mise", "lock", "--platform", "linux-arm64-musl", "bun")
+	s.ok("", "mise", "lock", "--platform", "linux-arm64", "node")
+	lock := s.read("mise.lock")
+	for _, want := range []string{`url = "a"`, `url = "b"`, `url = "c"`, "lockfile_version = 4"} {
+		if !strings.Contains(lock, want) {
+			t.Errorf("the lock lacks %s: %q", want, lock)
+		}
+	}
+	s.fails(1, "mise", "lock", "--platform", "linux-arm64", "go")
+	s.env["MISE_STUB_OFFLINE_TOOL"] = "bun"
+	s.fails(1, "mise", "lock", "--platform", "linux-arm64", "bun")
+	s.write("mise.lock", "not toml =")
+	s.fails(1, "mise", "lock", "--platform", "linux-arm64", "node")
+	s.env["MISE_STUB_LOCK"] = filepath.Join(s.dir, "none")
+	s.fails(1, "mise", "lock", "--platform", "linux-arm64", "node")
+	// The step back's.
+	s.write("old.lock", "old")
+	s.env["MISE_STUB_OLDER_LOCK"] = filepath.Join(s.dir, "old.lock")
+	s.write("mise.toml", "[tools]\nnode = [\"24.1\",\"24.0\"]\n")
+	s.fails(1, "mise", "lock", "--platform", "linux-arm64,linux-arm64-musl")
+	s.write("mise.toml", "[tools]\nnode = [\"24.0\"]\n")
+	s.ok("", "mise", "lock", "--platform", "linux-arm64,linux-arm64-musl")
+	if s.read("mise.lock") != "old" {
+		t.Error("the older lock")
+	}
+}
+
 // The host's other stand-ins: open, code, cursor, qemu-img, sw_vers, uname
 // and tmutil.
 func TestHost(t *testing.T) {
