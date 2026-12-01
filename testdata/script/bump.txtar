@@ -121,6 +121,26 @@ cmp repo/internal/tools/mise.go mise.go.before
 ! exists pwned
 cp mise-latest up/mise-latest
 
+# e2e-tools resolves the e2e lock with devvm's host mise as bump.sh mise
+# pins it: the .tar.gz its pin is the SHA-256 of, not the raw binary
+# next to it, checked, then its mise/bin/mise run. The lock gets
+# dotnet's downloads and the SHA-256 of the mise.toml it came from.
+exec bash repo.sh
+exec bash host-mise.sh
+exec repo/scripts/bump.sh mise
+exec repo/scripts/bump.sh e2e-tools
+stdout '^  e2e dotnet none +-> 11\.0\.100 \(change\)$'
+grep '^host mise lock --platform linux-arm64,linux-arm64-musl,linux-x64,linux-x64-musl$' host-mise.calls
+cmp repo/tests/e2e-mise.lock e2e-lock.want
+# An archive that isn't the pinned one is refused before its mise runs,
+# and the lock is left as it was.
+rm host-mise.calls
+cp mise-raw up/mise.tar.gz
+! exec repo/scripts/bump.sh e2e-tools
+stderr '^bump: devvm''s host mise 2099\.1\.1 doesn''t match its pinned SHA-256$'
+! exists host-mise.calls
+cmp repo/tests/e2e-mise.lock e2e-lock.want
+
 # --check prints upstream's version without control characters.
 cp latest-escape up/crane-latest
 exec repo/scripts/bump.sh --check crane
@@ -319,7 +339,8 @@ cp "$DEVVM_REPO/scripts/release.sh" repo/scripts/
 cp release-index up/release-index
 -- bin/curl --
 #!/bin/bash
-# Answers crane's, mise's and Lima's releases, Ubuntu's list of cloud
+# Answers crane's, mise's and Lima's releases, mise's downloads (its
+# .tar.gz and its raw binary), dotnet's releases, Ubuntu's list of cloud
 # image releases and Docker Hub's index of the release container, by its
 # tag, from $WORK/up/, to stdout or -o's file; anything else fails.
 # Every call goes in $WORK/curl.calls, and each header file it reads
@@ -344,6 +365,9 @@ for a in "$@"; do case $a in
   */go-containerregistry/*/checksums.txt) cat "$WORK/up/crane-sums"; exit ;;
   */jdx/mise/releases/latest) cat "$WORK/up/mise-latest"; exit ;;
   */jdx/mise/*/SHASUMS256.txt) cat "$WORK/up/mise-sums"; exit ;;
+  */jdx/mise/releases/download/v*/mise-v*.tar.gz) cat "$WORK/up/mise.tar.gz"; exit ;;
+  */jdx/mise/releases/download/v*/mise-v*) cat "$WORK/up/mise-raw"; exit ;;
+  https://builds.dotnet.microsoft.com/dotnet/release-metadata/11.0/releases.json) cat "$WORK/up/dotnet-releases"; exit ;;
   https://cloud-images.ubuntu.com/releases/resolute/) cat "$WORK/up/cloud-listing"; exit ;;
   'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/buildpack-deps:pull') echo '{"token":"t"}'; exit ;;
   https://registry-1.docker.io/v2/library/buildpack-deps/manifests/trixie-scm) cat "$WORK/up/release-index"; exit ;;
@@ -475,6 +499,73 @@ const miseVersion = "2099.1.1"
 	"macos-x64":   "6666666666666666666666666666666666666666666666666666666666666666",
 	"linux-arm64": "1111111111111111111111111111111111111111111111111111111111111111",
 	"linux-x64":   "2222222222222222222222222222222222222222222222222222222222222222",
+-- host-mise.sh --
+# devvm's host mise as a mise release publishes it: its .tar.gz, whose
+# mise/bin/mise is host-mise, and its raw binary, mise-raw, each with its
+# own SHA-256 in SHASUMS256.txt; the shared tools' mise.toml it resolves,
+# and dotnet's releases.
+set -eu
+sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -c1-64; }
+rm -rf archive
+mkdir -p archive/mise/bin repo/assets/shared-tools
+cp host-mise archive/mise/bin/mise
+chmod 755 archive/mise/bin/mise
+tar -czf up/mise.tar.gz -C archive mise
+cp mise-raw up/mise-raw
+cp dotnet-releases up/dotnet-releases
+cp shared-tools-mise.toml repo/assets/shared-tools/mise.toml
+gz=$(sha up/mise.tar.gz) raw=$(sha up/mise-raw)
+: > up/mise-sums
+for p in linux-arm64 linux-x64 linux-arm64-musl linux-x64-musl macos-arm64 macos-x64; do
+  printf '%s  mise-v2099.1.1-%s\n%s  mise-v2099.1.1-%s.tar.gz\n' "$raw" "$p" "$gz" "$p" >> up/mise-sums
+done
+-- host-mise --
+#!/bin/bash
+# devvm's host mise, in its .tar.gz: mise lock writes e2e-host.lock where
+# it runs. Every call goes in $WORK/host-mise.calls.
+echo "host mise $*" >> "$WORK/host-mise.calls"
+if [[ $1 == lock ]]; then cp "$WORK/e2e-host.lock" mise.lock; fi
+-- mise-raw --
+#!/bin/sh
+# mise's raw binary, which devvm doesn't download.
+exit 1
+-- shared-tools-mise.toml --
+[tools]
+dotnet = "latest"
+-- e2e-host.lock --
+[[tools.dotnet]]
+version = "11.0.100"
+backend = "core:dotnet"
+specifiers = ["latest"]
+-- dotnet-releases --
+{"releases":[{"sdk":{"version":"11.0.100","files":[
+{"rid":"linux-arm64","name":"dotnet-sdk-linux-arm64.tar.gz","url":"https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-arm64.tar.gz","hash":"11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"},
+{"rid":"linux-musl-arm64","name":"dotnet-sdk-linux-musl-arm64.tar.gz","url":"https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-musl-arm64.tar.gz","hash":"22222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222"},
+{"rid":"linux-x64","name":"dotnet-sdk-linux-x64.tar.gz","url":"https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-x64.tar.gz","hash":"33333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333"},
+{"rid":"linux-musl-x64","name":"dotnet-sdk-linux-musl-x64.tar.gz","url":"https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-musl-x64.tar.gz","hash":"44444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"}
+]}}]}
+-- e2e-lock.want --
+# devvm e2e: shared-tools/mise.toml sha256:5ac3a0d705af9d1a5df005e6a8a95e8767a11c62f896f2d690650b19d55d927c
+[[tools.dotnet]]
+version = "11.0.100"
+backend = "core:dotnet"
+specifiers = ["latest"]
+
+[tools.dotnet."platforms.linux-arm64"]
+checksum = "sha512:11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+url = "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-arm64.tar.gz"
+
+[tools.dotnet."platforms.linux-arm64-musl"]
+checksum = "sha512:22222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222"
+url = "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-musl-arm64.tar.gz"
+
+[tools.dotnet."platforms.linux-x64"]
+checksum = "sha512:33333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333"
+url = "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-x64.tar.gz"
+
+[tools.dotnet."platforms.linux-x64-musl"]
+checksum = "sha512:44444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"
+url = "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-musl-x64.tar.gz"
 -- release-index --
 {"manifests":[{"digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111","platform":{"architecture":"amd64","os":"linux"}},{"digest":"sha256:2222222222222222222222222222222222222222222222222222222222222222","platform":{"architecture":"arm64","os":"linux"}}]}
 -- release-index-amd64 --

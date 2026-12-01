@@ -535,15 +535,19 @@ bump_e2e-tools() {
   case $(uname -m) in arm64|aarch64) a=arm64 ;; *) a=x64 ;; esac
   sum=$(sed -n "s/^[[:space:]]*\"$os-$a\": *\"\([0-9a-f]\{64\}\)\",\$/\1/p" "$root/$g")
   valid mise_sha256 "$sum"
-  fetch -o "$tmp/mise" "https://github.com/jdx/mise/releases/download/v$v/mise-v$v-$os-$a"
-  [[ $(shasum -a 256 "$tmp/mise" | cut -c1-64) == "$sum" ]] ||
+  # The pin is the SHA-256 of mise's .tar.gz, as devvm downloads it (internal/tools/mise.go's miseURL):
+  # checked before its mise/bin/mise is taken out and run.
+  fetch -o "$tmp/mise.tar.gz" "https://github.com/jdx/mise/releases/download/v$v/mise-v$v-$os-$a.tar.gz"
+  [[ $(sha256 "$tmp/mise.tar.gz") == "$sum" ]] ||
     { echo "bump: devvm's host mise $v doesn't match its pinned SHA-256" >&2; exit 1; }
-  chmod 700 "$tmp/mise"
+  mkdir "$tmp/host-mise"
+  tar -xzf "$tmp/mise.tar.gz" -C "$tmp/host-mise" mise/bin/mise
+  chmod 700 "$tmp/host-mise/mise/bin/mise"
   mkdir -p "$tmp/e2e-tools/config"; d=$(cd "$tmp/e2e-tools" && pwd -P)
   cp "$root/assets/shared-tools/mise.toml" "$d/mise.toml"
   if ! (cd "$d" && MISE_DATA_DIR=$d/data MISE_CACHE_DIR=$d/cache MISE_STATE_DIR=$d/state MISE_CONFIG_DIR=$d/config \
       MISE_GLOBAL_CONFIG_FILE=$d/config/none.toml MISE_TRUSTED_CONFIG_PATHS=$d MISE_CEILING_PATHS=$(dirname "$d") \
-      "$tmp/mise" lock --platform "$(tr ' ' ',' <<<"$platforms")") >"$tmp/mise-lock.log" 2>&1; then
+      "$tmp/host-mise/mise/bin/mise" lock --platform "$(tr ' ' ',' <<<"$platforms")") >"$tmp/mise-lock.log" 2>&1; then
     cat "$tmp/mise-lock.log" >&2; echo "bump: mise lock failed" >&2; exit 1
   fi
   # shellcheck disable=SC2086  # the platforms, a word each
@@ -559,7 +563,7 @@ bump_e2e-tools() {
     cur=$(lock_version "$root/$f" "$tool")
     if report "e2e $tool" "${cur:-none}" "$new"; then want=true; fi
   done < <(awk -F' *= *' '/^\[tools\]/ { s = 1; next } /^\[/ { s = 0 } s && NF == 2 { print $1 }' "$d/mise.toml")
-  sum=$(shasum -a 256 "$d/mise.toml" | cut -c1-64)
+  sum=$(sha256 "$d/mise.toml")
   if report "e2e lock" "$(sed -n '1s/^# devvm e2e: shared-tools\/mise.toml sha256:\(.\{12\}\).*/\1/p' "$root/$f" 2>/dev/null)" "${sum:0:12}" checksum; then
     want=true
   fi
@@ -586,7 +590,7 @@ bump_e2e-from() {
   for p in node:24=fromNodeDigest alpine:3=fromAlpineDigest ubuntu:26.04=fromUbuntuDigest; do
     ref=${p%%=*} var=${p#*=}
     hub_index "library/${ref%%:*}" "${ref#*:}" "$tmp/e2e-from-index"
-    new=sha256:$(shasum -a 256 "$tmp/e2e-from-index" | cut -c1-64)
+    new=sha256:$(sha256 "$tmp/e2e-from-index")
     if report "$ref" "$(get_const $f "$var" | cut -c8-19)" "${new:7:12}" digest; then set_var $f "$var" "$new"; fi
   done
 }
@@ -600,7 +604,7 @@ bump_e2e-curl() {
   report e2e-curl "$cur" "$new" || return 0
   valid curl_version "$new"
   hub_index "$repo" "$new" "$tmp/e2e-curl-index"
-  set_var $f curlImage "$repo:$new@sha256:$(shasum -a 256 "$tmp/e2e-curl-index" | cut -c1-64)"
+  set_var $f curlImage "$repo:$new@sha256:$(sha256 "$tmp/e2e-curl-index")"
 }
 
 # The container every release is built in (scripts/release.sh's release_image): its tag's index on
