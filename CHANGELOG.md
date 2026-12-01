@@ -238,6 +238,7 @@ These changes are on `main` and go out in the next release.
 ### Fixed
 
 - When devvm can't take base's packages out of its build VM, the run log now says why ([details](https://next.devvm.dev/docs/releases/0.2.0/#bases-packages-that-dont-come-out)).
+- base keeps jq again, which bases built since Ubuntu's latest jq update lacked, and `devvm update` in a VM's folder gives the VM a base with jq ([details](https://next.devvm.dev/docs/releases/0.2.0/#jq-in-base)).
 - A first run no longer fails while a shared tool's newest release lacks a platform's download, such as Node 24.23.0's musl builds, because devvm uses that tool's newest older version with every download again ([details](https://next.devvm.dev/docs/releases/0.2.0/#a-tool-release-without-every-download)).
 
 <details><summary>If you use opencode</summary>

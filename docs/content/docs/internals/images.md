@@ -147,7 +147,7 @@ devvm fits base's CPUs and memory to the host with one rule that every backend u
 
 A size you set with `--cpus`, `--memory` or `devvm size -g` replaces the fitted one. devvm checks that size against the same rule, so it refuses more memory than the host's whole GiB less 2, or half of them on a host of 4 GiB or less, and the fitted memory always passes ([size](../using/ports-size.md#size-and-ports)). The fitted size isn't in image keys, because the host's size doesn't change what an image holds.
 
-base also drops the server extras that Ubuntu's cloud image comes with, which are snapd, multipath, ModemManager, udisks, firmware updates, crash reporting, tracing tools, kernel headers, and apt's background updates and upgrades. That saves 0.9 GB of disk and 100 MB of memory per VM, and the everyday tools stay ([base](../using/images.md#base)).
+base also drops the server extras that Ubuntu's cloud image comes with, which are snapd, multipath, ModemManager, udisks, firmware updates, crash reporting, tracing tools, kernel headers, and apt's background updates and upgrades. That saves 0.9 GB of disk and 100 MB of memory per VM, and the everyday tools stay ([base](../using/images.md#base)). base's own packages stay too, because devvm marks each one as installed by hand before it drops the extras. Otherwise a package that the cloud image has only for one of the extras, such as jq, would go with them whenever base's install upgraded it to a newer version, because apt keeps such a package marked as one that only something else needs. If any of base's packages is gone after the extras are dropped, the build fails and names it, so no base is recorded without it.
 
 ## The desktop layer
 

@@ -57,6 +57,83 @@ func TestToolsEnvironment(t *testing.T) {
 	}
 }
 
+// baseLines is base.sh from the line start through the line end.
+func baseLines(t *testing.T, start, end string) string {
+	t.Helper()
+	b, err := fs.ReadFile(FS, "layers/base.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := strings.Index("\n"+string(b), "\n"+start+"\n")
+	if i < 0 {
+		t.Fatalf("base.sh has no %q", start)
+	}
+	block, _, ok := strings.Cut(string(b)[i:], "\n"+end+"\n")
+	if !ok {
+		t.Fatalf("base.sh has no %q after %q", end, start)
+	}
+	return block + "\n" + end + "\n"
+}
+
+// What base.sh drops from Ubuntu's cloud image leaves every package base
+// installs: one the image has only as a dependency of a dropped package
+// stays automatic when base's apt-get install upgrades it, as jq, which
+// ubuntu-server brings, did, and the purge's autoremove took it. A
+// package gone anyway fails the build rather than recording a base
+// without it. apt, dpkg-query and sudo are stubs over a folder of
+// installed packages, each file holding "manual" or "auto"; the purge
+// removes the packages named and every automatic one.
+func TestBaseKeepsItsPackages(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	stubs := `set -euo pipefail
+sudo() { "$@"; }
+systemctl() { :; }
+dpkg-query() { shift 2; local p; for p; do [[ ! -e $S/$p ]] || echo "installed $p"; done; }
+apt-mark() { [[ $1 == manual ]] || return 2; shift; local p; for p; do [[ -e $S/$p ]] || return 100; echo manual > "$S/$p"; done; }
+apt-get() {
+  [[ $1 == purge ]] || return 2; shift 3
+  local p f; for p; do rm -f "$S/$p"; done
+  for f in "$S"/*; do [[ $(cat "$f") == manual ]] || rm -f "$f"; done
+  [[ -z ${GONE:-} ]] || rm -f "$S/$GONE"
+}
+`
+	installed := baseLines(t, `base_pkgs="git curl wget ca-certificates build-essential unzip jq ripgrep erofs-utils sqlite3 fd-find`, `  dnsmasq-base socat nftables"`) +
+		`icu=libicu78
+for p in $base_pkgs ubuntu-server snapd; do echo manual > "$S/$p"; done
+for p in jq "$icu" bc libonig5; do echo auto > "$S/$p"; done
+`
+	drop := baseLines(t, `keep="bc file htop lsof nano rsync screen strace tcpdump time tmux mtr-tiny pciutils usbutils`, "sudo systemctl mask apt-daily.timer apt-daily-upgrade.timer")
+	for _, tc := range []struct {
+		name, gone string
+		ok         bool
+	}{
+		{"an upgraded automatic package", "", true},
+		{"a package the purge takes anyway", "ripgrep", false},
+	} {
+		dir := t.TempDir()
+		cmd := exec.CommandContext(t.Context(), "bash", "-c", stubs+installed+drop) //nolint:gosec // base.sh's own lines, on the test's own folder
+		cmd.Env = append(os.Environ(), "S="+dir, "GONE="+tc.gone)
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: %v\n%s", tc.name, err, out)
+			continue
+		}
+		if !tc.ok {
+			if !strings.Contains(string(out), tc.gone) {
+				t.Errorf("%s: the failure doesn't name %s:\n%s", tc.name, tc.gone, out)
+			}
+			continue
+		}
+		for p, want := range map[string]bool{"jq": true, "libicu78": true, "git": true, "bc": true, "ubuntu-server": false, "snapd": false, "libonig5": false} {
+			if _, err := os.Stat(filepath.Join(dir, p)); (err == nil) != want {
+				t.Errorf("%s: %s installed %v, want %v", tc.name, p, err == nil, want)
+			}
+		}
+	}
+}
+
 // base.sh's devvm-fetch keeps a download only when its checksum is the
 // one given: a SHA-256, or a SHA-512 by its length.
 func TestDevvmFetch(t *testing.T) {

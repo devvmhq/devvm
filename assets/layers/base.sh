@@ -35,9 +35,11 @@ else
 # pi shared tool finds files with it, and downloads fd itself, unpinned, where it's missing.
 # dnsmasq-base (dnsmasq alone, no service of its own), socat and nftables: transparent mode
 # (guest/transparent.sh), whose service only a confined VM's setup enables.
+base_pkgs="git curl wget ca-certificates build-essential unzip jq ripgrep erofs-utils sqlite3 fd-find
+  dnsmasq-base socat nftables"
 icu=$(apt-cache pkgnames libicu | grep -E '^libicu[0-9]+$' | sort -V | tail -1 || true)
-sudo apt-get install -y git curl wget ca-certificates build-essential unzip jq ripgrep erofs-utils sqlite3 fd-find \
-  dnsmasq-base socat nftables ${icu:+"$icu"}
+# shellcheck disable=SC2086  # a package list
+sudo apt-get install -y $base_pkgs ${icu:+"$icu"}
 fi
 
 # devvm-fetch URL SHA256 OUT: every layer downloads through this, so an image only ever contains
@@ -101,10 +103,16 @@ drop="ubuntu-server ubuntu-standard snapd multipath-tools modemmanager udisks2 u
 installed() {   # installed PACKAGE...: the ones that are
   { dpkg-query -Wf '${db:Status-Status} ${Package}\n' "$@" 2>/dev/null || true; } | awk '$1 == "installed" { print $2 }'
 }
+# Base's own packages are kept too: one the image has only as a dependency of a dropped package (jq,
+# ubuntu-server's) stays automatic when base's install upgrades it, and the purge's autoremove would
+# take it. One gone anyway fails the build, so no base is recorded without it.
 # shellcheck disable=SC2086  # package lists
 {
-  k=$(installed $keep); [[ -z $k ]] || sudo apt-mark manual $k >/dev/null
+  k=$(installed $keep $base_pkgs ${icu:+"$icu"}); [[ -z $k ]] || sudo apt-mark manual $k >/dev/null
   d=$(installed $drop); [[ -z $d ]] || sudo apt-get purge -y --autoremove $d
+  for p in $base_pkgs ${icu:+"$icu"}; do
+    [[ -n $(installed "$p") ]] || { echo "devvm: dropping the cloud image's server packages removed $p, which base installs" >&2; exit 1; }
+  done
 }
 sudo systemctl mask apt-daily.timer apt-daily-upgrade.timer
 fi
