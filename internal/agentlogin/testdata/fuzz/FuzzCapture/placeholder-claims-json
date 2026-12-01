@@ -1,0 +1,5 @@
+go test fuzz v1
+byte('\x01')
+string(" ")
+[]byte("grant_type=authorization_code")
+[]byte("{\"access_token\":\"\\\"id_token\\\":{\\\"email\\\":\\\"a@b\\\"\",\"id_token\":\".eyJlbWFpbCI6ImFAYiIsImV4cCI6MTc5NDkyMDU2NiwiaHR0cHM6Ly9hcGkub3BlbmFpLmNvbS9hdXRoIjp7ImNoYXRncHRfYWNjb3VudF9pZCI6ImFjY3QtMSIsImNoYXRncHRfcGxhbl90eXBlIjoicHJvIn19.\",\"refresh_token\":\"r\"}")
