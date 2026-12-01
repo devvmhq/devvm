@@ -74,8 +74,10 @@ stdin ../keys/cosign.key
 stderr '^release: \S+/SHA256SUMS\.ci\.minisig doesn''t verify with v1\.2\.3''s packaging/keys/release-ci\.pub: the key on standard input isn''t CI''s release key$'
 ! exists $WORK/out/SHA256SUMS.ci.minisig
 stdin ../keys/ci.key
-exec scripts/release.sh --ci-sign v1.2.3 $WORK/out
+exec bash -c 'umask 0002 && exec scripts/release.sh --ci-sign v1.2.3 $WORK/out'
 stdout '^==> \S+/SHA256SUMS\.ci\.minisig, signed as devvm-release 1\.2\.3$'
+exec find $WORK/out/SHA256SUMS.ci.minisig -perm 0644
+stdout 'SHA256SUMS\.ci\.minisig$'
 exec minisign -V -p packaging/keys/release-ci.pub -m $WORK/out/SHA256SUMS -x $WORK/out/SHA256SUMS.ci.minisig
 stdout '^Trusted comment: devvm-release 1\.2\.3$'
 stdin ../keys/ci.key

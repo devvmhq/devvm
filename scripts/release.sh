@@ -71,6 +71,9 @@
 # to the folder of their own tarballs, the one folder mise.lock's downloads may then name by file://
 # URL; it has to exist, and not be /.
 set -euo pipefail
+# Every file this script writes, in the container or here, is 0755 or 0644, whatever your umask:
+# minisign writes its signatures with it, and Ubuntu's, 0002, would leave them writable by your group.
+umask 022
 die() { echo "release: $*" >&2; exit 1; }
 
 # The container this commit's release is built in, on every builder: Debian's, with git, by its
@@ -138,7 +141,6 @@ build() {
   local commit=$2 url=$3 pubkey=$4 mods=$5 dest=$6 work=$PWD snap=() arch bin got
   v=$1
   set_names "$v"
-  umask 022
   # The tools, HOME and Go's caches go in a folder of the container's own, not the shared work folder:
   # Docker Desktop's share loses files that Go's parallel module downloads rename. Their paths never
   # reach the files built (-trimpath). Not local: the trap reads it once build has returned.
@@ -194,7 +196,6 @@ build() {
 # name is looked up on Go's public proxy and checksum database, Google's.
 modules() {
   local in=$1 dest=$2
-  umask 022
   local_=$(mktemp -d "${TMPDIR:-/tmp}/devvm-release-modules.XXXXXX")
   trap 'rm -rf "$local_"' EXIT
   export HOME=$local_/home GOPATH=$local_/go GOMODCACHE=$local_/go/pkg/mod GOCACHE=$local_/cache CGO_ENABLED=0 \

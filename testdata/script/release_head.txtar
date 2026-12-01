@@ -330,9 +330,10 @@ cmp log log.want
 # the container made; when its output folder is a link to another; and
 # when a file in it is setuid, or writable by anyone, as a build under a
 # rootful runtime could leave one of root's. Otherwise each copy is yours,
-# 0755 or 0644, whatever the build's file was.
+# 0755 or 0644, whatever the build's file was, and so is the signature
+# written here, whatever your umask, such as Ubuntu's 0002.
 env GR_OUT=private
-exec repo/scripts/release.sh --head
+exec bash -c 'umask 0002 && exec repo/scripts/release.sh --head'
 exec bash modes.sh
 cmp stdout modes.want
 rm repo/dist
@@ -488,17 +489,20 @@ git -C repo checkout -q -
 touch repo/uncommitted
 -- modes.sh --
 # Each file's mode in dist/: the container's install.sh 0755, its 0600
-# private 0644, the rest 0644 too, and folders 0755, with no other mode.
+# private 0644, the rest 0644 too, the signature written here 0644, and
+# folders 0755, with no other mode: any other is named as one.
 cd repo/dist
 find . -type f -name install.sh -perm 0755
 find . -type f -name private -perm 0644
 find . -type f -name SHA256SUMS -perm 0644
-find . ! -perm 0755 ! -perm 0644
-find . -type d ! -perm 0755
+find . -type f -name SHA256SUMS.minisig -perm 0644
+find . ! -perm 0755 ! -perm 0644 | sed 's/^/other mode: /'
+find . -type d ! -perm 0755 | sed 's/^/folder not 0755: /'
 -- modes.want --
 ./install.sh
 ./private
 ./SHA256SUMS
+./SHA256SUMS.minisig
 -- user.sh --
 # The user the last build's container ran as: root, you, or its --user.
 u=$(grep '^run ' runtime.log | tail -1 | sed -n 's/.* --user \([^ ]*\) .*/\1/p')
