@@ -59,13 +59,15 @@ begin() {
 }
 
 # mirrored FROM TO writes FROM, a deb822 sources file, to TO with each archive's URI the list
-# $dir/mirrors-<n> of in/mirrors' mirror, then that archive.
+# $dir/mirrors-<n> of in/mirrors' mirror, then that archive. Each line has its priority, 1 first:
+# apt tries a list's mirrors without one in random order.
 mirrored() {
   local u n
   cp "$1" "$2"
   while read -r u; do
     n=$(( $(find "$dir" -maxdepth 1 -name 'mirrors-*' | wc -l) + 1 ))
-    { cat "$dir/in/mirrors"; echo "$u"; } > "$dir/mirrors-$n"
+    { cat "$dir/in/mirrors"; echo "$u"; } |
+      awk 'NF { printf "%s\tpriority:%d\n", $0, ++i }' > "$dir/mirrors-$n"
     sed -i.bak "s|^URIs: *$u *\$|URIs: mirror+file:$dir/mirrors-$n|" "$2" && rm -f "$2.bak"
   done < <(sed -n 's/^URIs: *\([^ ]*\) *$/\1/p' "$1" | sort -u)
 }

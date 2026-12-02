@@ -2,7 +2,9 @@
 # they call in the VM (fn.sh, below).
 
 # mirrored: each archive of a sources file gets a mirror list of the mirror
-# set, then that archive, the rest of the file as it was.
+# set, then that archive, each at its priority so apt tries them in that
+# order (without one, apt tries a list's mirrors in random order), the rest
+# of the file as it was.
 mkdir pk/in
 cp mirrors pk/in/mirrors
 exec bash -c 'source fn.sh; layer_fn apt mirrored; dir=$PWD/pk; mirrored ubuntu.sources out.sources'
@@ -11,6 +13,12 @@ cmp stdout mirrored.sources
 cmp pk/mirrors-1 want-mirrors-1
 cmp pk/mirrors-2 want-mirrors-2
 cmp ubuntu.sources ubuntu.sources.orig
+
+# With no mirror set (in/mirrors empty), each list is its archive alone.
+mkdir pk0/in
+cp empty pk0/in/mirrors
+exec bash -c 'source fn.sh; layer_fn apt mirrored; dir=$PWD/pk0; mirrored ubuntu.sources out0.sources'
+cmp pk0/mirrors-1 want-mirrors-none
 
 # record: each package downloaded goes to out/<sha256>.deb, with apt's entry
 # for that version with that SHA-256 (not another's) in out/Packages, and
@@ -102,11 +110,14 @@ Suites: resolute-security
 Components: main restricted universe multiverse
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 -- want-mirrors-1 --
-https://mirror.example/ubuntu-ports
-http://ports.ubuntu.com/ubuntu-ports/
+https://mirror.example/ubuntu-ports	priority:1
+http://ports.ubuntu.com/ubuntu-ports/	priority:2
 -- want-mirrors-2 --
-https://mirror.example/ubuntu-ports
-http://security.ubuntu.com/ubuntu/
+https://mirror.example/ubuntu-ports	priority:1
+http://security.ubuntu.com/ubuntu/	priority:2
+-- empty --
+-- want-mirrors-none --
+http://ports.ubuntu.com/ubuntu-ports/	priority:1
 -- git.deb --
 not really a package
 -- want-packages --
