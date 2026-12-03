@@ -87,6 +87,7 @@ func networkSection(s *S) {
 	netOpencodeKeys(n)
 	netPi(n)
 	netCursor(n)
+	netKiro(n)
 	netProviderKeys(n)
 	netClaudeLogins(n)
 	netSave(n)
@@ -340,7 +341,7 @@ func netLaunch(n *netRun) {
 	n.n, _ = s.NewProject("net")
 	w, werr := WatchProcs(s)
 	var lr Res
-	n.vm, lr, _ = launchWith(s, n.n, n.home(fakeToken, "DEVVM_MESSAGES=names"), "--network", "allowlist", "--no-git-protect", "--agents", "claude,codex,opencode,pi,cursor")
+	n.vm, lr, _ = launchWith(s, n.n, n.home(fakeToken, "DEVVM_MESSAGES=names"), "--network", "allowlist", "--no-git-protect", "--agents", "claude,codex,opencode,pi,cursor,kiro")
 	if werr == nil {
 		w.Stop()
 	}
@@ -1830,6 +1831,29 @@ func netOpenRouter(n *netRun) error {
 		return errors.New("no event shows pi's OpenRouter key put in")
 	}
 	return NoLeak([]string{openRouterKey}, filepath.Join(n.vmd, "logs"), filepath.Join(s.Paths.Devvm, "logs"))
+}
+
+// netKiro checks Kiro CLI in the VM: the shared release devvm pins, on the PATH as kiro-cli, and its
+// updates and its telemetry off in the settings that every launch writes.
+func netKiro(n *netRun) {
+	s, vm := n.s, n.vm
+	s.Check("Kiro CLI is the shared release, which the VM's shell finds as kiro-cli", func() error {
+		target := vmOut(s, vm, "ls -d /opt/devvm/tools/kiro/*")
+		version := strings.TrimPrefix(target, "/opt/devvm/tools/kiro/")
+		switch {
+		case version == "" || version == target || strings.Contains(version, "/"):
+			return errors.New("the shared tools' kiro is " + target)
+		case vmOut(s, vm, "bash -lc 'kiro-cli --version'") != "kiro-cli "+version:
+			return errors.New("kiro-cli --version isn't kiro-cli " + version)
+		}
+		return nil
+	}, Tail(40))
+	s.Check("Kiro CLI's updates and its telemetry are off in its settings", func() error {
+		if got := vmOut(s, vm, `jq -r '[.["app.disableAutoupdates"], .["telemetry.enabled"]] | @csv' ~/.kiro/settings/cli.json`); got != "true,false" {
+			return errors.New("its settings are " + got)
+		}
+		return nil
+	})
 }
 
 // pi's terminal UI looks for fd (as fd or fdfind) and rg as it starts,

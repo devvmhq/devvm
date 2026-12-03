@@ -25,6 +25,7 @@ const (
 	Opencode = "opencode"
 	Pi       = "pi"
 	Cursor   = "cursor"
+	Kiro     = "kiro"
 )
 
 // Folders of the agents' below the home folder that code of one agent's own reads.
@@ -555,6 +556,28 @@ var Defs = []Def{
 			Site:    "https://cursor.com/cli",
 			Adds:    "the release devvm pins, run as `cursor-agent` or `agent`, with its self-update off through its static channel",
 			Reaches: "Cursor's API, its agent's hosts and its codebase indexing",
+		},
+	},
+	// Kiro CLI, checked against its Linux package 3.8.1 (run, and read as far as its docs at
+	// kiro.dev/docs say): its settings in ~/.kiro (KIRO_HOME unset), its login in the SQLite
+	// database ~/.local/share/kiro-cli/data.sqlite3, beside its chats' state, so devvm keeps no
+	// login of it, nor any history: a VM logs it in itself, with kiro-cli login --use-device-flow,
+	// which shows an address and a code to enter in any browser, and the login stays in that VM's
+	// home. A KIRO_API_KEY in a VM's environment is its own business, as devvm doesn't bind one.
+	// Its docs' environment variables have none that turns its updates or its telemetry off: a
+	// VM's setup sets app.disableAutoupdates and telemetry.enabled in ~/.kiro/settings/cli.json.
+	{
+		Name: Kiro, Display: "Kiro CLI", Command: "kiro-cli", Folder: ".kiro",
+		Dirs:  []string{".kiro/steering", ".kiro/skills", ".kiro/agents", ".kiro/prompts"},
+		Files: []File{{".kiro/settings/cli.json", JSON}, {".kiro/settings/mcp.json", JSON}},
+		Names: []string{"mcpServers"},
+		// Its musl builds can't be locked: mise's http backend takes a platform's download by its
+		// OS and architecture alone (assets/shared-tools/mise.toml).
+		GlibcOnly: true,
+		Docs: Docs{
+			Site:    "https://kiro.dev/cli",
+			Adds:    "the release devvm pins, with its auto-update and its telemetry off in its settings",
+			Reaches: "Kiro's sign-in and its service",
 		},
 	},
 }

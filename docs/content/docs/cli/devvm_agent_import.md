@@ -7,7 +7,7 @@ Copy the agents' settings and logins from this machine into devvm's store
 
 ## Synopsis
 
-Copy the settings and logins of AGENT, claude, codex, opencode, pi or cursor, or of every agent, from your home folder into devvm's store, never their history. It copies what a link out of an agent's folder leads to only from a folder that config.toml's follow-links names, or after naming the link and asking, which --follow-links answers. It asks before replacing what the store has.
+Copy the settings and logins of AGENT, claude, codex, opencode, pi, cursor or kiro, or of every agent, from your home folder into devvm's store, never their history. It copies what a link out of an agent's folder leads to only from a folder that config.toml's follow-links names, or after naming the link and asking, which --follow-links answers. It asks before replacing what the store has.
 
 ```text
 devvm agent import [AGENT...] [flags]

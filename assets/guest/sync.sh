@@ -191,6 +191,7 @@ if [[ -n $cursor ]]; then
   mkdir -p ~/.local/bin
   for l in cursor-agent agent; do ln -sfn /opt/devvm/tools/cursor/"$cursor"/cursor-agent ~/.local/bin/"$l"; done
 fi
+kiro=$(awk '$2 == "kiro" { print $3 }' "$s/tools")
 mise reshim 2>/dev/null || true
 # A command over ssh runs bash non-interactively, and bash then reads ~/.bashrc instead of BASH_ENV:
 # its first line, before the "not interactive: return". Features (oh-my-bash) and users replace ~/.bashrc.
@@ -347,6 +348,21 @@ if [[ -n $cursor ]]; then
     jq '.channel = "static"' "$c" > "$c.devvm" && mv "$c.devvm" "$c"
   elif ! jq -e 'type == "object"' "$c" >/dev/null 2>&1; then
     echo "devvm: $c isn't plain JSON, so Cursor's CLI could update itself in this VM" >&2
+  fi
+fi
+
+# Kiro CLI's docs list no variable that turns off its updates or its telemetry: its settings do, in
+# ~/.kiro/settings/cli.json, which the CLI keeps through its own writes. The updates go off whatever
+# the (host-copied) settings say, as the shared copy is read-only; its telemetry goes off unless they
+# set it.
+if [[ -n $kiro ]]; then
+  c=~/.kiro/settings/cli.json
+  mkdir -p ~/.kiro/settings
+  [[ -s $c ]] || echo '{}' > "$c"
+  if ! jq -e 'type == "object"' "$c" >/dev/null 2>&1; then
+    echo "devvm: $c isn't plain JSON, so Kiro CLI could update itself, and report its use, in this VM" >&2
+  elif ! jq -e '.["app.disableAutoupdates"] == true and has("telemetry.enabled")' "$c" >/dev/null 2>&1; then
+    jq '.["app.disableAutoupdates"] = true | .["telemetry.enabled"] //= false' "$c" > "$c.devvm" && mv "$c.devvm" "$c"
   fi
 fi
 
