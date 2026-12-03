@@ -10,8 +10,9 @@
 # Tools, by group:
 #   images: docker nix direnv nix-direnv mise git-lfs rustup crane omb eza tealdeer
 #     mise: base's, and the one devvm runs on the host to resolve the shared tools' versions
-#   shared-tools: cursor (only when named), the one shared tool pinned for users
-#     (assets/shared-tools/mise.toml): devvm's login and proxy code was read against its pinned release
+#   shared-tools: cursor (only when named) and kiro, the shared tools pinned for users
+#     (assets/shared-tools/mise.toml): devvm's login and proxy code was read against cursor's pinned release;
+#     kiro's release comes from its release manifest, with the manifest's checksums
 #   e2e: e2e-tools e2e-from e2e-curl e2e-ubuntu e2e-lima
 #     e2e-tools: the shared tools' versions every e2e section but tools uses; it applies majors, as
 #       users get them too (assets/shared-tools/mise.toml holds what's held)
@@ -79,6 +80,7 @@ holds="node 25" # NAME BOUND...: node stays on its major, 24, which is an LTS re
 # pin assets/oci/build.sh:crane crane
 # pin assets/shared-tools/build.sh:rustup rustup
 # pin assets/shared-tools/mise.toml:cursor cursor
+# pin assets/shared-tools/mise.toml:kiro kiro
 # pin go.mod:go go
 # pin go.mod:require:* go-mods
 # pin go.mod:indirect:* - moved by go mod tidy, as the direct modules need them
@@ -107,11 +109,11 @@ holds="node 25" # NAME BOUND...: node stays on its major, 24, which is an LTS re
 # keys, so the affected images rebuild on next use: test with `devvm build <image>`, then `devvm gc`.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-every="docker nix direnv nix-direnv mise git-lfs rustup crane omb eza tealdeer cursor e2e-tools e2e-from e2e-curl e2e-ubuntu e2e-lima go go-minor go-mods deadcode dev-tools ci-mise actions release-image hextra pele"
+every="docker nix direnv nix-direnv mise git-lfs rustup crane omb eza tealdeer cursor kiro e2e-tools e2e-from e2e-curl e2e-ubuntu e2e-lima go go-minor go-mods deadcode dev-tools ci-mise actions release-image hextra pele"
 # Applied only when named: --check reports them.
 named_only="cursor go-minor pele"
 # Naming one of these applies its major too.
-legacy="docker nix direnv nix-direnv mise git-lfs rustup crane omb eza tealdeer e2e-tools e2e-from e2e-curl e2e-ubuntu e2e-lima"
+legacy="docker nix direnv nix-direnv mise git-lfs rustup crane omb eza tealdeer kiro e2e-tools e2e-from e2e-curl e2e-ubuntu e2e-lima"
 
 check=false named=false
 if [[ ${1:-} == --check ]]; then check=true; shift; fi
@@ -733,6 +735,29 @@ bump_cursor() {
   notes+=("cursor: read the new CLI where devvm's code names its release (internal/agentlogin/cursor.go, internal/proxy/cursor.go, internal/agents/agents.go), then run scripts/bump.sh e2e-tools")
 }
 
+# Kiro CLI, the other shared tool pinned for users (assets/shared-tools/mise.toml): the stable release in
+# Kiro's release manifest, which is the one its install script fetches, with each platform's SHA-256 as
+# the manifest lists it. Kiro publishes no list of versions to resolve against.
+bump_kiro() {
+  local f=assets/shared-tools/mise.toml cur new p old sum
+  cur=$(sed -n 's/^kiro = { version = "\([^"]*\)".*/\1/p' "$root/$f")
+  fetch https://desktop-release.q.us-east-1.amazonaws.com/latest/manifest.json > "$tmp/kiro-manifest"
+  new=$(jq -r '.version // empty' "$tmp/kiro-manifest")
+  [[ -n $new ]] || { echo "bump: Kiro's release manifest names no version: see assets/shared-tools/mise.toml's kiro" >&2; exit 1; }
+  report kiro "$cur" "$new" || return 0
+  valid kiro_version "$new"
+  echo "            (checksums from Kiro's release manifest)"
+  for p in x86_64-linux aarch64-linux; do
+    old=$(grep '^kiro = ' "$root/$f" | grep -o "kirocli-$p\.tar\.gz\", checksum = \"sha256:[0-9a-f]*\"" | sed 's/.*sha256://; s/"$//')
+    sum=$(jq -r --arg d "$new/kirocli-$p.tar.gz" '[.packages[] | select(.download == $d and .channel == "stable") | .sha256][0] // empty' "$tmp/kiro-manifest")
+    valid kiro_sha256 "$sum"
+    set_text $f text "sha256:$old" "sha256:$sum"
+  done
+  set_text $f text "stable/$cur/" "stable/$new/"
+  set_text $f text "kiro = { version = \"$cur\"" "kiro = { version = \"$new\""
+  notes+=("kiro: run scripts/bump.sh e2e-tools")
+}
+
 # go_releases: Go's stable releases, oldest first.
 go_releases() {
   [[ -s $tmp/go.json ]] || fetch 'https://go.dev/dl/?mode=json&include=all' > "$tmp/go.json"
@@ -950,7 +975,7 @@ run_logged() {
 group=""
 for cur_tool in $tools; do
   case $cur_tool in
-    cursor) g=shared-tools ;;
+    cursor | kiro) g=shared-tools ;;
     e2e-*) g=e2e ;;
     go | go-minor | go-mods | deadcode) g=go ;;
     dev-tools) g=dev-tools ;;

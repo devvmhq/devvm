@@ -144,6 +144,27 @@ url = "https://dl.google.com/go/go1.27.2.linux-amd64.tar.gz"
 checksum = "sha256:ecbadb99091a3f46e31f5f934b068b1864eafa7995211b39eaddf76996045fe5"
 url = "https://dl.google.com/go/go1.27.2.linux-amd64.tar.gz"
 
+[[tools.kiro]]
+version = "3.8.1"
+backend = "http:kiro"
+specifiers = ["3.8.1"]
+
+[tools.kiro."platforms.linux-arm64"]
+checksum = "sha256:5ab151c4733758073b50ff9a5081d4af82cd1d975257c9105fafad463a21d8b3"
+url = "https://prod.download.cli.kiro.dev/stable/3.8.1/kirocli-aarch64-linux.tar.gz"
+
+[tools.kiro."platforms.linux-arm64-musl"]
+checksum = "sha256:5ab151c4733758073b50ff9a5081d4af82cd1d975257c9105fafad463a21d8b3"
+url = "https://prod.download.cli.kiro.dev/stable/3.8.1/kirocli-aarch64-linux.tar.gz"
+
+[tools.kiro."platforms.linux-x64"]
+checksum = "sha256:1c7eaf812f8dc2bdb69bc514292a6b2ed6f5b42ccb70d9062fcf8c41df44e2c1"
+url = "https://prod.download.cli.kiro.dev/stable/3.8.1/kirocli-x86_64-linux.tar.gz"
+
+[tools.kiro."platforms.linux-x64-musl"]
+checksum = "sha256:1c7eaf812f8dc2bdb69bc514292a6b2ed6f5b42ccb70d9062fcf8c41df44e2c1"
+url = "https://prod.download.cli.kiro.dev/stable/3.8.1/kirocli-x86_64-linux.tar.gz"
+
 [[tools.node]]
 version = "24.21.0"
 backend = "core:node"

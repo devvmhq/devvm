@@ -48,11 +48,13 @@ In the VM, you run each agent by its name in the table, such as `claude`.
 | `opencode` | opencode | the newest 2.x release, because opencode marks its 1.x releases as its latest on GitHub | opencode's own service and its model catalog: `opencode.ai` and `models.opencode.ai` |
 | `pi` | [pi](https://pi.dev) | the newest release, with its check for a newer pi and its install report off, and `fd`, which pi finds files with, in base | pi's model catalog: `pi.dev` |
 | `cursor` | [Cursor CLI](https://cursor.com/cli) | the release devvm pins, run as `cursor-agent` or `agent`, with its self-update off through its static channel | Cursor's API, its agent's hosts and its codebase indexing: `api2.cursor.sh`, `api5.cursor.sh`, `*.api5.cursor.sh` and `repo42.cursor.sh` |
+| `kiro` | [Kiro CLI](https://kiro.dev/cli) | the release devvm pins, with its auto-update and its telemetry off in its settings | Kiro's sign-in and its service: `app.kiro.dev`, `prod.us-east-1.auth.desktop.kiro.dev`, `oidc.us-east-1.amazonaws.com`, `cognito-identity.us-east-1.amazonaws.com`, `runtime.us-east-1.kiro.dev`, `runtime.eu-central-1.kiro.dev`, `management.us-east-1.kiro.dev`, `management.eu-central-1.kiro.dev`, `q.us-east-1.amazonaws.com` and `q.eu-central-1.amazonaws.com` |
 
 <!-- end of the agents' table -->
 
 - opencode and pi talk to the model provider you choose, so on the allowlist tier you allow that provider's API host yourself, such as `devvm network allow api.anthropic.com` ([changing rules](../safety/network.md#changing-rules)), unless devvm keeps the agent's login or API key for that provider, because the VM's proxy then allows its host.
 - Claude Code's telemetry hosts aren't on its allowlist, because blocking them costs nothing. Every VM turns off each agent's self-update and telemetry with the agent's own variables, in every shell ([each agent's variables](../internals/agents.md#each-agents-variables)).
+- Kiro CLI's docs list no variable for its self-update or its telemetry, so every VM turns them off in `~/.kiro/settings/cli.json` at each launch ([Kiro CLI](#kiro-cli-login)). Its updates, its telemetry and its billing pages aren't on its allowlist.
 - pi's releases are built for glibc alone, so a VM made `--from` an Alpine-based container image can't have pi, and devvm refuses it there ([shared tools and glibc](from.md#shared-tools-and-glibc)). Every other agent runs on Alpine too.
 - Agents are [shared tools](images.md#shared-tools), like the toolchains, so you can combine them with any layers and with each other, as in `devvm --tools node --agents claude,codex`. devvm follows each agent's newest release, because agents release several times a week, and `devvm update` or `devvm tools update` moves a VM to newer versions ([adding and removing tools](toolchains.md#adding-and-removing-tools)).
 
@@ -357,6 +359,21 @@ devvm starts the folder's VM first if it's stopped, as `devvm host` does, and th
 - In a VM, Cursor's CLI can't install, update or remove plugins and marketplaces, change automations or cloud agents' environments, start, fork, pin or merge the work of a cloud agent, or change your team, because each of those changes your Cursor account in a way that outlasts the VM and acts outside it. Do them from Cursor on your machine. Cursor's agent store isn't available in a VM either, so use it from Cursor on your machine. The CLI in a VM keeps its own chats without the store. Checking Amazon Bedrock keys doesn't work in a VM either, as devvm doesn't keep them.
 - `cursor-agent worker`, which makes the machine a worker that runs your cloud agents' work, doesn't work in a VM, because the proxy never puts the login into its requests, and its host, `api2direct.cursor.sh`, isn't among the Cursor hosts the allowlist tier lets through ([how](../internals/network.md#logins-made-in-a-vm)).
 - The VM's proxy puts the real login only into the requests that the CLI's own methods make, and cuts a reply off where a token starts, but a token in a shape devvm doesn't know could still reach the VM, so if you suspect that one did, log in again with `devvm agent login cursor` ([how](../internals/agents.md#cursors-cli)).
+
+### Kiro CLI login
+
+Kiro CLI runs in the VM as `kiro-cli`. devvm doesn't keep its login, because the CLI saves it in a SQLite database, `~/.local/share/kiro-cli/data.sqlite3`, beside its chats, which devvm can't take a login out of. So `devvm agent login` doesn't take `kiro`, and you log in once in each VM that has the CLI, which keeps the login in its home:
+
+```sh
+kiro-cli login --use-device-flow   # in the VM: shows an address and a code to enter in any browser
+```
+
+- The login's address and code work in a browser on any machine, so no browser opens in the VM. Builder ID, Google, GitHub and IAM Identity Center work with a code, and an external identity provider doesn't, as Kiro's docs say. On the allowlist tier, the sign-in's hosts are on Kiro's allowlist, but your identity provider's, such as `oidc.eu-west-1.amazonaws.com` for an Identity Center instance in another region, aren't: allow them with `devvm network allow` ([changing rules](../safety/network.md#changing-rules)).
+- The login stays in the VM, and the CLI in the VM can use it, so code that runs in the VM can read its tokens. devvm's proxy doesn't put them in as it does for the agents above. A VM made again, or another VM, needs its own login.
+- `devvm agent import kiro` copies the CLI's settings from `~/.kiro` on this machine: `settings/cli.json` and `settings/mcp.json`, and the `steering`, `skills`, `agents` and `prompts` folders. It copies no login, no chats and no hooks.
+- devvm saves no Kiro history, because the chats sit in the database that holds the login, so `devvm history export` leaves Kiro CLI out.
+- Every launch sets `app.disableAutoupdates` to `true` and, unless your settings set it, `telemetry.enabled` to `false` in the VM's `~/.kiro/settings/cli.json`, because the shared copy is read-only and Kiro's docs list no variable for either.
+- A `KIRO_API_KEY` in the VM's environment works as Kiro's docs describe, but devvm doesn't keep it or bind it, so it's in the VM as you set it.
 
 ### API keys the proxy puts in
 

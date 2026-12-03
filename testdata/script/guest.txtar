@@ -80,6 +80,29 @@ stdout '^after$'
 exec jq -c . $HOME/.vscode-server/data/Machine/settings.json
 stdout '^\{"remote\.autoForwardPorts":false,"git\.terminalAuthentication":false,"github\.gitAuthentication":false\}$'
 
+# Kiro CLI's updates go off in ~/.kiro/settings/cli.json whatever the settings say, and its
+# telemetry goes off unless they set it, each key's other settings kept. A VM without Kiro CLI
+# gets no file, and a file that isn't a JSON object stays as it is, said.
+env kiro=
+exec bash -c 'set -euo pipefail; . ./kiro.sh'
+! exists $HOME/.kiro
+env kiro=3.8.1
+exec bash kiro.sh
+exec jq -c . $HOME/.kiro/settings/cli.json
+stdout '^\{"app\.disableAutoupdates":true,"telemetry\.enabled":false\}$'
+cp kiro-mine.json $HOME/.kiro/settings/cli.json
+exec bash kiro.sh
+exec jq -c . $HOME/.kiro/settings/cli.json
+stdout '^\{"chat\.defaultModel":"m","app\.disableAutoupdates":true,"telemetry\.enabled":true\}$'
+cp kiro-plain.json $HOME/.kiro/settings/cli.json
+exec bash kiro.sh
+! stderr .
+cmp $HOME/.kiro/settings/cli.json kiro-plain.json
+cp vsc-comments.json $HOME/.kiro/settings/cli.json
+exec bash kiro.sh
+stderr 'cli\.json isn''t plain JSON, so Kiro CLI could update itself'
+cmp $HOME/.kiro/settings/cli.json vsc-comments.json
+
 # devvm-tools (assets/guest/tools.sh) tries every image in the VM's list:
 # it mounts the ones it can, and says why for each it can't (missing from
 # the share, a loop device or mount that fails), leaving no empty mount
@@ -104,7 +127,12 @@ awk '/^merge_claude_json\(\) \{/ { on = 1 } on { print } on && /^\}$/ { exit }' 
 awk '/^merge_claude_credentials\(\) \{/ { on = 1 } on { print } on && /^\}$/ { exit }' "$1" > creds.sh
 awk '/^editor_off=/ { on = 1 } on && /^done$/ { print; exit } on' "$1" > vsc.sh
 awk '/^link_hosts\(\) \{/ { on = 1 } on { print } on && /^\}$/ { exit }' "$1" > hosts.sh
-for f in prompt.sh blocked.sh merge.sh creds.sh vsc.sh hosts.sh; do [[ -s $f ]] || { echo "no $f in $1" >&2; exit 1; }; done
+awk '/^if \[\[ -n \$kiro \]\]; then$/ { on = 1 } on { print } on && /^fi$/ { exit }' "$1" > kiro.sh
+for f in prompt.sh blocked.sh merge.sh creds.sh vsc.sh hosts.sh kiro.sh; do [[ -s $f ]] || { echo "no $f in $1" >&2; exit 1; }; done
+-- kiro-mine.json --
+{"chat.defaultModel":"m","app.disableAutoupdates":false,"telemetry.enabled":true}
+-- kiro-plain.json --
+{"app.disableAutoupdates":true,"telemetry.enabled":false}
 -- hosts-test.sh --
 # sudo runs the command and says when it writes; hosts.link is the same
 # file as hosts, which a write in place keeps.

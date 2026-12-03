@@ -1,0 +1,15 @@
+# kiro: its sign-in (the portal, its token service, Builder ID's OIDC and the social logins' Cognito),
+# its service (runtime and management, and the q.* hosts older releases still use) in the two regions
+# Kiro runs in. Its updates (prod.download.cli.kiro.dev), its telemetry and the Stripe pages are left
+# out: blocking them costs nothing, and the VM turns its updates and its telemetry off. The hosts are
+# those of its firewall page: https://kiro.dev/docs/privacy-and-security/firewalls
+app.kiro.dev
+prod.us-east-1.auth.desktop.kiro.dev
+oidc.us-east-1.amazonaws.com
+cognito-identity.us-east-1.amazonaws.com
+runtime.us-east-1.kiro.dev
+runtime.eu-central-1.kiro.dev
+management.us-east-1.kiro.dev
+management.eu-central-1.kiro.dev
+q.us-east-1.amazonaws.com
+q.eu-central-1.amazonaws.com

@@ -338,6 +338,8 @@ func TestLoginRun(t *testing.T) {
 			{"env", "NO_OPEN_BROWSER=1", "cursor-agent", "login"},
 			{"env", "NO_OPEN_BROWSER=1", "cursor-agent", "login"},
 		},
+		// Its login is in a SQLite database devvm doesn't read, so a VM logs it in itself.
+		Kiro: {},
 	}
 	for _, d := range Defs {
 		w, ok := want[d.Name]
@@ -410,10 +412,14 @@ func TestLoginCmds(t *testing.T) {
 	}
 }
 
-// The agents devvm agent login logs in, and those it saves keys alone for.
+// The agents devvm agent login logs in, which are all but Kiro CLI, whose login is in a SQLite
+// database that devvm doesn't read, and those it saves keys alone for.
 func TestLoginAgents(t *testing.T) {
-	if got := LoginAgents(); !slices.Equal(got, Names()) {
-		t.Errorf("LoginAgents = %v", got)
+	if got, want := LoginAgents(), Select(func(d Def) bool { return d.Name != Kiro }); !slices.Equal(got, want) {
+		t.Errorf("LoginAgents = %v, want %v", got, want)
+	}
+	if k := Of(Kiro); len(k.Logins) != 0 || len(k.History) != 0 || k.Keys != NoKeys || k.Login.Argv != nil {
+		t.Errorf("Kiro CLI keeps its login in a database devvm doesn't read, but its Def has %+v", k)
 	}
 	if got := Select(Def.KeysOnly); !slices.Contains(got, Pi) || slices.Contains(got, Claude) || slices.Contains(got, Codex) {
 		t.Errorf("KeysOnly agents = %v", got)

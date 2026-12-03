@@ -1,8 +1,8 @@
 # The shared tools (the docs' images page, "Shared tools"). devvm resolves each, per user, to upstream's newest
 # release matching its version here, into ~/.local/share/devvm/mise.lock with each download's checksum
-# per platform. A version here is a hold (node = "24"), but for cursor, which publishes neither a
-# version list nor checksums: devvm pins its release and each platform's SHA-256 here, and the lock
-# takes them as they are.
+# per platform. A version here is a hold (node = "24"), but for cursor and kiro, which publish no
+# version list devvm can resolve against (cursor has no checksums either): devvm pins their releases and
+# each platform's SHA-256 here, and the lock takes them as they are.
 
 # Where each tool that isn't one of mise's own (core:) comes from, named here so that mise's registry
 # can't move it to another source: its first choice can change between mise releases (opencode 2
@@ -13,6 +13,7 @@ codex = "aqua:openai/codex"
 opencode = "github:anomalyco/opencode"   # its GitHub releases: a musl build of its own, attested
 pi = "github:earendil-works/pi"          # its GitHub releases: one Bun-built program per platform, glibc only
 cursor = "http:cursor"                   # Cursor's CLI package: its bundled node and programs, glibc only
+kiro = "http:kiro"                       # Kiro CLI's package: one program per platform, glibc only
 pnpm = "aqua:pnpm/pnpm"
 uv = "aqua:astral-sh/uv"
 
@@ -32,6 +33,11 @@ pi = "latest"
 # The address and checksums are those of the package Cursor's install script (cursor.com/install) fetches for
 # this version; the musl platforms get the same, which their VMs refuse (glibc only).
 cursor = { version = "2026.11.17-f532c45", platforms = { linux-x64 = { url = "https://downloads.cursor.com/lab/2026.11.17-f532c45/linux/x64/agent-cli-package.tar.gz", checksum = "sha256:189ed41d8963cd22dcdafbbd62f072cc55ac08374c922dbd04aee525f4018ab6" }, linux-arm64 = { url = "https://downloads.cursor.com/lab/2026.11.17-f532c45/linux/arm64/agent-cli-package.tar.gz", checksum = "sha256:dff929e5e5ace2ced880290095df5938545267d73fd1d84be669be75dbdc1558" } } }
+# The address and checksums are those of the packages Kiro CLI's install script (cli.kiro.dev/install) fetches for
+# this version, as its release manifest lists them (desktop-release.q.us-east-1.amazonaws.com/latest/manifest.json).
+# It has musl builds too, but mise's http backend takes a platform's download by its OS and architecture alone
+# (a linux-x64-musl key is ignored), so the musl platforms get the glibc ones, which their VMs refuse (glibc only).
+kiro = { version = "3.8.1", platforms = { linux-x64 = { url = "https://prod.download.cli.kiro.dev/stable/3.8.1/kirocli-x86_64-linux.tar.gz", checksum = "sha256:1c7eaf812f8dc2bdb69bc514292a6b2ed6f5b42ccb70d9062fcf8c41df44e2c1" }, linux-arm64 = { url = "https://prod.download.cli.kiro.dev/stable/3.8.1/kirocli-aarch64-linux.tar.gz", checksum = "sha256:5ab151c4733758073b50ff9a5081d4af82cd1d975257c9105fafad463a21d8b3" } } }
 
 [settings]
 experimental = true
