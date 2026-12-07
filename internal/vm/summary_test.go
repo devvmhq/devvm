@@ -102,8 +102,8 @@ func TestShownSize(t *testing.T) {
 		host Host
 		want Size
 	}{
-		{Size{}, Host{CPUs: 8, MemoryGiB: 32}, Size{CPUs: "4", Memory: "8", Disk: "100"}},
-		{Size{}, Host{CPUs: 2, MemoryGiB: 6}, Size{CPUs: "2", Memory: "3", Disk: "100"}},
+		{Size{}, Host{CPUs: 8, MemoryGiB: 32}, Size{CPUs: "4", Memory: "8", Disk: "4"}},
+		{Size{}, Host{CPUs: 2, MemoryGiB: 6}, Size{CPUs: "2", Memory: "3", Disk: "4"}},
 		{Size{CPUs: "6", Disk: "200"}, Host{CPUs: 8, MemoryGiB: 32}, Size{CPUs: "6", Memory: "8", Disk: "200"}},
 	} {
 		if got := shownSize(tc.s, tc.host); got != tc.want {

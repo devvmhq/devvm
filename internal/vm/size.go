@@ -176,7 +176,7 @@ func pendingSize(st *state.VM, has backend.Size) (backend.Size, error) {
 }
 
 // SizeText returns a size as devvm size shows it, without what's unset:
-// cpus=4 memory=8GiB disk=100GiB.
+// cpus=4 memory=8GiB disk=4GiB.
 func SizeText(s backend.Size) string {
 	var f []string
 	if s.CPUs > 0 {

@@ -18,7 +18,7 @@ exec devvm --no-git-protect --network open
 stdout '^==> first_run_defaults$'
 stderr 'size_question have_cpus=8 have_memory=16'
 stdout '(?s)^==> first_run_defaults\n.*==> default_agents agents=claude\n.*features_help\r\n.*==> base_features features=\S.*==> new_vm_summary vm=devvm-first-'
-stdout '^==> new_vm_summary vm=devvm-first-[0-9a-f]{14}\nnew_vm_toolchain_for file=package\.json tool=node\nnew_vm_agent_from agent=claude from=devvm setup\nnew_vm_layers_none\nnew_vm_size cpus=2 disk=100 memory=8\nnew_vm_network tier=open\nnew_vm_ports ports=all\n'
+stdout '^==> new_vm_summary vm=devvm-first-[0-9a-f]{14}\nnew_vm_toolchain_for file=package\.json tool=node\nnew_vm_agent_from agent=claude from=devvm setup\nnew_vm_layers_none\nnew_vm_size cpus=2 disk=4 memory=8\nnew_vm_network tier=open\nnew_vm_ports ports=all\n'
 stderr 'new_vm_customize \[y/N\] '
 ! stdout 'new_vm_choose|pick_new_help'
 grep '"cpus": "2"' $DATA/settings.json
@@ -68,8 +68,8 @@ stderr 'new_vm_size_question have_cpus=8 have_memory=16'
 stderr 'new_vm_cpus_prompt cpus=2'
 stderr 'new_vm_memory_prompt memory=8'
 stderr 'new_vm_disk_question'
-stderr 'new_vm_disk_prompt disk=100'
-stderr 'disk_shrink have=100 vm=devvm-custom-[0-9a-f]{14} want=50'
+stderr 'new_vm_disk_prompt disk=4'
+stderr 'disk_shrink have=4 vm=devvm-custom-[0-9a-f]{14} want=2'
 vm_name CUSTOM custom
 vm_state $CUSTOM_dir/vm.json
 stdout '^tools\.names=node$'
@@ -151,7 +151,7 @@ jj
 5173,8000-8010
 3
 
-50
+2
 120
 -- given.txt --
 y

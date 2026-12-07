@@ -715,10 +715,12 @@ func TestUpCustomize(t *testing.T) {
 			if got := get(st, KeyPorts); got != tc.ports {
 				t.Errorf("ports %q, want %q", got, tc.ports)
 			}
-			// The disk typed, else the one given or the summary's.
-			wantDisk := map[bool]float64{true: 150, false: 100}[strings.HasSuffix(tc.asked, "new_vm_disk_prompt")]
-			if tc.o.Size.Disk == "200" {
-				wantDisk = 200
+			// The disk typed, else the one given, else the summary's.
+			wantDisk := 4.0
+			if tc.o.Size.Disk != "" {
+				wantDisk, _ = strconv.ParseFloat(tc.o.Size.Disk, 64)
+			} else if strings.HasSuffix(tc.asked, "new_vm_disk_prompt") {
+				wantDisk = 150
 			}
 			if spec.Size.DiskGiB != wantDisk && (tc.yes || tc.o.Size.Disk != "") {
 				t.Errorf("disk %v, want %v", spec.Size.DiskGiB, wantDisk)

@@ -97,11 +97,14 @@ stub_calls
 stdout '^cursor --remote ssh-remote\+devvm-web-[0-9a-f]{14} /\S*/other/web$'
 
 # No code or cursor command on PATH: said, with the host to connect to,
-# and no warning about Cursor's Agent, without Cursor's settings too.
+# and no warning about Cursor's Agent, without Cursor's settings too. The
+# PATH is every entry of the script's own, by links that leave code and
+# cursor out, as this machine's may have either (VS Code's package puts
+# /usr/bin/code on Linux).
 rm $CURSOR_USER/settings.json
-exec sh -c 'mkdir "$WORK/nocode" && for f in "$(dirname "$DEVVM_HOST_MISE")"/*; do case "${f##*/}" in code|cursor) ;; *) ln -s "$f" "$WORK/nocode/";; esac; done'
 env SAVED_PATH=$PATH
-env PATH=$DEVVM_BIN:$WORK/nocode:/usr/bin:/bin:/usr/sbin:/sbin
+exec sh -c 'mkdir "$WORK/noeditors" && for d in $(printf "%s\n" "$SAVED_PATH" | tr : " "); do [ -d "$d" ] || continue; for f in "$d"/*; do n=${f##*/}; case $n in code|cursor) continue;; esac; [ -e "$WORK/noeditors/$n" ] || [ -L "$WORK/noeditors/$n" ] || ln -s "$f" "$WORK/noeditors/$n"; done; done'
+env PATH=$WORK/noeditors
 stub_reset
 ! exec devvm code
 stderr '^devvm: no_code_command host=devvm-web-[0-9a-f]{14}$'

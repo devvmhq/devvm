@@ -41,7 +41,7 @@ Before devvm makes a new VM, it shows a summary of what the VM gets. The summary
   toolchain node, for package.json
   agent claude, from devvm setup
   layers: none
-  size: 4 CPUs, 8 GiB of memory and a 100 GiB disk
+  size: 4 CPUs, 8 GiB of memory and a 4 GiB disk
   network tier: allowlist
   ports: all
   devcontainer.json: .devcontainer/devcontainer.json, which devvm --no-devcontainer skips
@@ -72,7 +72,7 @@ After the list, devvm asks three more questions, in this order:
 
 1. Unless you gave `--network`, devvm lists the four network tiers, with `learn` after `internet` for a VM that [learns the hosts it needs](../safety/network.md#learning-the-hosts-a-vm-needs), each with what it reaches, and you choose one, starting from the tier the summary showed: allowlist, or the tier you saved for new VMs with `devvm network -g` ([choosing a tier](../safety/network.md#choosing-a-tier)).
 2. Unless you gave `--ports`, devvm lists the ports the VM can forward: every port, none, which you add later with `devvm ports add`, or the ports you type, which devvm checks as `--ports` checks them and asks for again when they aren't a list. The list starts on what the summary showed, every port unless `config.toml` or `devvm ports -g` set another ([size and ports](ports-size.md#size-and-ports)), and the ports you choose are this VM's alone.
-3. Last, it asks for the VM's CPUs, memory and disk, starting from the summary's, and confirming keeps each one. Each question is skipped when you gave its flag, `--cpus`, `--memory` or `--disk`. Before the disk's question, devvm says that the disk can grow later with `devvm size --disk` but never shrinks, and that it takes up only the space the VM writes. A disk smaller than the image's, 100 GiB for base, is refused as `--disk` refuses it, and devvm asks again, as it does for a value that isn't a size. The size you type is this VM's alone, and devvm saves it for no other VM.
+3. Last, it asks for the VM's CPUs, memory and disk, starting from the summary's, and confirming keeps each one. Each question is skipped when you gave its flag, `--cpus`, `--memory` or `--disk`. Before the disk's question, devvm says that the disk can grow later with `devvm size --disk` but never shrinks, and that it takes up only the space the VM writes. A disk smaller than the image's, 4 GiB for base, is refused as `--disk` refuses it, and devvm asks again, as it does for a value that isn't a size. The size you type is this VM's alone, and devvm saves it for no other VM.
 
 Each part has a default:
 
@@ -142,7 +142,7 @@ A row that's greyed out, such as a part a flag gave or a VM's layers in `devvm t
 
 ## Base
 
-`base` is the image that every other image is built on. It is Ubuntu 26.04's cloud image with git, git-lfs, build-essential, ripgrep, jq, sqlite3 and mise added, followed by the optional [features](customizing.md#base-image-features) you chose, such as oh-my-bash and fzf. Docker comes as a [layer of devvm's](#built-in-layers), so you choose it when you customize a new VM, or give `devvm --layers docker`. With `--from`, base starts from a container image instead of Ubuntu's ([details](from.md)). A VM made from base gets 4 CPUs, 8 GiB of memory and a 100 GiB disk unless you give it another size, and on a small machine it gets fewer CPUs and less memory ([size and ports](ports-size.md#size-and-ports)).
+`base` is the image that every other image is built on. It is Ubuntu 26.04's cloud image with git, git-lfs, build-essential, ripgrep, jq, sqlite3 and mise added, followed by the optional [features](customizing.md#base-image-features) you chose, such as oh-my-bash and fzf. Docker comes as a [layer of devvm's](#built-in-layers), so you choose it when you customize a new VM, or give `devvm --layers docker`. With `--from`, base starts from a container image instead of Ubuntu's ([details](from.md)). A VM made from base gets 4 CPUs, 8 GiB of memory and a 4 GiB disk unless you give it another size, and on a small machine it gets fewer CPUs and less memory ([size and ports](ports-size.md#size-and-ports)).
 
 Your VMs use Ubuntu's live archive, and base keeps no package lists, so run `sudo apt update` in a VM before you install a package, and `apt upgrade` then gets the current updates:
 

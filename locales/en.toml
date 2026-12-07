@@ -1390,7 +1390,7 @@ description = "have, max and want are sizes in GiB; max is the most a VM can hav
 other = "This machine has {{.have}} GiB of memory, so a VM can have at most {{.max}} GiB, and --memory {{.want}} asks for more."
 
 [vm_size]
-description = "size is what the VM has: cpus=4 memory=8GiB disk=100GiB"
+description = "size is what the VM has: cpus=4 memory=8GiB disk=4GiB"
 other = "{{.vm}} has {{.size}}"
 
 [size_pending]

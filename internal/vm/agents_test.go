@@ -428,6 +428,11 @@ func TestHistoryImportV010(t *testing.T) {
 	}
 	old := t.TempDir()
 	_, noSqlite := exec.LookPath("sqlite3")
+	// A sqlite3 that skips its input after -bail and an SQL -cmd (see
+	// sqliteBailsAfterCmd) copies an empty database from 0.1.0's frozen
+	// script, so there are no rows to check; TestHistoryImportRuns checks
+	// a database another export carries.
+	broken := sqliteBailsAfterCmd(t)
 	db := ".local/share/opencode/opencode.db"
 	if noSqlite == nil {
 		if err := os.MkdirAll(filepath.Join(old, filepath.Dir(db)), 0o700); err != nil {
@@ -471,7 +476,7 @@ func TestHistoryImportV010(t *testing.T) {
 	if out, err := runImport(t, home, tgz); err != nil || strings.Contains(out, historyUnsafe) {
 		t.Fatalf("%q, %v", out, err)
 	}
-	if noSqlite == nil {
+	if noSqlite == nil && !broken {
 		if got := sqlite(t, filepath.Join(home, db), "SELECT id FROM session;"); got != "ses_v010\n" {
 			t.Errorf("opencode's sessions: %q", got)
 		}

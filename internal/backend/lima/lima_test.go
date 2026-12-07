@@ -441,7 +441,7 @@ func TestOrigin(t *testing.T) {
 		l.Arch = arch
 		steps, err := l.Origin(nil)
 		if err != nil || !slices.Equal(stepNames(steps), []string{originUbuntu, originDisk, originConfig}) ||
-			!slices.Equal(steps[0].Args, []string{pin}) || !slices.Equal(steps[1].Args, []string{"100"}) {
+			!slices.Equal(steps[0].Args, []string{pin}) || !slices.Equal(steps[1].Args, []string{"4"}) {
 			t.Fatalf("%s: Origin = %q, %v", arch, stepNames(steps), err)
 		}
 		if yaml, _ := fs.ReadFile(assets.FS, "base.yaml"); !bytes.Equal(steps[2].Data, yaml) {
@@ -467,7 +467,7 @@ func TestOrigin(t *testing.T) {
 		t.Fatalf("Origin(--from) = %q, %v; want %q", stepNames(steps), err, want)
 	}
 	build := steps[1]
-	if want := []string{f.Digest, f.Ref, "me", "501", "/home/me.guest", convertedSize}; !build.Root || !slices.Equal(build.Args, want) || len(want) != convertArgs {
+	if want := []string{f.Digest, f.Ref, "me", "501", "/home/me.guest", gibString(backend.BaseDiskGiB) + "G"}; !build.Root || !slices.Equal(build.Args, want) || len(want) != convertArgs {
 		t.Errorf("build.sh: root %v, %q; want %q", build.Root, build.Args, want)
 	}
 	if _, err := l.originOf(steps, f); err != nil {

@@ -8,7 +8,7 @@ This page covers the ports a VM forwards to this machine and the CPUs, memory an
 
 ## Size and ports
 
-A new VM gets its image's size unless you set one with `--cpus`, `--memory` and `--disk`, as in `devvm --cpus 6`. For `base` that's 4 CPUs, 8 GiB of memory and a 100 GiB disk. On a machine with fewer than 4 CPUs, base gets as many CPUs as the machine has, and when 8 GiB would leave the machine less than 2 GiB of its own, base gets half of the machine's memory, which is 4 GiB on an 8 GiB machine. When devvm builds base on such a machine, it says how many CPUs and how much memory base gets, and `devvm size -g` sets the size that new VMs get instead.
+A new VM gets its image's size unless you set one with `--cpus`, `--memory` and `--disk`, as in `devvm --cpus 6`. For `base` that's 4 CPUs, 8 GiB of memory and a 4 GiB disk. On a machine with fewer than 4 CPUs, base gets as many CPUs as the machine has, and when 8 GiB would leave the machine less than 2 GiB of its own, base gets half of the machine's memory, which is 4 GiB on an 8 GiB machine. When devvm builds base on such a machine, it says how many CPUs and how much memory base gets, and `devvm size -g` sets the size that new VMs get instead.
 
 - `--cpus` takes a whole number. `--memory` and `--disk` take a size in GiB, written `16`, `16G` or `16GiB`, and decimals are allowed.
 - What the flags leave unset comes from the `[size]` table of [`config.toml`](settings.md#configtoml) when it sets it, else from what `devvm size -g` and `devvm setup` saved ([choosing new VMs' size](#choosing-new-vms-size)).
@@ -86,7 +86,7 @@ devvm ports                                         # in a: 5173, and the same w
 To see or change a VM's size:
 
 ```sh
-devvm size                         # what this folder's VM has: cpus=4 memory=8GiB disk=100GiB
+devvm size                         # what this folder's VM has: cpus=4 memory=8GiB disk=4GiB
 devvm size --cpus 6 --memory 16    # change it; what isn't given stays
 devvm size --disk 200              # a bigger disk; never a smaller one
 devvm size -g --memory 16          # the size new VMs get (default: the image's)
@@ -157,7 +157,7 @@ devvm rounds each number up to whole GiB, so building one shared tool with Lima 
   "version": 1,
   "cpus": 4,
   "memory_gib": 8,
-  "disk_gib": 100,
+  "disk_gib": 4,
   "pending": {
     "memory_gib": 16
   }

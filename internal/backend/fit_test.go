@@ -17,9 +17,9 @@ func TestFitCPUs(t *testing.T) {
 	}
 }
 
-// Base's own size is 4 CPUs, 8 GiB of memory and a 100 GiB disk.
+// Base's own size is 4 CPUs, 8 GiB of memory and a 4 GiB disk.
 func TestBaseSize(t *testing.T) {
-	if got := (Size{CPUs: BaseCPUs, MemoryGiB: BaseMemoryGiB, DiskGiB: BaseDiskGiB}); got != (Size{CPUs: 4, MemoryGiB: 8, DiskGiB: 100}) {
+	if got := (Size{CPUs: BaseCPUs, MemoryGiB: BaseMemoryGiB, DiskGiB: BaseDiskGiB}); got != (Size{CPUs: 4, MemoryGiB: 8, DiskGiB: 4}) {
 		t.Errorf("base's size: %+v", got)
 	}
 }
@@ -77,14 +77,14 @@ func TestMaxMemory(t *testing.T) {
 // What a build reports as fitted: the CPUs and memory base got when
 // either is less than base's own, never its disk; nothing otherwise.
 func TestFitted(t *testing.T) {
-	want := Size{CPUs: 4, MemoryGiB: 8, DiskGiB: 100}
+	want := Size{CPUs: 4, MemoryGiB: 8, DiskGiB: 4}
 	for _, c := range []struct {
 		got, fitted Size
 	}{
 		{want, Size{}},
 		{Size{CPUs: 4, MemoryGiB: 8}, Size{}},
-		{Size{CPUs: 2, MemoryGiB: 8, DiskGiB: 100}, Size{CPUs: 2, MemoryGiB: 8}},
-		{Size{CPUs: 4, MemoryGiB: 4, DiskGiB: 100}, Size{CPUs: 4, MemoryGiB: 4}},
+		{Size{CPUs: 2, MemoryGiB: 8, DiskGiB: 4}, Size{CPUs: 2, MemoryGiB: 8}},
+		{Size{CPUs: 4, MemoryGiB: 4, DiskGiB: 4}, Size{CPUs: 4, MemoryGiB: 4}},
 		{Size{CPUs: 2, MemoryGiB: 3.5}, Size{CPUs: 2, MemoryGiB: 3.5}},
 	} {
 		if got := Fitted(want, c.got); got != c.fitted {

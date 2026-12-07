@@ -26,9 +26,11 @@ import (
 // OCIVM is the throwaway VM a container image is converted in (--from).
 const OCIVM vmname.VM = "devvm-oci-build"
 
-// convertedSize is the converted disk's size; Lima grows it to base's
-// (backend.BaseDiskGiB, base's origin's disk).
-const convertedSize = "20G"
+// ociWorkDiskGiB is the conversion VM's own disk, which holds the image's
+// tar and the tree that build.sh extracts from it before it writes the
+// converted disk to the host's folder: base's disk (backend.BaseDiskGiB)
+// holds only the image itself, so it's too small for both.
+const ociWorkDiskGiB = 20
 
 // ociSteps is the conversion's steps: the build VM's create, configure
 // and start, the conversion, and its delete.
@@ -116,6 +118,10 @@ func (l *images) convert(ctx context.Context, f *backend.From, o origin, size ba
 	if err != nil {
 		return nil, err
 	}
+	// Its own disk holds the image's tar and the tree extracted from it,
+	// not only the disk it writes to the host's folder, so it needs more
+	// room than base's.
+	size.DiskGiB = ociWorkDiskGiB
 	if _, err := l.createFromUbuntu(ctx, OCIVM, o.yaml, size, "--set", mounts); err != nil {
 		return nil, err
 	}
@@ -175,7 +181,7 @@ const convertArgs = 6
 // convertSteps are the conversion's origin steps for f, from devvm's
 // files: build.sh after the prelude (image.OwnScript), run as root with
 // what it makes of the image as its arguments (f's digest and reference, the host's user as the image's
-// user, its name, uid and home, and the converted disk's size), then the
+// user, its name, uid and home, and base's disk's size), then the
 // scripts it runs. The conversion runs these as they are.
 func (l *images) convertSteps(f *backend.From) ([]image.Step, error) {
 	u, err := l.User()
@@ -196,7 +202,10 @@ func (l *images) convertSteps(f *backend.From) ([]image.Step, error) {
 		steps[i].Name = name
 	}
 	steps[0].Root = true
-	steps[0].Args = []string{f.Digest, f.Ref, u.Username, u.Uid, "/home/" + u.Username + ".guest", convertedSize}
+	// The converted disk is base's, which Lima boots as it is: a bigger
+	// one can't shrink to it.
+	size := gibString(backend.BaseDiskGiB) + "G"
+	steps[0].Args = []string{f.Digest, f.Ref, u.Username, u.Uid, "/home/" + u.Username + ".guest", size}
 	return steps, nil
 }
 

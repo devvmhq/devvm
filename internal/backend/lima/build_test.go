@@ -122,7 +122,7 @@ func TestBuildImageBase(t *testing.T) {
 	checkLines(t, f.lines(), []string{
 		"limactl create --tty=false --mount-none --name=" + inst +
 			` --set .images = [{"location":"` + l.Dirs.UbuntuImage(testUbuntuSum) + `","arch":"aarch64","digest":"sha256:` + testUbuntuSum + `"}]` +
-			" --cpus=4 --memory=8 --disk=100 -",
+			" --cpus=4 --memory=8 --disk=4 -",
 		"limactl edit --tty=false " + inst + " --set .ssh.localPort=",
 		"sandbox-exec -f " + l.Dirs.VM(inst).Profile() + " ",
 		"limactl shell --start=false " + inst + " bash -s",
@@ -497,7 +497,7 @@ func TestBuildImageSmallHost(t *testing.T) {
 }
 
 // devvm's own base, on a host with room for it, is created with 4 CPUs,
-// 8 GiB of memory and a 100 GiB disk, all limactl create's flags: the
+// 8 GiB of memory and a 4 GiB disk, all limactl create's flags: the
 // base.yaml on its input sets none of them.
 func TestBuildImageBaseSize(t *testing.T) {
 	l, f := buildLima(t, "darwin", "")
@@ -519,7 +519,7 @@ func TestBuildImageBaseSize(t *testing.T) {
 		}
 		return ""
 	}
-	for name, want := range map[string]string{"cpus": "4", "memory": "8", "disk": "100"} {
+	for name, want := range map[string]string{"cpus": "4", "memory": "8", "disk": "4"} {
 		if got := flag(name); got != want {
 			t.Errorf("base's %s: %q, want %q (%s)", name, got, want, create.line())
 		}
