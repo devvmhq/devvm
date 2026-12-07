@@ -17,8 +17,8 @@ stderr '^devvm: size_not_gib flag=--disk value="lots"$'
 stderr '^devvm: too_many_cpus have=8 want=9999$'
 ! exec devvm --network open --memory 99999
 stderr '^devvm: too_much_memory have=16 max=14 want=99999$'
-! exec devvm --network open --disk 50GiB
-stderr '^devvm: disk_shrink have=100 vm=devvm-sized-[0-9a-f]{14} want=50$'
+! exec devvm --network open --disk 2GiB
+stderr '^devvm: disk_shrink have=4 vm=devvm-sized-[0-9a-f]{14} want=2$'
 ! exec devvm --network open --ports 0
 stderr '^devvm: port_invalid value="0"$'
 ! exec devvm --network open --ports 8010-8000

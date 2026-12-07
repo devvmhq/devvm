@@ -24,7 +24,7 @@ This page assumes you've [installed devvm](install.md) and that `devvm doctor` f
      toolchain node, for package.json
      agent claude, from devvm setup
      layers: none
-     size: 4 CPUs, 8 GiB of memory and a 100 GiB disk
+     size: 4 CPUs, 8 GiB of memory and a 4 GiB disk
      network tier: allowlist
      ports: all
    Customize it? [y/N]

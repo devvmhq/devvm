@@ -33,7 +33,7 @@ devvm builds images in layers and caches them, as Docker does. `base` comes firs
 
 | Image | Its key hashes |
 | --- | --- |
-| `base` | the backend, base's Lima template (`base.yaml`), devvm's prelude (`prelude.sh`), the apt script (`apt.sh`), base's script (`base.sh`), the chosen features that devvm has, in order (each name and its script), its rebuild counter, and with `--from`, the image, its digest and the scripts that convert it; on Lima, the Ubuntu cloud image pinned on this machine (its release, file and SHA-256), base's disk size, and the user that a `--from` conversion puts in the image (its name, uid and home folder) with the converted disk's size |
+| `base` | the backend, base's Lima template (`base.yaml`), devvm's prelude (`prelude.sh`), the apt script (`apt.sh`), base's script (`base.sh`), the chosen features that devvm has, in order (each name and its script), its rebuild counter, and with `--from`, the image, its digest and the scripts that convert it; on Lima, the Ubuntu cloud image pinned on this machine (its release, file and SHA-256), base's disk size, and the user that a `--from` conversion puts in the image (its name, uid and home folder) |
 | a built-in layer | its parent's key, its name, the prelude, the apt script, its own script, which devvm ships, and its rebuild counter |
 | a custom layer | its parent's key, its name, the prelude, the apt script, its script (`~/.config/devvm/layers/<name>.sh`) with the prelude before it, and its rebuild counter |
 
@@ -101,7 +101,7 @@ The pin is part of base's recipe, so base's key hashes the release, the file and
 
 ## Base's settings and pins
 
-Base's size is 4 CPUs, 8 GiB of memory and a 100 GiB disk, which devvm sets in its own code, and it fits the CPUs and memory to the host ([base's size](#bases-size)). On Lima, base's Lima template holds base's other VM settings. Base's script installs base, and the optional [features](../using/customizing.md) you chose follow it.
+Base's size is 4 CPUs, 8 GiB of memory and a 4 GiB disk, which devvm sets in its own code, and it fits the CPUs and memory to the host ([base's size](#bases-size)). On Lima, base's Lima template holds base's other VM settings. Base's script installs base, and the optional [features](../using/customizing.md) you chose follow it.
 
 Each download in base's script is pinned to a version and a SHA-256 at the top of the script, and the build fails if a checksum doesn't match. Each feature pins its downloads in the same way, at the top of its script in the repo, which is built into devvm ([the packages](../contributing/structure.md#the-packages) has where each script is). apt's packages are pinned per image key, as [base's packages](#bases-packages) describes.
 
@@ -143,7 +143,7 @@ A key's set is written once, and the cache holds each file under its own SHA-256
 
 devvm fits base's CPUs and memory to the host with one rule that every backend uses. Base gets its 4 CPUs, or the host's count when the host has fewer, because a Lima `vz` VM given more CPUs than the Mac has can start so slowly that its ssh never comes up, as [Lima's issue](https://github.com/lima-vm/lima/issues/1621) reports. Base gets its 8 GiB of memory, or half the host's whole GiB when 8 GiB would leave the host less than 2 GiB, because a VM asking for all of the host's memory doesn't start.
 
-- **Lima** passes the fitted size to `limactl create` as `--cpus` and `--memory`, and base's 100 GiB disk as `--disk`, for base and for the VM that converts a `--from` image. The images built on base are clones of it, so they and their VMs keep that size. A new VM's disk is never smaller than base's, because disks can't shrink.
+- **Lima** passes the fitted size to `limactl create` as `--cpus` and `--memory`, and base's 4 GiB disk as `--disk`, for base. The images built on base are clones of it, so they and their VMs keep that size. A new VM's disk is never smaller than base's, because disks can't shrink. The VM that converts a `--from` image gets a disk of its own ([how it's converted](#how-its-converted)).
 
 A size you set with `--cpus`, `--memory` or `devvm size -g` replaces the fitted one. devvm checks that size against the same rule, so it refuses more memory than the host's whole GiB less 2, or half of them on a host of 4 GiB or less, and the fitted memory always passes ([size](../using/ports-size.md#size-and-ports)). The fitted size isn't in image keys, because the host's size doesn't change what an image holds.
 
@@ -169,11 +169,11 @@ The daemon doesn't read `/etc/environment`, so the [VM's setup](network.md#the-v
 
 ## How it's converted
 
-With `--from`, devvm turns the container image into a disk in a throwaway VM, `devvm-oci-build`, which it makes from Ubuntu's cloud image with `base.yaml`'s settings and base's size. No Docker is needed:
+With `--from`, devvm turns the container image into a disk in a throwaway VM, `devvm-oci-build`, which it makes from Ubuntu's cloud image with `base.yaml`'s settings and base's CPUs and memory. The VM gets a 20 GiB disk of its own, which holds the image's flattened tar and the tree extracted from it while it converts, and which goes with the VM at the end. No Docker is needed:
 
 1. [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane) downloads exactly the [digest](#digests) in `base`'s key, for this machine's architecture, and flattens its layers. crane is pinned like every download: its version and SHA-256 are at the top of the conversion's `build.sh`, checked with `sha256sum`.
 2. `bootify.sh`, in a chroot of the image, adds what a container lacks to boot as a VM: a kernel and initramfs, an init system (systemd, or OpenRC on Alpine), cloud-init, sshd and sudo, and your user in the VM. Your user has your uid, so `bootify.sh` first removes a user of the image's that has it, such as Ubuntu's own `ubuntu` (uid 1000, the uid a Linux host's first user usually has).
-3. `mke2fs` writes the image's files into a raw ext4 disk, and `base` grows it to base's 100 GiB disk.
+3. `mke2fs` writes the image's files into a raw ext4 disk of base's size, 4 GiB, which `base` boots as it is. Base's packages and the features you chose then take room from the same disk, so a container image whose files, with what `bootify.sh` adds, leave too little of it can't become a base, and its conversion or its build fails.
 
 `build.sh` also writes down the image's C library, from its `/etc/os-release`, and for a glibc image, its glibc version, which `getconf GNU_LIBC_VERSION` prints in a chroot of the image. devvm checks both, keeps them in the record of `base` and of every image on it (`libc` and `glibc`), and checks each shared tool against that glibc version ([building tools](#building-tools)).
 

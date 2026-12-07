@@ -225,6 +225,7 @@ These changes are on `main` and go out in the next release.
 - A first run is about a quarter faster: shared tool images build side by side and the tools resolve while base builds, and it downloads about 210 MB less ([details](https://next.devvm.dev/docs/releases/0.2.0/#a-faster-first-run)).
 - A first run now survives a network that cuts or stalls connections: each download is tried again, and Ubuntu's cloud image and base's and layers' downloads go on from where they stopped ([details](https://next.devvm.dev/docs/releases/0.2.0/#a-first-run-on-a-bad-network)).
 - devvm keeps Ubuntu's cloud image in its own folder, so Lima's cache no longer grows with each release, and `devvm space` and `devvm gc --caches` show and free it ([details](https://next.devvm.dev/docs/releases/0.2.0/#ubuntus-cloud-image-in-devvms-folder)).
+- A new VM's disk is 4 GiB, Ubuntu's cloud image's minimum, down from 100 GiB, and `devvm size --disk` grows it; existing VMs keep theirs ([details](https://next.devvm.dev/docs/releases/0.2.0/#a-smaller-disk-for-base)).
 
 ### What to do
 
@@ -234,6 +235,7 @@ These changes are on `main` and go out in the next release.
 4. If a script runs `devvm rm`, or a remake with `--clean-home`, on a VM with opencode, give it `--no-worktree-check` where losing the uncommitted changes in opencode's worktrees is fine, because without a terminal devvm now refuses when they have some, and `devvm rm VM` refuses a stopped VM whose folder is gone unless you give it ([opencode's worktrees](https://next.devvm.dev/docs/using/coding-agents/#opencodes-worktrees), [details](https://next.devvm.dev/docs/releases/0.2.0/#opencodes-worktrees-before-a-vm-goes)).
 5. Behind a company proxy, check that it lets cloud-images.ubuntu.com through, because Ubuntu's cloud image now downloads through it, where Lima's download went around it ([details](https://next.devvm.dev/docs/releases/0.2.0/#ubuntus-cloud-image-in-devvms-folder)).
 6. Optionally, run `devvm gc --caches` once to free the copy that Lima's cache holds of the release your current base was built from, 3.3 GB on a Mac and 862 MB on Linux, unless the installed Lima's own templates use that release, which most do today. `limactl prune` frees the rest, your own downloads included ([details](https://next.devvm.dev/docs/releases/0.2.0/#ubuntus-cloud-image-in-devvms-folder)).
+7. Give a new VM more disk with `devvm --disk 100` when you know it needs the room, because a new VM now starts with 4 GiB of disk where it started with 100 GiB, and `devvm size --disk` grows it later; a VM you have keeps its disk ([details](https://next.devvm.dev/docs/releases/0.2.0/#a-smaller-disk-for-base)).
 
 ### Fixed
 

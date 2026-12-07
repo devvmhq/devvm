@@ -75,6 +75,20 @@ func needSqlite(t *testing.T) {
 	}
 }
 
+// sqliteBailsAfterCmd reports whether the sqlite3 CLI, given -bail and an
+// SQL statement in -cmd, runs only that statement: it exits 0, prints
+// nothing else and skips the rest of its input, as sqlite3 3.54 as
+// packaged here does (opencodeClean avoids it). 0.1.0's frozen export
+// script uses that, so its copy of opencode's database comes out empty.
+func sqliteBailsAfterCmd(t *testing.T) bool {
+	t.Helper()
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		return false
+	}
+	out, err := exec.CommandContext(t.Context(), "sqlite3", "-bail", "-cmd", "PRAGMA trusted_schema = OFF", ":memory:", "SELECT 1;").Output()
+	return err == nil && strings.TrimSpace(string(out)) == ""
+}
+
 func needGNUTar(t *testing.T) {
 	t.Helper()
 	if out, err := exec.CommandContext(t.Context(), "tar", "--version").Output(); err != nil || !strings.Contains(string(out), "GNU tar") {

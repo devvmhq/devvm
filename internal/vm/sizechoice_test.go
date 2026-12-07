@@ -185,9 +185,9 @@ func TestSizeChoiceRefused(t *testing.T) {
 // the image's or not a size is said and asked again, a size given isn't
 // asked, and where it can't ask, the VM keeps its size. Nothing is saved.
 func TestSizeChoiceAskVM(t *testing.T) {
-	shown := Size{CPUs: "4", Memory: "8", Disk: "100"}
+	shown := Size{CPUs: "4", Memory: "8", Disk: "4"}
 	q := "new_vm_size_question have_cpus=8 have_memory=32"
-	cpus, mem, disk := "new_vm_cpus_prompt cpus=4", "new_vm_memory_prompt memory=8", "new_vm_disk_prompt disk=100"
+	cpus, mem, disk := "new_vm_cpus_prompt cpus=4", "new_vm_memory_prompt memory=8", "new_vm_disk_prompt disk=4"
 	for _, tc := range []struct {
 		name     string
 		given    Size
@@ -206,10 +206,10 @@ func TestSizeChoiceAskVM(t *testing.T) {
 			shown: []string{q, cpus, mem, "new_vm_disk_question", disk},
 		},
 		{
-			name: "too small, then not a size", answers: []string{"", "", "50", "x", "120"}, terminal: true,
+			name: "too small, then not a size", answers: []string{"", "", "2", "x", "120"}, terminal: true,
 			want: Size{CPUs: "4", Memory: "8", Disk: "120"},
 			shown: []string{
-				q, cpus, mem, "new_vm_disk_question", disk, "disk_shrink have=100 vm=devvm-x want=50",
+				q, cpus, mem, "new_vm_disk_question", disk, "disk_shrink have=4 vm=devvm-x want=2",
 				disk, `size_not_gib flag=--disk value="x"`, disk,
 			},
 		},
@@ -220,7 +220,7 @@ func TestSizeChoiceAskVM(t *testing.T) {
 		},
 		{
 			name: "only the disk left", given: Size{CPUs: "2", Memory: "4"}, answers: []string{""}, terminal: true,
-			want:  Size{CPUs: "2", Memory: "4", Disk: "100"},
+			want:  Size{CPUs: "2", Memory: "4", Disk: "4"},
 			shown: []string{"new_vm_disk_question", disk},
 		},
 		{name: "can't ask", want: shown},

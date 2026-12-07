@@ -9,8 +9,8 @@ const gib = 1 << 30
 // its image, so each backend's Origin carries it into base's key.
 const (
 	BaseCPUs      = 4
-	BaseMemoryGiB = 8   // GiB
-	BaseDiskGiB   = 100 // GiB
+	BaseMemoryGiB = 8 // GiB
+	BaseDiskGiB   = 4 // GiB
 )
 
 // FitCPUs is the CPUs a VM asking for want gets on a host with hostCPUs:
