@@ -135,6 +135,109 @@ func (d Dirs) UbuntuPin() string { return filepath.Join(d.Images(), "ubuntu.json
 // UbuntuPinLock is held by the devvm pinning Ubuntu's cloud image.
 func (d Dirs) UbuntuPinLock() string { return filepath.Join(d.ImageLocks(), "ubuntu") }
 
+// SnapshotPin is the state of Ubuntu's archive that a slim base's packages
+// come from on this machine, pinned at its first build: base's key hashes
+// it, so it can't be in an image's folder.
+func (d Dirs) SnapshotPin() string { return filepath.Join(d.Images(), "snapshot.json") }
+
+// SnapshotPinLock is held by the devvm pinning the snapshot.
+func (d Dirs) SnapshotPinLock() string { return filepath.Join(d.ImageLocks(), "snapshot") }
+
+// Snapshots holds the files of the snapshots of Ubuntu's archive that
+// devvm has checked, so a build at one needs no snapshot service for
+// them: each InRelease and package list in gzip, under its own SHA-256
+// (SnapshotFile), and each snapshot's InRelease files by suite
+// (SnapshotRecord).
+func (d Dirs) Snapshots() string { return filepath.Join(d.Images(), "snapshots") }
+
+// SnapshotFile is the checked InRelease or package list whose SHA-256
+// (hex) is sum, in gzip, in Snapshots.
+func (d Dirs) SnapshotFile(sum string) string { return filepath.Join(d.Snapshots(), sum+".gz") }
+
+// SnapshotRecord is the snapshot of time at's InRelease files' SHA-256s,
+// by suite, in Snapshots.
+func (d Dirs) SnapshotRecord(at string) string { return filepath.Join(d.Snapshots(), at+".json") }
+
+// Published is what this machine has taken of devvm's published bases:
+// the highest serial and the newest snapshot of an index it accepted,
+// which a later index can never go below. No image's key hashes it.
+func (d Dirs) Published() string { return filepath.Join(d.Images(), "published.json") }
+
+// PublishedLock is held by the devvm checking an index against Published
+// and raising it.
+func (d Dirs) PublishedLock() string { return filepath.Join(d.ImageLocks(), "published") }
+
+// Downloads holds a published base's files while they download and until
+// they're taken, each under its SHA-256 (Download), a part beside it with
+// .part, which the next run resumes.
+func (d Dirs) Downloads() string { return filepath.Join(d.Images(), ".downloads") }
+
+// Download is the published file with this SHA-256 (hex), in Downloads.
+func (d Dirs) Download(sha256 string) string { return filepath.Join(d.Downloads(), sha256) }
+
+// DownloadLock is held by the devvm downloading or reading the published
+// file with this SHA-256 (hex), with its part and its record's folder,
+// which devvm gc deletes only while it can take it.
+func (d Dirs) DownloadLock(sha256 string) string {
+	return filepath.Join(d.ImageLocks(), "download-"+sha256)
+}
+
+// ImagePackages holds what a downloaded slim base with this key was built
+// from, in its image's folder: its record's InRelease files, the
+// snapshot's pin they make (snapshot.json) and its packages
+// (packages.json). A local build records its own in the package cache.
+func (d Dirs) ImagePackages(key string) string { return filepath.Join(d.Image(key), "packages") }
+
+// Kernels holds the slim base's kernel bundles, each in a folder named
+// by its own key (Kernel): the kernel, its initrd, its modules' image and
+// what the bundle was made of.
+func (d Dirs) Kernels() string { return filepath.Join(d.Images(), "kernels") }
+
+// Kernel is the kernel bundle with this key, in Kernels.
+func (d Dirs) Kernel(key string) string { return filepath.Join(d.Kernels(), key) }
+
+// The files of a kernel bundle, in its folder (Kernel) and in what its
+// build gives back: the kernel and initrd Lima boots, its modules' images,
+// the subset every slim VM mounts unless it asks for the full set, which
+// is built only on request, its config, the map from each option to its
+// module, and the record of what it was made of.
+const (
+	KernelImageFile   = "kernel"
+	KernelInitrdFile  = "initrd"
+	KernelModulesFile = "modules.erofs"
+	KernelFullFile    = "modules-full.erofs"
+	KernelConfigFile  = "config"
+	KernelMapFile     = "modules.map"
+	KernelRecordFile  = "bundle.txt"
+)
+
+// KernelFile is the file name (KernelImageFile…) of the kernel bundle
+// with key, in Kernel.
+func (d Dirs) KernelFile(key, name string) string {
+	return filepath.Join(d.Kernel(key), name)
+}
+
+// KernelPin is the kernel bundle every slim VM on this machine moves to,
+// the current one, which devvm update makes current: no image's key
+// hashes it, as a new kernel builds no image again.
+func (d Dirs) KernelPin() string { return filepath.Join(d.Images(), "kernel.json") }
+
+// KernelPinLock is held by the devvm changing the current kernel, which
+// reads KernelPin again under it before it writes it whole.
+func (d Dirs) KernelPinLock() string { return filepath.Join(d.ImageLocks(), "kernel") }
+
+// KernelCheck is the daily check's record of the newest kernel Ubuntu's
+// archive has for slim VMs.
+func (d Dirs) KernelCheck() string { return filepath.Join(d.Images(), "kernel-check.json") }
+
+// SlimRoot is a slim base's root, an EROFS image every VM on it boots, in
+// its image's folder.
+func (d Dirs) SlimRoot(key string) string { return filepath.Join(d.Image(key), "root.erofs") }
+
+// SlimTemplate is a slim base's template, the disk a VM on it starts
+// with, in its image's folder.
+func (d Dirs) SlimTemplate(key string) string { return filepath.Join(d.Image(key), "template.raw") }
+
 // UbuntuImages holds Ubuntu's cloud images as devvm downloads them for
 // base, each under its SHA-256 (UbuntuImage). Not a cache: Ubuntu removes
 // its dated releases after a few months, and building a pinned base again
@@ -248,8 +351,8 @@ func (d Dirs) ToolLock() string { return filepath.Join(d.Data, "mise.lock") }
 // what it's built for, when, and since when no VM has had it.
 func (d Dirs) ToolRecord(file string) string { return filepath.Join(d.Tools(), file+".json") }
 
-// ToolLockConfig is the shared tools' mise.toml the lock was resolved
-// from.
+// ToolLockConfig is what the lock was resolved from: the shared tools'
+// mise.toml, then the mise that resolved it (tools.LockSource).
 func (d Dirs) ToolLockConfig() string { return d.ToolLock() + ".toml" }
 
 // ToolLockChecked is touched whenever the lock is resolved.
@@ -314,6 +417,10 @@ func (d Dirs) Settings() string { return filepath.Join(d.Data, "settings.json") 
 
 // AgentKeys lists the keys added to devvm's SSH agent.
 func (d Dirs) AgentKeys() string { return filepath.Join(d.Data, "agent-keys.json") }
+
+// SlimNotice is there once a launch of a legacy VM has said that new VMs
+// get the slim base (slim_base_new), which it says once on a machine.
+func (d Dirs) SlimNotice() string { return filepath.Join(d.Data, "slim-notice") }
 
 // RetentionRun is touched when retention last ran.
 func (d Dirs) RetentionRun() string { return filepath.Join(d.Data, "retention.run") }

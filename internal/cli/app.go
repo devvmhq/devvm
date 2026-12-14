@@ -11,12 +11,14 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/registry"
 	"github.com/devvmhq/devvm/internal/build"
+	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/secrets"
 	"github.com/devvmhq/devvm/internal/settings"
 	"github.com/devvmhq/devvm/internal/state"
+	"github.com/devvmhq/devvm/internal/testbuild"
 	"github.com/devvmhq/devvm/internal/tools"
 	"github.com/devvmhq/devvm/internal/trust"
 	"github.com/devvmhq/devvm/internal/ui"
@@ -159,7 +161,7 @@ func (a *app) vmEnv() (*vm.Env, error) {
 		if err != nil {
 			return nil, err
 		}
-		e := vm.NewEnv(d, assets.FS, self, devvmVersion(), reg, tl, store, a.u)
+		e := vm.NewEnv(d, archiveKeyFS(assets.FS, a.testOverrides().ArchiveKey), self, devvmVersion(), reg, tl, store, a.u)
 		e.PickFeatures = pickFeatures(a.u)
 		e.PickParts = pickParts(a.u)
 		e.PickOne = pickOne(a.u)
@@ -168,6 +170,12 @@ func (a *app) vmEnv() (*vm.Env, error) {
 		e.Folder = a.folder.rule()
 		e.HistoryMax = a.testOverrides().HistoryMax
 		e.PasteWait = time.Duration(a.testOverrides().PasteWait) * time.Second
+		if l := a.testOverrides().Layout; l != nil {
+			e.Layout = *l
+		}
+		e.SnapshotAt, e.SnapshotURL = a.testOverrides().Snapshot, a.testOverrides().SnapshotURL
+		e.ArchiveURL = a.testOverrides().ArchiveURL
+		e.BaseURL, e.BaseKeys = a.testOverrides().baseURL(testbuild.On()), keysOf(minisign.Base, a.testOverrides().BaseKeys)
 		if v := a.testOverrides().Volume; v != "" {
 			e.VolumesOnly = true
 			e.Volumes = func(context.Context, platform.FolderStat) (string, error) {

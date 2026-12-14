@@ -28,7 +28,21 @@ func sections() []section {
 		{name: "nix", guess: 900, tools: []tool{sshTool()}, run: nixSection},
 		{name: "from", guess: 1800, run: fromSection},
 		{name: "link", guess: 900, tools: linkTools(), run: linkSection},
+		{name: "slim", guess: 900, tools: slimTools(), run: slimSection},
+		{name: "download", guess: 1800, tools: downloadTools(), run: downloadSection},
+		{name: "upgrade", guess: 3000, run: upgradeSection},
+		{name: "reproduce", guess: 1500, tools: []tool{gitTool()}, run: reproduceSection},
 	}
+}
+
+// slimTools is what the slim section runs on this machine: a terminal
+// for the question on macOS (script), and qemu-img for a disk's overlay
+// on Linux.
+func slimTools() []tool {
+	if runtime.GOOS == "darwin" {
+		return []tool{{"script", "-", "-", "-"}}
+	}
+	return []tool{{"qemu-img", "-", "qemu-utils", "qemu-img"}}
 }
 
 // listenTool is what lists this machine's listeners: lsof on macOS, ss

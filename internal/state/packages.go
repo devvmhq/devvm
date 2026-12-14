@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/baseindex"
 	"github.com/devvmhq/devvm/internal/paths"
 )
 
@@ -21,6 +22,11 @@ import (
 type PackageSet struct {
 	Recorded time.Time `json:"recorded"`
 	Packages []Package `json:"packages"`
+	// Kernel is, for a kernel bundle's build alone, the key of the bundle
+	// it gave back: devvm gc keeps the set while it keeps the bundle, so
+	// the bundle's full set of modules builds with no network for its
+	// packages. "" for a base's.
+	Kernel string `json:"kernel,omitempty"`
 }
 
 // Package is one package of a set.
@@ -76,6 +82,9 @@ func ReadPackageSet(d paths.Dirs, key string) (PackageSet, error) {
 }
 
 func (s PackageSet) valid() bool {
+	if s.Kernel != "" && !baseindex.IsKey(s.Kernel) {
+		return false
+	}
 	seen := map[string]bool{}
 	for _, p := range s.Packages {
 		if !p.Valid() || seen[p.SHA256] {
@@ -108,7 +117,7 @@ func PackageSetKeys(d paths.Dirs) ([]string, error) {
 	}
 	var keys []string
 	for _, e := range entries {
-		if k, ok := strings.CutSuffix(e.Name(), ".json"); ok && imageKey.MatchString(k) && e.Type().IsRegular() {
+		if k, ok := strings.CutSuffix(e.Name(), ".json"); ok && baseindex.IsKey(k) && e.Type().IsRegular() {
 			keys = append(keys, k)
 		}
 	}

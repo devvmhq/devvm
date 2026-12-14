@@ -56,12 +56,16 @@ var opencodeDBs = []string{"opencode*.db", "opencode*.db-wal", "opencode*.db-shm
 // access and refresh tokens) and account_state, an earlier opencode's
 // session_share (each share's secret), opencode 2.4's machine (the public
 // key each machine it paired logs in to its home with, the VM's own as
-// a machine, as its home key is: agents.Def's HistoryOwn), and any other
-// table whose name or a column's says it holds one, so a table a later
-// opencode adds for its logins is picked too. testdata/opencode-2.4.1.sql
-// is opencode's own schema, which TestOpencodeCleanSchema checks it
-// against.
-const opencodeLogins = `type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' AND (name = 'machine' OR ` +
+// a machine, as its home key is: agents.Def's HistoryOwn), opencode 2.5's
+// space (a store that any client of its server writes values of its own
+// into, which opencode never reads, so they can be a client's tokens; a
+// copy of it also carries its database's epoch, which opencode says a
+// restored database must reset), and any other table whose name or a
+// column's says it holds one, such as opencode 2.5's env_secret, so a
+// table a later opencode adds for its logins is picked too.
+// testdata/opencode-2.5.1.sql is opencode's own schema, which
+// TestOpencodeCleanSchema checks it against.
+const opencodeLogins = `type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' AND (name IN ('machine', 'space') OR ` +
 	`name LIKE '%credential%' OR name LIKE '%account%' OR name LIKE '%auth%' OR name LIKE '%secret%' ` +
 	`OR name LIKE '%token%' OR name LIKE '%share%' OR name IN (SELECT m.name FROM sqlite_master m ` +
 	`JOIN pragma_table_info(m.name) c WHERE m.type = 'table' AND lower(c.name) IN ('secret', 'access_token', ` +
@@ -88,10 +92,14 @@ const opencodeUnattended = `type = 'table' AND (name LIKE 'automation%' OR name 
 // marks a session whose turn opencode's service resumes on its own when it
 // starts (session_v2), and commands, a project's commands, whose start
 // command opencode runs with bash -lc for each worktree it makes
-// (core/src/worktree.ts). Names are compared in lower case, as SQLite
-// reads them.
+// (core/src/worktree.ts), and receipt, what an artifact's provider gave
+// back when it published it (opencode 2.5's artifact). opencode's own
+// providers keep only the names and IDs of what they made there, but a
+// provider is a plugin's, and its receipt is any JSON it likes, which
+// opencode passes back to it to update or delete the artifact, so it can
+// hold a credential. Names are compared in lower case, as SQLite reads them.
 const opencodeNulled = `FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type = 'table' ` +
-	`AND lower(c.name) IN ('time_suspended', 'commands')`
+	`AND lower(c.name) IN ('time_suspended', 'commands', 'receipt')`
 
 // opencodeAllowRules is the SQL that keeps only the deny and ask rules of
 // the permission column of a table, a printf format that names the table
@@ -211,7 +219,9 @@ func opencodeClean() string {
 		"  c=$(" + sql + " " + shell.Quote(check) + ") && [ -n \"$c\" ] &&",
 		`  left=$(printf '` + untrusted + `\n%s\n' "$c" | sqlite3 -bail clean.db) && [ -n "$left" ] &&`,
 		`  [ "$(printf '%s\n' "$left" | grep -cx 0)" = "$(printf '%s\n' "$c" | grep -c '')" ] &&`,
-		`  ! printf '%s\n' "$left" | grep -qvx 0 || return 1`,
+		// A here-string, not a pipe: with pipefail, grep -q's early end
+		// could fail the pipe and pass a table that isn't clean.
+		`  ! grep -qvx 0 <<<"$left" || return 1`,
 		"  [ ! -e clean.db-wal ] && [ ! -e clean.db-journal ]",
 		"}",
 	}, "\n")
@@ -358,8 +368,18 @@ func historyImport() string {
 		`mkdir -p ~/.cache && t=$(mktemp -d ~/.cache/devvm-import.XXXXXX) || exit 1`,
 		`trap 'rm -rf "$t"' EXIT`,
 		`cat > "$t/export" && tar -tzf "$t/export" --absolute-names --quoting-style=escape > "$t/names" || exit 1`,
-		"if grep -vE " + shell.Quote(appleDouble) + ` "$t/names" | grep -vqE ` + shell.Quote("^("+strings.Join(allowed, "|")+")(/|$)") + ` || ` +
-			"grep -qE " + shell.Quote(`(^|/)(\.\.?)?/|(^|/)\.\.?$`) + ` "$t/names"; then echo ` + historyUnsafe + "; exit 1; fi",
+		// The names but AppleDouble's go to a file of their own, not
+		// through a pipe: grep -q ends at its first match, and with
+		// pipefail the first grep's SIGPIPE could turn that match into
+		// the pipeline's failure, letting a name it found through.
+		"grep -vE " + shell.Quote(appleDouble) + ` "$t/names" > "$t/kept"; [ "$?" -le 1 ] || exit 1`,
+		// Each check's status is read on its own: 0, a name it found, is
+		// refused, and anything but 1, none found, such as grep's own
+		// error, stops the import too.
+		`grep -vqE ` + shell.Quote("^("+strings.Join(allowed, "|")+")(/|$)") + ` "$t/kept"; s=$?`,
+		`if [ "$s" -ne 1 ]; then [ "$s" -ne 0 ] || echo ` + historyUnsafe + "; exit 1; fi",
+		`grep -qE ` + shell.Quote(`(^|/)(\.\.?)?/|(^|/)\.\.?$`) + ` "$t/names"; s=$?`,
+		`if [ "$s" -ne 1 ]; then [ "$s" -ne 0 ] || echo ` + historyUnsafe + "; exit 1; fi",
 		`mkdir "$t/x" && tar -xzf "$t/export" -C "$t/x" ` + shell.QuoteJoin(unpack) + " || exit 1",
 		`find "$t/x" -type l -print0 | while IFS= read -r -d '' l; do`,
 		`  case $(readlink "$l") in /* | .. | ../* | */.. | */../*) echo "devvm: left out the link $l" >&2; rm -f "$l" ;; esac`,

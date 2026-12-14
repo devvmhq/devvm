@@ -142,6 +142,15 @@ stderr '^bump: devvm''s host mise 2099\.1\.1 doesn''t match its pinned SHA-256$'
 ! exists host-mise.calls
 cmp repo/tests/e2e-mise.lock e2e-lock.want
 cp mise.tar.gz.good up/mise.tar.gz
+# One run that moves mise resolves the e2e lock with the new mise, staged
+# but not yet written, as a newer mise can refuse an older one's lock.
+exec bash repo.sh
+exec bash host-mise.sh
+rm host-mise.calls curl.calls
+exec repo/scripts/bump.sh mise e2e-tools
+grep 'releases/download/v2099\.1\.1/mise-v2099\.1\.1-[a-z]*-[a-z0-9]*\.tar\.gz' curl.calls
+grep '^host mise lock --platform linux-arm64,linux-arm64-musl,linux-x64,linux-x64-musl$' host-mise.calls
+cmp repo/tests/e2e-mise.lock e2e-lock.want
 
 # A newest version that mise lock stops on with a 404, as Node's musl
 # builds are for days after a release: --check says e2e-tools waits for
@@ -332,7 +341,12 @@ cp latest-good up/crane-latest
 stderr '^bump: unknown tool ''nope'''
 
 # go moves Go to its minor's newest patch, and go-minor to the newest minor.
+# mise.lock's entries are locked by devvm's pinned host mise, never the mise
+# on PATH, which may be too old to check a release's provenance.
 exec bash repo.sh
+exec bash host-mise.sh
+exec repo/scripts/bump.sh mise
+rm host-mise.calls mise.calls
 exec repo/scripts/bump.sh --check go go-minor
 stdout '^\[go\]$'
 stdout '^  go +1\.27\.4 +-> 1\.27\.9 \(patch\)$'
@@ -342,8 +356,11 @@ exec repo/scripts/bump.sh go
 grep '^go 1\.27\.9$' repo/go.mod
 grep '^go 1\.27\.9$' repo/docs/go.mod
 grep '^go = "1\.27\.9"$' repo/mise.toml
-grep '^mise lock go$' mise.calls
+grep '^host mise lock go$' host-mise.calls
+! exists mise.calls
 exec bash repo.sh
+exec bash host-mise.sh
+exec repo/scripts/bump.sh mise
 exec repo/scripts/bump.sh go-minor
 grep '^go 1\.28\.2$' repo/go.mod
 
@@ -365,13 +382,17 @@ grep 'deadcode@v0\.999\.0 ' repo/mise.toml
 grep '^go get github\.com/imfing/hextra@v0\.999\.0$' go.calls
 grep '^mise exec -- hugo mod tidy$' mise.calls
 
-# dev-tools: a minor through mise lock, Node held on its major.
+# dev-tools: a minor through the host mise's mise lock, Node held on its major.
 exec bash repo.sh
+exec bash host-mise.sh
+exec repo/scripts/bump.sh mise
+rm host-mise.calls
 exec repo/scripts/bump.sh dev-tools
 stdout '^  vale +[0-9.]+ +-> 3\.999\.0 \(minor\)$'
 stdout '^  node +[0-9.]+ +held below 25 \(newest 999\.0\.0\)$'
 grep '^vale = "3\.999\.0"$' repo/mise.toml
-grep '^mise lock go:go\.uber\.org/nilaway/cmd/nilaway vale$' mise.calls
+grep '^host mise lock go:go\.uber\.org/nilaway/cmd/nilaway vale$' host-mise.calls
+! grep '^mise lock' mise.calls
 
 # nilaway, pinned to a pseudo-version, which mise latest prints nothing
 # for: its newest commit's, from the module proxy's @latest for the module

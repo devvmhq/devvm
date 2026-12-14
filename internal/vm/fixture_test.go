@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -45,7 +46,7 @@ type stateFixture struct {
 
 // stateFixtures are the releases with a frozen state, oldest first: one
 // for each release that changed what devvm leaves on disk.
-func stateFixtures() []stateFixture { return []stateFixture{v010Fixture()} }
+func stateFixtures() []stateFixture { return []stateFixture{v010Fixture(), v020rc1Fixture()} }
 
 // fixtureCopy is one system's copy of a release's state, in a folder of
 // the test's own, so nothing a reader writes (the layout's lock) lands in
@@ -139,6 +140,7 @@ func fixtureSections() map[string]func(*state.VM) (any, error) {
 		secrets.Section:    read(secrets.Of),
 		tools.Section:      read(tools.Of),
 		sizeSection:        read(func(st *state.VM) (Size, error) { return state.Section[Size](st, sizeSection) }),
+		mountSection:       read(readMount),
 		cloneSection:       read(func(st *state.VM) (cloneInVM, error) { return state.Section[cloneInVM](st, cloneSection) }),
 		linksSection:       read(func(st *state.VM) (linksInVM, error) { return state.Section[linksInVM](st, linksSection) }),
 	}
@@ -212,6 +214,10 @@ func checkFixtureCore(t *testing.T, f stateFixture, st *state.VM, raw map[string
 		"chain": st.Chain, "dir": st.Dir, "folder": st.Folder(), "backend": st.Backend,
 		"backend_at": st.BackendAt, "made_by": st.MadeBy,
 	}
+	// A folder's volume, which 0.2.0-rc.1 records where it can tell it.
+	if _, ok := raw["folder_volume"]; ok {
+		core["folder_volume"] = st.FolderVolume()
+	}
 	for k, want := range core {
 		var got any
 		if err := json.Unmarshal(raw[k], &got); err != nil || got != want {
@@ -221,6 +227,68 @@ func checkFixtureCore(t *testing.T, f stateFixture, st *state.VM, raw map[string
 	if st.MadeBy != f.release || st.Created.IsZero() || st.Backend != "lima" {
 		t.Errorf("%s: made by %q at %v on %q", st.Name(), st.MadeBy, st.Created, st.Backend)
 	}
+	// A release before the slim layout wrote none: its VMs are legacy.
+	if _, ok := raw["layout"]; !ok && st.Layout != state.LegacyLayout {
+		t.Errorf("%s: no layout, read as %q", st.Name(), st.Layout)
+	}
+}
+
+// Every VM state a release wrote is written back as it was, field for
+// field, by a change that changes nothing: a legacy VM's file gets no
+// layout.
+func TestFixtureVMStatesWrittenBack(t *testing.T) {
+	for _, c := range fixtureCopies(t) {
+		t.Run(c.name(), func(t *testing.T) {
+			for slug, st := range fixtureVMs(t, c) {
+				was := readJSONFile(t, st.File())
+				if err := st.Update(t.Context(), func(*state.VM) error { return nil }); err != nil {
+					t.Fatal(slug, err)
+				}
+				if now := readJSONFile(t, st.File()); !reflect.DeepEqual(now, was) {
+					t.Errorf("%s: the release wrote\n%v\nwritten back:\n%v", slug, was, now)
+				}
+			}
+		})
+	}
+}
+
+// Every image record a release wrote reads today as legacy, and is
+// written back as it was, field for field.
+func TestFixtureImageRecords(t *testing.T) {
+	for _, c := range fixtureCopies(t) {
+		t.Run(c.name(), func(t *testing.T) {
+			recs, err := state.Images(c.dirs)
+			if err != nil || len(recs) == 0 {
+				t.Fatalf("records %v, %v", recs, err)
+			}
+			for key, rec := range recs {
+				was := readJSONFile(t, c.dirs.ImageRecord(key))
+				if _, ok := was["layout"]; !ok && rec.Layout != state.LegacyLayout {
+					t.Errorf("%s: no layout, read as %q", key, rec.Layout)
+				}
+				if err := state.WriteImage(c.dirs, key, rec); err != nil {
+					t.Fatal(key, err)
+				}
+				if now := readJSONFile(t, c.dirs.ImageRecord(key)); !reflect.DeepEqual(now, was) {
+					t.Errorf("%s: the release wrote\n%v\nwritten back:\n%v", key, was, now)
+				}
+			}
+		})
+	}
+}
+
+// readJSONFile reads the JSON object in the file at path.
+func readJSONFile(t *testing.T, path string) map[string]any {
+	t.Helper()
+	b, err := os.ReadFile(path) //nolint:gosec // the test's own copy of a fixture
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(path, err)
+	}
+	return out
 }
 
 // checkFixtureSections checks each of st's sections, read and written
@@ -229,7 +297,7 @@ func checkFixtureSections(t *testing.T, st *state.VM, raw map[string]json.RawMes
 	t.Helper()
 	readers := fixtureSections()
 	for k, b := range raw {
-		if slices.Contains([]string{"version", "id", "name", "alias", "image", "chain", "from", "dir", "folder", "backend", "backend_at", "created", "made_by"}, k) {
+		if slices.Contains([]string{"version", "id", "name", "alias", "image", "chain", "from", "dir", "folder", "folder_volume", "backend", "backend_at", "created", "made_by"}, k) {
 			continue
 		}
 		of, ok := readers[k]
@@ -260,7 +328,7 @@ func TestFixtureVMsRead(t *testing.T) {
 }
 
 // A release's defaults read today as it saved them, as its checkDefaults
-// has them, and checking its layout changes nothing.
+// has them, and checking its layout migrates it to today's version.
 func TestFixtureSettings(t *testing.T) {
 	for _, c := range fixtureCopies(t) {
 		t.Run(c.name(), func(t *testing.T) {
@@ -273,8 +341,9 @@ func TestFixtureSettings(t *testing.T) {
 			if err := state.CheckLayout(t.Context(), c.dirs); err != nil {
 				t.Errorf("CheckLayout: %v", err)
 			}
-			if after, _ := os.ReadFile(c.dirs.Version()); string(after) != string(before) || string(before) != c.layout {
-				t.Errorf("layout version %q, then %q, want %q", before, after, c.layout)
+			want := strconv.Itoa(state.Layout) + "\n"
+			if after, _ := os.ReadFile(c.dirs.Version()); string(after) != want || string(before) != c.layout {
+				t.Errorf("layout version %q, then %q, want %q, then %q", before, after, c.layout, want)
 			}
 		})
 	}

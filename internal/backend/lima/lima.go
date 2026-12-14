@@ -35,6 +35,7 @@ import (
 	"github.com/devvmhq/devvm/internal/ports"
 	"github.com/devvmhq/devvm/internal/settings"
 	"github.com/devvmhq/devvm/internal/shell"
+	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/ubuntu"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -49,6 +50,11 @@ const sshTimeout = 60 * time.Second
 // driverWait is how long a stop waits for a hostagent to start its
 // driver: QEMU, on a slow host (nested virtualization), takes seconds.
 const driverWait = 30 * time.Second
+
+// forceWait is how long a slim VM's forced stop gets on macOS, where
+// Lima parses its disks once its processes are gone: a header there that
+// names a FIFO would hold it for good.
+const forceWait = 60 * time.Second
 
 // Lima is the backend. New sets every field; tests change them. Its own
 // methods are Name, Caps and what its roles share (limactl, inspect…);
@@ -84,6 +90,12 @@ type Lima struct {
 	// DriverWait is how long Stop waits for a hostagent starting its
 	// driver before it stops the VM with --force.
 	DriverWait time.Duration
+	// ForceWait is how long a slim VM's forced stop gets on macOS
+	// (slimDisks.stopVM).
+	ForceWait time.Duration
+	// SameVolume reports whether two files are on one volume, where a
+	// disk import clones (sameVolume, when nil).
+	SameVolume func(a, b string) bool
 	// Getenv reads the environment (the proxy settings, USER).
 	Getenv func(string) string
 	// Company is the company proxy builds go through (buildUpstream).
@@ -176,7 +188,7 @@ func New(d paths.Dirs, assets fs.FS, r msg.Reporter, host platform.Host, ubuntuU
 	}
 	l := withRoles(&Lima{
 		Dirs: d, Runner: logRunner{r.LoggedCmd}, OS: runtime.GOOS, Arch: runtime.GOARCH, Company: cp, Ports: ports.Allocator{Dirs: d, Listening: ports.Listening},
-		Self: self, Spawn: daemon.Spawn, Tick: 500 * time.Millisecond, Assets: assets, SSHTimeout: sshTimeout, DriverWait: driverWait, Getenv: os.Getenv,
+		Self: self, Spawn: daemon.Spawn, Tick: 500 * time.Millisecond, Assets: assets, SSHTimeout: sshTimeout, DriverWait: driverWait, ForceWait: forceWait, Getenv: os.Getenv,
 		Ubuntu: finder, UbuntuURL: ubuntuURL, Memory: host.Memory, CPUs: host.CPUs,
 		MacOS: platform.MacOSVersion, KVM: "/dev/kvm",
 		DockerRunning: from.DockerRunning,
@@ -217,10 +229,12 @@ func (l *Lima) Name() string { return Name }
 // one is), which a --from conversion's VM boots too, with f, the
 // conversion's scripts (convertSteps), then base's disk in GiB
 // (backend.BaseDiskGiB), which limactl create gets as its --disk, and
-// then base.yaml, the other settings limactl create reads. Base's CPUs
-// and memory aren't in it: they're fitted to the host, and don't change
-// what the image holds.
-func (l *images) Origin(f *backend.From) ([]image.Step, error) {
+// then base.yaml, the other settings limactl create reads, and for a slim
+// base (layout's, from Ubuntu) slim.yaml, which its image's instance and
+// every VM made from it get in base.yaml's place. Base's CPUs and memory
+// aren't in it: they're fitted to the host, and don't change what the
+// image holds.
+func (l *images) Origin(f *backend.From, layout state.ImageLayout) ([]image.Step, error) {
 	pin, _, err := l.pinned()
 	if err != nil {
 		return nil, err
@@ -237,39 +251,45 @@ func (l *images) Origin(f *backend.From) ([]image.Step, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(steps,
+	steps = append(steps,
 		image.Step{Name: originDisk, Args: []string{gibString(backend.BaseDiskGiB)}},
-		image.Step{Name: originConfig, Data: yaml}), nil
+		image.Step{Name: originConfig, Data: yaml})
+	if layout != state.SlimLayout || f != nil {
+		return steps, nil
+	}
+	slim, err := fs.ReadFile(l.Assets, slimConfig)
+	if err != nil {
+		return nil, err
+	}
+	// A slim base's image key leaves out what only its build VM uses: the
+	// cloud image and base.yaml. Base's disk and slim.yaml make its
+	// image's instance.
+	for i := range steps {
+		steps[i].BuildVM = steps[i].Name == originUbuntu || steps[i].Name == originConfig
+	}
+	return append(steps, image.Step{Name: slimConfig, Data: slim}), nil
 }
 
 // The names of Lima's origin steps: the Ubuntu image's pin, base's disk,
-// and base.yaml.
+// base.yaml, and a slim base's slim.yaml.
 const (
 	originUbuntu = "ubuntu-image"
 	originDisk   = "disk"
 	originConfig = "base.yaml"
+	slimConfig   = "slim.yaml"
 )
 
 // origin is base's origin steps as BuildImage runs them.
 type origin struct {
 	yaml       []byte       // base.yaml, for limactl create
+	slimYAML   []byte       // a slim base's slim.yaml, for its image's instance; nil for any other
 	diskGiB    float64      // base's disk, limactl create's --disk
 	conversion []image.Step // with --from, the conversion's (convertSteps); nil without
 }
 
-// originOf reads base's origin steps from its recipe, as Origin makes
-// them: the Ubuntu image they pin must be the one pinned on this machine,
-// and with f, the conversion's must be there, converting f.
-func (l *images) originOf(steps []image.Step, f *backend.From) (origin, error) {
-	want, ok, err := l.pinned()
-	if err != nil {
-		return origin{}, err
-	}
-	if !ok {
-		return origin{}, errNoPin
-	}
-	var o origin
-	pin := ""
+// readOrigin reads base's origin steps as Origin writes them, checking
+// none: what they hold, and the cloud image they pin ("" for none).
+func readOrigin(steps []image.Step) (o origin, pin string, err error) {
 	for _, s := range steps {
 		switch {
 		case s.Name == originUbuntu && len(s.Args) == 1:
@@ -277,19 +297,42 @@ func (l *images) originOf(steps []image.Step, f *backend.From) (origin, error) {
 		case s.Name == originDisk && len(s.Args) == 1:
 			// Read as Origin wrote it (gibString), with the check every size in GiB has.
 			if o.diskGiB, err = settings.GiB(originDisk, s.Args[0]); err != nil {
-				return origin{}, fmt.Errorf("lima: base's recipe has the disk size %q: %w", s.Args[0], err)
+				return origin{}, "", fmt.Errorf("lima: base's recipe has the disk size %q: %w", s.Args[0], err)
 			}
 		case s.Name == originConfig:
 			o.yaml = s.Data
+		case s.Name == slimConfig:
+			o.slimYAML = s.Data
 		case strings.HasPrefix(s.Name, "oci/"):
 			o.conversion = append(o.conversion, s)
 		}
+	}
+	return o, pin, nil
+}
+
+// originOf reads base's origin steps from its recipe, as Origin makes
+// them: the Ubuntu image they pin must be the one pinned on this machine,
+// with f, the conversion's must be there, converting f, and slim.yaml
+// must be there for a slim base (slim) and for nothing else.
+func (l *images) originOf(steps []image.Step, f *backend.From, slim bool) (origin, error) {
+	want, ok, err := l.pinned()
+	if err != nil {
+		return origin{}, err
+	}
+	if !ok {
+		return origin{}, errNoPin
+	}
+	o, pin, err := readOrigin(steps)
+	if err != nil {
+		return origin{}, err
 	}
 	switch {
 	case pin != want:
 		return origin{}, fmt.Errorf("lima: base's recipe pins Ubuntu %q, not %q", pin, want)
 	case o.yaml == nil:
 		return origin{}, errors.New("lima: base's recipe has no base.yaml")
+	case slim != (o.slimYAML != nil):
+		return origin{}, errors.New("lima: base's recipe has slim.yaml for another layout than its own")
 	case o.diskGiB <= 0:
 		return origin{}, errors.New("lima: base's recipe has no disk size")
 	case (f != nil) != (o.conversion != nil):
@@ -338,6 +381,7 @@ func (l *Lima) Caps() backend.Caps {
 		backend.FeatureBuildImage:       backend.Native,
 		backend.FeatureBuildConfinement: backend.Native,
 		backend.FeatureFrom:             backend.Native,
+		backend.FeatureBaseDownload:     backend.Native,
 		backend.FeatureClone:            backend.Native,
 		backend.FeatureProjectMount:     backend.Native,
 		backend.FeatureReadOnlyPaths:    l.pinSupport(),
@@ -406,28 +450,50 @@ func (l *images) Images(ctx context.Context) ([]string, error) {
 }
 
 // ImageSize is the disk space of the image's instance folder: its disk
-// and Lima's files. On macOS an image's disk is an APFS clone of its
-// parent's, so the blocks they share count for both.
+// and Lima's files, and a slim base's root and template in its folder of
+// devvm's. On macOS an image's disk is an APFS clone of its parent's, so
+// the blocks they share count for both.
 func (l *images) ImageSize(_ context.Context, key string) (int64, error) {
 	name, err := vmname.Image(key)
 	if err != nil {
 		return 0, msg.NotAnImage(vmname.ImagePrefix + key)
 	}
-	return platform.DiskUsage(l.Dirs.LimaVM(name))
+	n, err := platform.DiskUsage(l.Dirs.LimaVM(name))
+	if err != nil {
+		return 0, err
+	}
+	return n + platform.Du(l.Dirs.SlimRoot(key)) + platform.Du(l.Dirs.SlimTemplate(key)), nil
 }
 
 // DeleteImage deletes an image, under a status line. On Linux hosts, an
-// image whose disk project VMs are overlays of is refused.
+// image whose disk project VMs are overlays of is refused, and so is a
+// slim base whose root another instance boots, its layers' images or its
+// VMs (slimUsers).
 func (l *images) DeleteImage(ctx context.Context, key string) error {
 	name, err := vmname.Image(key)
 	if err != nil {
 		return msg.NotAnImage(vmname.ImagePrefix + key)
 	}
 	defer l.Status(msg.Deleting(name.String()))()
-	if _, err := l.inspect(ctx, name); errors.Is(err, backend.ErrNotFound) {
-		return nil
-	} else if err != nil {
+	_, err = l.inspect(ctx, name)
+	gone := errors.Is(err, backend.ErrNotFound)
+	if err != nil && !gone {
 		return err
+	}
+	// A slim base has its root in its record's folder, which VMs on it
+	// boot, whether its instance is there, gone outside devvm, or has a
+	// config Lima can't read.
+	if exists(l.Dirs.SlimRoot(key)) {
+		users, err := slimDisks{l.Lima}.users(ctx, name, key)
+		if err != nil {
+			return err
+		}
+		if len(users) > 0 {
+			return msg.ImageInUse(key, vmname.Join(users, " "))
+		}
+	}
+	if gone {
+		return nil
 	}
 	if l.overlays() {
 		users, err := l.overlayUsers(ctx, name)
@@ -442,9 +508,16 @@ func (l *images) DeleteImage(ctx context.Context, key string) error {
 }
 
 // CreateVM clones the image's instance into a new, stopped VM. On Linux
-// hosts the VM's disk is then an overlay of the image's.
+// hosts the VM's disk is then an overlay of the image's. A slim VM gets
+// an ID and root and modules disks of its own (slimDisks.sets), which
+// its first start makes.
 func (l *machines) CreateVM(ctx context.Context, image string, spec backend.VMSpec) error {
 	vm := spec.Name
+	if spec.Layout != state.SlimLayout {
+		if err := layoutBuilt(vm.String(), spec.Layout); err != nil {
+			return err
+		}
+	}
 	if len(vm) > l.NameMax() {
 		return msg.LimaHomeTooLong(l.Dirs.Lima, vm)
 	}
@@ -493,22 +566,33 @@ func (l *machines) CreateVM(ctx context.Context, image string, spec backend.VMSp
 	if len(spec.Env) > 0 {
 		args = append(args, "--set", ".env = "+yqJSON(spec.Env))
 	}
+	slim, err := slimDisks{l.Lima}.sets(vm, img, spec.Layout)
+	if err != nil {
+		return err
+	}
+	args = append(args, slim...)
 	if err := l.Runner.Run(ctx, msg.Creating(vm), l.limactl(ctx, args...)); err != nil {
 		return backend.Logged(msg.VMCreateFailed(vm))
 	}
 	if l.overlays() {
-		if err := l.overlay(ctx, src, vm); err != nil {
+		if err := l.overlay(ctx, src, vm, spec.Layout); err != nil {
 			return err
 		}
 	}
 	// Its size, which the clone has from its image, where it differs:
 	// what's left of the spec's (wantEdits), so its first start edits
-	// nothing of it.
+	// nothing of it. A slim VM's disk, the base's small template, grows
+	// to base's disk when the spec keeps the image's, as a legacy base's
+	// disk is that size.
 	in, err := l.inspect(ctx, vm)
 	if err != nil {
 		return err
 	}
-	opts, err := wantEdits(in, spec.Want)
+	want := spec.Want
+	if slim != nil && want.Size.DiskGiB == 0 {
+		want.Size.DiskGiB = backend.BaseDiskGiB
+	}
+	opts, err := wantEdits(in, want)
 	if err != nil || len(opts) == 0 {
 		return err
 	}
@@ -519,6 +603,7 @@ func (l *machines) CreateVM(ctx context.Context, image string, spec backend.VMSp
 // broken, such as a VM whose start was cut short before its hostagent
 // answers, is stopped with --force, as limactl stop refuses it. One whose
 // hostagent is still starting its driver is waited for first (settled).
+// A slim VM on macOS is stopped as its disks allow (slimDisks.stopVM).
 func (l *machines) Stop(ctx context.Context, vm vmname.VM) error {
 	in, err := l.settled(ctx, vm)
 	if err != nil {
@@ -527,6 +612,9 @@ func (l *machines) Stop(ctx context.Context, vm vmname.VM) error {
 	status := backend.Status(in.Status)
 	if status == backend.StatusStopped {
 		return nil
+	}
+	if l.OS == "darwin" && len(slimNamed(in)) > 0 {
+		return slimDisks{l.Lima}.stopVM(ctx, in, status == statusBroken)
 	}
 	var opts []string
 	if status == statusBroken {
@@ -571,26 +659,72 @@ func (l *Lima) stop(ctx context.Context, vm vmname.VM, opts ...string) error {
 	return nil
 }
 
-// Delete deletes a VM, stopping it first.
+// Delete deletes a VM, stopping it first, and a slim VM's root and
+// modules disks after it, which limactl delete leaves: they hold nothing
+// of the VM's own, as its every start makes them again.
+//
+// On macOS, limactl delete parses each additional disk as it goes, so a
+// slim VM is stopped first, with --force when its stop fails, as
+// limactl delete -f would (slimDisks.stopVM), and its copies' first
+// bytes zeroed (zeroHeads) before Lima reads them.
 func (l *machines) Delete(ctx context.Context, vm vmname.VM) error {
-	if _, err := l.inspect(ctx, vm); err != nil {
+	in, err := l.inspect(ctx, vm)
+	if err != nil {
 		return err
 	}
-	return l.delete(ctx, vm)
+	names := slimNamed(in)
+	if len(names) > 0 && l.OS == "darwin" {
+		if err := l.Stop(ctx, vm); err != nil {
+			return err
+		}
+		if err := (slimDisks{l.Lima}).zeroHeads(names); err != nil {
+			return err
+		}
+	}
+	if err := l.delete(ctx, vm); err != nil {
+		return err
+	}
+	return slimDisks{l.Lima}.dropOf(ctx, vm, names)
 }
 
 // delete deletes a VM or an image's instance. A build VM (not a project
 // VM: an image's, the tools build's) loses its whole folder in devvm's
-// data folder too, its sandbox profile and records; a project VM's is its
+// data folder too, its sandbox profile and records, and the slim disks
+// its config names (slimbuild.go), which limactl delete leaves: on macOS
+// it's stopped as a slim VM is and their first bytes zeroed before Lima
+// parses them. A project VM's are its Delete's, and its folder its
 // teardown's.
 func (l *Lima) delete(ctx context.Context, vm vmname.VM) error {
+	var names []string
+	if !vm.IsProject() {
+		in, err := l.inspect(ctx, vm)
+		switch {
+		case err == nil:
+			names = slimNamed(in)
+		case !errors.Is(err, backend.ErrNotFound):
+			return err
+		}
+		if len(names) > 0 && l.OS == "darwin" {
+			if backend.Status(in.Status) != backend.StatusStopped {
+				if err := l.Stop(ctx, vm); err != nil {
+					return err
+				}
+			}
+			if err := (slimDisks{l}).zeroHeads(names); err != nil {
+				return err
+			}
+		}
+	}
 	if err := l.Runner.Run(ctx, msg.Deleting(shown(ctx, vm)), l.limactl(ctx, "delete", "-f", vm.String())); err != nil {
 		return backend.Logged(msg.DeleteFailed(vm))
 	}
 	if vm.IsProject() {
 		return nil
 	}
-	return os.RemoveAll(l.Dirs.VM(vm).Dir)
+	if err := os.RemoveAll(l.Dirs.VM(vm).Dir); err != nil {
+		return err
+	}
+	return slimDisks{l}.dropOf(ctx, vm, names)
 }
 
 // Rename renames a stopped VM's instance (limactl rename), its disk and
@@ -884,29 +1018,45 @@ func (l *Lima) diskInfo(ctx context.Context, path string) (qemuImgInfo, error) {
 
 // overlay replaces vm's copy of src's disk with a qcow2 overlay of it: the
 // image's blocks are shared and the VM's disk holds only its changes. A
-// disk that isn't qcow2 (Lima's layout changed) is kept as it is.
-func (l *machines) overlay(ctx context.Context, src, vm vmname.VM) error {
+// legacy disk that isn't qcow2 (Lima's layout changed) is kept as it is.
+// A slim VM's (layout's) is of a slim image's disk (slimDisks.format), as
+// its format names it.
+func (l *machines) overlay(ctx context.Context, src, vm vmname.VM, layout state.ImageLayout) error {
 	img, disk := l.disk(src), l.disk(vm)
 	if fi, err := os.Stat(img); err != nil || !fi.Mode().IsRegular() {
-		return nil //nolint:nilerr // no qcow2 disk to share: keep the copy
+		if layout == state.SlimLayout {
+			return fmt.Errorf("lima: %s has no disk to share", src)
+		}
+		return nil // no qcow2 disk to share: keep the copy
 	}
-	info, err := l.diskInfo(ctx, disk)
-	if err != nil {
-		return backend.Logged(msg.VMCreateFailed(vm))
-	}
-	if info.Format != "qcow2" {
-		return nil
+	var format string
+	if layout == state.SlimLayout {
+		f, err := slimDisks{l.Lima}.format(ctx, src)
+		if err != nil {
+			return err
+		}
+		format = f
+	} else {
+		info, err := l.diskInfo(ctx, disk)
+		if err != nil {
+			return backend.Logged(msg.VMCreateFailed(vm))
+		}
+		if format = "qcow2"; info.Format != format {
+			return nil
+		}
 	}
 	if err := os.Remove(disk); err != nil {
 		return err
 	}
-	if err := l.Runner.Run(ctx, msg.M{}, qemuImg(ctx, "create", "-q", "-f", "qcow2", "-b", img, "-F", "qcow2", disk)); err != nil {
+	if err := l.Runner.Run(ctx, msg.M{}, qemuImg(ctx, "create", "-q", "-f", "qcow2", "-b", img, "-F", format, disk)); err != nil {
 		return backend.Logged(msg.VMCreateFailed(vm))
 	}
 	return os.Chmod(disk, 0o600) // it may hold tokens: owner only
 }
 
-// overlayUsers returns the VMs whose disks are overlays of image's.
+// overlayUsers returns the VMs whose disks are overlays of image's, a
+// slim layer's image among them, whose disk is an overlay of its
+// parent's.
 func (l *images) overlayUsers(ctx context.Context, image vmname.VM) ([]vmname.VM, error) {
 	ins, err := l.list(ctx)
 	if err != nil {
@@ -914,7 +1064,7 @@ func (l *images) overlayUsers(ctx context.Context, image vmname.VM) ([]vmname.VM
 	}
 	var users []vmname.VM
 	for _, in := range ins {
-		if _, ok := in.Name.ImageKey(); ok {
+		if in.Name == image {
 			continue
 		}
 		if _, err := os.Stat(l.disk(in.Name)); err != nil {

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/stubtest"
+	"github.com/devvmhq/devvm/internal/tools"
 )
 
 // sandbox is a slot's: its Lima home, state folder, Keychain service and
@@ -59,7 +60,7 @@ const (
 // starts from here, in place of the newest a user's devvm pins, so base
 // stays cached between runs (scripts/bump.sh e2e-ubuntu moves it). devvm
 // still checks its signed checksums.
-const e2eUbuntuRelease = "release-20261108"
+const e2eUbuntuRelease = "release-20261129"
 
 // slotWork, slotLima and slotService are slot k's state folder, Lima home
 // and Keychain service.
@@ -112,6 +113,11 @@ func newSandbox(o options) (*sandbox, error) {
 	if !o.newest {
 		set["DEVVM_UBUNTU_RELEASE"] = e2eUbuntuRelease
 	}
+	// --legacy: every VM, layer and base the run makes is legacy, as a
+	// --from one's is in any run.
+	if o.legacy {
+		set["DEVVM_LAYOUT"] = "legacy"
+	}
 	sb.env = environ(os.Environ(), set)
 	return sb, nil
 }
@@ -119,13 +125,13 @@ func newSandbox(o options) (*sandbox, error) {
 // environ is env with what e2e never inherits taken out and set's
 // variables in their place. Your SSH agent is never reached, devvm's
 // output stays plain, and no setting of yours picks its messages, mise,
-// Ubuntu's mirror or --from. Nor does the git that e2e runs on its
+// Ubuntu's mirror, --from or the layout. Nor does the git that e2e runs on its
 // projects get git's variables that pick a repo (stubtest.GitEnv), which a
 // git that ran e2e may have set.
 func environ(env []string, set map[string]string) []string {
 	drop := []string{
 		"DEVVM_MESSAGES", "DEVVM_UBUNTU_URL", "DEVVM_UBUNTU_RELEASE", "DEVVM_HOST_MISE", "CLAUDE_CODE_OAUTH_TOKEN",
-		"DEVVM_FROM", "SSH_AUTH_SOCK", "FORCE_COLOR", "CLICOLOR_FORCE",
+		"DEVVM_FROM", "SSH_AUTH_SOCK", "FORCE_COLOR", "CLICOLOR_FORCE", "DEVVM_LAYOUT",
 	}
 	var out []string
 	for _, kv := range stubtest.GitEnv(env) {
@@ -391,7 +397,7 @@ func (sb *sandbox) pinLock() error {
 	if err := os.WriteFile(sb.toolLock(), lock, 0o600); err != nil {
 		return err
 	}
-	return os.WriteFile(sb.toolLock()+".toml", toml, 0o600)
+	return os.WriteFile(sb.toolLock()+".toml", tools.LockSource(toml), 0o600)
 }
 
 // clean deletes the sandbox's cached images and tool images.
@@ -451,6 +457,7 @@ func (sb *sandbox) cleanup(ctx context.Context, out *output) {
 		}
 		_ = os.RemoveAll(sb.paths().VMDir(n))
 	}
+	sb.dropDisks(ctx)
 	for _, f := range sb.made {
 		_ = os.RemoveAll(f)
 	}
@@ -462,6 +469,24 @@ func (sb *sandbox) cleanup(ctx context.Context, out *output) {
 	_ = sb.command(ctx, "pkill", "-f", "[_]ports -vm .* -lifeline "+sb.lima+"/").Run()
 	if len(sb.kept) > 0 {
 		out.line("e2e: kept for --reuse: %s", strings.Join(sb.kept, " "))
+	}
+}
+
+// dropDisks deletes the slim VMs' disks the run's deleted VMs left in the
+// sandbox's Lima home (limactl delete leaves them), each one's first 1024
+// bytes zeroed first, as devvm does, since a check plants a header there.
+func (sb *sandbox) dropDisks(ctx context.Context) {
+	left, _ := filepath.Glob(filepath.Join(sb.lima, "_disks", "devvm-*"))
+	var names []string
+	for _, d := range left {
+		if f, err := os.OpenFile(filepath.Join(d, "datadisk"), os.O_WRONLY, 0); err == nil {
+			_, _ = f.WriteAt(make([]byte, 1024), 0)
+			_ = f.Close()
+		}
+		names = append(names, filepath.Base(d))
+	}
+	if len(names) > 0 {
+		_ = sb.command(ctx, "limactl", append([]string{"disk", "delete", "--tty=false", "--force"}, names...)...).Run()
 	}
 }
 

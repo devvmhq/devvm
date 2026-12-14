@@ -18,6 +18,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/backendtest"
 	"github.com/devvmhq/devvm/internal/image"
+	"github.com/devvmhq/devvm/internal/kernel"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
@@ -336,6 +337,84 @@ func strs(args []any) []string {
 		}
 	}
 	return out
+}
+
+// A remake makes the VM's new machine in the layout new images get
+// (Env.Layout), and its state records that layout once the new machine
+// is the VM: a legacy VM remade with the slim layout is slim.
+func TestRemakeLayout(t *testing.T) {
+	e, f, st, _ := remakeEnv(t)
+	if st.Layout != state.LegacyLayout {
+		t.Fatalf("made %q", st.Layout)
+	}
+	e.Layout = state.SlimLayout
+	slimArchive(t, e, f)
+	n := len(f.Calls())
+	if err := (Lifecycle{e}).AddLayers(t.Context(), "devvm layer add docker", []string{"docker"}, RemakeOptions{Force: true}); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	for _, c := range f.Calls()[n:] {
+		switch c.Method {
+		case "BuildImage":
+			if sp, _ := c.Args[0].(backend.ImageSpec); sp.Layout != state.SlimLayout {
+				t.Errorf("built %s in %q", sp.Image, sp.Layout)
+			}
+		case "CreateVM":
+			if sp, _ := c.Args[1].(backend.VMSpec); sp.Layout != state.SlimLayout {
+				t.Errorf("made %s in %q", sp.Name, sp.Layout)
+			}
+		}
+	}
+	after, err := state.ReadVM(e.Dirs, st.Name())
+	if err != nil || after.Layout != state.SlimLayout || after.Image != "docker" {
+		t.Errorf("after the remake: %q, %q, %v", after.Image, after.Layout, err)
+	}
+}
+
+// A remake's new machine has its layout in the state as soon as it's
+// made, so its first start makes it as its layout asks, and a remake
+// undone after that gives the old machine its own back.
+func TestRemakeLayoutUndone(t *testing.T) {
+	e, f, st, _ := remakeEnv(t)
+	vm := st.Name()
+	e.Layout = state.SlimLayout
+	slimArchive(t, e, f)
+	var cleanups []func(context.Context)
+	fake(e).OnCleanup = func(c func(context.Context)) func() {
+		i := len(cleanups)
+		cleanups = append(cleanups, c)
+		return func() { cleanups[i] = nil }
+	}
+	// The old machine's kernel, which its new one doesn't have: its DKMS
+	// modules are on the old one's disk.
+	old := kernel.InVM{Boot: kernel.Boot{Bundle: "aaaaaaaaaaaa"}, DKMS: true}
+	if err := st.Update(t.Context(), func(st *state.VM) error { return kernel.Set(st, old) }); err != nil {
+		t.Fatal(err)
+	}
+	f.Errs = map[string]error{"Start": errors.New("no boot")}
+	err := (Lifecycle{e}).AddLayers(t.Context(), "devvm layer add docker", []string{"docker"}, RemakeOptions{Force: true})
+	if err == nil || err.Error() != "no boot" {
+		t.Fatalf("AddLayers: %v", err)
+	}
+	if got := readState(t, e.Dirs, vm).Layout; got != state.SlimLayout {
+		t.Errorf("its new machine, made: %q", got)
+	}
+	if k, err := kernel.Of(readState(t, e.Dirs, vm)); err != nil || k != (kernel.InVM{}) {
+		t.Errorf("its new machine's kernel: %+v, %v", k, err)
+	}
+	f.Errs = nil
+	for _, c := range slices.Backward(cleanups) {
+		if c != nil {
+			c(t.Context())
+		}
+	}
+	after := readState(t, e.Dirs, vm)
+	if after.Layout != state.LegacyLayout || remakePending(after) {
+		t.Errorf("put back: %q, pending %v", after.Layout, remakePending(after))
+	}
+	if k, err := kernel.Of(after); err != nil || k != old {
+		t.Errorf("put back, its kernel: %+v, %v", k, err)
+	}
 }
 
 // Without a terminal devvm layer add refuses unless --force, and in one

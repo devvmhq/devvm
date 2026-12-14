@@ -5,14 +5,16 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/baseindex"
 	"github.com/devvmhq/devvm/internal/paths"
 )
 
@@ -28,14 +30,89 @@ type Image struct {
 	// Glibc is the glibc version of a --from gnu base, which every image
 	// on it records: "" for base from Ubuntu's cloud image, which isn't
 	// checked, and for musl.
-	Glibc  string    `json:"glibc,omitempty"`
-	Built  time.Time `json:"built"`   // when its build finished
-	MadeBy string    `json:"made_by"` // the version of the devvm that built it
+	Glibc string `json:"glibc,omitempty"`
+	// Layout is how the image and the VMs made from it boot and keep
+	// their disks: legacy, which a record leaves out, for every record
+	// before the slim layout.
+	Layout ImageLayout `json:"layout,omitempty"`
+	// Kernel is the key of a slim base's kernel bundle (paths.Dirs'
+	// Kernel), the one its build made: "" for every other image.
+	Kernel string `json:"kernel,omitempty"`
+	// Root is a slim base's root's key (image.RootInput), which its
+	// root.erofs holds: "" for every other image.
+	Root string `json:"root,omitempty"`
+	// RootSHA256 is a slim base's root.erofs's SHA-256, and on a slim
+	// layer its base's as it was built on it: two builds of one key may
+	// give other bytes, and an image or VM made on the first stays on
+	// them. "" for every other image.
+	RootSHA256 string `json:"root_sha256,omitempty"`
+	// Source is where a slim base came from: nil for every other image.
+	Source *ImageSource `json:"source,omitempty"`
+	Built  time.Time    `json:"built"`   // when its build finished
+	MadeBy string       `json:"made_by"` // the version of the devvm that built it
 }
 
-// imageKey is an image key's shape, as image.IsKey has it: state can't
-// import image.
-var imageKey = regexp.MustCompile(`^[0-9a-f]{12}$`)
+// ImageSource is where a slim base came from: a build on this machine,
+// or a download of devvm's published base.
+type ImageSource struct {
+	Build    *BuildSource    `json:"build,omitempty"`
+	Download *DownloadSource `json:"download,omitempty"`
+}
+
+// DownloadSource is a slim base downloaded from devvm's published bases:
+// the serial of the index it was taken from, that index's SHA-256, and
+// the release that held it.
+type DownloadSource struct {
+	Serial uint64 `json:"serial"`
+	Index  string `json:"index"`
+	Tag    string `json:"tag"`
+}
+
+// BuildSource is a slim base built on this machine: its build VM's
+// origin, Lima's cloud image by its address and digest, which its root's
+// bytes don't depend on.
+type BuildSource struct {
+	CloudImage string `json:"cloud_image"`
+}
+
+// ImageLayout is how an image and the VMs made from it boot and keep
+// their disks, which each image's record and each VM's state hold. Its
+// zero value is the legacy layout, a disk of each VM's own booted through
+// cloud-init, from Ubuntu's cloud image or a --from container image, which
+// a file without the field has, which every VM and image keeps that a
+// devvm before the slim base made; the slim layout is a shared root and
+// a disk of each VM's own (design.md's "The slim base"), which new VMs
+// and images get but --from's.
+type ImageLayout string
+
+const (
+	// LegacyLayout is every VM and image a file without a layout records.
+	LegacyLayout ImageLayout = ""
+	// SlimLayout is the slim base's.
+	SlimLayout ImageLayout = "slim"
+)
+
+// String is the layout's name as devvm shows it: legacy or slim.
+func (l ImageLayout) String() string {
+	if l == LegacyLayout {
+		return "legacy"
+	}
+	return string(l)
+}
+
+// known reports whether l is a layout this devvm has, as a file holds it.
+func (l ImageLayout) known() bool { return l == LegacyLayout || l == SlimLayout }
+
+// ParseImageLayout reads a layout by its name (String), "" as legacy.
+func ParseImageLayout(s string) (ImageLayout, error) {
+	switch l := ImageLayout(s); {
+	case l.String() == "legacy":
+		return LegacyLayout, nil
+	case l.known():
+		return l, nil
+	}
+	return "", fmt.Errorf("unknown layout %q: legacy or slim", s)
+}
 
 // ReadImage reads the record of the image with this key. A missing record
 // is an error that matches fs.ErrNotExist.
@@ -51,6 +128,11 @@ func ReadImage(d paths.Dirs, key string) (Image, error) {
 	if img.Name == "" {
 		return Image{}, &CorruptError{Path: path, Reason: "no name"}
 	}
+	// Never read as legacy: a VM made from it would start without its
+	// disks.
+	if !img.Layout.known() {
+		return Image{}, &CorruptError{Path: path, Reason: "unknown layout " + strconv.Quote(string(img.Layout))}
+	}
 	return img, nil
 }
 
@@ -61,6 +143,9 @@ func WriteImage(d paths.Dirs, key string, img Image) error {
 	}
 	if img.Name == "" {
 		return errors.New("an image record needs a name")
+	}
+	if !img.Layout.known() {
+		return fmt.Errorf("unknown layout %q", img.Layout)
 	}
 	return writeJSON(d.ImageRecord(key), img)
 }
@@ -92,7 +177,7 @@ func imageKeys(d paths.Dirs) ([]string, error) {
 	}
 	var keys []string
 	for _, e := range entries {
-		if e.IsDir() && imageKey.MatchString(e.Name()) {
+		if e.IsDir() && baseindex.IsKey(e.Name()) {
 			keys = append(keys, e.Name())
 		}
 	}

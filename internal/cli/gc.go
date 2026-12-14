@@ -260,6 +260,9 @@ func showOrphans(u *ui.UI, r vm.LeftoverReport) {
 // showGC lists what gc deletes.
 func showGC(u *ui.UI, p vm.GCPlan) {
 	showOrphans(u, p.Orphans)
+	if n, size := vm.UnnamedSize(p.Unnamed); n > 0 {
+		u.Say(msg.GCUnnamedDisks(n, humanSize(size)))
+	}
 	if len(p.Images) > 0 {
 		u.Say(msg.GCImages())
 		for _, l := range p.Images {
@@ -276,11 +279,20 @@ func showGC(u *ui.UI, p vm.GCPlan) {
 	if len(p.Current) > 0 {
 		u.Say(msg.GCToolsNoVM(len(p.Current), humanSize(toolsSize(p.Current)), tools.Label(vm.ToolFiles(p.Current))))
 	}
+	if k := p.Slim; len(k.Kernels.Bundles) > 0 {
+		u.Say(msg.GCKernels(len(k.Kernels.Bundles), humanSize(k.KernelsSize), strings.Join(k.KernelVersions, ", ")))
+	}
+	if k := p.Slim; len(k.Kernels.FullSets) > 0 {
+		u.Say(msg.GCFullSets(len(k.Kernels.FullSets), humanSize(k.FullSize), strings.Join(k.FullVersions, ", ")))
+	}
 	if len(p.Mise) > 0 {
 		u.Say(msg.GCMise(len(p.Mise), humanSize(dirsSize(p.Mise))))
 	}
 	if n := len(p.Packages.Files); n > 0 || len(p.Packages.Sets) > 0 {
 		u.Say(msg.GCPackages(n, humanSize(p.Packages.Size)))
+	}
+	if n := len(p.Downloads.Paths); n > 0 {
+		u.Say(msg.GCDownloads(n, humanSize(p.Downloads.Size)))
 	}
 	showNixCache(u, p.Nix)
 	if len(p.Exports) > 0 {
@@ -305,6 +317,9 @@ func showNixCache(u *ui.UI, p vm.NixCachePlan) {
 // showGCDone says what gc deleted, in the order it did; an image its
 // backend refused stays, with the backend's message.
 func showGCDone(u *ui.UI, d vm.GCDone) {
+	if d.Unnamed > 0 {
+		u.Info(msg.DeletedUnnamedDisks(d.Unnamed))
+	}
 	for _, n := range d.Forgot {
 		u.Info(msg.ForgotOrphan(n))
 	}
@@ -321,11 +336,20 @@ func showGCDone(u *ui.UI, d vm.GCDone) {
 			u.Info(msg.DeletedImage(l.Name, l.Key))
 		}
 	}
+	if d.Kernels > 0 {
+		u.Info(msg.DeletedKernels(d.Kernels))
+	}
+	if d.FullSets > 0 {
+		u.Info(msg.DeletedFullSets(d.FullSets))
+	}
 	if d.Mise > 0 {
 		u.Info(msg.DeletedMise(d.Mise))
 	}
 	if d.PackagesDeleted {
 		u.Info(msg.DeletedPackages(d.Packages))
+	}
+	if d.Downloads > 0 {
+		u.Info(msg.DeletedDownloads(d.Downloads))
 	}
 	for _, c := range []struct {
 		n    int

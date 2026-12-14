@@ -3,8 +3,9 @@
 # Claude Code and Codex, allowlist, ports, .git protected on macOS, the
 # github secret, a link to db and a group; db: publishes 5432; web:
 # --clone and Claude Code; scratch: no network, .git protection off),
-# 0.1.0's defaults, its agent store and logins. Nothing is migrated: the
-# layout version stays, the read-only commands change no file, each
+# 0.1.0's defaults, its agent store and logins. The layout version is
+# migrated to the slim base's, which changes no other file, the
+# read-only commands change no file, each
 # --json has all that 0.1.0's had, and a launch starts the VM as it is,
 # with only the notes an upgrade brings. Then today's commands work on
 # app as 0.1.0 left it: a repo nested in its folder, .git pins on a Linux
@@ -42,6 +43,9 @@ exec devvm ls --json
 cp stdout $WORK/ls.json
 json_superset $WORK/fixture/json/ls.json $WORK/ls.json
 ! stderr .
+# 0.1.0 recorded no layout: each of its VMs is legacy.
+stdout -count=4 '"layout": "legacy"'
+! stdout '"layout": "slim"'
 
 # The global settings and the store, read as 0.1.0 saved them.
 exec devvm secret --json
@@ -60,6 +64,9 @@ json_superset $WORK/fixture/json/retention.json $WORK/retention.json
 exec devvm images --json
 cp stdout $WORK/images.json
 json_superset -shape $WORK/fixture/json/images.json $WORK/images.json
+# Its base image is legacy too.
+stdout -count=1 '"layout": "legacy"'
+! stdout '"layout": "slim"'
 
 # Each VM's own settings, as 0.1.0 showed them.
 cd $HOME/src/web
@@ -116,30 +123,41 @@ cd $HOME/src/app
 exec devvm doctor
 ! stderr 'vm_state_broken|vm_state_unreadable|corrupt'
 
-# None of that wrote a file: the layout version is 0.1.0's, and every
-# state is as 0.1.0 left it.
-exec diff -r -x logs $WORK/before/data $DATA
-exec diff -r $WORK/before/config $CFG
-grep '\A1\n\z' $DATA/version
-grep '\A1\n\z' $CFG/version
+# None of that wrote a file but the layout versions, migrated from
+# 0.1.0's to the slim base's, and every state is as 0.1.0 left it.
+exec diff -r -x logs -x version $WORK/before/data $DATA
+exec diff -r -x version $WORK/before/config $CFG
+grep '\A1\n\z' $WORK/before/data/version
+grep '\A2\n\z' $DATA/version
+grep '\A2\n\z' $CFG/version
 
-# A launch: app starts as it is, its Lima config unchanged (an edit
-# would give it new host keys), its .git locked again on macOS. What an upgrade
-# says: base and the tools are newer than the VM's, Codex's login has a
-# field devvm doesn't know, which the VM doesn't get, while Claude Code's
-# account has only fields it knows, and the link's target is stopped.
+# A slim kernel bundle is current on this machine from here on: 0.1.0's
+# VMs are legacy, which boot their own kernels, so none is asked about,
+# moved or given a kernel section.
+cp $WORK/kernel.json $DATA/images/kernel.json
+
+# A launch, from here on with devvm's own layout, the slim base's: app
+# starts as it is, its Lima config unchanged (an edit would give it new
+# host keys), its .git locked again on macOS. What an upgrade says: the
+# slim base is new, once, which app moves to with devvm update; base and
+# the tools are newer than the VM's, Codex's login has a field devvm
+# doesn't know, which the VM doesn't get, while Claude Code's account has
+# only fields it knows, and the link's target is stopped.
+env DEVVM_LAYOUT=
 cd $HOME/src/app
 cp $APP_dir/vm.json $WORK/app-before.json
 cp $APP_dir/run/secrets.json $WORK/app-secrets.json
 stub_reset
 exec devvm
 stdout '^==> starting what=devvm-app-[0-9a-f]{14}$'
+stdout '^==> slim_base_new vm=devvm-app-[0-9a-f]{14}$'
 stderr '^devvm: vm_outdated changed=base$'
 stderr '^devvm: newer_tools tools='
 stderr '^devvm: login_fields_withheld agent=Codex file=auth\.json keys=extra_field$'
 ! stderr 'login_fields_withheld agent=Claude'
 stderr '^devvm: link_target_stopped target=devvm-db-[0-9a-f]{14} vm=devvm-app-[0-9a-f]{14}$'
-! stderr 'unreadable|corrupt|layout_|moved|replaced|refused|failed'
+! stderr 'unreadable|corrupt|layout_|moved|replaced|refused|failed|kernel_'
+! stdout 'kernel_'
 # The github secret 0.1.0 saved is found, and the bindings file it wrote
 # is written again byte for byte: the placeholder the VM has is the same.
 ! stderr no_github_token
@@ -164,12 +182,17 @@ stdout '^limactl start --tty=false devvm-app-[0-9a-f]{14}$'
 stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.ssh\.localPort=[0-9]+$'
 ! stdout '(?s)limactl edit .*limactl edit'
 ! stdout 'limactl (create|clone|delete)'
+# A legacy VM has no disks of a slim VM's to make again.
+! stdout 'limactl disk'
 [darwin] stdout '^chflags -R -P uchg \S*/home/src/app/\.git/config$'
 stdout '^limactl shell --start=false --workdir \S*/home/src/app devvm-app-[0-9a-f]{14}$'
 
 # The launch kept every field 0.1.0 wrote, but the start it records and
 # its ssh port, now one of the sandbox's list.
 json_superset -changes .agent.made.started -changes .ports.host.ssh $WORK/app-before.json $APP_dir/vm.json
+# It's legacy, and its state still names no layout, nor a kernel.
+! grep '"layout"' $APP_dir/vm.json
+! grep '"kernel"' $APP_dir/vm.json
 exec sh -c 'p=$(sed -n "s/.*\"ssh\": \([0-9]*\).*/\1/p" "$APP_dir/vm.json") && case ",$DEVVM_SSH_PORTS," in *",$p,"*) ;; *) exit 1 ;; esac'
 vm_state $APP_dir/vm.json
 stdout '^agent\.made\.started=off_[0-9a-f]{32}$'
@@ -177,43 +200,47 @@ stdout '^agent\.made\.started=off_[0-9a-f]{32}$'
 [darwin] stdout '^git\.mode=on$'
 [linux] stdout '^git\.watched\.scanned=true$'
 [darwin] ! stdout '^git\.watched'
-grep '\A1\n\z' $DATA/version
+grep '\A2\n\z' $DATA/version
 
-# scratch and web start too, with the same notes, their Lima configs
-# unchanged but their ssh ports, and nothing said of nested repos or the
-# github secret, which neither has.
+# scratch and web start too, with the same notes but the slim base's,
+# said once, their Lima configs unchanged but their ssh ports, and
+# nothing said of nested repos or the github secret, which neither has.
 cd $HOME/src/scratch
 stub_reset
 exec devvm
 stdout '^==> starting what=devvm-scratch-[0-9a-f]{14}$'
+! stdout slim_base_new
 stderr '^devvm: vm_outdated changed=base$'
-! stderr 'unreadable|corrupt|layout_|moved|replaced|refused|failed'
+! stderr 'unreadable|corrupt|layout_|moved|replaced|refused|failed|kernel_'
 ! stderr 'git_nested|no_github_token'
 [linux] stderr '^devvm: mount_cache_unchosen mode=mmap vm=devvm-scratch-[0-9a-f]{14}$'
 stub_calls
 stdout '^limactl edit --tty=false devvm-scratch-[0-9a-f]{14} --set \.ssh\.localPort=[0-9]+$'
 ! stdout '(?s)limactl edit .*limactl edit'
-! stdout 'limactl (create|clone|delete)'
+! stdout 'limactl (create|clone|delete|disk)'
 # web is a --clone VM: it mounts no project folder to cache.
 cd $HOME/src/web
 stub_reset
 exec devvm
 stdout '^==> starting what=devvm-web-[0-9a-f]{14}$'
 stderr '^devvm: vm_outdated changed=base$'
-! stderr 'unreadable|corrupt|layout_|moved|replaced|refused|failed'
+! stderr 'unreadable|corrupt|layout_|moved|replaced|refused|failed|kernel_'
 ! stderr 'git_nested|no_github_token'
 ! stderr mount_cache_unchosen
 stub_calls
 stdout '^limactl edit --tty=false devvm-web-[0-9a-f]{14} --set \.ssh\.localPort=[0-9]+$'
 ! stdout '(?s)limactl edit .*limactl edit'
-! stdout 'limactl (create|clone|delete)'
+! stdout 'limactl (create|clone|delete|disk)'
+# Both stay legacy, their states naming no layout or kernel.
+! grep '"layout"|"kernel"' $SCRATCH_dir/vm.json
+! grep '"layout"|"kernel"' $WEB_dir/vm.json
 
 # devvm agent save reads web's Claude Code settings, which are 0.1.0's
 # store's.
 exec devvm agent save --no-input
 stdout '^==> agent_save_nothing vm=devvm-web-[0-9a-f]{14}$'
 ! stderr .
-grep '\A1\n\z' $DATA/version
+grep '\A2\n\z' $DATA/version
 
 # A repo nested in app's folder, which 0.1.0's protection, its own repo's
 # alone, doesn't cover. On macOS, the stop's check says once that devvm
@@ -281,3 +308,5 @@ stdout '^limactl delete -f devvm-app-[0-9a-f]{14}$'
 
 -- stripe.token --
 sk_test_fixturefakev010
+-- kernel.json --
+{"current": "cccccccccccc"}

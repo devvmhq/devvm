@@ -57,7 +57,19 @@ func PinArg(p state.UbuntuPin) string {
 const (
 	timeout = 60 * time.Second // per request, body included
 	maxBody = 4 << 20          // the listing and SHA256SUMS are a few KB
-	retries = 3
+	// listTimeout is a package list's request: the release pocket's
+	// universe list is 20 MB in gzip, which the snapshot service has sent
+	// at 0.27 MB/s.
+	listTimeout = 10 * time.Minute
+	// listWait is how long a server may take to begin its answer to a
+	// list's request: the snapshot service has stalled, sending nothing.
+	listWait = time.Minute
+	retries  = 3
+	// snapshotRetries is how many times a fetch from the snapshot service
+	// is tried again, waiting RetryDelay and then twice as long each time:
+	// from a second, over a minute in all, as the service has stalled and
+	// answered 502 and 503 for minutes at a time.
+	snapshotRetries = 6
 )
 
 // Image is Ubuntu's cloud image for the host.
@@ -98,13 +110,20 @@ type Finder struct {
 	// URL lists the dated releases (release-YYYYMMDD/), each with its
 	// SHA256SUMS and SHA256SUMS.gpg. http(s):// or file://.
 	URL string
-	// Assets holds devvm's own files, Keyring among them.
+	// SnapshotURL is the snapshot service's archive, which a slim base's
+	// snapshot is pinned from (Snapshot); "" for SnapshotURL's.
+	SnapshotURL string
+	// Assets holds devvm's own files, Keyring and ArchiveKeyring among
+	// them.
 	Assets fs.FS
 	// Arch is the host's, as Go and Ubuntu's image names have it (arm64,
 	// amd64).
 	Arch string
 	// Client fetches the listing and the checksums.
 	Client *fetch.Client
+	// Lists fetches a snapshot's package lists (SnapshotList), tens of MB
+	// that a slow server takes minutes to send.
+	Lists *fetch.Client
 	// CAs is the folder of the user's own CAs, which ubuntu_untrusted
 	// names.
 	CAs string
@@ -122,14 +141,29 @@ func New(assets fs.FS, url string) *Finder {
 		Assets:     assets,
 		Arch:       runtime.GOARCH,
 		Client:     NewClient(),
+		Lists:      newListClient(),
 		RetryDelay: time.Second,
 		Now:        time.Now,
 	}
 }
 
+// newListClient is the client a snapshot's lists come through: a request
+// may take listTimeout, but a server that hasn't begun its answer after
+// listWait has stalled, and the request fails, to be tried again.
+func newListClient() *fetch.Client {
+	c := newClient(listTimeout)
+	if t := c.Transport(); t != nil {
+		t.ResponseHeaderTimeout = listWait
+	}
+	return c
+}
+
 // NewClient returns the HTTP client a Finder uses: a timeout per request,
 // file:// URLs read from disk, and no redirects to another scheme.
-func NewClient() *fetch.Client {
+func NewClient() *fetch.Client { return newClient(timeout) }
+
+// newClient is NewClient's, with each request's own timeout.
+func newClient(timeout time.Duration) *fetch.Client {
 	c := fetch.NewClient(timeout, fetch.SameScheme)
 	if t := c.Transport(); t != nil {
 		// Only DEVVM_UBUNTU_URL can name a file: redirects can't switch to it.
@@ -305,19 +339,35 @@ func (f *Finder) verify(ctx context.Context, rel string, sums []byte) error {
 	return nil
 }
 
-// fetch returns what's at u, trying again after failures that may pass
-// (fetch.Transient: no answer, 408, 429, 5xx).
+// fetch returns what's at u, at most maxBody of it, trying again after
+// failures that may pass (fetch.Transient: no answer, 408, 429, 5xx), as
+// often as retriesFor says.
 func (f *Finder) fetch(ctx context.Context, u string) ([]byte, error) {
+	return f.get(ctx, f.Client, u, maxBody)
+}
+
+// get returns what's at u through c, at most limit of it, trying again
+// after failures that may pass, as often as retriesFor says.
+func (f *Finder) get(ctx context.Context, c *fetch.Client, u string, limit int64) ([]byte, error) {
 	var body []byte
-	err := fetch.Retry(ctx, retries, f.RetryDelay, func() (bool, error) {
+	err := fetch.Retry(ctx, f.retriesFor(u), f.RetryDelay, func() (bool, error) {
 		var err error
-		body, err = fetch.Get(ctx, f.Client, u, maxBody)
+		body, err = fetch.Get(ctx, c, u, limit)
 		return fetch.Transient(err), err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return body, nil
+}
+
+// retriesFor is how many times a fetch of u is tried again: snapshotRetries
+// for the snapshot service's, retries for any other server's.
+func (f *Finder) retriesFor(u string) int {
+	if strings.HasPrefix(u, cmp.Or(f.SnapshotURL, SnapshotURL)+"/") {
+		return snapshotRetries
+	}
+	return retries
 }
 
 // failed is the error for fetching u that failed with err: the context's

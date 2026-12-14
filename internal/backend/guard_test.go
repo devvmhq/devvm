@@ -8,7 +8,9 @@ import (
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/backendtest"
+	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
 
@@ -46,6 +48,43 @@ func TestImageSpecValidate(t *testing.T) {
 		{"a bad key", func(s *backend.ImageSpec) { s.Key = "../x" }, "invalid image key"},
 		{"a bad parent key", func(s *backend.ImageSpec) { s.Parent = "x y" }, "invalid image key"},
 		{"no key", func(s *backend.ImageSpec) { s.Key = "" }, "without a key"},
+		{"a slim base", func(s *backend.ImageSpec) { slimBase(s) }, ""},
+		{"a legacy base's slim files", func(s *backend.ImageSpec) { s.Slim = &backend.Slim{} }, "slim base"},
+		{"a slim base without its files", func(s *backend.ImageSpec) { slimBase(s); s.Slim = nil }, "slim base"},
+		{"a slim layer's slim files", func(s *backend.ImageSpec) { slimBase(s); s.Parent = layerKey }, "slim base"},
+		{"a slim --from base's files", func(s *backend.ImageSpec) { slimBase(s); s.From = &backend.From{Ref: "node:24"} }, "slim base"},
+		{"a kernel bundle alone", func(s *backend.ImageSpec) { slimBase(s); s.Bundle, s.Root = true, "" }, ""},
+		{"a kernel bundle alone with a root", func(s *backend.ImageSpec) { slimBase(s); s.Bundle = true }, "root's key"},
+		{"a slim base without its root's key", func(s *backend.ImageSpec) { slimBase(s); s.Root = "" }, "root's key"},
+		{"a slim base's bad root key", func(s *backend.ImageSpec) { slimBase(s); s.Root = "../x" }, "root's key"},
+		{"a legacy base with a root's key", func(s *backend.ImageSpec) { s.Root = "fedcba987654" }, "root's key"},
+		{"a legacy base's kernel bundle", func(s *backend.ImageSpec) { s.Bundle = true }, "kernel bundle"},
+		{"a slim layer's kernel bundle", func(s *backend.ImageSpec) { slimBase(s); s.Slim, s.Parent, s.Bundle = nil, layerKey, true }, "kernel bundle"},
+		{"a slim layer", func(s *backend.ImageSpec) { slimLayer(s) }, ""},
+		{"a slim layer on the full set", func(s *backend.ImageSpec) { slimLayer(s); s.Kernel.Full = true }, ""},
+		{"a slim layer with no kernel", func(s *backend.ImageSpec) { slimLayer(s); s.Kernel = backend.Kernel{} }, "kernel"},
+		{"a slim layer's bad kernel", func(s *backend.ImageSpec) { slimLayer(s); s.Kernel.Bundle = "../x" }, "kernel"},
+		{"a slim layer's kernel rebuilding", func(s *backend.ImageSpec) { slimLayer(s); s.Kernel.Rebuild = true }, "kernel"},
+		{"a legacy layer's kernel", func(s *backend.ImageSpec) {
+			s.Image, s.Key, s.Parent, s.Kernel = "base+foo", layerKey, baseKey, backend.Kernel{Bundle: baseKey}
+		}, "kernel"},
+		{"a slim base's kernel", func(s *backend.ImageSpec) { slimBase(s); s.Kernel = backend.Kernel{Bundle: baseKey} }, "kernel"},
+		{"a slim layer without its seal", func(s *backend.ImageSpec) { slimLayer(s); s.Recipe.Steps = s.Recipe.Steps[:1] }, "seal"},
+		{"a slim layer's seal before a step", func(s *backend.ImageSpec) {
+			slimLayer(s)
+			s.Recipe.Steps = append(s.Recipe.Steps, image.Step{Name: "late.sh"})
+		}, "seal"},
+		{"a legacy layer's seal", func(s *backend.ImageSpec) {
+			s.Image, s.Key, s.Parent = "base+foo", layerKey, baseKey
+			s.Recipe.Steps = []image.Step{backend.LayerSealStep([]byte("seal\n"))}
+		}, "seal"},
+		{"a legacy base's chroot", func(s *backend.ImageSpec) {
+			s.Recipe.Steps = []image.Step{{Name: "base.sh", Chroot: backend.SlimRoot}}
+		}, "chroot"},
+		{"another chroot", func(s *backend.ImageSpec) {
+			slimBase(s)
+			s.Recipe.Steps[0].Chroot = "/"
+		}, "chroot"},
 	} {
 		spec := base
 		tc.change(&spec)
@@ -53,6 +92,21 @@ func TestImageSpecValidate(t *testing.T) {
 			t.Errorf("%s: %v, want %q", tc.name, err, tc.err)
 		}
 	}
+}
+
+// slimBase makes s a slim base's: its files given back, base.sh in its
+// root.
+func slimBase(s *backend.ImageSpec) {
+	s.Layout, s.Slim, s.Root = state.SlimLayout, &backend.Slim{}, "fedcba987654"
+	s.Recipe.Steps = []image.Step{{Name: "base.sh", Chroot: backend.SlimRoot}}
+}
+
+// slimLayer makes s a slim layer's: on a slim base, booting a kernel
+// bundle.
+func slimLayer(s *backend.ImageSpec) {
+	s.Image, s.Key, s.Parent, s.Layout = "base+foo", layerKey, baseKey, state.SlimLayout
+	s.Kernel = backend.Kernel{Bundle: "bbbbbbbbbbbb"}
+	s.Recipe.Steps = []image.Step{{Name: "foo.sh"}, backend.LayerSealStep([]byte("seal\n"))}
 }
 
 func toolsSpec() backend.ToolsSpec {
@@ -82,6 +136,10 @@ func TestToolsSpecValidate(t *testing.T) {
 		{"a slot with none counted", func(s *backend.ToolsSpec) { s.Slot = 1 }, "", "slot"},
 		{"more slots than there are", func(s *backend.ToolsSpec) { s.Slots = backend.MaxToolSlots + 1 }, "", "slot"},
 		{"a slot before the first", func(s *backend.ToolsSpec) { s.Slot = -1 }, "", "slot"},
+		{"a slim base's kernel", func(s *backend.ToolsSpec) { s.Kernel.Bundle = "bbbbbbbbbbbb" }, "", ""},
+		{"a bad kernel", func(s *backend.ToolsSpec) { s.Kernel.Bundle = "../x" }, "", "kernel"},
+		{"the full set", func(s *backend.ToolsSpec) { s.Kernel = backend.Kernel{Bundle: "bbbbbbbbbbbb", Full: true} }, "", "kernel"},
+		{"a set with no kernel", func(s *backend.ToolsSpec) { s.Kernel.Full = true }, "", "kernel"},
 	} {
 		spec := toolsSpec()
 		tc.change(&spec)
@@ -144,6 +202,17 @@ func TestGuardRefuses(t *testing.T) {
 			s.Format = "ext4"
 			return b.BuildTools(ctx, s)
 		}, "format"},
+		{"a base downloaded", func(b backend.Backend) error {
+			return b.ImportBase(ctx, importSpec(), backend.SlimFiles{Key: baseKey, Root: "fedcba987654"})
+		}, "backend_lacks backend=fake feature=base-download what=base"},
+		{"a layer's files imported", func(b backend.Backend) error {
+			s := importSpec()
+			s.Parent = layerKey
+			return b.ImportBase(ctx, s, backend.SlimFiles{Key: baseKey, Root: "fedcba987654"})
+		}, "only a slim base's files"},
+		{"files of another key", func(b backend.Backend) error {
+			return b.ImportBase(ctx, importSpec(), backend.SlimFiles{Key: layerKey, Root: "fedcba987654"})
+		}, "only a slim base's files"},
 	} {
 		_, f, b := guardedFake(t, backend.Caps{
 			backend.FeatureClone: backend.Native, backend.FeatureCPUs: backend.Native,
@@ -159,6 +228,11 @@ func TestGuardRefuses(t *testing.T) {
 	}
 }
 
+// importSpec is a slim base's spec, as a download's ImportBase gets it.
+func importSpec() backend.ImageSpec {
+	return backend.ImageSpec{Image: "base", Key: baseKey, Root: "fedcba987654", Layout: state.SlimLayout, Net: backend.NetInternet}
+}
+
 // What the backend has, or an unreviewed emulation let through, reaches
 // it, without a second warning: the caller's own Require gave one.
 func TestGuardLetsThrough(t *testing.T) {
@@ -166,7 +240,7 @@ func TestGuardLetsThrough(t *testing.T) {
 	r, f, b := guardedFake(t, backend.Caps{
 		backend.FeatureClone: backend.Native, backend.FeatureProjectMount: backend.Native,
 		backend.FeatureEgressProxy: backend.Emulated(false), backend.FeatureBuildImage: backend.Native,
-		backend.FeatureBuildConfinement: backend.Native,
+		backend.FeatureBuildConfinement: backend.Native, backend.FeatureBaseDownload: backend.Native,
 	})
 	f.ImageKeys = []string{baseKey}
 	var warned msg.Recorder
@@ -183,7 +257,11 @@ func TestGuardLetsThrough(t *testing.T) {
 	if err := b.BuildTools(ctx, toolsSpec()); err != nil {
 		t.Errorf("BuildTools: %v", err)
 	}
-	if ms := f.Methods(); !slices.Equal(ms, []string{"CreateVM", "Start", "BuildImage", "BuildTools"}) {
+	f.ImageKeys = nil
+	if err := b.ImportBase(ctx, importSpec(), backend.SlimFiles{Key: baseKey, Root: "fedcba987654"}); err != nil {
+		t.Errorf("ImportBase: %v", err)
+	}
+	if ms := f.Methods(); !slices.Equal(ms, []string{"CreateVM", "Start", "BuildImage", "BuildTools", "ImportBase"}) {
 		t.Errorf("the backend was asked %q", ms)
 	}
 	if len(warned.Names()) != 0 {
@@ -201,6 +279,12 @@ func (f forgetful) Forget(_ context.Context, vm vmname.VM) error {
 	*f.forgot = append(*f.forgot, vm)
 	return nil
 }
+
+// Unnamed is none.
+func (f forgetful) Unnamed(context.Context) ([]backend.Unnamed, error) { return nil, nil }
+
+// ForgetUnnamed deletes nothing.
+func (f forgetful) ForgetUnnamed(context.Context, []string) (int, error) { return 0, nil }
 
 // As finds a registry's backend's optional role behind its guard, which
 // a type assertion doesn't.

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -228,11 +229,18 @@ func (s *S) Launch(dir, input string, args ...string) (string, Res, error) {
 }
 
 // launch runs c, a launch of devvm in c.Dir: the VM devvm made for the
-// folder, recorded for the run's cleanup.
+// folder, recorded for the run's cleanup. A new VM in another layout than
+// the run's fails it: slim, or legacy with --legacy or a DEVVM_LAYOUT=legacy
+// of c's own, and legacy for a --from VM in any run.
 func (s *S) launch(c Cmd) (string, Res, error) {
 	res, err := s.Run(c)
 	vm := s.Paths.VMOf(c.Dir)
 	OwnVM(s, vm)
+	st := readText(filepath.Join(s.Paths.VMDir(vm), "vm.json"))
+	legacy := s.sb.o.legacy || slices.Contains(c.Env, "DEVVM_LAYOUT=legacy") || strings.Contains(st, `"from": "`)
+	if err == nil && vm != "" && st != "" && strings.Contains(st, `"layout": "slim"`) == legacy {
+		err = fmt.Errorf("e2e: %s isn't in the run's layout (legacy %v)", vm, legacy)
+	}
 	return vm, res, err
 }
 

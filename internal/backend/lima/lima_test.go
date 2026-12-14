@@ -59,6 +59,11 @@ type fakeRunner struct {
 	// output, and exit the code one that starts with a key exits with.
 	stdout map[string]string
 	exit   map[string]int
+	// labelled counts the commands Run was given with a step, which a
+	// phase's count numbers, and steps is each one's step, by its
+	// command line.
+	labelled int
+	steps    map[string]string
 }
 
 func (f *fakeRunner) record(cmd *exec.Cmd) error {
@@ -92,7 +97,18 @@ func (f *fakeRunner) record(cmd *exec.Cmd) error {
 	return nil
 }
 
-func (f *fakeRunner) Run(_ context.Context, _ msg.M, cmd *exec.Cmd) error { return f.record(cmd) }
+func (f *fakeRunner) Run(_ context.Context, step msg.M, cmd *exec.Cmd) error {
+	if step.ID() != "" {
+		f.mu.Lock()
+		f.labelled++
+		if f.steps == nil {
+			f.steps = map[string]string{}
+		}
+		f.steps[strings.Join(cmd.Args, " ")] = msg.NamesOf(step)
+		f.mu.Unlock()
+	}
+	return f.record(cmd)
+}
 
 func (f *fakeRunner) Output(cmd *exec.Cmd) ([]byte, error) {
 	if err := f.record(cmd); err != nil {
@@ -439,7 +455,7 @@ func TestOrigin(t *testing.T) {
 	want := "release-20260101 ubuntu-26.04-server-cloudimg-arm64.img sha256:" + testUbuntuSum
 	for arch, pin := range map[string]string{"arm64": want, "amd64": ""} {
 		l.Arch = arch
-		steps, err := l.Origin(nil)
+		steps, err := l.Origin(nil, state.LegacyLayout)
 		if err != nil || !slices.Equal(stepNames(steps), []string{originUbuntu, originDisk, originConfig}) ||
 			!slices.Equal(steps[0].Args, []string{pin}) || !slices.Equal(steps[1].Args, []string{"100"}) {
 			t.Fatalf("%s: Origin = %q, %v", arch, stepNames(steps), err)
@@ -452,17 +468,17 @@ func TestOrigin(t *testing.T) {
 	if err := os.Remove(l.Dirs.UbuntuPin()); err != nil {
 		t.Fatal(err)
 	}
-	if steps, err := l.Origin(nil); err != nil || steps[0].Args[0] != "" {
+	if steps, err := l.Origin(nil, state.LegacyLayout); err != nil || steps[0].Args[0] != "" {
 		t.Errorf("nothing pinned: %+v, %v", steps, err)
 	}
 	if err := os.WriteFile(l.Dirs.UbuntuPin(), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := l.Origin(nil); err == nil {
+	if _, err := l.Origin(nil, state.LegacyLayout); err == nil {
 		t.Error("a broken pin: no error")
 	}
 	pinUbuntu(t, l, testUbuntuURL, testUbuntuSum)
-	steps, err := l.Origin(f)
+	steps, err := l.Origin(f, state.LegacyLayout)
 	if want := slices.Concat([]string{originUbuntu}, conversionScripts, []string{originDisk, originConfig}); err != nil || !slices.Equal(stepNames(steps), want) {
 		t.Fatalf("Origin(--from) = %q, %v; want %q", stepNames(steps), err, want)
 	}
@@ -470,19 +486,19 @@ func TestOrigin(t *testing.T) {
 	if want := []string{f.Digest, f.Ref, "me", "501", "/home/me.guest", convertedSize}; !build.Root || !slices.Equal(build.Args, want) || len(want) != convertArgs {
 		t.Errorf("build.sh: root %v, %q; want %q", build.Root, build.Args, want)
 	}
-	if _, err := l.originOf(steps, f); err != nil {
+	if _, err := l.originOf(steps, f, false); err != nil {
 		t.Errorf("originOf(Origin(f)) = %v", err)
 	}
 	l.User = func() (*user.User, error) { return nil, errors.New("no user") }
-	if _, err := l.Origin(f); err == nil {
+	if _, err := l.Origin(f, state.LegacyLayout); err == nil {
 		t.Error("Origin without a user: no error")
 	}
-	if _, err := l.Origin(nil); err != nil {
+	if _, err := l.Origin(nil, state.LegacyLayout); err != nil {
 		t.Errorf("Ubuntu's base needs no user: %v", err)
 	}
 	for _, own := range []fstest.MapFS{{}, {"base.yaml": {Data: []byte("x")}}} {
 		l.Assets = own
-		if _, err := l.Origin(f); err == nil {
+		if _, err := l.Origin(f, state.LegacyLayout); err == nil {
 			t.Errorf("Origin without devvm's files %v: no error", slices.Collect(maps.Keys(own)))
 		}
 	}
@@ -495,11 +511,11 @@ func TestOriginOfRefuses(t *testing.T) {
 	l, _, _ := testLima(t, "darwin")
 	l.User = func() (*user.User, error) { return &user.User{Username: "me", Uid: "501"}, nil }
 	f := &backend.From{Ref: "debian:12", Digest: "debian@sha256:aaaa"}
-	good, err := l.Origin(f)
+	good, err := l.Origin(f, state.LegacyLayout)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ubuntuOnly, err := l.Origin(nil)
+	ubuntuOnly, err := l.Origin(nil, state.LegacyLayout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -540,7 +556,7 @@ func TestOriginOfRefuses(t *testing.T) {
 			return s
 		}), f},
 	} {
-		if _, err := l.originOf(c.steps, c.from); err == nil {
+		if _, err := l.originOf(c.steps, c.from, false); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}

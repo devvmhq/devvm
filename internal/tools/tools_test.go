@@ -204,7 +204,7 @@ func (e env) calls(t *testing.T) string {
 func (e env) locked(t *testing.T, lock []byte) {
 	t.Helper()
 	write(t, e.Dirs.ToolLock(), lock)
-	write(t, e.Dirs.ToolLockConfig(), read(t, e.configFile()))
+	write(t, e.Dirs.ToolLockConfig(), LockSource(read(t, e.configFile())))
 	write(t, e.Dirs.ToolLockChecked(), nil)
 }
 
@@ -226,8 +226,8 @@ func TestLockResolvesOnce(t *testing.T) {
 	if !bytes.Equal(lock.Bytes(), fixture(t)) || !bytes.Equal(read(t, e.Dirs.ToolLock()), fixture(t)) {
 		t.Error("the lock isn't what mise wrote")
 	}
-	if !bytes.Equal(read(t, e.Dirs.ToolLockConfig()), read(t, e.configFile())) {
-		t.Error("the lock's mise.toml isn't shared-tools/mise.toml")
+	if !bytes.Equal(read(t, e.Dirs.ToolLockConfig()), LockSource(read(t, e.configFile()))) {
+		t.Error("the lock's mise.toml isn't shared-tools/mise.toml and devvm's mise")
 	}
 	if _, err := os.Stat(e.Dirs.ToolLockChecked()); err != nil {
 		t.Error("not marked checked")
@@ -257,15 +257,61 @@ func TestLockResolvesAgainWhenConfigChanges(t *testing.T) {
 	if _, err := e.Lock(t.Context()); msg.NamesOf(err) != "tools_need_resolve" {
 		t.Errorf("Lock with a tool mise didn't lock = %v", msg.NamesOf(err))
 	}
-	if !bytes.Equal(read(t, e.Dirs.ToolLock()), fixture(t)) || !bytes.Equal(read(t, e.Dirs.ToolLockConfig()), config) {
+	if !bytes.Equal(read(t, e.Dirs.ToolLock()), fixture(t)) || !bytes.Equal(read(t, e.Dirs.ToolLockConfig()), LockSource(config)) {
 		t.Error("the lock changed")
 	}
 	write(t, e.configFile(), append(config, "# a comment\n"...))
 	if _, err := e.Lock(t.Context()); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	if !bytes.Equal(read(t, e.Dirs.ToolLockConfig()), read(t, e.configFile())) || !strings.Contains(e.calls(t), "mise lock") {
+	if !bytes.Equal(read(t, e.Dirs.ToolLockConfig()), LockSource(read(t, e.configFile()))) || !strings.Contains(e.calls(t), "mise lock") {
 		t.Error("not resolved again")
+	}
+}
+
+// A lock another mise resolved, as an earlier devvm's host mise did, is
+// resolved again with devvm's own, the mise.toml unchanged: base's mise,
+// the same release, may refuse the older one's lock.
+func TestLockResolvesAgainForAnotherMise(t *testing.T) {
+	e := newEnv(t)
+	e.locked(t, fixture(t))
+	config := read(t, e.configFile())
+	write(t, e.Dirs.ToolLockConfig(), config)
+	if _, err := e.Lock(t.Context()); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if !bytes.Equal(read(t, e.Dirs.ToolLockConfig()), LockSource(config)) || !strings.Contains(e.calls(t), "mise lock") {
+		t.Error("not resolved again")
+	}
+}
+
+// A resolve whose lock can't be written leaves the old lock's record as
+// it was, so the next Lock resolves again: a record that said today's
+// mise resolved the old lock would keep that lock.
+func TestLockRecordAfterLock(t *testing.T) {
+	e := newEnv(t)
+	e.locked(t, fixture(t))
+	config := read(t, e.configFile())
+	write(t, e.Dirs.ToolLockConfig(), config)
+	// The lock's place is a folder, which no lock can be written over.
+	if err := os.Remove(e.Dirs.ToolLock()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(e.Dirs.ToolLock(), "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Lock(t.Context()); err == nil {
+		t.Fatal("a lock written over a folder")
+	}
+	if !bytes.Equal(read(t, e.Dirs.ToolLockConfig()), config) {
+		t.Error("the record names today's mise, for a lock it didn't write")
+	}
+	// Refresh, which swaps both in, the same.
+	if err := e.Refresh(t.Context()); err == nil {
+		t.Fatal("a lock swapped in over a folder")
+	}
+	if !bytes.Equal(read(t, e.Dirs.ToolLockConfig()), config) {
+		t.Error("Refresh: the record names today's mise, for a lock it didn't swap in")
 	}
 }
 
@@ -996,6 +1042,43 @@ func TestBuildHostileOutput(t *testing.T) {
 		t.Error("devvm wrote through the planted link")
 	}
 	e.checkHashes(t, node)
+}
+
+// A gnu tool image builds in a slim base as in a legacy one, under the
+// same name (its key names devvm's own base, not its key), its build VM
+// booting the current kernel bundle's subset; a legacy base's boots none.
+// A slim base with no current bundle builds nothing.
+func TestBuildSlimBase(t *testing.T) {
+	e := newEnv(t)
+	e.locked(t, fixture(t))
+	const slim, bundle = "5115b45e0000", "bbbbbbbbbbbb"
+	if err := state.WriteImage(e.Dirs, slim, state.Image{Name: image.Base, Libc: "gnu", Layout: state.SlimLayout}); err != nil {
+		t.Fatal(err)
+	}
+	node := e.files(t, "node")
+	f := fake()
+	if err := e.Build(t.Context(), backend.Review{}, f, slim, gnuT, node); msg.NamesOf(err) != "kernel_none image=base" {
+		t.Errorf("built with no current kernel: %s", msg.NamesOf(err))
+	}
+	if len(f.Calls()) > 0 {
+		t.Errorf("calls = %q", f.Methods())
+	}
+	if err := state.WriteKernelPin(e.Dirs, state.KernelPin{Current: bundle}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Build(t.Context(), backend.Review{}, f, slim, gnuT, node); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if spec, _ := f.Calls()[0].Args[0].(backend.ToolsSpec); spec.Base != slim || spec.Kernel != (backend.Kernel{Bundle: bundle}) {
+		t.Errorf("the slim base's build: in %s, booting %+v", spec.Base, spec.Kernel)
+	}
+	pnpm := e.files(t, "pnpm")
+	if err := e.Build(t.Context(), backend.Review{}, f, baseKey, gnuT, pnpm); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if spec, _ := f.Calls()[1].Args[0].(backend.ToolsSpec); spec.Kernel != (backend.Kernel{}) {
+		t.Errorf("a legacy base's build boots %+v", spec.Kernel)
+	}
 }
 
 // Tool images build only in the base they're for: gnu ones, which any VM

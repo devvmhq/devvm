@@ -9,8 +9,28 @@ import (
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
+
+// ImportBase keeps the files and lists the image, and refuses one it
+// holds already, as a backend does, or its preset error.
+func TestFakeImportBase(t *testing.T) {
+	f := New("fake", nil)
+	spec := backend.ImageSpec{Image: "base", Key: "0123456789ab", Layout: state.SlimLayout}
+	files := backend.SlimFiles{Template: "/t", Key: spec.Key}
+	if err := f.ImportBase(t.Context(), spec, files); err != nil || f.SlimFiles != files || !slices.Equal(f.ImageKeys, []string{spec.Key}) {
+		t.Fatalf("ImportBase: %v, %+v, %q", err, f.SlimFiles, f.ImageKeys)
+	}
+	if err := f.ImportBase(t.Context(), spec, files); err == nil {
+		t.Error("an image held already was made again")
+	}
+	f.Errs = map[string]error{"ImportBase": errors.New("no")}
+	spec.Key = "ba9876543210"
+	if err := f.ImportBase(t.Context(), spec, files); err == nil || slices.Contains(f.ImageKeys, spec.Key) {
+		t.Errorf("a preset error: %v, %q", err, f.ImageKeys)
+	}
+}
 
 // A check that the project folder is mounted is answered as a guest whose
 // folder is: without ExecFunc, or when ExecFunc says nothing; an ExecFunc
@@ -122,7 +142,7 @@ func TestFakeRunningAndNone(t *testing.T) {
 	u, uerr := f.Usage(ctx)
 	ss, serr := f.Strays(ctx)
 	cs, cerr := f.DevvmCache(ctx)
-	os, oerr := f.Origin(nil)
+	os, oerr := f.Origin(nil, state.LegacyLayout)
 	if where != "" || !isDefault || f.DiskDirs() != nil || f.Floors() != (backend.Floors{}) || os != nil || oerr != nil ||
 		u.VMs != nil || uerr != nil || ss != nil || serr != nil || cs != nil || cerr != nil {
 		t.Error("the fake has something of a role it has none of")
@@ -154,6 +174,25 @@ func TestFakePresetErrors(t *testing.T) {
 	}
 	if ins, err := f.List(ctx); err != nil || len(ins) != 0 {
 		t.Errorf("a failed CreateVM made a VM: %v, %v", ins, err)
+	}
+}
+
+// Backing is BackingFiles, a copy, or its preset error.
+func TestFakeBacking(t *testing.T) {
+	f := New("fake", nil)
+	f.BackingFiles = []backend.Backing{{VM: "devvm-p-0123456789abcd", File: "/x/root.erofs"}}
+	got, err := f.Backing(t.Context())
+	if err != nil || !slices.Equal(got, f.BackingFiles) {
+		t.Fatalf("Backing: %v, %v", got, err)
+	}
+	got[0].File = "changed"
+	if f.BackingFiles[0].File != "/x/root.erofs" {
+		t.Error("Backing handed out its own slice")
+	}
+	boom := errors.New("boom")
+	f.Errs = map[string]error{"Backing": boom}
+	if _, err := f.Backing(t.Context()); !errors.Is(err, boom) {
+		t.Errorf("Backing: %v, want %v", err, boom)
 	}
 }
 

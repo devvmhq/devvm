@@ -289,8 +289,8 @@ other = "couldn't read the free space on the disk holding {{.dir}}"
 other = "Image {{.key}} is missing. Run devvm build to build it again."
 
 [image_in_use]
-description = "vms is a space-separated list of VM names"
-other = "Image {{.key}} can't be deleted, because these VMs use its disk: {{.vms}}."
+description = "vms is a space-separated list of the names of the VMs and images (devvm-img-<key>, a slim layer's) whose disks are overlays of its"
+other = "Image {{.key}} can't be deleted, because these VMs or images use its disk: {{.vms}}."
 
 [not_an_image]
 other = "{{.name}} isn't an image, so devvm won't delete it."
@@ -746,6 +746,9 @@ other = "Converting {{.from}} wrote an unexpected {{.file}}, so devvm didn't use
 [cloning_image]
 other = "cloning {{.parent}}'s image"
 
+[taking_slim]
+other = "taking base's root, template and kernel out of {{.vm}}"
+
 [running_script]
 description = "what is a VM's name, or a build VM as its steps name it (tools_build_vm)"
 other = "running {{.script}} in {{.what}}"
@@ -756,6 +759,20 @@ other = "{{.script}} failed in {{.vm}}, and devvm keeps it stopped until the nex
 [build_sources_unreachable]
 other = "{{.script}} in {{.vm}} reached no package source, neither the mirror you set nor Ubuntu's archive. Check that you're online, then run the command again."
 
+[build_snapshot_unreachable]
+other = "{{.script}} in {{.vm}} reached Ubuntu's archive but not Ubuntu's snapshot service, which keeps the versions of base's packages that the archive no longer has. The service may be down, so run the command again later."
+
+[layer_kernel_output]
+other = "The layer's build in {{.vm}} left kernel modules or a kernel package in the image, which the VMs made from it can't use, as they boot devvm's kernel: its build log names each. Install DKMS modules and kernel packages in the project's VM instead."
+
+[layer_kernel_declaration_bad]
+description = "line is the line's number in the layer's script; text is the line"
+other = "Line {{.line}} of the layer {{.layer}}, {{.text}}, isn't a devvm-kernel line devvm reads. Write # devvm-kernel: then the kernel options the layer needs, such as CONFIG_WIREGUARD, at most 64 in all."
+
+[layer_kernel_feature_missing]
+description = "option is a kernel config option, such as CONFIG_WIREGUARD; version is the kernel's package version"
+other = "The layer {{.layer}} needs {{.option}}, which kernel {{.version}} doesn't build, as a module or built in. Take it off the layer's devvm-kernel line."
+
 [packages_missing]
 description = "name and version are a package base's key recorded, which devvm's package cache lacks or has changed"
 other = "devvm's package cache doesn't have {{.name}} {{.version}}, which this base recorded, so devvm can't build it again. Run devvm rebuild base to record base's packages again."
@@ -763,6 +780,49 @@ other = "devvm's package cache doesn't have {{.name}} {{.version}}, which this b
 [packages_refused]
 description = "why is what devvm found wrong with what the build gave back"
 other = "devvm refused the packages base's build gave back, so it keeps none of them: {{.why}}."
+
+[snapshot_pinned]
+description = "time is a state of Ubuntu's archive on snapshot.ubuntu.com, as it names one (20261128T000000Z)"
+other = "base's packages come from Ubuntu's archive as it was at {{.time}}"
+
+[snapshot_pinned_stored]
+description = "time is the snapshot devvm pinned from its own copies of its files (20261128T000000Z)"
+other = "Ubuntu's snapshot service didn't answer, so base's packages come from Ubuntu's archive as it was at {{.time}}, which devvm checked already. Run devvm rebuild base once the service answers to take a newer one."
+
+[snapshot_unreachable]
+description = "url is the snapshot's InRelease devvm couldn't fetch"
+other = "Reading {{.url}} from Ubuntu's snapshot service failed, so base's packages can't be pinned. Check that you're online. If you are, the service may be down, so try again later."
+
+[snapshot_list_unreachable]
+description = "list is one of the snapshot's package lists, by its suite and path (resolute-updates/main/binary-arm64/Packages); time is the snapshot's"
+other = "Neither Ubuntu's archive nor its snapshot service gave {{.list}} as the snapshot of {{.time}} has it, so devvm can't build from that snapshot. Check that you're online, and if you are, try again later, as the snapshot service may be down."
+
+[snapshot_refused]
+description = "suite is the archive's suite (resolute-updates); url its InRelease at the snapshot; why what's wrong with it"
+other = "{{.suite}} from Ubuntu's snapshot service at {{.url}} wasn't pinned: {{.why}}. Check that nothing between you and the service serves an old copy, then run the command again."
+
+[slim_refused]
+description = "why is what devvm found wrong with the files a slim base's build gave back"
+other = "devvm refused the files base's build gave back, so it keeps none of them: {{.why}}."
+
+[slim_layer_refused]
+description = "image is the layer's image name (base+docker); vm is its build VM, which is kept; why is what's wrong with its disk"
+other = "devvm refused the {{.image}} image that {{.vm}} built, as its disk can't start the VMs made from it: {{.why}}. Its next launch builds it again."
+
+[slim_bundle_differs]
+description = "dir is the folder of the kernel bundle kept already under the key of the one base's build made; file is the bundle's file that differs from the build's, or is missing there"
+other = "The kernel kept in {{.dir}} isn't the one base's build made, as its {{.file}} differs or is missing. Delete that folder if no base you keep was built with it, or wait an hour and run devvm rebuild base, which then pins a newer snapshot of Ubuntu's archive."
+
+[rebuild_base_current]
+other = "base is already built from the snapshot of Ubuntu's archive that devvm pins now, so devvm builds nothing new. A newer snapshot comes at the start of each hour, so run devvm rebuild base again then, and devvm update in each VM's folder."
+
+[slim_root_changed]
+description = "image is a slim layer's image name (base+docker); key is its key"
+other = "The {{.image}} image ({{.key}}) was built on base's root as it was before base was built again with other bytes, so devvm won't use it. Delete it with devvm images rm {{.image}}, and its next build makes it again on base as it is now."
+
+[slim_vm_root_changed]
+description = "vm is the slim VM, made on base's root as it was before base was built again with other bytes"
+other = "{{.vm}} doesn't start, because it was made on base's root before base was built again with other bytes, and its disk can't be used on the new one. Its home folder and any commits you haven't fetched are only on that disk, so copy the VM's folder in devvm's Lima home before you delete it."
 
 [packages_stale]
 description = "suite is the archive's suite (resolute-updates), date its InRelease's date, release the pinned cloud image's (release-YYYYMMDD)"
@@ -785,6 +845,239 @@ other = "Sending base's recorded packages into {{.vm}} failed."
 
 [packages_take_failed]
 other = "Taking the packages base downloaded out of {{.vm}} failed."
+
+[slim_take_failed]
+other = "Taking base's root, template and kernel out of {{.vm}} failed."
+
+[slim_disks]
+other = "making {{.vm}}'s root and modules disks again"
+
+[slim_disks_failed]
+other = "Making {{.vm}}'s root and modules disks again failed."
+
+[slim_disks_deleting]
+other = "deleting {{.vm}}'s root and modules disks"
+
+[slim_disks_delete_failed]
+other = "Deleting {{.vm}}'s root and modules disks failed."
+
+[slim_disks_unnamed_deleting]
+one = "deleting {{.count}} disk that no VM names"
+other = "deleting {{.count}} disks that no VM names"
+
+[slim_disks_unnamed_failed]
+other = "Deleting the disks that no VM names failed."
+
+[slim_disks_copied]
+description = "home is devvm's Lima home; images is devvm's images folder"
+other = "{{.vm}}'s root and modules disks are full copies at each start, because devvm's Lima home {{.home}} is on another volume than {{.images}}. Starts are faster with DEVVM_LIMA_HOME on the same volume."
+
+[slim_vm_busy]
+other = "{{.vm}} isn't stopped, so devvm can't make its root and modules disks again before it starts. Run devvm stop, then run the command again."
+
+[slim_vm_config_refused]
+description = "file is the VM's lima.yaml; why is what devvm found wrong with its disks or what it boots"
+other = "{{.vm}}'s Lima settings in {{.file}} aren't as devvm made them for the slim layout, so it doesn't start: {{.why}}. Run devvm update in its folder to make it again."
+
+[slim_vm_config_unreadable]
+description = "file is the VM's lima.yaml, which Lima can't load"
+other = "Lima can't read {{.vm}}'s settings in {{.file}}, so devvm can't tell which images, kernels and disks it uses, and deletes no image, kernel or disk of the slim layout while it's there. Mend that file or delete the VM, then run the command again."
+
+[slim_disk_source_refused]
+description = "file is a slim base's root or modules image on this machine; why is what devvm found wrong with it"
+other = "{{.file}} can't be {{.vm}}'s disk: {{.why}}. Run devvm rebuild base, then devvm update in the VM's folder, which makes it again on the new base."
+
+[slim_disk_head_why]
+other = "Something in {{.vm}} wrote to the first 1024 bytes of its disk, where Lima reads a disk image's header. Zeroing them leaves its file system as it is."
+
+[slim_disk_head]
+other = "Zero the first 1024 bytes of {{.vm}}'s disk and start it?"
+
+[slim_disk_head_refused]
+other = "{{.vm}} doesn't start until devvm zeroes the first 1024 bytes of its disk, which it asks about only in a terminal. Run devvm in one."
+
+[slim_disk_head_kept]
+other = "{{.vm}} didn't start, because the first 1024 bytes of its disk aren't zero. Run devvm again in a terminal and answer yes to zero them."
+
+[slim_boot_failed]
+description = "console is the VM's console log, where its boot says why it stopped"
+other = "{{.vm}} didn't boot. Its console log, {{.console}}, says why."
+
+[starting_dkms]
+description = "what is a VM's name"
+other = "starting {{.what}} and installing its DKMS modules again"
+
+[kernel_moving]
+description = "version is the kernel's package version, or its bundle's key"
+other = "Moving {{.vm}} to kernel {{.version}}."
+
+[kernel_modules_moving]
+description = "version is the kernel's package version, or its bundle's key"
+other = "Moving {{.vm}} to another set of kernel {{.version}}'s modules."
+
+[kernel_move]
+description = "from and version are the kernels' package versions, or their bundles' keys"
+other = "{{.vm}} has DKMS modules, which are built again for kernel {{.version}} as it starts, and may fail to build. Move it from kernel {{.from}} to {{.version}} now?"
+
+[kernel_modules_move]
+description = "version is the kernel's package version, or its bundle's key"
+other = "{{.vm}} has DKMS modules, which are installed again in another set of kernel {{.version}}'s modules as it starts, and may fail to install. Move it now?"
+
+[kernel_retry]
+description = "from and version are the kernels' package versions, or their bundles' keys"
+other = "{{.vm}} didn't start on kernel {{.version}} at an earlier start, so it kept kernel {{.from}}. Try {{.version}} again?"
+
+[kernel_move_refused]
+description = "version is the kernel's package version, or its bundle's key"
+other = "{{.vm}} stays on its kernel, because devvm asks before it moves it to kernel {{.version}}, and asks only in a terminal. Run devvm in one."
+
+[kernel_kept]
+description = "from and version are the kernels' package versions, or their bundles' keys"
+other = "{{.vm}} stays on kernel {{.from}}, without the fixes in kernel {{.version}}. Run devvm again and answer yes to move it."
+
+[kernel_fell_back]
+description = "from and version are the kernels' package versions, or their bundles' keys"
+other = "{{.vm}} didn't start on kernel {{.version}}, so devvm starts it on kernel {{.from}} again. Its next start asks before it tries {{.version}} again."
+
+[kernel_modules_retry]
+description = "version is the kernel's package version, or its bundle's key"
+other = "{{.vm}} didn't start with another set of kernel {{.version}}'s modules at an earlier start, so it kept the set it had. Try the other set again?"
+
+[kernel_modules_move_refused]
+description = "version is the kernel's package version, or its bundle's key"
+other = "{{.vm}} keeps its set of kernel {{.version}}'s modules, because devvm asks before it moves it to the other set, and asks only in a terminal. Run devvm in one."
+
+[kernel_modules_kept]
+description = "version is the kernel's package version, or its bundle's key"
+other = "{{.vm}} keeps its set of kernel {{.version}}'s modules. Run devvm again and answer yes to move it to the other set."
+
+[kernel_modules_fell_back]
+description = "version is the kernel's package version, or its bundle's key"
+other = "{{.vm}} didn't start with another set of kernel {{.version}}'s modules, so devvm starts it with the set it had again. Its next start asks before it tries the other set again."
+
+[kernel_dkms_failed]
+description = "modules are the DKMS modules that weren't built, by name and version; version is the kernel's package version, or its bundle's key"
+other = "{{.vm}}'s DKMS modules {{.modules}} aren't built for kernel {{.version}}. In the VM, /var/lib/devvm/kmod-failed says why."
+
+[checking_kernel]
+description = "a status step: devvm update checks the kernel slim VMs move to, and builds it when it's newer or gone; time is a state of Ubuntu's archive on snapshot.ubuntu.com, as it names one (20261128T000000Z)"
+other = "checking the kernel of Ubuntu's archive at {{.time}}"
+
+[building_full_set]
+description = "a status step: a slim VM's launch, or a slim layer's build, builds a kernel's full set of modules; version is the kernel's package version, or its bundle's key"
+other = "building the full set of kernel {{.version}}'s modules"
+
+[kernel_building]
+description = "time is a state of Ubuntu's archive on snapshot.ubuntu.com, as it names one (20261128T000000Z)"
+other = "building the kernel from Ubuntu's archive at {{.time}}"
+
+[kernel_current]
+description = "version is the kernel's package version"
+other = "Every VM on the slim layout moves to kernel {{.version}} at its next start, and devvm asks first for one with DKMS modules."
+
+[kernel_build_failed]
+description = "reason is why, as the step that failed said it"
+other = "The newer kernel for VMs on the slim layout didn't build: {{.reason}}. Each keeps the kernel it has. Run devvm update again once that's fixed."
+
+[kernel_snapshot_before_current]
+description = "time and current are states of Ubuntu's archive on snapshot.ubuntu.com, as it names them (20261128T000000Z): the one devvm would build the newer kernel from, and the current kernel's"
+other = "The newer kernel would come from Ubuntu's archive as it was at {{.time}}, before the current kernel's at {{.current}}, so each VM keeps the kernel it has. Check this machine's clock, then run devvm update again."
+
+[kernel_not_newer]
+description = "version and current are kernels' package versions; time is a state of Ubuntu's archive on snapshot.ubuntu.com, as it names one (20261128T000000Z)"
+other = "Ubuntu's archive at {{.time}} has kernel {{.version}}, which isn't newer than the current kernel {{.current}}, so each VM keeps the kernel it has. Run devvm update again in an hour, once the archive's snapshots have the newer one."
+
+[kernel_bundle_damaged]
+description = "folder is the current kernel bundle's folder; why is what devvm found wrong with it"
+other = "The current kernel in {{.folder}} is damaged: {{.why}}. Delete the folder, then run devvm update again, which builds it again."
+
+[kernel_none]
+description = "image is the image the build VM is a copy of: base for a shared tool's build, or a layer's parent image, such as base or docker"
+other = "This machine has no current kernel for a build VM made from {{.image}} to boot, so nothing was built. Run devvm rebuild base, which makes its kernel current."
+
+[kernel_check_stale]
+description = "date is the day devvm last read Ubuntu's archive for a newer kernel, as 2026-12-01"
+other = "Ubuntu's archive hasn't been checked for a newer kernel since {{.date}}, so VMs on the slim layout may lack a newer kernel's fixes. Check this machine's network, and the ubuntu-mirror in config.toml if you set one."
+
+[kernel_downloading]
+description = "a status step: devvm downloads a kernel from its published base; tag is its release (base-20261209031700), size its files' in MB"
+other = "downloading the kernel from {{.tag}} ({{.size}} MB)"
+
+[kernel_not_published]
+description = "version is the kernel's package version, which Ubuntu's archive has"
+other = "Ubuntu has kernel {{.version}}, which devvm's published base doesn't have yet, so VMs on the slim layout keep the kernel they have. Run devvm update again in a day or two."
+
+[kernel_download_fallback]
+description = "why is why devvm can't download the kernel, or its full set of modules, in Go's words"
+other = "devvm can't download the kernel or its modules from its published base ({{.why}}), so it builds them on this machine."
+
+[kernel_download_stalled]
+description = "why is the network's error, in Go's words"
+other = "Downloading the kernel from devvm's published base stalled ({{.why}}), and devvm kept what came. Run devvm update again to go on from there, or set base-download = false in config.toml to build it on this machine."
+
+[kernel_published_behind]
+description = "version is the kernel's package version, Ubuntu's newest; date is the day devvm's daily check first found the published base behind Ubuntu's archive, as 2026-12-01"
+other = "devvm's published base has been behind Ubuntu's kernels since {{.date}}, and it still lacks kernel {{.version}}, so VMs on the slim layout lack its fixes. Set base-download = false in config.toml, and devvm update builds it on this machine."
+
+[kernel_newer]
+description = "version is the kernel's package version"
+other = "Ubuntu has a newer kernel, {{.version}}, for the VMs on the slim layout. Run devvm update in any folder to move them all to it."
+
+[slim_bundle_damaged]
+description = "file is a kernel bundle's file on this machine; folder is the bundle's; why is what devvm found wrong with it"
+other = "{{.file}} can't boot {{.vm}}: {{.why}}. Delete {{.folder}}, then run devvm update, which builds the current kernel again if that's the one, and {{.vm}} starts on the current kernel."
+
+[kernel_damaged_kept]
+description = "from and version are the kernels' package versions, or their bundles' keys; folder is the damaged bundle's folder; why is what devvm found wrong with it"
+other = "{{.vm}} stays on kernel {{.from}}, because kernel {{.version}}'s files in {{.folder}} are damaged: {{.why}}. Delete the folder, then run devvm update, which builds it again."
+
+[kernel_gone_kept]
+description = "from and version are the kernels' package versions, or their bundles' keys"
+other = "{{.vm}} stays on kernel {{.from}}, because kernel {{.version}}'s files are gone from this machine. Run devvm update, which builds it again."
+
+[kernel_own_damaged]
+description = "from and version are the kernels' package versions, or their bundles' keys; why is what devvm found wrong with the bundle of from"
+other = "{{.vm}} can't stay on kernel {{.from}}, as its files are damaged or gone: {{.why}}. devvm moves it to kernel {{.version}} without asking, and builds any DKMS modules it has again for that kernel."
+
+[kernel_checks_failed]
+description = "from and version are the kernels' package versions, or their bundles' keys"
+other = "{{.vm}} booted kernel {{.version}} but failed devvm's checks on it, so once it's stopped, its next start boots kernel {{.from}} again, and asks before it tries {{.version}} again."
+
+[kernel_full_set_failed_kept]
+description = "version is the kernel's package version, or its bundle's key; reason is why the build failed, as the step that failed said it"
+other = "{{.vm}} keeps the kernel it has, because devvm couldn't build the full set of kernel {{.version}}'s modules: {{.reason}}. Its next start, or devvm update, builds it once that's fixed."
+
+[kernel_full_set_failed_subset]
+description = "version is the kernel's package version, or its bundle's key; reason is why the build failed, as the step that failed said it"
+other = "{{.vm}} starts with kernel {{.version}}'s subset of modules, because devvm couldn't build that kernel's full set: {{.reason}}. Its next start, or devvm update, builds it once that's fixed."
+
+[kernel_full_set_no_record]
+description = "folder is a kernel bundle's folder on this machine; why is what devvm found wrong with its record"
+other = "The full set of modules for the kernel in {{.folder}} can't be built, because the kernel's record can't be read: {{.why}}. Delete the folder if it's still there, then run devvm update, which builds the current kernel again."
+
+[kernel_full_set_damaged]
+description = "file is the full set's modules image on this machine; version is the kernel's package version, or its bundle's key; why is what devvm found wrong with it"
+other = "The full set of kernel {{.version}}'s modules, {{.file}}, is damaged: {{.why}}. Delete the file, and devvm builds it again when it's next needed, or says why it can't."
+
+[kernel_full_set_damaged_kept]
+description = "file is the full set's modules image on this machine; version is the kernel's package version, or its bundle's key; why is what devvm found wrong with it"
+other = "{{.vm}} keeps the kernel it has, because the full set of kernel {{.version}}'s modules, {{.file}}, is damaged: {{.why}}. Delete the file, and {{.vm}}'s next start builds it again, or says why it can't."
+
+[kernel_full_set_unbuildable]
+description = "version is the kernel's package version, or its bundle's key; folder is its bundle's folder"
+other = "This devvm can't build the full set of kernel {{.version}}'s modules, because it builds that kernel, in {{.folder}}, differently than the devvm that built it. Run devvm update, which builds the kernel again."
+
+[kernel_full_set_subset]
+description = "version is the kernel's package version, or its bundle's key"
+other = "{{.vm}} starts with kernel {{.version}}'s subset of modules, because this devvm can't build that kernel's full set. Run devvm update, which builds the kernel again, and {{.vm}} moves to its full set at its next start."
+
+[kernel_pin_waiting]
+description = "a status step: devvm waits while another devvm changes the current kernel"
+other = "waiting for another devvm to finish changing the current kernel"
+
+[kernel_dkms_failed_unnamed]
+description = "version is the kernel's package version, or its bundle's key"
+other = "{{.vm}}'s DKMS modules aren't all built for kernel {{.version}}. In the VM, /var/lib/devvm/kmod-failed says why."
 
 [interrupted_image]
 other = "interrupted: deleting the unfinished image {{.vm}}"
@@ -967,6 +1260,32 @@ other = "{{.count}} sockets are left from link sessions, port forwarders or prox
 one = "deleted {{.count}} socket of a link session, a port forwarder or a proxy"
 other = "deleted {{.count}} sockets of link sessions, port forwarders or proxies"
 
+[gc_unnamed_disks]
+one = "{{.count}} disk that no VM names is left ({{.size}})."
+other = "{{.count}} disks that no VM names are left ({{.size}})."
+
+[deleted_unnamed_disks]
+one = "deleted {{.count}} disk that no VM named"
+other = "deleted {{.count}} disks that no VM named"
+
+[gc_kernels]
+description = "versions lists the kernels' package versions, each with its bundle's key, as \"7.0.0-44.44 (0a1b2c3d4e5f), 7.0.0-45.45 (5f4e3d2c1b0a)\""
+one = "{{.count}} kernel bundle that no VM boots or falls back to ({{.size}}): {{.versions}}."
+other = "{{.count}} kernel bundles that no VM boots or falls back to ({{.size}}): {{.versions}}."
+
+[deleted_kernels]
+one = "deleted {{.count}} kernel bundle"
+other = "deleted {{.count}} kernel bundles"
+
+[gc_full_sets]
+description = "versions lists the kernels' package versions, each with its bundle's key, as \"7.0.0-44.44 (0a1b2c3d4e5f), 7.0.0-45.45 (5f4e3d2c1b0a)\""
+one = "The full set of modules of {{.count}} kernel that no VM uses ({{.size}}): {{.versions}}."
+other = "The full sets of modules of {{.count}} kernels that no VM uses ({{.size}}): {{.versions}}."
+
+[deleted_full_sets]
+one = "deleted the full set of modules of {{.count}} kernel"
+other = "deleted the full sets of modules of {{.count}} kernels"
+
 [gc_backend_skipped]
 description = "backend is a backend a VM's state names, which couldn't list its images"
 other = "The {{.backend}} backend can't list its images, so devvm gc leaves its images, shared tools, leftovers and caches alone. Run devvm doctor to see why."
@@ -1011,6 +1330,10 @@ other = "The folders {{.data}} and {{.config}} can't be made yours alone, so oth
 [layout_newer]
 description = "path is a version file, version the layout version it records and current this devvm's"
 other = "{{.path}} says devvm's folders have layout version {{.version}}, newer than this devvm's {{.current}}, so a newer devvm changed them. Run that devvm, or upgrade this one."
+
+[image_layout_unbuilt]
+description = "what is an image's name (base+docker) or a VM's; layout is an image layout's name (slim), which only a test build's DEVVM_LAYOUT asks for; backend is a backend's name (lima)"
+other = "{{.what}} can't be made with the {{.layout}} layout, because the {{.backend}} backend makes legacy images and VMs, and slim ones only on its own Ubuntu base. Unset DEVVM_LAYOUT."
 
 [layout_unchecked]
 description = "reason is why devvm couldn't read or write a layout version file, which it names"
@@ -1061,6 +1384,14 @@ other = "{{.count}} older versions of the mise devvm runs on this machine are le
 one = "{{.count}} package file that no base needs is left in devvm's package cache ({{.size}})."
 other = "{{.count}} package files that no base needs are left in devvm's package cache ({{.size}})."
 
+[gc_downloads]
+one = "{{.count}} file that a download of devvm's published base left is a week old or no longer of use ({{.size}})."
+other = "{{.count}} files that downloads of devvm's published base left are a week old or no longer of use ({{.size}})."
+
+[deleted_downloads]
+one = "deleted {{.count}} file that a download of devvm's published base left"
+other = "deleted {{.count}} files that downloads of devvm's published base left"
+
 [deleted_packages]
 one = "deleted {{.count}} package file from devvm's package cache"
 other = "deleted {{.count}} package files from devvm's package cache"
@@ -1087,6 +1418,14 @@ other = "deleted {{.count}} files of the shared Nix cache ({{.size}})"
 [images_nix_cache]
 description = "size and cap are sizes, as 2.1G and 10G"
 other = "The shared Nix cache takes {{.size}} of its {{.cap}} cap. Run devvm gc --nix-cache to empty it."
+
+[slim_base_new]
+description = "vm is the legacy VM being launched"
+other = "New VMs get the slim layout, which is smaller and starts faster. Run devvm update in {{.vm}}'s folder to move it, which keeps its home folder but not the packages you installed with apt."
+
+[slim_base_new_clone]
+description = "vm is the legacy --clone VM being launched"
+other = "New VMs get the slim layout, which is smaller and starts faster. To move {{.vm}}, run devvm clone off in its folder, which offers to fetch its clone's work first, then devvm clone on."
 
 [vm_outdated]
 description = "changed is a comma-separated list of image names"
@@ -1758,6 +2097,61 @@ other = "waiting for another devvm to finish changing a rebuild counter"
 [ubuntu_pin_waiting]
 description = "a status step: devvm waits while another devvm pins Ubuntu's cloud image"
 other = "waiting for another devvm to finish pinning Ubuntu's image"
+
+[snapshot_lists_fetching]
+description = "a status step: devvm fetches the package lists of the snapshot of Ubuntu's archive at time (20261128T000000Z), which it hasn't kept yet"
+other = "fetching Ubuntu's package lists as they were at {{.time}}"
+
+[snapshot_pin_waiting]
+description = "a status step: devvm waits while another devvm pins the snapshot of Ubuntu's archive"
+other = "waiting for another devvm to finish pinning Ubuntu's archive"
+
+[base_published_finding]
+description = "a status step: devvm finds the newest published base and reads its signed index"
+other = "finding devvm's newest published base"
+
+[base_published_waiting]
+description = "a status step: devvm waits while another devvm records the newest published base it took"
+other = "waiting for another devvm to finish reading the published base"
+
+[base_downloading]
+description = "a status step: devvm downloads its published base; tag is its release (base-20261209031700), size its files' in MB"
+other = "downloading base from {{.tag}} ({{.size}} MB)"
+
+[base_download_waiting]
+description = "a status step: devvm waits while another devvm downloads or reads one of the published base's files"
+other = "waiting for another devvm to finish downloading devvm's published base"
+
+[base_downloaded]
+description = "tag is the published base's release (base-20261209031700): base's image is made from it"
+other = "base comes from devvm's published base {{.tag}}, which two of devvm's base keys signed"
+
+[base_download_off]
+other = "config.toml's base-download is false, so devvm builds base on this machine."
+
+[base_download_backend]
+description = "backend is a backend's name, such as lima"
+other = "The {{.backend}} backend can't use devvm's published base, so devvm builds base on this machine."
+
+[base_download_none]
+description = "why is what devvm found: no base keys, none published, or none for this devvm's version and features"
+other = "devvm has no published base to download ({{.why}}), so it builds base on this machine."
+
+[base_download_older]
+description = "published and pinned are times of Ubuntu's archive (20261128T000000Z): the published base's, and the one pinned on this machine"
+other = "devvm's newest published base is from Ubuntu's archive at {{.published}}, no newer than this machine's {{.pinned}}, so devvm builds base on this machine."
+
+[base_download_unreachable]
+description = "why is the network's error, in Go's words"
+other = "devvm couldn't reach its published base ({{.why}}), so it builds base on this machine."
+
+[base_download_refused]
+description = "why is what failed devvm's checks of its published base"
+other = "devvm refused its published base ({{.why}}), so it builds base on this machine."
+
+[base_download_stalled]
+description = "why is the network's error, in Go's words"
+other = "Downloading base stalled ({{.why}}), and devvm kept what came. Run the command again to go on from there, or devvm rebuild base --local to build base on this machine."
 
 [ubuntu_image_waiting]
 description = "a status step: devvm waits while another devvm downloads Ubuntu's cloud image"
@@ -4177,7 +4571,7 @@ other = "Homebrew's brew upgrade {{.formula}} failed, so its devvm stays as it w
 other = "Homebrew upgraded devvm."
 
 [upgrade_not_version]
-other = "--to takes a release's version, such as 0.2.0 or 0.2.0-rc.1, not {{.value}}."
+other = "--to takes a release's version, such as 0.2.1 or 0.2.1-rc.1, not {{.value}}."
 
 [upgrade_failed_reason]
 description = "reason is an error from the system, in English"

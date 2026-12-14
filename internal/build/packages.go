@@ -2,14 +2,15 @@ package build
 
 import (
 	"archive/tar"
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/image"
+	"github.com/devvmhq/devvm/internal/kernel"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
@@ -76,8 +78,18 @@ var (
 // gives them back and stored by its commit. nil for an image that isn't a
 // base from the backend's own Ubuntu.
 type packages struct {
-	spec  *backend.Packages
-	taken *taken // recording: what the build gave back; nil replaying
+	spec   *backend.Packages
+	taken  *taken           // recording: what the build gave back; nil replaying
+	replay state.PackageSet // replaying: the set the key recorded
+}
+
+// set is the packages of the build: the set it replays, or what it gave
+// back once it has.
+func (p *packages) set() state.PackageSet {
+	if p.taken != nil {
+		return p.taken.set
+	}
+	return p.replay
 }
 
 // cache is the package cache in devvm's folders, and devvm's own files,
@@ -89,15 +101,19 @@ type cache struct {
 
 // basePackages returns base's packages for the build of key, from the
 // backend's own Ubuntu: the set key recorded, checked against the cache
-// (packages_missing for a file that's gone or changed), or a recording.
-func (b cache) basePackages(key string) (*packages, error) {
+// (packages_missing for a file that's gone or changed), or a recording,
+// whose InRelease files must be those of snapshot, a slim base's pinned
+// snapshot, when it's set. extra, when set, adds what else the build VM
+// gets with its packages' input, either way: a slim build's snapshot's
+// files (snapshotPins' send).
+func (b cache) basePackages(key string, snapshot *state.SnapshotPin, extra func(*tar.Writer) error) (*packages, error) {
 	set, err := state.ReadPackageSet(b.Dirs, key)
 	switch {
 	case err == nil:
 		if err := b.checkCached(set); err != nil {
 			return nil, err
 		}
-		return &packages{spec: &backend.Packages{Send: func(w io.Writer) error { return b.sendSet(w, set) }}}, nil
+		return &packages{spec: &backend.Packages{Send: func(w io.Writer) error { return b.sendSet(w, set, extra) }}, replay: set}, nil
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, err
 	}
@@ -105,10 +121,10 @@ func (b cache) basePackages(key string) (*packages, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &taken{dirs: b, mirror: mirror}
+	t := &taken{dirs: b, mirror: mirror, snapshot: snapshot}
 	return &packages{
 		spec: &backend.Packages{
-			Send: func(w io.Writer) error { return sendMirrors(w, mirror) },
+			Send: func(w io.Writer) error { return sendMirrors(w, mirror, extra) },
 			Take: t.take,
 		},
 		taken: t,
@@ -132,14 +148,13 @@ func hashFile(name string) (sum string, size int64, err error) {
 		return "", 0, err
 	}
 	defer func() { _ = f.Close() }()
-	h := sha256.New()
-	n, err := io.Copy(h, f)
-	return hex.EncodeToString(h.Sum(nil)), n, err
+	return image.SHA256Of(f)
 }
 
 // sendMirrors is a recording's input: in/mirrors, the mirror to try first
-// ("" for none), which apt.sh puts before each of Ubuntu's archives.
-func sendMirrors(w io.Writer, mirror string) error {
+// ("" for none), which apt.sh puts before each of Ubuntu's archives, and
+// what extra adds, when set.
+func sendMirrors(w io.Writer, mirror string, extra func(*tar.Writer) error) error {
 	tw := tar.NewWriter(w)
 	data := ""
 	if mirror != "" {
@@ -148,18 +163,29 @@ func sendMirrors(w io.Writer, mirror string) error {
 	if err := writeTarFile(tw, "in/mirrors", []byte(data)); err != nil {
 		return err
 	}
-	return tw.Close()
+	return closeWith(tw, extra)
 }
 
 // sendSet is a replay's input: set's package files, from the cache, and
-// in/Packages, their entries, each naming its file.
-func (b cache) sendSet(w io.Writer, set state.PackageSet) error {
+// in/Packages, their entries, each naming its file, and what extra adds,
+// when set.
+func (b cache) sendSet(w io.Writer, set state.PackageSet, extra func(*tar.Writer) error) error {
 	tw := tar.NewWriter(w)
 	if err := writeTarFile(tw, "in/Packages", replayList(set)); err != nil {
 		return err
 	}
 	for _, p := range set.Packages {
 		if err := b.sendCached(tw, p); err != nil {
+			return err
+		}
+	}
+	return closeWith(tw, extra)
+}
+
+// closeWith closes tw once extra, when set, has written to it.
+func closeWith(tw *tar.Writer, extra func(*tar.Writer) error) error {
+	if extra != nil {
+		if err := extra(tw); err != nil {
 			return err
 		}
 	}
@@ -213,8 +239,12 @@ func writeTarFile(tw *tar.Writer, name string, data []byte) error {
 // archive's package lists, kept in a folder of its own in the cache (dir)
 // until commit, the InRelease files, and the set they make.
 type taken struct {
-	dirs        cache
-	mirror      string // config.toml's ubuntu-mirror, "" for none
+	dirs   cache
+	mirror string // config.toml's ubuntu-mirror, "" for none
+	// snapshot is a slim base's pinned snapshot, whose InRelease files the
+	// build must give back, and only those; nil for a legacy base, whose
+	// InRelease files must be as new as the pinned cloud image.
+	snapshot    *state.SnapshotPin
 	dir         string
 	set         state.PackageSet
 	names       []string // every InRelease's and list's, as given back
@@ -396,8 +426,12 @@ func (t *taken) signedEntries(want map[string]int64) (*signed, error) {
 }
 
 // verified is each InRelease the build gave back, its signature checked
-// and none older than the pinned cloud image's release.
+// and none older than the pinned cloud image's release; for a slim base,
+// those of its snapshot (fromSnapshot).
 func (t *taken) verified() ([]ubuntu.Release, error) {
+	if t.snapshot != nil {
+		return t.fromSnapshot()
+	}
 	pin, err := state.ReadUbuntuPin(t.dirs.Dirs)
 	if err != nil {
 		return nil, err
@@ -414,6 +448,173 @@ func (t *taken) verified() ([]ubuntu.Release, error) {
 		releases = append(releases, r)
 	}
 	return releases, nil
+}
+
+// fromSnapshot is each InRelease the build gave back, which must be
+// exactly those devvm fetched from the snapshot when it pinned it, by
+// their SHA-256s, each once and none left out (packages_lists_missing),
+// so the live archive's, signed by the same key, can't pass for them;
+// each is checked again as the pin's were, its signature and its date.
+func (t *taken) fromSnapshot() ([]ubuntu.Release, error) {
+	at, err := ubuntu.ParseSnapshotTime(t.snapshot.Time)
+	if err != nil {
+		return nil, err
+	}
+	given := map[string]bool{}
+	var releases []ubuntu.Release
+	for _, in := range t.releases {
+		sum := sha256Of(in)
+		suite := ""
+		for name, pinned := range t.snapshot.InRelease {
+			if pinned == sum {
+				suite = name
+			}
+		}
+		switch {
+		case suite == "":
+			return nil, refused("an InRelease that isn't one of the snapshot " + t.snapshot.Time + "'s")
+		case given[suite]:
+			return nil, refused("twice: " + suite + "'s InRelease")
+		}
+		r, err := ubuntu.VerifyRelease(t.dirs.Assets, in, time.Now())
+		if err != nil || r.Suite != suite || !r.InSnapshot(at) {
+			return nil, refused(suite + "'s InRelease isn't the snapshot's")
+		}
+		given[suite] = true
+		releases = append(releases, r)
+	}
+	for _, suite := range slices.Sorted(maps.Keys(t.snapshot.InRelease)) {
+		if !given[suite] {
+			return nil, msg.PackagesListsMissing(suite)
+		}
+	}
+	return releases, nil
+}
+
+// A published base's record (Root's Record, a download's) is what its
+// build's recording gave back, without the package files: the
+// snapshot's InRelease files and package lists, and packages.json, what
+// its root and bundle were made of. checkRecord runs a recording's checks
+// on it, so the published base's claim to be of a snapshot rests on
+// Ubuntu's signatures, not its builders'.
+
+// maxRecordSet is the most a record's packages.json may be.
+const maxRecordSet = 64 << 20
+
+// checkRecord checks a published base's record of the snapshot of time
+// at, unpacked in dir as its names (n.InRelease, n.Packages,
+// packages.json): an InRelease of each of the snapshot's suites, once,
+// each signed with Ubuntu's archive key and dated as the snapshot's
+// (InSnapshot), whose SHA-256s it returns as the snapshot's pin; then,
+// as for a recording, each list one of them gives, each package of the
+// set in them with its entry there, and the newest version the release
+// pocket's, -updates' and -security's lists have of it. Anything else is
+// packages_refused, or packages_lists_missing for a suite it lacks.
+func (b cache) checkRecord(dir, at string, now time.Time) (state.SnapshotPin, state.PackageSet, error) {
+	when, err := ubuntu.ParseSnapshotTime(at)
+	if err != nil {
+		return state.SnapshotPin{}, state.PackageSet{}, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return state.SnapshotPin{}, state.PackageSet{}, err
+	}
+	t := &taken{dirs: b, dir: dir}
+	var set state.PackageSet
+	pin := state.SnapshotPin{Time: at, InRelease: map[string]string{}, Pinned: now.UTC().Truncate(time.Second)}
+	for _, e := range entries {
+		name := e.Name()
+		switch {
+		case name == "packages.json":
+			if set, err = readRecordSet(filepath.Join(dir, name)); err != nil {
+				return state.SnapshotPin{}, state.PackageSet{}, err
+			}
+		case listName.MatchString(name) && strings.HasSuffix(name, ".InRelease"):
+			if err := t.recordRelease(filepath.Join(dir, name), when, now, pin); err != nil {
+				return state.SnapshotPin{}, state.PackageSet{}, err
+			}
+		case listName.MatchString(name):
+			t.lists = append(t.lists, name)
+		default:
+			return state.SnapshotPin{}, state.PackageSet{}, refused("not a record's file: " + strconv.Quote(name))
+		}
+	}
+	if len(set.Packages) == 0 {
+		return state.SnapshotPin{}, state.PackageSet{}, refused("the record names no package")
+	}
+	for _, suite := range ubuntu.SnapshotSuites() {
+		if pin.InRelease[suite] == "" {
+			return state.SnapshotPin{}, state.PackageSet{}, msg.PackagesListsMissing(suite)
+		}
+	}
+	t.snapshot = &pin
+	want := map[string]int64{}
+	for _, p := range set.Packages {
+		want[p.SHA256] = p.Size
+	}
+	signed, err := t.signedEntries(want)
+	if err != nil {
+		return state.SnapshotPin{}, state.PackageSet{}, err
+	}
+	for i, p := range set.Packages {
+		if set.Packages[i], err = archiveEntry(p, signed.entryMap()); err != nil {
+			return state.SnapshotPin{}, state.PackageSet{}, err
+		}
+	}
+	return pin, set, signed.checkNewest(set)
+}
+
+// recordRelease reads the InRelease at name for checkRecord: one of the
+// snapshot's suites, given once, signed and dated as the snapshot of
+// time when's, its signature checked at now; it's kept in t and its
+// SHA-256 in pin.
+func (t *taken) recordRelease(name string, when, now time.Time, pin state.SnapshotPin) error {
+	f, err := os.Open(name) //nolint:gosec // the record's own folder, a checked name
+	if err != nil {
+		return err
+	}
+	data, err := fetch.ReadCapped(f, maxInRelease)
+	_ = f.Close()
+	if err != nil {
+		return refused(filepath.Base(name) + ": " + err.Error())
+	}
+	r, err := ubuntu.VerifyRelease(t.dirs.Assets, data, now)
+	switch {
+	case err != nil:
+		return msg.PackagesRefused("an InRelease that Ubuntu's archive key didn't sign").Because(err)
+	case !slices.Contains(ubuntu.SnapshotSuites(), r.Suite) || !r.InSnapshot(when):
+		return refused(r.Suite + "'s InRelease isn't the snapshot " + pin.Time + "'s")
+	case pin.InRelease[r.Suite] != "":
+		return refused("twice: " + r.Suite + "'s InRelease")
+	}
+	pin.InRelease[r.Suite] = sha256Of(data)
+	t.names = append(t.names, filepath.Base(name))
+	t.releases = append(t.releases, data)
+	return nil
+}
+
+// readRecordSet reads a record's packages.json: a set whose every
+// package has its name, version, architecture, SHA-256 and size.
+func readRecordSet(name string) (state.PackageSet, error) {
+	f, err := os.Open(name) //nolint:gosec // the record's own folder
+	if err != nil {
+		return state.PackageSet{}, err
+	}
+	defer func() { _ = f.Close() }()
+	data, err := fetch.ReadCapped(f, maxRecordSet)
+	if err != nil {
+		return state.PackageSet{}, refused("packages.json: " + err.Error())
+	}
+	var set state.PackageSet
+	if err := json.Unmarshal(data, &set); err != nil {
+		return state.PackageSet{}, refused("packages.json: " + err.Error())
+	}
+	for _, p := range set.Packages {
+		if !p.Valid() {
+			return state.PackageSet{}, refused("packages.json has a package without its name, version, architecture, SHA-256 or size")
+		}
+	}
+	return set, nil
 }
 
 // signed is what the archive's signed lists say of a recording's
@@ -447,7 +648,7 @@ func (s *signed) add(l archiveList, arch string, r ubuntu.Release) {
 		s.newest[arch] = map[string]newest{}
 	}
 	for name, v := range l.newest {
-		if newer(v, s.newest[arch][name].version) {
+		if ubuntu.Newer(v, s.newest[arch][name].version) {
 			s.newest[arch][name] = newest{v, r.Suite}
 		}
 	}
@@ -515,17 +716,6 @@ func (s *signed) checkNewest(set state.PackageSet) error {
 	return nil
 }
 
-// newer reports whether version a is newer than b, "" for none; never for
-// an a that isn't a version.
-func newer(a, b string) bool {
-	if b == "" {
-		_, err := ubuntu.CompareVersions(a, a)
-		return err == nil
-	}
-	c, err := ubuntu.CompareVersions(a, b)
-	return err == nil && c > 0
-}
-
 // stale is the refusal of r, an InRelease older than the cloud image
 // release: naming the mirror that served it, or Ubuntu's archive when
 // none is set.
@@ -553,46 +743,21 @@ func readArchiveList(name string, want map[string]int64) (archiveList, error) {
 		return archiveList{}, err
 	}
 	defer func() { _ = f.Close() }()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(nil, maxArchiveLine)
 	l := archiveList{entries: map[string]string{}, newest: map[string]string{}}
-	var entry strings.Builder
-	var match, pkg, version string
-	end := func() {
-		if match != "" && l.entries[match] == "" {
-			l.entries[match] = entry.String()
-		}
-		if pkg != "" && newer(version, l.newest[pkg]) {
-			l.newest[pkg] = version
-		}
-		entry.Reset()
-		match, pkg, version = "", "", ""
-	}
-	for sc.Scan() {
-		line := sc.Text()
-		if strings.TrimSpace(line) == "" {
-			end()
-			continue
-		}
-		k, v, _ := strings.Cut(line, ": ")
-		switch v = strings.TrimSpace(v); k {
-		case "SHA256":
-			if _, ok := want[v]; ok {
-				match = v
+	err = ubuntu.Entries(f, maxArchiveLine, maxArchiveEntry, func(text string, fields map[string]string) error {
+		if sum := fields["SHA256"]; sum != "" && l.entries[sum] == "" {
+			if _, ok := want[sum]; ok {
+				l.entries[sum] = text
 			}
-		case "Package":
-			pkg = v
-		case "Version":
-			version = v
 		}
-		if entry.WriteString(line + "\n"); entry.Len() > maxArchiveEntry {
-			return archiveList{}, refused(filepath.Base(name) + " has an entry over " + strconv.Itoa(maxArchiveEntry>>20) + " MiB")
+		if pkg := fields["Package"]; pkg != "" && ubuntu.Newer(fields["Version"], l.newest[pkg]) {
+			l.newest[pkg] = fields["Version"]
 		}
-	}
-	if err := sc.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return archiveList{}, refused(filepath.Base(name) + ": " + err.Error())
 	}
-	end()
 	return l, nil
 }
 
@@ -673,20 +838,11 @@ func archiveEntry(p state.Package, signed map[string]string) (state.Package, err
 // its own ("Field: value") or a continuation (" value").
 func packageOf(entry string) (state.Package, error) {
 	p := state.Package{Entry: entry}
-	sc := bufio.NewScanner(strings.NewReader(entry))
-	sc.Buffer(nil, maxPackagesList)
-	for sc.Scan() {
-		line := sc.Text()
-		if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
-			continue
-		}
-		k, v, ok := strings.Cut(line, ": ")
-		if !ok {
-			k, ok = strings.CutSuffix(line, ":")
-		}
-		if !ok {
-			return state.Package{}, refused("not an entry's line: " + strconv.Quote(line))
-		}
+	fields, err := ubuntu.Fields(entry)
+	if err != nil {
+		return state.Package{}, refused(err.Error())
+	}
+	for k, v := range fields {
 		switch k {
 		case "Package":
 			p.Name = v
@@ -752,8 +908,9 @@ func refused(why string) error { return msg.PackagesRefused(why) }
 
 // StalePackages is what of the package cache nothing needs: the sets of
 // keys that are neither base's key as it is now nor an image the backend
-// has, and the package files that no other set names. Their size is the
-// files'. A build's folder of what it gave back (.taken-…) is left alone.
+// has nor a kernel bundle's build whose bundle stays, and the package
+// files that no other set names. Their size is the files'. A build's
+// folder of what it gave back (.taken-…) is left alone.
 type StalePackages struct {
 	Sets  []string // keys
 	Files []string // SHA-256s
@@ -761,8 +918,10 @@ type StalePackages struct {
 }
 
 // Stale returns what of the package cache nothing needs: nothing when the
-// backend can't say which images it has.
-func (b Images) Stale(ctx context.Context) (StalePackages, error) {
+// backend can't say which images it has. A kernel bundle's build's set
+// (state.PackageSet's Kernel) stays while its bundle is on this machine,
+// but for the bundles in gone, which gc deletes with it.
+func (b Images) Stale(ctx context.Context, gone []string) (StalePackages, error) {
 	var s StalePackages
 	keys, err := state.PackageSetKeys(b.Dirs)
 	if err != nil || len(keys) == 0 {
@@ -778,17 +937,25 @@ func (b Images) Stale(ctx context.Context) (StalePackages, error) {
 	}
 	used := map[string]bool{}
 	for _, k := range keys {
-		if k == current || slices.Contains(have, k) {
-			set, err := state.ReadPackageSet(b.Dirs, k)
-			if err != nil {
+		needed := k == current || slices.Contains(have, k)
+		set, err := state.ReadPackageSet(b.Dirs, k)
+		if err != nil {
+			if needed {
 				return s, err
 			}
-			for _, p := range set.Packages {
-				used[p.SHA256] = true
-			}
+			s.Sets = append(s.Sets, k)
 			continue
 		}
-		s.Sets = append(s.Sets, k)
+		if !needed && set.Kernel != "" {
+			needed = !kernel.Gone(b.Dirs, set.Kernel) && !slices.Contains(gone, set.Kernel)
+		}
+		if !needed {
+			s.Sets = append(s.Sets, k)
+			continue
+		}
+		for _, p := range set.Packages {
+			used[p.SHA256] = true
+		}
 	}
 	entries, err := os.ReadDir(b.Dirs.Packages())
 	if err != nil {
@@ -806,7 +973,10 @@ func (b Images) Stale(ctx context.Context) (StalePackages, error) {
 }
 
 // DeletePackages deletes s's sets, then its files, under the cache's lock:
-// no build stores a set meanwhile.
+// no build stores a set meanwhile. A kernel bundle's build's set stays
+// while its bundle is still on this machine, as gc keeps a bundle it
+// planned to delete that became current, or whose full set another devvm
+// builds, replaying that set; the files a set left names stay too.
 func (b Images) DeletePackages(ctx context.Context, s StalePackages) error {
 	if err := os.MkdirAll(b.Dirs.ImageLocks(), 0o700); err != nil {
 		return err
@@ -817,6 +987,11 @@ func (b Images) DeletePackages(ctx context.Context, s StalePackages) error {
 	}
 	defer unlock()
 	for _, k := range s.Sets {
+		// A kernel bundle's build's set whose bundle gc kept after all, as
+		// it became current or another devvm builds its full set, stays.
+		if set, err := state.ReadPackageSet(b.Dirs, k); err == nil && set.Kernel != "" && !kernel.Gone(b.Dirs, set.Kernel) {
+			continue
+		}
 		if err := state.RemovePackageSet(b.Dirs, k); err != nil {
 			return err
 		}
@@ -862,22 +1037,26 @@ func usedFiles(d paths.Dirs) (map[string]bool, error) {
 // killed devvm does.
 const takenAge = 24 * time.Hour
 
-// removeOldTaken deletes builds' folders older than takenAge.
+// removeOldTaken deletes builds' folders older than takenAge: what they
+// gave back of their packages (.taken-…) and a slim base's files
+// (.slim-…, slimTake's).
 func removeOldTaken(d paths.Dirs) error {
-	entries, err := os.ReadDir(d.Packages())
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		fi, err := e.Info()
-		if err != nil || !e.IsDir() || !strings.HasPrefix(e.Name(), ".taken-") || time.Since(fi.ModTime()) < takenAge {
+	for dir, prefix := range map[string]string{d.Packages(): ".taken-", d.Images(): ".slim-"} {
+		entries, err := os.ReadDir(dir)
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		if err := os.RemoveAll(filepath.Join(d.Packages(), e.Name())); err != nil {
+		if err != nil {
 			return err
+		}
+		for _, e := range entries {
+			fi, err := e.Info()
+			if err != nil || !e.IsDir() || !strings.HasPrefix(e.Name(), prefix) || time.Since(fi.ModTime()) < takenAge {
+				continue
+			}
+			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

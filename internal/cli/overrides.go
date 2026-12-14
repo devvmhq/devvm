@@ -2,11 +2,16 @@ package cli
 
 import (
 	"fmt"
+	"io/fs"
+	"os"
 	"strconv"
 
 	"github.com/devvmhq/devvm/internal/backend/registry"
+	"github.com/devvmhq/devvm/internal/build"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/testbuild"
+	"github.com/devvmhq/devvm/internal/ubuntu"
 )
 
 // Overrides are the stand-ins the tests put in a test build's
@@ -47,6 +52,27 @@ type Overrides struct {
 	// in place of diskutil's answer (vm.Env.Volumes); "fail" makes each
 	// lookup fail.
 	Volume string
+	// Layout (DEVVM_LAYOUT) is the layout new images and VMs get
+	// (vm.Env.Layout), in place of slim: legacy, which the tests of VMs
+	// made before the slim base use; nil when it's unset.
+	Layout *state.ImageLayout
+	// Snapshot (DEVVM_SNAPSHOT) is the time a slim base's snapshot of
+	// Ubuntu's archive is pinned at, and SnapshotURL (DEVVM_SNAPSHOT_URL)
+	// the snapshot service's archive (vm.Env's), in place of the hour
+	// before now and Ubuntu's; ArchiveKey (DEVVM_ARCHIVE_KEY) is a keyring
+	// file in place of devvm's copy of Ubuntu's archive key, which the
+	// snapshot's and the packages' InRelease files are checked against
+	// (archiveKeyFS), so a test signs its own. ArchiveURL
+	// (DEVVM_ARCHIVE_URL) is the live archive the daily kernel check reads,
+	// in place of your mirror and Ubuntu's, which a file:// folder can be.
+	Snapshot, SnapshotURL, ArchiveKey, ArchiveURL string
+	// BaseURL (DEVVM_BASE_URL) is where devvm's published bases are, a
+	// server laid out as GitHub's releases, in place of devvmhq/base's
+	// (build.PublishedURL), and a test build without it downloads none
+	// (baseURL); BaseKeys (DEVVM_BASE_KEYS) are the base keys' minisign
+	// public keys, as ROLE=KEY words, or "none" for no base keys at all
+	// (keysOf).
+	BaseURL, BaseKeys string
 	// LockOrder, in every test build, checks the order the state's
 	// locks are taken in (state.CheckLockOrder), and that every lock's
 	// wait shows (platform.CheckWaiting).
@@ -67,13 +93,51 @@ type ReleaseOverrides struct {
 	Key string
 	// Keys (DEVVM_RELEASE_KEYS) are the release keys' minisign public
 	// keys, two of which sign each release, as ROLE=KEY words, such as
-	// ci=RW… cosign=RW… recovery=RW… (releaseKeys).
+	// ci=RW… cosign=RW… recovery=RW…, or "none" for no release keys at
+	// all (keysOf).
 	Keys string
 	// CA (DEVVM_RELEASE_CA) is a PEM file of the CA the release server's
 	// certificate is signed by.
 	CA string
 	// Version (DEVVM_TEST_VERSION) is the version this devvm says it is.
 	Version string
+}
+
+// baseURL is where devvm looks for its published base: devvmhq/base's
+// (build.PublishedURL) in a release, and in a test build only the
+// DEVVM_BASE_URL it's given, or "" for none. So a test that serves no base
+// of its own never asks devvmhq/base for one, whatever base keys
+// packaging/keys holds, and builds base on its machine.
+func (o Overrides) baseURL(test bool) string {
+	if test {
+		return o.BaseURL
+	}
+	return build.PublishedURL
+}
+
+// archiveKeyFS is own, devvm's files, with Ubuntu's archive key
+// (ubuntu.ArchiveKeyring) read from the keyring file at key in its place,
+// a test build's DEVVM_ARCHIVE_KEY; own as it is for "".
+func archiveKeyFS(own fs.FS, key string) fs.FS {
+	if key == "" {
+		return own
+	}
+	return keyOverlay{FS: own, key: key}
+}
+
+// keyOverlay is archiveKeyFS's: Open of the archive key opens key.
+type keyOverlay struct {
+	fs.FS
+	key string // an absolute path
+}
+
+// Open opens the keyring file in place of the archive key, and any other
+// name in devvm's files.
+func (o keyOverlay) Open(name string) (fs.File, error) {
+	if name == ubuntu.ArchiveKeyring {
+		return os.Open(o.key)
+	}
+	return o.FS.Open(name)
 }
 
 // readOverrides reads a test build's overrides with getenv; a release's
@@ -106,6 +170,14 @@ func readOverrides(getenv func(string) string) (Overrides, error) {
 	if err != nil {
 		return Overrides{}, err
 	}
+	var layout *state.ImageLayout
+	if v := getenv("DEVVM_LAYOUT"); v != "" {
+		l, err := state.ParseImageLayout(v)
+		if err != nil {
+			return Overrides{}, fmt.Errorf("DEVVM_LAYOUT: %w", err)
+		}
+		layout = &l
+	}
 	return Overrides{
 		Overrides: registry.Overrides{
 			Host: platform.Overrides{
@@ -129,10 +201,17 @@ func readOverrides(getenv func(string) string) (Overrides, error) {
 			URL: getenv("DEVVM_REPO_URL"), Key: getenv("DEVVM_RELEASE_KEY"), Keys: getenv("DEVVM_RELEASE_KEYS"),
 			CA: getenv("DEVVM_RELEASE_CA"), Version: getenv("DEVVM_TEST_VERSION"),
 		},
-		HistoryMax: historyMax,
-		Volume:     getenv("DEVVM_VOLUME"),
-		ClipTools:  getenv("DEVVM_CLIP_TOOLS"),
-		PasteWait:  pasteWait,
-		LockOrder:  true,
+		HistoryMax:  historyMax,
+		Volume:      getenv("DEVVM_VOLUME"),
+		ClipTools:   getenv("DEVVM_CLIP_TOOLS"),
+		PasteWait:   pasteWait,
+		Layout:      layout,
+		Snapshot:    getenv("DEVVM_SNAPSHOT"),
+		SnapshotURL: getenv("DEVVM_SNAPSHOT_URL"),
+		ArchiveKey:  getenv("DEVVM_ARCHIVE_KEY"),
+		ArchiveURL:  getenv("DEVVM_ARCHIVE_URL"),
+		BaseURL:     getenv("DEVVM_BASE_URL"),
+		BaseKeys:    getenv("DEVVM_BASE_KEYS"),
+		LockOrder:   true,
 	}, nil
 }

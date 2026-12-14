@@ -170,6 +170,10 @@ func internalDocLinks() map[string]string {
 	return map[string]string{
 		// Only test builds read DEVVM_UNREVIEWED, so only contributors see it.
 		"backend_unreviewed_used": "for contributors",
+		// A layout that the backend doesn't build: devvm's own guard, which
+		// only a test build's DEVVM_LAYOUT reaches, as devvm asks for slim
+		// images on Ubuntu's base alone.
+		"image_layout_unbuilt": "for contributors",
 		// Lima's QEMU arguments changed shape: devvm's own failure, nothing the
 		// user can do but report it.
 		"qemu_refused": "internal failure",

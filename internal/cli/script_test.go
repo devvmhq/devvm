@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,7 +22,12 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
+	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/agents"
+	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/baseindex"
+	"github.com/devvmhq/devvm/internal/build"
+	"github.com/devvmhq/devvm/internal/build/buildtest"
 	"github.com/devvmhq/devvm/internal/daemon"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/minisign"
@@ -29,6 +36,7 @@ import (
 	"github.com/devvmhq/devvm/internal/ports"
 	"github.com/devvmhq/devvm/internal/stubtest"
 	"github.com/devvmhq/devvm/internal/ubuntu"
+	"github.com/devvmhq/devvm/internal/ubuntu/ubuntutest"
 	"github.com/devvmhq/devvm/internal/upgrade/upgradetest"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -56,6 +64,7 @@ func TestScript(t *testing.T) {
 // TestCommandLines leaves their lines out, as they aren't devvm's.
 func scriptCmds() map[string]func(ts *testscript.TestScript, neg bool, args []string) {
 	return map[string]func(ts *testscript.TestScript, neg bool, args []string){
+		"base_server":    baseServer,
 		"catg":           catGlob,
 		"cp_exe":         cpExe,
 		"fixture":        fixture,
@@ -66,6 +75,7 @@ func scriptCmds() map[string]func(ts *testscript.TestScript, neg bool, args []st
 		"project":        project,
 		"release_server": releaseServer,
 		"renumber":       renumber,
+		"slim_archive":   slimArchive,
 		"stub_calls":     stubCalls,
 		"stub_reset":     stubReset,
 		"vm_name":        vmName,
@@ -241,6 +251,7 @@ func sandbox(env *testscript.Env, bin, stubs string) error {
 	// Messages by their names, and devvm's own folders, which scripts read:
 	// a script that checks wording sets DEVVM_MESSAGES= itself.
 	env.Setenv("DEVVM_MESSAGES", "names")
+	env.Values[slimKept{}] = &buildtest.Slim{}
 	for name, dir := range scriptFolders(root) {
 		env.Setenv(name, dir)
 	}
@@ -265,6 +276,14 @@ func sandbox(env *testscript.Env, bin, stubs string) error {
 		return err
 	}
 	env.Setenv("DEVVM_UBUNTU_URL", "file://"+filepath.Join(root, "ubuntu"))
+	// A slim base's snapshot: a folder that holds none, never the
+	// network, until slim_archive makes one.
+	env.Setenv("DEVVM_SNAPSHOT_URL", "file://"+filepath.Join(root, "snapshot"))
+	// New images and VMs in the legacy layout, which every VM made before
+	// the slim base keeps, so a script's stub calls are legacy's: a script
+	// of the slim layout, devvm's own, makes slim_archive's made-up
+	// archive and unsets it (env DEVVM_LAYOUT=).
+	env.Setenv("DEVVM_LAYOUT", "legacy")
 	if err := ownCloudImage(root); err != nil {
 		return err
 	}
@@ -607,6 +626,155 @@ func stubReset(ts *testscript.TestScript, neg bool, args []string) {
 	ts.Check(os.WriteFile(ts.Getenv("STUB_LOG"), nil, 0o600))
 	ts.Stdout()
 	ts.Stderr()
+}
+
+// slimAt is the time of slim_archive's snapshot.
+const slimAt = "20261128T000000Z"
+
+// slimArchive makes a made-up Ubuntu archive for a slim base's build
+// (buildtest.Slim) in DIR: its key, DIR/archive.gpg, and its snapshot of
+// slimAt under DIR/snapshot, and points the test build at them
+// (DEVVM_ARCHIVE_KEY, DEVVM_SNAPSHOT_URL as a file:// URL, DEVVM_SNAPSHOT).
+// The stubs' build then gives back what a recording of it does,
+// $STUB_DIR/packages-out.tar, and the files build.sh out gives back,
+// $STUB_DIR/slim-out.tar, its template as large as a real one's and
+// sparse. Each TIME after DIR is another snapshot of the same archive,
+// whose kernel bundle's build alone gives back $STUB_DIR/bundle-TIME.tar,
+// and with the full set $STUB_DIR/bundle-TIME-full.tar, and a slim base's
+// build $STUB_DIR/slim-TIME.tar, after recording
+// $STUB_DIR/packages-TIME.tar, for a script to copy into place. DIR/live
+// is Ubuntu's live archive as it has kernel 7.0.0-45.45, which the daily
+// kernel check reads (DEVVM_ARCHIVE_URL).
+func slimArchive(ts *testscript.TestScript, neg bool, args []string) {
+	if neg || len(args) < 1 {
+		ts.Fatalf("usage: slim_archive DIR [TIME...]")
+	}
+	dir := ts.MkAbs(args[0])
+	s := buildtest.Slim{Key: ubuntutest.NewKey(), Arch: runtime.GOARCH, At: slimAt, Assets: assets.FS, TemplateSize: backend.SlimTemplateGiB << 30}
+	if kept, ok := ts.Value(slimKept{}).(*buildtest.Slim); ok {
+		*kept = s // for base_server, which signs with its archive key
+	}
+	_, err := s.Snapshot(filepath.Join(dir, "snapshot"))
+	ts.Check(err)
+	ts.Check(os.WriteFile(filepath.Join(dir, "archive.gpg"), s.Key.Keyring, 0o600))
+	files, err := s.Files()
+	ts.Check(err)
+	stub := ts.Getenv("STUB_DIR")
+	ts.Check(os.WriteFile(filepath.Join(stub, "packages-out.tar"), s.Packages(), 0o600))
+	ts.Check(os.WriteFile(filepath.Join(stub, "slim-out.tar"), s.Out(files), 0o600))
+	for _, at := range args[1:] {
+		k := s
+		k.At = at
+		_, err := k.Snapshot(filepath.Join(dir, "snapshot"))
+		ts.Check(err)
+		ts.Check(os.WriteFile(filepath.Join(stub, "packages-"+at+".tar"), k.Packages(), 0o600))
+		base, err := k.Files()
+		ts.Check(err)
+		ts.Check(os.WriteFile(filepath.Join(stub, "slim-"+at+".tar"), k.Out(base), 0o600))
+		for name, full := range map[string]bool{"bundle-" + at + ".tar": false, "bundle-" + at + "-full.tar": true} {
+			files, err := k.Bundle(full)
+			ts.Check(err)
+			ts.Check(os.WriteFile(filepath.Join(stub, name), buildtest.BundleOut(files), 0o600))
+		}
+	}
+	ts.Check(s.Live(filepath.Join(dir, "live"), "7.0.0-45", "7.0.0-45.45", time.Now()))
+	ts.Setenv("DEVVM_ARCHIVE_KEY", filepath.Join(dir, "archive.gpg"))
+	ts.Setenv("DEVVM_SNAPSHOT_URL", "file://"+filepath.Join(dir, "snapshot"))
+	ts.Setenv("DEVVM_ARCHIVE_URL", "file://"+filepath.Join(dir, "live"))
+	ts.Setenv("DEVVM_SNAPSHOT", slimAt)
+}
+
+// slimKept is the key of the script's value that holds slim_archive's
+// made-up archive, which base_server signs its record with.
+type slimKept struct{}
+
+// baseServer serves devvm's published base as devvmhq/base does, over
+// TLS, from slim_archive's made-up archive (which must come first), and
+// points the test build at it: DEVVM_BASE_URL, DEVVM_BASE_KEYS (three
+// keys of its own, CI's and the co-signer's signing) and its CA among the
+// trusted CAs. Its base is the root a devvm with every feature builds at
+// the snapshot of the hour before now, for this machine's architecture,
+// as devvm-basebuild publishes one, its index serial now, expiring in 30
+// days. -sigs ROLE signs with that role's key alone; -alter qcow2 puts a
+// disk header in its root, and -alter uuid gives its root another key's
+// UUID, both after two keys sign them; -cut serves the first half of the
+// root's file to the first request for it, then a 403 to the next; -full
+// publishes the bundle's full set of modules too.
+func baseServer(ts *testscript.TestScript, neg bool, args []string) {
+	usage := "usage: base_server [-sigs ROLE] [-alter qcow2|uuid] [-cut] [-full]"
+	roles := []minisign.Role{minisign.CI, minisign.Cosign}
+	var alter func(string, map[string][]byte)
+	cut, full := false, false
+	for ; len(args) > 0; args = args[1:] {
+		switch {
+		case args[0] == "-sigs" && len(args) > 1:
+			roles, args = []minisign.Role{minisign.Role(args[1])}, args[1:]
+		case args[0] == "-alter" && len(args) > 1:
+			alter, args = baseAlter(ts, args[1]), args[1:]
+		case args[0] == "-cut":
+			cut = true
+		case args[0] == "-full":
+			full = true
+		default:
+			ts.Fatalf("%s", usage)
+		}
+	}
+	s, ok := ts.Value(slimKept{}).(*buildtest.Slim)
+	if neg || !ok || s.Assets == nil {
+		ts.Fatalf("%s, after slim_archive", usage)
+	}
+	now := time.Now().UTC()
+	pub := *s
+	pub.At = ubuntu.SnapshotBefore(now)
+	pub.Assets = archiveKeyFS(assets.FS, ts.Getenv("DEVVM_ARCHIVE_KEY"))
+	root, err := build.BaseBuild{Env: &build.Env{Assets: pub.Assets, Arch: runtime.GOARCH}}.RootKey(pub.At)
+	ts.Check(err)
+	serial, err := strconv.ParseUint(now.Format("20060102150405"), 10, 64)
+	ts.Check(err)
+	p, err := pub.Publish(root, baseindex.Tag(serial), alter)
+	ts.Check(err)
+	if full {
+		p, err = p.WithFullSet(baseindex.Tag(serial), nil)
+		ts.Check(err)
+	}
+	srv := buildtest.NewBaseHandler()
+	srv.Server = httptest.NewTLSServer(srv)
+	ts.Defer(srv.Close)
+	keys := buildtest.NewBaseSigners()
+	srv.Publish(baseindex.Tag(serial), keys.Release(pub.Index(serial, now.AddDate(0, 0, 30).Format(time.DateOnly), p), []buildtest.Publication{p}, roles...))
+	if cut {
+		srv.Fail(p.Root.Files[0].Name, buildtest.Failure{Cut: p.Root.Files[0].Size / 2}, buildtest.Failure{Status: http.StatusForbidden})
+	}
+	cas := filepath.Join(ts.Getenv("XDG_CONFIG_HOME"), "devvm", "ca")
+	ts.Check(os.MkdirAll(cas, 0o700))
+	ts.Check(os.WriteFile(filepath.Join(cas, "base-server.pem"), srv.CA(), 0o600))
+	var pubKeys []string
+	for _, r := range minisign.Roles() {
+		pubKeys = append(pubKeys, string(r)+"="+keys[r].Public())
+	}
+	ts.Setenv("DEVVM_BASE_URL", srv.URL)
+	ts.Setenv("DEVVM_BASE_KEYS", strings.Join(pubKeys, " "))
+}
+
+// baseAlter is base_server's -alter WHAT: what it changes of the files it
+// publishes.
+func baseAlter(ts *testscript.TestScript, what string) func(string, map[string][]byte) {
+	switch what {
+	case "qcow2":
+		return func(_ string, in map[string][]byte) {
+			if f, ok := in["root.erofs"]; ok {
+				in["root.erofs"] = append([]byte("QFI\xfb"), f[4:]...)
+			}
+		}
+	case "uuid":
+		return func(_ string, in map[string][]byte) {
+			if f, ok := in["root.erofs"]; ok {
+				in["root.erofs"] = buildtest.ErofsUUID(f, image.RootUUID("ffffffffffff"))
+			}
+		}
+	}
+	ts.Fatalf("base_server: no -alter %s", what)
+	return nil
 }
 
 // catGlob writes the one file a glob matches to stdout, and fails when it

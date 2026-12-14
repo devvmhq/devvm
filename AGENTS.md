@@ -9,13 +9,16 @@ Each package's concerns and identifiers: [The packages](docs/content/docs/contri
 | Path | What |
 | --- | --- |
 | `cmd/devvm/` | the entry point (`ui.Main`); the only `os.Exit` but the co-signer's |
-| `cmd/devvm-cosign/`, `internal/cosign/` | the co-signer, a program of its own: stdlib, toml and `internal/minisign` only; `packaging/cosign/` its units ([The co-signer](docs/content/docs/contributing/cosigner.md)) |
+| `cmd/devvm-cosign/`, `internal/cosign/` | the co-signer, a program of its own: stdlib, toml, `internal/minisign` and `internal/baseindex` only; `packaging/cosign/` its units ([The co-signer](docs/content/docs/contributing/cosigner.md)) |
 | `internal/cli/` | the command line: one file per Cobra command, the run's services (`app.go`), argument checks, help, `--json`, the CLI tests, `docgen/`; `doc.go` maps it |
 | `internal/vm/` | what each command does to a folder's VM, below the command line; `doc.go` maps the package and its owners |
 | `internal/shell/`, `internal/vmname/` | quoting for a POSIX shell; every VM's name (`vmname.VM`, parsed where it's read) and a project VM's name grammar |
 | `internal/project/`, `internal/gitprotect/`, `internal/hostsafety/`, `internal/hostgit/` | a project folder; `.git` protection; the folder's other host checks; every host git command devvm runs |
 | `internal/sshconfig/`, `internal/sshagent/` | the ssh config for running VMs by name; each VM's SSH agent and devvm's own |
-| `internal/build/`, `internal/image/` | building images and their records; image keys and names, and the shared tools' registry (`SharedTools`) |
+| `internal/build/`, `internal/image/` | building images and their records, `buildtest/` (tests only); image keys and names, and the shared tools' registry (`SharedTools`) |
+| `cmd/devvm-basebuild/`, `internal/basebuild/` | the published base's builder, a program of its own that CI and the co-signer run: devvm's slim recipe in a pinned container, and `base.yml`'s plan, compare, index and signature; stdlib and devvm's packages only, imported by nothing of devvm's |
+| `internal/baseindex/` | the published base's index, `base-index.json`: format 1, its checks and dates, the one reader for devvm, devvm-basebuild and the co-signer; stdlib only |
+| `internal/kernel/` | the kernel slim VMs boot: each VM's bundle, a bundle's record, when a VM moves and is asked first, the bundles none boots |
 | `internal/fetch/` | every HTTP client |
 | `internal/upgrade/` | devvm upgrade; `upgradetest/` (tests only); `legacy.go`, the bridge from the old release key |
 | `internal/minisign/` | every signature check of devvm's own: minisign, each key's role and kind, two of three (`Keys`), the co-signer's signing (`SecretKey`); `minisigntest/` (tests only) |
@@ -41,13 +44,13 @@ Each package's concerns and identifiers: [The packages](docs/content/docs/contri
 | `internal/ports/` | a VM's ports and the one allocator of host ports |
 | `internal/paths/`, `internal/state/` | every folder and file devvm uses; `vm.json`, the layout version, files written whole |
 | `internal/settings/` | the defaults: `config.toml` over `settings.json`, each value's check |
-| `internal/platform/`, `internal/ubuntu/`, `internal/testbuild/` | build-tagged OS code; Ubuntu's cloud image, its pin and its resumable download; whether this is a test build |
+| `internal/platform/`, `internal/ubuntu/`, `internal/testbuild/` | build-tagged OS code; Ubuntu's cloud image, its pin and its resumable download, and the archive's snapshot, `ubuntutest/` (tests only); whether this is a test build |
 | `assets/` | the files devvm ships, embedded (`assets.FS`) |
 | `internal/structure/` | the structure test |
 | `internal/stubtest/`, `internal/leaktest/`, `internal/memnet/` | the test stubs; the goroutine leak checks (`Main`, `Check`); the network in memory for synctest bubbles |
 | `testdata/` | CLI tests, golden fixtures, coverage baselines, each release's frozen state (`v<release>/`), `lint/` |
 | `tests/e2e/`, `tests/e2e-mise.lock` | end-to-end tests on real VMs |
-| `scripts/`, `packaging/`, `.goreleaser.yaml`, `VERSION`, `CHANGELOG.md` | pins, releases, the test tasks' scripts, the Homebrew formula, devvm upgrade's keys (`packaging/keys/`: none until the real keys are made) |
+| `scripts/`, `packaging/`, `.goreleaser.yaml`, `VERSION`, `CHANGELOG.md` | pins, releases, the test tasks' scripts, the Homebrew formula, devvm upgrade's keys and the base keys (`packaging/keys/`: no release or base keys until the real ones are made) |
 | `install.sh` | `curl \| bash`, asking before doctor's fixes |
 | `docs/` | the docs site (Hugo + Hextra); `content/docs/cli/` is generated, never edit it |
 | `mise.toml`, `.golangci.yml`, `.vale*`, `.markdownlint-cli2.yaml`, `.github/` | tools, tasks, linters, CI and Pages |
@@ -140,6 +143,9 @@ Each package's concerns and identifiers: [The packages](docs/content/docs/contri
 - **Linux hosts (QEMU):** mounts are 9p, and a 9p share mounts once per guest. Debian's tmpfs `/tmp` hides anything mounted below it during boot. Project VMs' qcow2 disks are overlays of their image's, so never start an image VM or write its disk after it's built.
 - **Shared tools:** mise rewrites `latest`/`24`/`lts` links in a tool's folder after any install, so those folders are local in the VM; only version folders are mounted.
 - **Lima can report a failed start for a VM that is running but degraded;** starting tolerates it.
+- **Lima reads disks as images at each start:** `vz` converts every additional disk in place (a backing file allowed) and the start parses the main disk, so a header a VM writes can name a host file; slim disks are remade and zero-headed ([the disks Lima attaches](docs/content/docs/contributing/design.md#the-disks-lima-attaches)).
+- **`limactl disk import`** is an APFS clone on macOS that keeps the source's mode (0444: set 0600 after).
+- **`limactl disk delete` needs `--force`** for a disk an instance names: without it, Lima skips the disk and exits 0.
 - **Linux's `pgrep -f` matches the shell running it** (procps), so e2e's patterns are written `[_]proxy`. mise skips minisign on linux/arm64 (no build).
 
 ## Commits and tasks

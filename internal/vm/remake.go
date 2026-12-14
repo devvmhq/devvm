@@ -14,6 +14,7 @@ import (
 	"github.com/devvmhq/devvm/internal/build"
 	"github.com/devvmhq/devvm/internal/gitprotect"
 	"github.com/devvmhq/devvm/internal/image"
+	"github.com/devvmhq/devvm/internal/kernel"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/ports"
@@ -99,6 +100,14 @@ type rereadInVM struct {
 	Tools        tools.InVM       `json:"tools"`
 	Forward      string           `json:"forward,omitempty"`
 	Devcontainer devcontainerInVM `json:"devcontainer"`
+	// Layout is, in Was alone, the VM's layout before its new machine was
+	// made, which madeWith gives the new one's and putBack gives back: a
+	// start reads it (a slim VM's project mount is checked).
+	Layout state.ImageLayout `json:"layout,omitempty"`
+	// Kernel is, in Was alone, the old machine's kernel section, which
+	// madeWith empties for the new one, whose disk has no DKMS modules,
+	// and putBack gives back.
+	Kernel kernel.InVM `json:"kernel,omitzero"`
 }
 
 // fromOf is the from p makes t's VM again from: Reread's, else the VM's.
@@ -192,7 +201,13 @@ func plan(img, command string, o RemakeOptions) remakeInVM {
 // such a VM is refused as it is. A VM with the newest tools that's
 // neither is said to be current, and nothing changes. command is the
 // command as typed. A remake of it that didn't finish is finished first.
+// Before the folder's VM, a machine with slim VMs builds the kernel they
+// should move to (kernelUpdate): it's every slim VM's, not the folder's,
+// so it builds whether or not the folder has a VM to update.
 func (e Lifecycle) Update(ctx context.Context, command string, o RemakeOptions) error {
+	if err := kernelUpdate(e).run(ctx); err != nil {
+		return err
+	}
 	t, resumed, release, err := e.toRemake(ctx, command, false)
 	if err != nil || t == nil {
 		return err
@@ -595,7 +610,7 @@ func (e remaking) build(ctx context.Context, t *target, p *remakeInVM) (chainOf,
 			return chainOf{}, err
 		}
 	}
-	return chainOf{key: c.Key(), chain: c.String()}, nil
+	return chainOf{key: c.Key(), chain: c.String(), layout: b.ImageLayout()}, nil
 }
 
 // buildTools builds the shared tools names for a VM of b's base, built,
@@ -626,8 +641,11 @@ func (e remaking) holdTools(ctx context.Context, p remakeInVM) (func(), error) {
 }
 
 // chainOf is an image's build chain, as a VM is made from it (its key)
-// and its state records it.
-type chainOf struct{ key, chain string }
+// and its state records it, with its layout.
+type chainOf struct {
+	key, chain string
+	layout     state.ImageLayout
+}
 
 // setAside stops t's VM, what runs for it with it, and gives its machine
 // its aside name (vmname.Aside), so a new one can have its name.
@@ -655,6 +673,7 @@ func (e remaking) finish(ctx context.Context, t *target, p remakeInVM, c chainOf
 	if err != nil {
 		return err
 	}
+	spec.Layout = c.layout
 	if err := e.creation.makeMachine(ctx, b, st, c.key, spec); err != nil {
 		return err
 	}
@@ -670,7 +689,7 @@ func (e remaking) finish(ctx context.Context, t *target, p remakeInVM, c chainOf
 		git, cache = e.Protector(t.f.Dir).NewSection(false), e.switchCache(t)
 	}
 	err = st.Update(ctx, func(st *state.VM) error {
-		if err := madeWith(st, p); err != nil {
+		if err := madeWith(st, p, c.layout); err != nil {
 			return err
 		}
 		return switchedTo(st, p.Clone, p.CloneTo, git, cache)
@@ -683,7 +702,7 @@ func (e remaking) finish(ctx context.Context, t *target, p remakeInVM, c chainOf
 			return err
 		}
 	}
-	if _, err := e.starter.bringUp(ctx, t, upOpts{}); err != nil {
+	if _, err := e.starter.bringUp(ctx, t, upOpts{remade: true}); err != nil {
 		return err
 	}
 	if p.Home {
@@ -698,7 +717,10 @@ func (e remaking) finish(ctx context.Context, t *target, p remakeInVM, c chainOf
 	// machine aside and puts it back.
 	committed.Store(true)
 	err = st.Update(ctx, func(st *state.VM) error {
-		st.Image, st.Chain = p.Image, c.chain
+		st.Image, st.Chain, st.Layout = p.Image, c.chain, c.layout
+		if err := setRoot(e.Dirs, st, c.chain); err != nil {
+			return err
+		}
 		return edit(st, remakeSection, func(r *remakeInVM) error { r.Done = true; return nil })
 	})
 	if err != nil {
@@ -708,10 +730,11 @@ func (e remaking) finish(ctx context.Context, t *target, p remakeInVM, c chainOf
 }
 
 // madeWith records in st, inside st.Update, that its remake p made its
-// new machine (Made): what the VM had of what p may read again
-// (rereadOf) kept in Was the first time, for putBack, then p's reread
-// devcontainer.json in its place (setReread), and its commands run again.
-func madeWith(st *state.VM, p remakeInVM) error {
+// new machine (Made) in layout: what the VM had of what p may read again
+// (rereadOf) and its layout kept in Was the first time, for putBack, then
+// the new machine's layout, and p's reread devcontainer.json in its place
+// (setReread), and its commands run again.
+func madeWith(st *state.VM, p remakeInVM, layout state.ImageLayout) error {
 	r, err := state.Section[remakeInVM](st, remakeSection)
 	if err != nil {
 		return err
@@ -721,10 +744,18 @@ func madeWith(st *state.VM, p remakeInVM) error {
 		if err != nil {
 			return err
 		}
+		was.Layout = st.Layout
+		if was.Kernel, err = kernel.Of(st); err != nil {
+			return err
+		}
 		r.Made, r.Was = true, &was
 		if err := state.SetSection(st, remakeSection, r); err != nil {
 			return err
 		}
+	}
+	st.Layout = layout
+	if err := kernel.Set(st, kernel.InVM{}); err != nil {
+		return err
 	}
 	if p.Reread != nil {
 		return setReread(st, *p.Reread)
@@ -838,6 +869,10 @@ func (e remaking) putBack(ctx context.Context, t *target) error {
 		}
 		if r.Made && r.Was != nil {
 			if err := setReread(st, *r.Was); err != nil {
+				return err
+			}
+			st.Layout = r.Was.Layout
+			if err := kernel.Set(st, r.Was.Kernel); err != nil {
 				return err
 			}
 		}

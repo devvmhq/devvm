@@ -16,6 +16,7 @@ import (
 	"github.com/devvmhq/devvm/internal/build"
 	"github.com/devvmhq/devvm/internal/from"
 	"github.com/devvmhq/devvm/internal/gitprotect"
+	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/netpolicy"
 	"github.com/devvmhq/devvm/internal/paths"
@@ -114,6 +115,23 @@ type Env struct {
 	// place of pastePutWait and pasteCountWait: a test build's; 0 is
 	// those.
 	PasteWait time.Duration
+	// Layout is the layout new images and VMs get (build.Env.Layout):
+	// slim (NewEnv), or a test build's DEVVM_LAYOUT.
+	Layout state.ImageLayout
+	// SnapshotAt and SnapshotURL are the time a slim base's snapshot of
+	// Ubuntu's archive is pinned at and the snapshot service's archive
+	// (build.Env's): a test build's DEVVM_SNAPSHOT and DEVVM_SNAPSHOT_URL,
+	// "" otherwise.
+	SnapshotAt, SnapshotURL string
+	// ArchiveURL is Ubuntu's live archive, which the daily kernel check
+	// reads (build.Env's): a test build's DEVVM_ARCHIVE_URL, "" otherwise.
+	ArchiveURL string
+	// BaseURL is where devvm's published bases are (build.Env's):
+	// devvmhq/base's, or a test build's DEVVM_BASE_URL; BaseKeys the base
+	// keys that check them, devvm's own but for a placeholder, or a test
+	// build's.
+	BaseURL  string
+	BaseKeys map[minisign.Role]string
 	// Links returns the links a VM's start and setup give it: its targets'
 	// addresses and names, for its /etc/hosts and its NO_PROXY (checkLinks checks them first); nil gives none.
 	Links func(st *state.VM) ([]GuestLink, error)
@@ -195,7 +213,7 @@ func NewEnv(d paths.Dirs, assets fs.FS, self, version string, reg *backend.Regis
 	e := &Env{
 		Dirs: d, Assets: assets, Registry: reg, Tools: tl,
 		Proxy: netpolicy.NewProxy(d, assets, self, store, r),
-		OS:    runtime.GOOS, Version: version,
+		OS:    runtime.GOOS, Version: version, Layout: state.SlimLayout,
 		Host: func() (Host, error) { return ThisHost(reg.Host) }, Exec: execShell, OpenURL: openURL, Environ: os.Environ(),
 		ReadClip: platform.Clipboard{}.ReadClip, CopyText: platform.Clipboard{}.CopyText,
 		Getenv: os.Getenv, HostTZ: hostTZ, GitConfig: gitConfig,
@@ -236,8 +254,9 @@ func canPin(reg *backend.Registry) bool {
 // commands take too.
 func (e *Env) Builder(b backend.Backend, fromRef string) *build.Env {
 	return &build.Env{
-		Dirs: e.Dirs, Assets: e.Assets, Backend: b, Review: e.Registry.Review, Tools: e.Tools, From: fromRef, Version: e.Version,
-		Reporter: e.Reporter, Pick: e.PickFeatures, FreeSpace: e.FreeSpace,
+		Dirs: e.Dirs, Assets: e.Assets, Backend: b, Review: e.Registry.Review, Tools: e.Tools, From: fromRef, Layout: e.Layout, Version: e.Version,
+		Reporter: e.Reporter, Pick: e.PickFeatures, FreeSpace: e.FreeSpace, SnapshotAt: e.SnapshotAt, SnapshotURL: e.SnapshotURL,
+		ArchiveURL: e.ArchiveURL, BaseURL: e.BaseURL, BaseKeys: e.BaseKeys,
 	}
 }
 

@@ -59,6 +59,7 @@ type Fake struct {
 	Format       string            // ToolFormat's answer
 	OriginSteps  []image.Step      // Origin's answer, for any base
 	Pinned       string            // PinOrigin's answer
+	BackingFiles []backend.Backing // Backing's answer
 	// BuildErr, when set, is what each BuildImage fails with, if
 	// anything, after recording the call.
 	BuildErr func(backend.ImageSpec) error
@@ -71,6 +72,11 @@ type Fake struct {
 	// its Take (none: empty); PackagesSent is what the last build's Send
 	// wrote.
 	PackagesOut, PackagesSent []byte
+	// SlimOut is the tar stream a slim base's build gives back, read by
+	// its Slim's Take once its packages are given back (none: empty);
+	// SlimFiles is what the last one's Take kept.
+	SlimOut   []byte
+	SlimFiles backend.SlimFiles
 	// ExecFunc, when set, is what Exec returns after recording the call
 	// (Errs aside).
 	ExecFunc func(vm vmname.VM, argv []string, o backend.ExecOpts) error
@@ -184,9 +190,9 @@ func (f *host) DiskDirs() []string { return nil }
 // Floors is none.
 func (f *host) Floors() backend.Floors { return backend.Floors{} }
 
-// Origin is OriginSteps, none unless a test sets them, or Errs' error for
-// it. It isn't recorded: every key asks it.
-func (f *images) Origin(*backend.From) ([]image.Step, error) {
+// Origin is OriginSteps, none unless a test sets them, whatever the
+// layout, or Errs' error for it. It isn't recorded: every key asks it.
+func (f *images) Origin(*backend.From, state.ImageLayout) ([]image.Step, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.Errs["Origin"]; err != nil {
@@ -210,6 +216,17 @@ func (f *housekeeping) Usage(context.Context) (backend.Usage, error) { return ba
 
 // Strays is none.
 func (f *housekeeping) Strays(context.Context) ([]backend.Stray, error) { return nil, nil }
+
+// Backing is BackingFiles, none unless a test sets them, or Errs' error
+// for it.
+func (f *housekeeping) Backing(context.Context) ([]backend.Backing, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.Errs["Backing"]; err != nil {
+		return nil, err
+	}
+	return slices.Clone(f.BackingFiles), nil
+}
 
 // DevvmCache is none: the fake has no caches.
 func (f *housekeeping) DevvmCache(context.Context) ([]backend.CacheEntry, error) { return nil, nil }
@@ -247,10 +264,33 @@ func (f *images) BuildImage(_ context.Context, spec backend.ImageSpec) (backend.
 			}
 		}
 	}
+	if s := spec.Slim; s != nil {
+		files, err := s.Take(bytes.NewReader(f.SlimOut))
+		if err != nil {
+			return backend.Built{}, err
+		}
+		f.SlimFiles = files
+	}
 	if !slices.Contains(f.ImageKeys, spec.Key) {
 		f.ImageKeys = append(f.ImageKeys, spec.Key)
 	}
 	return f.Built, nil
+}
+
+// ImportBase records the call, keeps files as SlimFiles and adds the key
+// to ImageKeys; one there already is an error, as a backend's is.
+func (f *images) ImportBase(_ context.Context, spec backend.ImageSpec, files backend.SlimFiles) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record("ImportBase", spec, files); err != nil {
+		return err
+	}
+	if slices.Contains(f.ImageKeys, spec.Key) {
+		return fmt.Errorf("fake: image %s exists already", spec.Key)
+	}
+	f.SlimFiles = files
+	f.ImageKeys = append(f.ImageKeys, spec.Key)
+	return nil
 }
 
 // Images records the call and returns ImageKeys.

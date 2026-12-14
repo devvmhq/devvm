@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,12 +21,14 @@ import (
 	"github.com/devvmhq/devvm/internal/proxy"
 	"github.com/devvmhq/devvm/internal/redact"
 	"github.com/devvmhq/devvm/internal/settings"
+	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
 
 const (
 	baseKey  = "0123456789ab"
 	layerKey = "ba9876543210"
+	rootKey  = "fedcba987654" // a slim base's root's
 )
 
 // buildLima is testLima with devvm's files in a temporary folder, a fixed
@@ -35,7 +38,10 @@ const (
 func buildLima(t *testing.T, os string, parentStatus string) (*Lima, *fakeRunner) {
 	t.Helper()
 	l, f, _ := testLima(t, os)
-	l.Assets = fstest.MapFS{"base.yaml": {Data: []byte("containerd:\n  user: false\n")}}
+	l.Assets = fstest.MapFS{
+		"base.yaml": {Data: []byte("containerd:\n  user: false\n")},
+		"slim.yaml": {Data: []byte("containerd:\n  system: false\n")},
+	}
 	l.Memory = func() (uint64, error) { return 16 * gib, nil }
 	l.CPUs = func() int { return 8 }
 	list := ""
@@ -52,7 +58,7 @@ func buildLima(t *testing.T, os string, parentStatus string) (*Lima, *fakeRunner
 				name = strings.TrimPrefix(c.argv[4], "--name=")
 			}
 			f.out["limactl list --json"] += `{"name":"` + name + `","status":"Stopped"}` + "\n"
-		case strings.HasPrefix(line, "limactl stop devvm-img-"+baseKey):
+		case strings.HasPrefix(line, "limactl stop devvm-img-"+baseKey) && parentStatus != "":
 			f.out["limactl list --json"] = strings.Replace(f.out["limactl list --json"], parentStatus, "Stopped", 1)
 		}
 	}
@@ -63,7 +69,7 @@ func buildLima(t *testing.T, os string, parentStatus string) (*Lima, *fakeRunner
 // one step base.sh.
 func baseSpec(t *testing.T, l *Lima) backend.ImageSpec {
 	t.Helper()
-	origin, err := l.Origin(nil)
+	origin, err := l.Origin(nil, state.LegacyLayout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +77,19 @@ func baseSpec(t *testing.T, l *Lima) backend.ImageSpec {
 		Image: "base", Key: baseKey, Net: backend.NetInternet,
 		Recipe: image.Recipe{Origin: origin, Steps: []image.Step{{Name: "base.sh", Data: []byte("#!/bin/bash\n")}}},
 	}
+}
+
+// slimSpec is baseSpec for a slim base, its origin slim's (slim.yaml).
+func slimSpec(t *testing.T, l *Lima) backend.ImageSpec {
+	t.Helper()
+	spec := baseSpec(t, l)
+	spec.Layout, spec.Root = state.SlimLayout, rootKey
+	origin, err := l.Origin(nil, state.SlimLayout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.Recipe.Origin = origin
+	return spec
 }
 
 func writeTestFile(t *testing.T, path, data string) {
@@ -198,6 +217,228 @@ func TestBuildImageLayer(t *testing.T) {
 	}
 	if fi, err := os.Stat(l.disk(inst)); err != nil || fi.Mode().Perm()&0o222 != 0 {
 		t.Errorf("the image's disk: %v, %v", fi.Mode(), err)
+	}
+}
+
+// A slim base builds in a VM of Ubuntu's cloud image: its steps in the
+// VM as root, with base's key exported, and its steps in the root in a
+// chroot of it, the user's CAs added in the root before each and taken
+// out after it; then its files are taken out, the build VM goes, and the
+// image's instance is made again from them: the template its disk, at
+// the template's size, and the kernel and initrd booted with base's key
+// on the console of the host's driver. It never starts. Taking the files
+// out is a step of its own, and the build's count is its steps'.
+func TestBuildSlimBase(t *testing.T) {
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			l, f := buildLima(t, goos, "")
+			var totals []int
+			var taking msg.Recorder
+			l.Reporter = &msg.Fake{
+				OnSteps: func(n int) { totals = append(totals, n) },
+				OnStatus: func(m msg.M) {
+					if m.ID() == "taking_slim" {
+						taking.Add(m)
+					}
+				},
+			}
+			console := strings.Fields(slimCmdline(l.OS, l.Arch, backend.SlimFiles{}))[0] + " "
+			const inst = vmname.ImagePrefix + baseKey
+			spec := slimSpec(t, l)
+			spec.Recipe.Steps = []image.Step{
+				{Name: "slim/build.sh", Data: []byte("build\n"), Args: []string{"root", "20261128T000000Z"}, Root: true},
+				{Name: "base.sh", Data: []byte("base\n"), Chroot: backend.SlimRoot},
+			}
+			spec.Trust = backend.Trust{Add: backend.Script{Name: "ca.sh", Data: []byte("add\n")}, Remove: backend.Script{Name: "ca.sh", Data: []byte("rm\n")}, Env: []byte("export CA=1; ")}
+			files := backend.SlimFiles{Template: "/d/images/" + baseKey + "/template.raw", Kernel: "/d/kernels/k/kernel", Initrd: "/d/kernels/k/initrd", Key: baseKey, Root: rootKey}
+			took := false
+			spec.Slim = &backend.Slim{Take: func(io.Reader) (backend.SlimFiles, error) { took = true; return files, nil }}
+			if _, err := l.BuildImage(t.Context(), spec); err != nil {
+				t.Fatal(err)
+			}
+			if !took {
+				t.Error("the build's files weren't taken")
+			}
+			if names := taking.Names(); !slices.Equal(names, []string{"taking_slim vm=" + inst}) {
+				t.Errorf("taking the files out showed %q", names)
+			}
+			if len(totals) != 1 || totals[0] != f.labelled+len(taking.Names()) {
+				t.Errorf("counted %v steps, ran %d and took the files out", totals, f.labelled)
+			}
+			chroot := "limactl shell --start=false --workdir / " + inst + " sudo chroot " + backend.SlimRoot + " /usr/bin/env HOME=/etc/skel USER=root LOGNAME=root "
+			checkLines(t, f.lines(), []string{
+				"limactl create --tty=false --mount-none --name=" + inst + " --set .images = [{\"location\":\"" + l.Dirs.UbuntuImage(strings.Repeat("1", 64)),
+				"limactl edit --tty=false " + inst + " --set .ssh.localPort=",
+				"",
+				"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
+				"limactl shell --start=false --workdir / " + inst + " sudo bash -s -- root 20261128T000000Z",
+				chroot + "sh -s",
+				chroot + "bash -s",
+				chroot + "sh -s",
+				"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
+				"limactl shell --start=false --workdir / " + inst + " sh -c cd '/' && exec 'sudo' 'bash' '" + backend.SlimDir + "/files/build.sh' 'out'",
+				"limactl shell --start=false --workdir / " + inst + " sync",
+				"limactl stop " + inst,
+				"limactl delete -f " + inst,
+				"limactl create --tty=false --mount-none --name=" + inst + " --set .images = [{\"location\":\"" + files.Template + "\",\"arch\":\"" +
+					limaArch(l.Arch) + "\",\"kernel\":{\"location\":\"" + files.Kernel + "\",\"cmdline\":\"" + console,
+			})
+			last := f.lines()[len(f.lines())-1]
+			if !strings.Contains(last, " devvm.base="+rootKey+" devvm.image="+baseKey+"\"},\"initrd\":{\"location\":\""+files.Initrd+"\"}}]") || !strings.Contains(last, " --disk=4 ") {
+				t.Errorf("the image's instance: %s", last)
+			}
+			// The build VM gets base.yaml, and the image's instance slim.yaml.
+			var yamls []string
+			for _, c := range f.calls {
+				if strings.HasPrefix(c.line(), "limactl create") {
+					yamls = append(yamls, c.stdin)
+				}
+			}
+			if want := []string{"containerd:\n  user: false\n", "containerd:\n  system: false\n"}; !slices.Equal(yamls, want) {
+				t.Errorf("limactl create's inputs %q, want %q", yamls, want)
+			}
+			var inputs []string
+			for _, c := range f.calls {
+				if slices.Contains(c.argv, "-s") {
+					inputs = append(inputs, c.stdin)
+				}
+			}
+			key := "export DEVVM_ROOT_KEY=" + rootKey + "; "
+			if want := []string{"add\n", "export CA=1; " + key + "build\n", "add\n", "export CA=1; " + key + "base\n", "rm\n", "rm\n"}; !slices.Equal(inputs, want) {
+				t.Errorf("inputs %q, want %q", inputs, want)
+			}
+		})
+	}
+}
+
+// A kernel bundle's build alone runs as a slim base's does, takes its
+// files, and deletes its build VM, making no image's instance of it, its
+// steps counted without one.
+func TestBuildBundleAlone(t *testing.T) {
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			l, f := buildLima(t, goos, "")
+			var totals []int
+			l.Reporter = &msg.Fake{OnSteps: func(n int) { totals = append(totals, n) }}
+			const inst = vmname.ImagePrefix + baseKey
+			spec := slimSpec(t, l)
+			spec.Bundle = true
+			spec.Recipe.Steps = []image.Step{{Name: "slim/build.sh", Data: []byte("build\n"), Args: []string{"bundle", "20261128T000000Z", "full"}, Root: true}}
+			took := false
+			spec.Slim = &backend.Slim{Take: func(io.Reader) (backend.SlimFiles, error) {
+				took = true
+				return backend.SlimFiles{Kernel: "/d/kernels/k/kernel", Initrd: "/d/kernels/k/initrd"}, nil
+			}}
+			if _, err := l.BuildImage(t.Context(), spec); err != nil {
+				t.Fatal(err)
+			}
+			lines := f.lines()
+			if !took || lines[len(lines)-1] != "limactl delete -f "+inst {
+				t.Errorf("took %v, then %q", took, lines[len(lines)-1])
+			}
+			if creates := slices.DeleteFunc(slices.Clone(lines), func(s string) bool { return !strings.HasPrefix(s, "limactl create") }); len(creates) != 1 {
+				t.Errorf("made %d instances: %q", len(creates), creates)
+			}
+			// Its run's steps: the labelled commands it ran and taking its
+			// files out.
+			if len(totals) != 1 || totals[0] != f.labelled+1 {
+				t.Errorf("counted %v steps, ran %d and took the files out", totals, f.labelled)
+			}
+		})
+	}
+}
+
+// A slim VM's console is vz's virtio console on macOS, and QEMU's serial
+// port on Linux, ttyS0 on amd64 and ttyAMA0 on arm64; the root's key and
+// base's image key end the command line, and devvm reads the image key
+// back from an instance's config (slimBaseOf).
+func TestSlimCmdline(t *testing.T) {
+	for _, c := range []struct{ os, arch, console string }{
+		{"darwin", "arm64", "hvc0"}, {"linux", "amd64", "ttyS0"}, {"linux", "arm64", "ttyAMA0"},
+	} {
+		got := slimCmdline(c.os, c.arch, backend.SlimFiles{Key: baseKey, Root: rootKey})
+		if !strings.HasPrefix(got, "console="+c.console+" quiet ") ||
+			!strings.HasSuffix(got, " net.ifnames=0 dummy.numdummies=0 devvm.base="+rootKey+" devvm.image="+baseKey) {
+			t.Errorf("%s/%s: %s", c.os, c.arch, got)
+		}
+		in := instance{Config: &config{Images: []limaImage{{Kernel: &limaKernel{Cmdline: got}}}}}
+		if key, ok := slimBaseOf(in); !ok || key != baseKey {
+			t.Errorf("%s/%s: read back %q, %v", c.os, c.arch, key, ok)
+		}
+	}
+}
+
+// A slim base whose files are refused is stopped and kept, as any failed
+// build is, and its instance isn't made again.
+// A slim base's image made from files it didn't build (ImportBase, a
+// download's) is made as a build's last step makes it, with no build VM:
+// one limactl create of the template booting the bundle with base's keys,
+// slim.yaml as its settings and base's size, at a 4 GiB disk, with no
+// cloud image pinned. One that's there already is refused, making
+// nothing, and so is a recipe without slim.yaml.
+func TestImportBase(t *testing.T) {
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			l, f := buildLima(t, goos, "")
+			const inst = vmname.ImagePrefix + baseKey
+			spec := slimSpec(t, l)
+			files := backend.SlimFiles{Template: "/d/images/" + baseKey + "/template.raw", Kernel: "/d/kernels/k/kernel", Initrd: "/d/kernels/k/initrd", Key: baseKey, Root: rootKey}
+			// No cloud image pinned: a download boots none.
+			if err := os.Remove(l.Dirs.UbuntuPin()); err != nil {
+				t.Fatal(err)
+			}
+			if err := l.ImportBase(t.Context(), spec, files); err != nil {
+				t.Fatal(err)
+			}
+			var creates []call
+			for _, c := range f.calls {
+				if strings.HasPrefix(c.line(), "limactl create") {
+					creates = append(creates, c)
+				}
+			}
+			if len(creates) != 1 {
+				t.Fatalf("limactl create ran %d times: %q", len(creates), f.lines())
+			}
+			got := creates[0].line()
+			if !strings.Contains(got, "--name="+inst+" --set .images = [{\"location\":\""+files.Template+"\"") ||
+				!strings.Contains(got, " devvm.base="+rootKey+" devvm.image="+baseKey+"\"},\"initrd\":{\"location\":\""+files.Initrd+"\"}}]") ||
+				!strings.Contains(got, " --disk=4 ") || creates[0].stdin != "containerd:\n  system: false\n" {
+				t.Errorf("limactl create: %s, input %q", got, creates[0].stdin)
+			}
+			for _, line := range f.lines() {
+				if strings.Contains(line, " shell ") || strings.Contains(line, " start ") {
+					t.Errorf("ran %s", line)
+				}
+			}
+			n := len(f.calls)
+			if err := l.ImportBase(t.Context(), spec, files); err == nil || !strings.Contains(err.Error(), "exists already") {
+				t.Errorf("again: %v", err)
+			}
+			for _, c := range f.calls[n:] {
+				if strings.HasPrefix(c.line(), "limactl create") {
+					t.Errorf("made again: %s", c.line())
+				}
+			}
+			bare := spec
+			bare.Key, bare.Recipe.Origin = "ba9876543210", spec.Recipe.Origin[:1]
+			if err := l.ImportBase(t.Context(), bare, files); err == nil || !strings.Contains(err.Error(), "slim.yaml") {
+				t.Errorf("no slim.yaml: %v", err)
+			}
+		})
+	}
+}
+
+func TestBuildSlimBaseRefused(t *testing.T) {
+	l, f := buildLima(t, "darwin", "")
+	const inst = vmname.ImagePrefix + baseKey
+	spec := slimSpec(t, l)
+	spec.Slim = &backend.Slim{Take: func(io.Reader) (backend.SlimFiles, error) { return backend.SlimFiles{}, msg.SlimRefused("no") }}
+	if _, err := l.BuildImage(t.Context(), spec); msg.IDOf(err) != "slim_refused" {
+		t.Fatalf("got %v", err)
+	}
+	lines := f.lines()
+	if last := lines[len(lines)-1]; last != "limactl stop "+inst || slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, "limactl delete") }) {
+		t.Errorf("ran %q", lines)
 	}
 }
 
@@ -401,6 +642,32 @@ func TestBuildImageHostProxyRefused(t *testing.T) {
 	}
 }
 
+// Lima builds the legacy layout, and a slim base from Ubuntu and its
+// layers: a layer of a layout Lima doesn't know or a slim --from base is
+// refused, naming it, before anything runs, and so is a VM of a layout
+// Lima doesn't know.
+func TestLayoutRefused(t *testing.T) {
+	l, f := buildLima(t, "darwin", "")
+	layer := backend.ImageSpec{Image: "base+foo", Key: layerKey, Parent: baseKey, Layout: "thin", Net: backend.NetInternet}
+	_, err := l.BuildImage(t.Context(), layer)
+	if got := msg.NamesOf(err); got != "image_layout_unbuilt backend=lima layout=thin what=base+foo" {
+		t.Errorf("BuildImage of a layer = %s", got)
+	}
+	from := baseSpec(t, l)
+	from.Layout, from.From = state.SlimLayout, &backend.From{Ref: "node:24", Digest: "node@sha256:" + strings.Repeat("a", 64)}
+	_, err = l.BuildImage(t.Context(), from)
+	if got := msg.NamesOf(err); got != "image_layout_unbuilt backend=lima layout=slim what=base" {
+		t.Errorf("BuildImage --from = %s", got)
+	}
+	err = l.CreateVM(t.Context(), baseKey, backend.VMSpec{Name: "devvm-p-0123456789abcd", Layout: "thin"})
+	if got := msg.NamesOf(err); got != "image_layout_unbuilt backend=lima layout=thin what=devvm-p-0123456789abcd" {
+		t.Errorf("CreateVM = %s", got)
+	}
+	if ran := f.lines(); len(ran) != 0 {
+		t.Errorf("ran %q", ran)
+	}
+}
+
 // A failed script is a logged failure naming it, with devvm's Lima home
 // to look inside; the VM is stopped and kept, and nothing else runs.
 func TestBuildImageScriptFails(t *testing.T) {
@@ -454,7 +721,7 @@ func TestBuildImageRefuses(t *testing.T) {
 				l.Assets = fstest.MapFS{}
 			}
 			spec := base
-			spec.Recipe.Origin, _ = l.Origin(nil) // none without base.yaml
+			spec.Recipe.Origin, _ = l.Origin(nil, state.LegacyLayout) // none without base.yaml
 			if name == "another Ubuntu" {
 				// Pinned again since the recipe was made.
 				pinUbuntu(t, l, testUbuntuURL, strings.Repeat("2", 64))

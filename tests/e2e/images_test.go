@@ -24,7 +24,8 @@ import (
 // layer built, edited, rebuilt, listed and deleted; the user's CAs in a
 // build and out of its image, Java's cacerts too; the host's proxy kept
 // out of a build's image; a failed and an interrupted build; base built
-// again from its package cache with the mirror unreachable.
+// again from its package cache with the mirror unreachable; a test
+// build's slim base (imagesSlim).
 func imagesSection(s *S) {
 	s.Section("images")
 	kb := imagesBase(s)
@@ -34,6 +35,7 @@ func imagesSection(s *S) {
 	imagesProxy(s)
 	imagesFailed(s, kb)
 	imagesPackages(s, kb)
+	imagesSlim(s)
 	imagesGolden(s, kb)
 }
 
@@ -62,6 +64,9 @@ func imagesBase(s *S) string {
 	}, Builds())
 	// Its key: the build's, else the newest base from Ubuntu's image (from's bases are cached too).
 	kb := CaptureLine(built.Out, `^==> building_image image=base key=([0-9a-f]*)$`)
+	if kb != "" {
+		slimFromArchive(s, built)
+	}
 	// A newest base pins the newest release and boots from it: a fallback to the release before
 	// (origin_no_boot) passes for a user, but is the drift this run looks for.
 	if s.sb.o.newest {
@@ -339,16 +344,54 @@ func runToken(prefix string) string {
 }
 
 // checkVM makes name a copy of the image with key, booted without devvm
-// (no setup), recorded for the run's cleanup: what the image holds.
+// (no setup), recorded for the run's cleanup: what the image holds. A
+// slim image's copy gets, as devvm gives a VM, an ID of its own and its
+// base's root, in the folder its command line's devvm.image= names, and
+// its kernel's modules as Lima disks of its own, which
+// dropCheckVM deletes with it.
 func checkVM(s *S, key, name string) error {
 	if key == "" {
 		return errNo
 	}
-	if _, err := s.Limactl("clone", "--tty=false", "--mount-none", "devvm-img-"+key, name); err != nil {
+	img := "devvm-img-" + key
+	args := []string{"clone", "--tty=false", "--mount-none", img, name}
+	conf := readText(filepath.Join(s.sb.lima, img, "lima.yaml"))
+	// The base's folder is its image key's (devvm.image=); devvm.base= is
+	// its root's key.
+	if base := regexp.MustCompile(`devvm\.image=([0-9a-f]{12})`).FindStringSubmatch(conf); base != nil {
+		bundle := regexp.MustCompile(`kernels/([0-9a-f]{12})/kernel`).FindStringSubmatch(conf)
+		if bundle == nil {
+			return errors.New(img + " names no kernel")
+		}
+		for role, src := range map[string]string{
+			"root": filepath.Join(s.Paths.Images, base[1], "root.erofs"),
+			"mods": filepath.Join(s.Paths.Images, "kernels", bundle[1], "modules.erofs"),
+		} {
+			disk := name + "-" + role
+			_, _ = s.Limactl("disk", "delete", "--tty=false", "--force", disk)
+			if _, err := s.Limactl("disk", "import", "--tty=false", disk, src); err != nil {
+				return err
+			}
+			// The import keeps the source's 0444, which vz can't write.
+			if err := os.Chmod(filepath.Join(s.sb.lima, "_disks", disk, "datadisk"), 0o600); err != nil {
+				return err
+			}
+		}
+		args = append(args,
+			"--set", fmt.Sprintf(`.param.devvm_vm_id="%032x"`, time.Now().UnixNano()),
+			"--set", `.additionalDisks = [{"name":"`+name+`-root","format":false,"mount":false},{"name":"`+name+`-mods","format":false,"mount":false}]`)
+	}
+	if _, err := s.Limactl(args...); err != nil {
 		return err
 	}
 	_, err := s.Limactl("start", "--tty=false", name)
 	return err
+}
+
+// dropCheckVM deletes checkVM's copy name, and a slim copy's disks.
+func dropCheckVM(s *S, name string) {
+	_, _ = s.Limactl("delete", "-f", name)
+	_, _ = s.Limactl("disk", "delete", "--tty=false", "--force", name+"-root", name+"-mods")
 }
 
 // imagesCA: the user's CAs. A build trusts them while its scripts run,
@@ -405,7 +448,7 @@ func imagesCA(s *S) {
 		}
 		return ca.GoneFrom(s, "devvm-e2e-cacheck")
 	})
-	_, _ = s.Limactl("delete", "-f", "devvm-e2e-cacheck")
+	dropCheckVM(s, "devvm-e2e-cacheck")
 	_ = os.Remove(lf)
 }
 
@@ -436,7 +479,7 @@ func imagesJava(s *S) {
 			return errors.New("no run log has the layer's output")
 		}
 		return nil
-	})
+	}, Tail(40))
 	s.Own("e2ejava")
 	kj := first(s.Paths.KeysOf("e2ejava"))
 	s.sb.created = append(s.sb.created, "devvm-e2e-javacheck")
@@ -450,7 +493,7 @@ func imagesJava(s *S) {
 		}
 		return inVM("devvm-e2e-javacheck", jnone)
 	})
-	_, _ = s.Limactl("delete", "-f", "devvm-e2e-javacheck")
+	dropCheckVM(s, "devvm-e2e-javacheck")
 	if kj != "" {
 		var vm string
 		pj, err := s.NewProject("e2ejava")
@@ -687,6 +730,70 @@ func imagesPackages(s *S, kb string) {
 		return nil
 	})
 	_ = os.WriteFile(cfg, saved, 0o600)
+	imagesSnapshotDown(s, kb)
+}
+
+// imagesSnapshotDown checks that base's packages are recorded again at the
+// pinned snapshot with Ubuntu's snapshot service out of reach, at an
+// address nothing answers on (DEVVM_SNAPSHOT_URL, in Go and in the build
+// VM alike), and Ubuntu's archive reachable: devvm gives the build the
+// snapshot's InRelease files and lists from its own checked copies, apt
+// asks the snapshot service for nothing, and the root has the bytes it
+// had.
+func imagesSnapshotDown(s *S, kb string) {
+	s.Check("with Ubuntu's snapshot service unreachable, base's packages are recorded again at the pinned snapshot, from devvm's copies of its lists, and the root has the same bytes", func() error {
+		if kb == "" {
+			return errNo
+		}
+		rec := filepath.Join(s.Paths.Images, kb, "record.json")
+		before := CaptureLine(readText(rec), `^  "root_sha256": "([0-9a-f]{64})",$`)
+		if before == "" {
+			return errors.New("base's record has no root SHA-256")
+		}
+		_, _ = s.Limactl("delete", "-f", "devvm-img-"+kb)
+		_ = os.RemoveAll(filepath.Join(s.Paths.Images, kb))
+		if err := os.Remove(filepath.Join(s.Paths.Devvm, "packages", "sets", kb+".json")); err != nil {
+			return err
+		}
+		r, berr := s.Run(Cmd{Args: []string{s.sb.devvm, "build", "base"}, Env: []string{"DEVVM_MESSAGES=names", "DEVVM_SNAPSHOT_URL=http://127.0.0.1:9/ubuntu"}})
+		runlog := CaptureLine(r.Out, `^ *log_details file=(.*)$`)
+		b, err := os.ReadFile(runlog)
+		switch {
+		case !HasLine(r.Out, "==> building_image image=base key="+kb):
+			return fmt.Errorf("base wasn't built under the same key\n%s", lastLines(r.Out, 20))
+		case strings.Contains(r.Out, "snapshot_pinned"):
+			return errors.New("it pinned a snapshot")
+		case runlog == "" || err != nil:
+			return errors.New("the build named no run log")
+		case !Matches(string(b), `^\+ limactl shell .* sudo bash -s -- sources http://127\.0\.0\.1:9/ubuntu/[0-9TZ]+$`):
+			return errors.New("the build's snapshot wasn't the unreachable address")
+		case Matches(string(b), `^(Get|Hit|Err|Ign):[0-9]+ http://127\.0\.0\.1:9/\S+ \S+ (InRelease|\S+ Packages)`):
+			return errors.New("apt asked the snapshot service for a list")
+		}
+		if berr != nil {
+			// A pin a few days old, as the run's cached base keeps, has
+			// packages Ubuntu's archive has since replaced, which only the
+			// snapshot service gives: that's all that may fail. base is then
+			// built again with the service, and must have the bytes it had.
+			if !HasLine(r.Out, "devvm: build_snapshot_unreachable script=slim/build.sh vm=devvm-img-"+kb) {
+				return fmt.Errorf("%w\n%s", berr, lastLines(r.Out, 20))
+			}
+			n := len(regexp.MustCompile(`(?m)^Err:[0-9]+ http://127\.0\.0\.1:9/\S+ \S+ \S+ \S+ \S+ \S+`).FindAll(b, -1))
+			s.Note(fmt.Sprintf("images: the pin's lists came from devvm's copies, but Ubuntu's archive no longer has %d of its packages, which only the snapshot service gives: built again with it", n))
+			_, _ = s.Limactl("delete", "-f", "devvm-img-"+kb)
+			_ = os.RemoveAll(filepath.Join(s.Paths.Images, kb))
+			if r, err := s.DevvmNames("", "build", "base"); err != nil {
+				return fmt.Errorf("built again with the service: %w\n%s", err, lastLines(r.Out, 20))
+			}
+		}
+		if !Exists(filepath.Join(s.Paths.Devvm, "packages", "sets", kb+".json")) {
+			return errors.New("base's packages weren't recorded")
+		}
+		if after := CaptureLine(readText(rec), `^  "root_sha256": "([0-9a-f]{64})",$`); after != before {
+			return fmt.Errorf("the root's SHA-256 is %s, not %s", after, before)
+		}
+		return nil
+	}, Builds())
 }
 
 // fileSHA256 is the SHA-256 of f's bytes, in hex.

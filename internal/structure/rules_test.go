@@ -156,6 +156,46 @@ func varCases() []ruleCase {
 	}
 }
 
+// programCases break the layers that keep devvm's other programs apart:
+// the co-signer and the published base's builder.
+func programCases() []ruleCase {
+	return []ruleCase{
+		{
+			name:  "the co-signer imported by devvm",
+			files: map[string]string{"internal/upgrade/a.go": imports("upgrade", "internal/cosign")},
+			want:  &want{ruleLayers, "only cmd/devvm-cosign runs the co-signer"},
+		},
+		{
+			name:  "the co-signer importing devvm's",
+			files: map[string]string{"internal/cosign/a.go": imports("cosign", "internal/fetch")},
+			want:  &want{ruleLayers, "the co-signer imports only internal/minisign"},
+		},
+		{
+			name:  "the co-signer's program importing devvm's",
+			files: map[string]string{"cmd/devvm-cosign/a.go": imports("main", "internal/fetch")},
+			want:  &want{ruleLayers, "the co-signer imports only internal/minisign"},
+		},
+		{
+			name:  "the co-signer's program and signatures",
+			files: map[string]string{"cmd/devvm-cosign/a.go": imports("main", "internal/cosign"), "internal/cosign/a.go": imports("cosign", "internal/minisign")},
+		},
+		{
+			name:  "the base builder imported by devvm",
+			files: map[string]string{"internal/build/a.go": imports("build", "internal/basebuild")},
+			want:  &want{ruleLayers, "only cmd/devvm-basebuild runs the base builder"},
+		},
+		{
+			name:  "the base builder imported by devvm's commands",
+			files: map[string]string{"internal/cli/a.go": imports("cli", "internal/basebuild")},
+			want:  &want{ruleLayers, "only cmd/devvm-basebuild runs the base builder"},
+		},
+		{
+			name:  "the base builder's program and its recipe",
+			files: map[string]string{"cmd/devvm-basebuild/a.go": imports("main", "internal/basebuild"), "internal/basebuild/a.go": imports("basebuild", "internal/build")},
+		},
+	}
+}
+
 // layerCases break each of devvm's layers, and keep some.
 func layerCases() []ruleCase {
 	return []ruleCase{
@@ -200,31 +240,12 @@ func layerCases() []ruleCase {
 		{
 			name:  "upgradetest outside tests",
 			files: map[string]string{"internal/upgrade/a.go": imports("upgrade", "internal/upgrade/upgradetest")},
-			want:  &want{ruleLayers, "upgradetest and minisigntest are for tests"},
+			want:  &want{ruleLayers, "upgradetest, minisigntest, buildtest and ubuntutest are for tests"},
 		},
 		{
 			name:  "minisigntest outside tests",
 			files: map[string]string{"internal/upgrade/a.go": imports("upgrade", "internal/minisign/minisigntest")},
-			want:  &want{ruleLayers, "upgradetest and minisigntest are for tests"},
-		},
-		{
-			name:  "the co-signer imported by devvm",
-			files: map[string]string{"internal/upgrade/a.go": imports("upgrade", "internal/cosign")},
-			want:  &want{ruleLayers, "only cmd/devvm-cosign runs the co-signer"},
-		},
-		{
-			name:  "the co-signer importing devvm's",
-			files: map[string]string{"internal/cosign/a.go": imports("cosign", "internal/fetch")},
-			want:  &want{ruleLayers, "the co-signer imports only internal/minisign"},
-		},
-		{
-			name:  "the co-signer's program importing devvm's",
-			files: map[string]string{"cmd/devvm-cosign/a.go": imports("main", "internal/fetch")},
-			want:  &want{ruleLayers, "the co-signer imports only internal/minisign"},
-		},
-		{
-			name:  "the co-signer's program and signatures",
-			files: map[string]string{"cmd/devvm-cosign/a.go": imports("main", "internal/cosign"), "internal/cosign/a.go": imports("cosign", "internal/minisign")},
+			want:  &want{ruleLayers, "upgradetest, minisigntest, buildtest and ubuntutest are for tests"},
 		},
 		{
 			name:  "minisign importing devvm's",
@@ -715,6 +736,34 @@ func ownerCases() []ruleCase {
 			name:  "another hex length",
 			files: map[string]string{"internal/cli/a.go": "package cli\n\nconst re = `[0-9a-f]{12}`\n"},
 		},
+		{
+			name:  "a key's shape outside baseindex",
+			files: map[string]string{"internal/state/a.go": "package state\n\nconst re = `^[0-9a-f]{12}$`\n"},
+			want:  &want{ruleOwners, "holds ^[0-9a-f]{12}$, a form of what internal/baseindex owns, so use baseindex.IsKey"},
+		},
+		{
+			name:  "a key's shape, its class the other way round",
+			files: map[string]string{"internal/state/a.go": "package state\n\nconst re = `^[a-f0-9]{12}$`\n"},
+			want:  &want{ruleOwners, "holds ^[a-f0-9]{12}$, a form of what internal/baseindex owns"},
+		},
+		{
+			name:  "a key's shape anchored with \\A and \\z",
+			files: map[string]string{"internal/image/a.go": "package image\n\nconst re = `\\A[[:xdigit:]]{12}\\z`\n"},
+			want:  &want{ruleOwners, "a form of what internal/baseindex owns"},
+		},
+		{
+			name:  "a key's shape, case folded, in double quotes",
+			files: map[string]string{"internal/cosign/a.go": "package cosign\n\nconst re = \"(?i)^[0-9a-fA-F]{12}$\"\n"},
+			want:  &want{ruleOwners, "a form of what internal/baseindex owns"},
+		},
+		{
+			name:  "a key's shape in baseindex",
+			files: map[string]string{"internal/baseindex/a.go": "package baseindex\n\nconst re = `^[0-9a-f]{12}$`\n"},
+		},
+		{
+			name:  "a UUID's last part",
+			files: map[string]string{"internal/agentlogin/a.go": "package agentlogin\n\nconst re = `^[0-9a-f]{8}-[0-9a-f]{12}$`\n"},
+		},
 	}
 }
 
@@ -1132,7 +1181,7 @@ func hostCases() []ruleCase {
 // what it allows.
 func TestRulesFail(t *testing.T) {
 	var broken []string // the layer violations' texts
-	for _, tc := range slices.Concat(methodCases(), varCases(), layerCases(), ownerCases(), commandCases(), envCases(), agentCases(), switchCases(), separatorCases(), runnerCases(), pathCases(), callerCases(), vmNameCases(), hostCases(), goroutineCases(), secretCases(), errorCases(), readCases(), folderIDCases(), folderIDMapCases(), statusCases(), signatureCases()) {
+	for _, tc := range slices.Concat(methodCases(), varCases(), layerCases(), programCases(), ownerCases(), commandCases(), envCases(), agentCases(), switchCases(), separatorCases(), runnerCases(), pathCases(), callerCases(), vmNameCases(), hostCases(), goroutineCases(), secretCases(), errorCases(), readCases(), folderIDCases(), folderIDMapCases(), statusCases(), signatureCases()) {
 		t.Run(tc.name, func(t *testing.T) {
 			fsys := fstest.MapFS{"go.mod": {Data: []byte("module example.com/m\n\ngo 1.27\n")}}
 			for name, src := range tc.files {
@@ -1163,6 +1212,9 @@ func TestRulesFail(t *testing.T) {
 			}
 			if r.literals == nil {
 				r.literals = devvm().literals
+			}
+			if r.literalForms == nil {
+				r.literalForms = devvm().literalForms
 			}
 			if r.names == nil {
 				r.names, r.namesFree = devvm().names, devvm().namesFree

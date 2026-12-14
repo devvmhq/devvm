@@ -34,24 +34,6 @@ Each release is signed with devvm's minisign key, `RWSjzFsn7ETaijKJ2y7F4DtZobXmy
 - **Tested on** Apple silicon Macs and on Linux on arm64 and x86_64, but not yet on Intel Macs.
 - [Installing](https://devvm.dev/docs/getting-started/install/) has the full list of requirements and the install script's options, and [Upgrading and uninstalling](https://devvm.dev/docs/using/upgrading/) covers what comes later.
 
-### Trying the release candidate
-
-devvm 0.2.0-rc.1 is out to try before 0.2.0, and [its release notes](https://github.com/devvmhq/devvm/releases/tag/v0.2.0-rc.1) list what changes for your VMs when you upgrade. With Homebrew, install `devvm-rc`, the formula for prereleases, after uninstalling `devvm` if Homebrew installed it:
-
-```sh
-brew uninstall devvm
-brew trust --formula devvmhq/tap/devvm-rc
-brew install devvmhq/tap/devvm-rc
-```
-
-Without Homebrew, run the release candidate's own install script:
-
-```sh
-curl -fsSL https://github.com/devvmhq/devvm/releases/download/v0.2.0-rc.1/install.sh | bash
-```
-
-When the install script installed the devvm you have, `devvm upgrade --to 0.2.0-rc.1` installs it too. [Trying a prerelease](https://next.devvm.dev/docs/using/upgrading/#trying-a-prerelease) covers moving on to the release and going back.
-
 ## Quick start
 
 ```sh
@@ -67,7 +49,7 @@ devvm
 - [Your first VM](https://devvm.dev/docs/getting-started/first-vm/) has the rest.
 
 > [!NOTE]
-> The first run starts with a few questions that set devvm's defaults for every new VM and its base image: the size and coding agents new VMs get, and the base image's optional extras. It builds the base image once, in a few minutes. Later VMs start in seconds.
+> The first run starts with a few questions that set devvm's defaults for every new VM and its base image: the size and coding agents new VMs get, and the base image's optional extras. It gets the base image once, downloading it signed in under a minute on a fast link, or building it in a few minutes when it can't. Later VMs start in seconds.
 
 <!-- two separate notices -->
 
@@ -87,7 +69,7 @@ devvm
 - **Network tiers:** new VMs get the allowlist tier by default, so they reach only the hosts you allow ([network tiers](https://devvm.dev/docs/safety/network/)).
 - **Secrets stay home:** on every tier, your secrets, such as your GitHub token and Claude Code token, stay on your machine.
 - **Agents in the sandbox:** you start the agent in the VM's shell, so you never install it on your machine.
-- **Ready in seconds:** every VM is a copy of a base image, and toolchains are shared read-only between VMs ([images](https://devvm.dev/docs/using/images/)).
+- **Ready in seconds:** every VM shares one read-only base image of about 380 MB and keeps only what it writes on a disk of its own, and toolchains are shared read-only between VMs ([images](https://devvm.dev/docs/using/images/)).
 - **No sandbox closes every gap:** a few habits close most of what devvm can't close on its own, so read [Staying safe](https://devvm.dev/docs/safety/) before you trust a VM with a project.
 
 ## Working on a clone

@@ -78,11 +78,14 @@ type Unlisted struct {
 
 // ImageListing is what ListImages found: the images on every backend
 // that listed them, the shared tools, and the backends a VM uses that
-// couldn't list.
+// couldn't list; and from ListImages, Collectable, the stale and
+// unfinished images that devvm gc deletes, without those it keeps for the
+// slim layout (SlimGC.Deleted).
 type ImageListing struct {
-	Images   []ListedImage
-	Tools    []tools.Listed
-	Unlisted []Unlisted
+	Images      []ListedImage
+	Tools       []tools.Listed
+	Unlisted    []Unlisted
+	Collectable []ListedImage
 }
 
 // FailUnlisted is the error of the first backend a VM uses that couldn't
@@ -97,12 +100,24 @@ func (l ImageListing) FailUnlisted() error {
 // ListImages lists the images on every backend, and the shared tools for
 // the base new VMs get on b (its backend and From). A backend that can't
 // list is left out, and named in Unlisted when a VM's state names it.
+// Collectable is what gc would delete of the stale images, as it plans it
+// (PlanSlim), or every stale image when that plan fails, as on a
+// kernel.json that can't be read, which gc then names: a listing shows
+// the images whatever gc can do.
 func (h Housekeeping) ListImages(ctx context.Context, b *build.Env) (ImageListing, error) {
 	inv, err := ReadStates(h.Dirs)
 	if err != nil {
 		return ImageListing{}, err
 	}
-	return h.listImages(ctx, b, inv)
+	l, err := h.listImages(ctx, b, inv)
+	if err != nil {
+		return l, err
+	}
+	l.Collectable = StaleImages(l.Images)
+	if slim, err := h.PlanSlim(ctx, inv, l, l.Collectable); err == nil {
+		l.Collectable = slim.Deleted(l.Collectable)
+	}
+	return l, nil
 }
 
 func (h Housekeeping) listImages(ctx context.Context, b *build.Env, inv *Inventory) (ImageListing, error) {
@@ -197,10 +212,20 @@ type GCPlan struct {
 	Exports []Export // with --history, those old enough
 	// Orphans are, with --orphans, the VMs their backend no longer has,
 	// the dead links and the link sockets nothing listens on.
-	Orphans  LeftoverReport
+	Orphans LeftoverReport
+	// Unnamed are, with --orphans, each backend's leftovers that none of
+	// its VMs names: Lima's disks of slim VMs.
+	Unnamed  []Unnamed
 	Mise     []string            // older versions of devvm's own mise
 	Packages build.StalePackages // the package cache's: sets and files nothing needs
-	Nix      NixCachePlan
+	// Downloads are what downloads of the published base left that no
+	// run takes any more (build.Images' StaleDownloads).
+	Downloads build.StaleDownloads
+	Nix       NixCachePlan
+	// Slim is what gc keeps and deletes of the slim layout: the stale
+	// slim images it keeps, already out of Images, and the kernel bundles
+	// it deletes.
+	Slim SlimGC
 	// Skipped are the backends a VM uses that couldn't list their images:
 	// gc leaves everything of theirs alone.
 	Skipped map[string]bool
@@ -270,6 +295,10 @@ func (h Housekeeping) PlanGC(ctx context.Context, b *build.Env, o GCOpts) (GCPla
 		return p, err
 	}
 	p.Images, p.Tools = StaleImages(l.Images), tools.Unused(l.Tools)
+	if p.Slim, err = h.PlanSlim(ctx, inv, l, p.Images); err != nil {
+		return p, err
+	}
+	p.Images = p.Slim.Deleted(p.Images)
 	if o.Tools {
 		p.Current = p.share.NoVM(l.Tools, o.ToolNames)
 		if o.Making {
@@ -289,11 +318,15 @@ func (h Housekeeping) PlanGC(ctx context.Context, b *build.Env, o GCOpts) (GCPla
 			return p, err
 		}
 		p.Orphans = withoutSkipped(p.Orphans, p.Skipped)
+		p.Unnamed = h.unnamedOf(ctx, p.Skipped, &p.Orphans)
 	}
 	if p.Mise, err = (tools.Versions{Env: b.Tools}).StaleMise(); err != nil {
 		return p, err
 	}
-	if p.Packages, err = p.cache.Stale(ctx); err != nil {
+	if p.Packages, err = p.cache.Stale(ctx, p.Slim.Kernels.Bundles); err != nil {
+		return p, err
+	}
+	if p.Downloads, err = p.cache.StaleDownloads(time.Now()); err != nil {
 		return p, err
 	}
 	p.Nix, err = p.planNixCache(b.Dirs, o.NixCache)
@@ -366,7 +399,8 @@ func (p *GCPlan) planNixCache(d paths.Dirs, all bool) (NixCachePlan, error) {
 // keeps while a VM is being made aren't any.
 func (p GCPlan) Empty() bool {
 	return len(p.Images)+len(p.Tools)+len(p.Current)+len(p.Exports)+len(p.Orphans.Orphans)+len(p.Mise) == 0 &&
-		len(p.Orphans.Links)+len(p.Orphans.Sockets)+len(p.Packages.Sets)+len(p.Packages.Files) == 0 && !p.Nix.Any()
+		len(p.Orphans.Links)+len(p.Orphans.Sockets)+len(p.Packages.Sets)+len(p.Packages.Files)+len(p.Unnamed)+len(p.Downloads.Paths) == 0 &&
+		!p.Nix.Any() && !p.Slim.Kernels.Any()
 }
 
 // GCDone is what a plan's Apply deleted, in the order it did, for its
@@ -374,13 +408,18 @@ func (p GCPlan) Empty() bool {
 type GCDone struct {
 	Forgot  []vmname.VM // the orphans forgotten, by name
 	Sockets int         // the leftover sockets deleted (LeftoverSockets)
+	Unnamed int         // the backends' leftovers no VM named (Unnamed)
 	// Images are the stale images, each deleted or, Refused, kept.
 	Images []DeletedImage
-	Mise   int // old mise versions
+	// Kernels and FullSets are the kernel bundles and the full sets of
+	// modules deleted.
+	Kernels, FullSets int
+	Mise              int // old mise versions
 	// Packages are the package cache's files deleted, when PackagesDeleted:
 	// its sets nothing needs went too.
 	Packages        int
 	PackagesDeleted bool
+	Downloads       int // what downloads of the published base left
 	History         int // exports
 	Tools           int // unused tool images
 	ToolsNoVM       int // current tool images no VM has
@@ -397,16 +436,22 @@ type DeletedImage struct {
 	Why     msg.M
 }
 
-// Apply deletes what's planned: the orphans' state, the dead links and
-// sockets, the stale images, old mise versions, the package cache's
-// files, the exports, the tool images and the Nix cache's files. It
-// returns what it deleted up to a failure too.
+// Apply deletes what's planned: the backends' disks no VM names, the
+// orphans' state, the dead links and sockets, the stale images, the
+// kernel bundles and full sets of modules no VM uses, old mise versions,
+// the package cache's files, what downloads of the published base left,
+// the exports, the tool images and the Nix cache's files. It returns what
+// it deleted up to a failure too.
 func (p GCPlan) Apply(ctx context.Context) (GCDone, error) {
 	var done GCDone
 	if err := p.applyOrphans(ctx, &done); err != nil {
 		return done, err
 	}
 	if err := p.applyImages(ctx, &done); err != nil {
+		return done, err
+	}
+	var err error
+	if done.Kernels, done.FullSets, err = deleteKernels(ctx, p.cache, p.Slim); err != nil {
 		return done, err
 	}
 	if err := removeAll(p.Mise); err != nil {
@@ -419,6 +464,9 @@ func (p GCPlan) Apply(ctx context.Context) (GCDone, error) {
 		}
 		done.Packages, done.PackagesDeleted = len(p.Packages.Files), true
 	}
+	if done.Downloads, err = p.cache.DeleteDownloads(p.Downloads); err != nil {
+		return done, err
+	}
 	if err := p.exports.Delete(p.Exports); err != nil {
 		return done, err
 	}
@@ -429,7 +477,6 @@ func (p GCPlan) Apply(ctx context.Context) (GCDone, error) {
 	if !p.Nix.Any() {
 		return done, nil
 	}
-	var err error
 	done.NixFiles, done.NixFreed, err = proxy.TrimNixCache(p.Nix.Dir, p.Nix.Limit)
 	return done, nixLocked(err)
 }
@@ -444,6 +491,12 @@ func nixLocked(err error) error {
 }
 
 func (p GCPlan) applyOrphans(ctx context.Context, done *GCDone) error {
+	// The disks first, an orphan's among them, so its Forget finds none.
+	n, err := Housekeeping(p.leftovers).forgetUnnamed(ctx, p.Unnamed)
+	done.Unnamed = n
+	if err != nil {
+		return err
+	}
 	for _, o := range p.Orphans.Orphans {
 		if err := p.leftovers.Forget(ctx, o); err != nil {
 			return err

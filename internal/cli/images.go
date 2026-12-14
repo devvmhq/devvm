@@ -36,15 +36,14 @@ func newImagesCmd(a *app) *cobra.Command {
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			b, err := a.builder()
-			var imgs []vm.ListedImage
-			var ts []tools.Listed
+			var l vm.ImageListing
 			if err == nil {
 				b.From = fromRef("")
-				var l vm.ImageListing
 				if l, err = listImages(cmd.Context(), a, b); err == nil {
-					imgs, ts, err = l.Images, l.Tools, l.FailUnlisted()
+					err = l.FailUnlisted()
 				}
 			}
+			imgs, ts := l.Images, l.Tools
 			if err != nil {
 				return failed(err, msg.ImagesFailed)
 			}
@@ -57,7 +56,7 @@ func newImagesCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			imagesNotes(u, imgs, ts, nix)
+			imagesNotes(u, l, nix)
 			return nil
 		},
 	}
@@ -147,10 +146,11 @@ func nixCacheOf(u *ui.UI, d paths.Dirs) nixCacheJSON {
 }
 
 // imagesNotes says, after devvm images' tables, how many images aren't
-// current, what the unused tools take, the total, and the Nix cache's
-// use of its cap.
-func imagesNotes(u *ui.UI, imgs []vm.ListedImage, ts []tools.Listed, nix nixCacheJSON) {
-	if n := len(vm.StaleImages(imgs)); n > 0 {
+// current that devvm gc deletes (Collectable), what the unused tools
+// take, the total, and the Nix cache's use of its cap.
+func imagesNotes(u *ui.UI, l vm.ImageListing, nix nixCacheJSON) {
+	imgs, ts := l.Images, l.Tools
+	if n := len(l.Collectable); n > 0 {
 		u.Note(msg.ImagesStaleNote(n))
 	}
 	if size := toolsSize(tools.Unused(ts)); size > 0 {
@@ -183,6 +183,9 @@ type imageJSON struct {
 	Size    int64  `json:"size"`
 	Sized   bool   `json:"sized"`
 	Backend string `json:"backend"`
+	// Layout is how it and its VMs boot and keep their disks, legacy or
+	// slim, as its record has it: left out for an unfinished one.
+	Layout string `json:"layout,omitempty"`
 }
 
 // toolImageJSON is a shared tool image: its backend, C library, size and
@@ -209,10 +212,14 @@ func imagesJSON(imgs []vm.ListedImage, ts []tools.Listed, nix nixCacheJSON) imag
 		if l.SHA256 != "" {
 			digest = "sha256:" + l.SHA256
 		}
-		out.Images = append(out.Images, imageJSON{
+		j := imageJSON{
 			Name: l.Name, From: l.Origin, Digest: digest, Key: l.Key, State: l.State,
 			Size: l.Size, Sized: l.Sized, Backend: l.Backend,
-		})
+		}
+		if l.Name != "" {
+			j.Layout = l.Layout.String()
+		}
+		out.Images = append(out.Images, j)
 	}
 	for _, t := range ts {
 		j := toolImageJSON{Name: t.Name, Tool: t.Tool, Version: t.Version, Built: t.Built, State: t.State}

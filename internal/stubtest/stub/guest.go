@@ -37,6 +37,7 @@ import (
 //	history-unsafe      an import of agents' history finds a path outside them (and fails)
 //	history-floods      an export of agents' history writes, stdout and stderr, until they're gone
 //	packages-out.tar    the packages a base build gives back, else none
+//	slim-out.tar        the files a slim base's build gives back (build.sh out), else none
 //	agent-save.tar      the stream devvm agent save reads of the VM's agents' settings, else
 //	                    an empty one
 //	net-direct          a direct connection (curl --noproxy, past the VM's proxy) works,
@@ -55,6 +56,8 @@ import (
 //	                    Alpine guest's mount of a share it just unmounted does, and leaves
 //	                    the folder unmounted until the VM's next start, which mounts it:
 //	                    the stubs mark it with unmounted-<vm>, which start removes
+//	guest-dkms          a slim VM has DKMS modules: devvm's read of them says so, then, when
+//	                    it asks, this file, what devvm-kmod wrote of the ones it didn't build
 //	paste-count         what paste.sh count and rm print, the number of pasted files (else 0)
 //	paste-in            where paste.sh put's stdin goes, with its folder and name in paste-put
 type guest struct {
@@ -263,10 +266,15 @@ func (g *guest) files() (code int, done bool) {
 		}
 		g.print(g.textOr("paste-count", "0") + "\n")
 		return 0, true
-	case strings.Contains(all, "tar -x -C "):
+	// By its arguments alone: a build's script on its input may unpack a
+	// tar of its own (slim/files.sh).
+	case strings.Contains(g.joined(), "tar -x -C "):
 		return g.status(g.copyIn("packages-in.tar")), true
-	case strings.Contains(all, "tar -c -C "):
+	case strings.Contains(g.joined(), "tar -c -C "):
 		g.print(string(g.raw("packages-out.tar", string(make([]byte, 1024)))))
+		return 0, true
+	case strings.Contains(all, "/files/build.sh' 'out'"):
+		g.print(string(g.raw("slim-out.tar", string(make([]byte, 1024)))))
 		return 0, true
 	case strings.Contains(all, "tar -xf - "):
 		if err := g.copyIn("sync.tar"); err != nil {
@@ -330,6 +338,16 @@ func (g *guest) answer() int {
 			g.print("devvm-not-mounted\n")
 		} else {
 			g.print("devvm-mounted\n")
+		}
+		return 0
+	case strings.Contains(all, "dkms status"):
+		if !g.on("guest-dkms") {
+			g.print("devvm-no-dkms\n")
+			return 0
+		}
+		g.print("devvm-dkms\n")
+		if strings.Contains(all, "kmod-failed") {
+			g.print(string(g.raw("guest-dkms", "")))
 		}
 		return 0
 	case g.on("shell-fails"), g.mentions("shell-fails-on"):

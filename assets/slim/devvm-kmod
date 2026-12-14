@@ -1,0 +1,340 @@
+#!/bin/bash
+# devvm-kmod, at /usr/lib/devvm/devvm-kmod: devvm-kmod.service runs it before Lima's boot.sh, so
+# the VM isn't ready until it ends, at a boot whose modules folder the shim made new (a new kernel,
+# or a new module set), which the shim marks with /usr/lib/modules/<release>/.devvm-kmod-new. When
+# DKMS has modules registered, it installs linux-headers-<release> by snapshot.ubuntu.com's lists
+# at the time the kernel's bundle was built from (the modules image's devvm/snapshot), through a
+# source of its own for that one package, as the live archive's lists drop an older kernel's
+# packages once a newer one supersedes it, and through the proxy in cidata, as /etc/environment
+# isn't written yet and apt's own config names the last start's. The source is a mirror list: apt
+# takes every list from the snapshot, so it checks every file against the snapshot's SHA-256s,
+# reading the lists from the modules image's copy (devvm/archive) first, which the bundle's build
+# put there, so the snapshot service, which has stalled for minutes, is needed for no list the image
+# has; and it takes each file from the VM's own archive first, as the snapshot service can be far
+# slower, then from the snapshot service, which keeps every version, naming each file that came
+# from it.
+# Before all that, it installs again each module that DKMS's records, on the root, have installed
+# for this release, which the new folder has none of (putback). It checks the headers' build link
+# rather than the package, as headers that apt upgrade installed ahead of a kernel leave their
+# link on the root overlay, hidden under the modules overlay. Then it builds the modules with dkms
+# autoinstall.
+#
+# The work has 230 s, inside the unit's 4 minutes, and a failure doesn't stop the boot: the
+# modules that aren't installed for this kernel, and why, go to /var/lib/devvm/kmod-failed after
+# a line naming the modules image they're for, which devvm reads and names in a warning, and the
+# mark goes, so later boots don't try again.
+#
+# Last, it purges the headers of older kernels than this one that the VM no longer keeps (prune).
+#
+#   devvm-kmod        the boot
+#   devvm-kmod build  the work, which the boot runs under timeout
+#   devvm-kmod prune  the older kernels' headers, which the boot runs when a minute is left
+#
+# DEVVM_SLIM_TEST is the tests' harness: its root/ stands for / and its bin/ is the whole PATH.
+set -euo pipefail
+if [[ -n ${DEVVM_SLIM_TEST-} ]]; then
+  R=$DEVVM_SLIM_TEST/root PATH=$DEVVM_SLIM_TEST/bin
+else
+  R='' PATH=/usr/sbin:/usr/bin
+fi
+export PATH
+rel=$(uname -r)
+mods=$R/usr/lib/modules/$rel
+mark=$mods/.devvm-kmod-new
+failed=$R/var/lib/devvm/kmod-failed
+headers=linux-headers-$rel
+
+log() { echo "devvm-kmod: $*" >&2; }
+fail() {
+  log "$*"
+  exit 1
+}
+
+# proxy: the proxy's settings from cidata's etc_environment, Lima's copy of the guest's
+# environment, by name.
+proxy() {
+  local line k
+  [[ -f $R/mnt/lima-cidata/etc_environment ]] || return 0
+  while IFS= read -r line || [[ -n $line ]]; do
+    k=${line%%=*}
+    case $k in
+    http_proxy | https_proxy | no_proxy | HTTP_PROXY | HTTPS_PROXY | NO_PROXY) export "$k=${line#*=}" ;;
+    esac
+  done < "$R/mnt/lima-cidata/etc_environment"
+}
+
+# mirrors SNAP: the mirror list apt reads the snapshot at SNAP through. Its lists, and so every
+# file's SHA-256, come from the snapshot alone, as the VM's archive entries are for packages only
+# (type:deb), and apt tries each package from them in order (priority:<n>) before the snapshot
+# service, the next after a file one doesn't give. They're the archive the VM's own apt uses, the
+# http and https URIs of each enabled stanza of the cloud image's sources, once each, none with a
+# user and password. Field names and Enabled's value are read in any case, as apt reads them; a
+# URIs field continued on the next line gives only its first line's.
+mirrors() {
+  local line us=() stanza=() enabled=yes seen=$'\n' n=0 nocase
+  nocase=$(shopt -p nocasematch || true)
+  shopt -s nocasematch
+  if [[ -f $R/etc/apt/sources.list.d/ubuntu.sources ]]; then
+    while IFS= read -r line || [[ -n $line ]]; do
+      if [[ ! $line =~ [^[:space:]] ]]; then
+        flush
+        continue
+      fi
+      case $line in
+      URIs:*)
+        read -r -a us <<< "${line:5}"
+        stanza+=(${us[@]+"${us[@]}"})
+        ;;
+      Enabled:*)
+        if [[ ${line:8} =~ ^[[:space:]]*(no|false|off|without|disable)[[:space:]]*$ ]]; then enabled=no; fi
+        ;;
+      esac
+    done < "$R/etc/apt/sources.list.d/ubuntu.sources"
+    flush
+  fi
+  eval "$nocase"
+  # The snapshot's InRelease files and main lists, which the bundle's build put in the modules
+  # image, for its lists alone (type:index), as files of the VM's: apt checks them against Ubuntu's
+  # archive key as it checks any it fetches, and reads one the image lacks from the service.
+  if [[ -d $mods/devvm/archive/dists ]]; then
+    n=$((n + 1))
+    printf 'file:%s/\tpriority:%d\ttype:index\n' "$mods/devvm/archive" "$n"
+  fi
+  printf 'http://snapshot.ubuntu.com/ubuntu/%s/\tpriority:%d\n' "$1" "$((n + 1))"
+}
+
+# flush: for mirrors, the stanza it has read, at the blank line or the end that closes it: each URI
+# of an enabled one that's http or https with no user, once, as a package mirror, in order.
+flush() {
+  local u re='^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$'
+  if [[ $enabled != no ]]; then
+    for u in ${stanza[@]+"${stanza[@]}"}; do
+      [[ $u =~ $re ]] || continue
+      u=${u%/}/
+      [[ $seen != *$'\n'"$u"$'\n'* ]] || continue
+      seen+=$u$'\n'
+      n=$((n + 1))
+      printf '%s\tpriority:%d\ttype:deb\n' "$u" "$n"
+    done
+  fi
+  stanza=() enabled=yes
+}
+
+# fromsnapshot SNAP: apt's output on standard input, passed on as it comes, with each package it
+# gets from the snapshot service at SNAP, as Ubuntu's archive didn't give it, named on a line of its
+# own as apt starts its download, so a timeout that stops apt still leaves the name, as build.sh's
+# download names the kernel's. apt names the server after its redirect, which is https for the
+# snapshot.
+fromsnapshot() {
+  local line get uri pkg ver
+  while IFS= read -r line || [[ -n $line ]]; do
+    printf '%s\n' "$line"
+    # Get:<n> <server> <suite>/<component> <arch> <package> <its arch> <version> [<size>]
+    read -r get uri _ _ pkg _ ver _ <<< "$line"
+    [[ $get == Get:* && ($uri == "http://snapshot.ubuntu.com/ubuntu/$1" || $uri == "https://snapshot.ubuntu.com/ubuntu/$1") && -n $ver ]] ||
+      continue
+    log "$pkg $ver came from Ubuntu's snapshot service, as Ubuntu's archive didn't give it"
+  done
+}
+
+# putback: each module DKMS's records have installed for this release, at a boot whose modules
+# folder is new and so holds none of them, taken out of the records (dkms uninstall) and installed
+# again from its built copy (dkms install), with DKMS's own checks, as any install has. The records
+# are on the root, and a switch between the subset and the full set keeps the release, as does a
+# move back to a kernel whose folder the shim deleted, and dkms autoinstall skips a module they
+# have installed. A move to a new release has none, so nothing goes in again. The built copy needs
+# no headers, so this goes first. What's installed decides what failed: a module whose install
+# fails is built, not installed, which notbuilt names, or dkms autoinstall installs it after all,
+# and one whose uninstall fails stays installed by the records but missing from the folder, which
+# dkms status marks as differing from its built copy, and notbuilt names too.
+putback() {
+  local st line m v re='^([^,:/[:space:]]+)/([^,:[:space:]]+), ([^,:[:space:]]+), [^,:[:space:]]+: installed( |$)'
+  # A list that fails puts nothing back; notbuilt's after the build names that it failed.
+  st=$(dkms status 2>/dev/null) || return 0
+  while IFS= read -r line; do
+    [[ $line =~ $re && ${BASH_REMATCH[3]} == "$rel" ]] || continue
+    m=${BASH_REMATCH[1]} v=${BASH_REMATCH[2]}
+    if ! dkms uninstall -m "$m" -v "$v" -k "$rel"; then
+      log "dkms couldn't take $m/$v out of its records for $rel"
+    elif ! dkms install -m "$m" -v "$v" -k "$rel"; then
+      log "dkms couldn't install $m/$v again for $rel"
+    fi
+  done <<< "$st"
+}
+
+# build: the modules DKMS has installed for this release, put back, then the headers, when their
+# build link has no Makefile behind it, then the modules.
+build() {
+  local snap='' codename='' line i s lists apt reinstall=() rc=0 re_snap='^[0-9]{8}T[0-9]{6}Z$'
+  putback
+  if [[ ! -e $mods/build/Makefile ]]; then
+    # A last line without its newline still reads; a missing file fails the check below.
+    IFS= read -r snap < "$mods/devvm/snapshot" || true
+    [[ $snap =~ $re_snap ]] || fail "the modules image has no snapshot time"
+    while IFS= read -r line || [[ -n $line ]]; do
+      case $line in VERSION_CODENAME=*) codename=${line#*=} ;; esac
+    done < "$R/etc/os-release"
+    [[ $codename =~ ^[a-z]+$ ]] || fail "no release codename in /etc/os-release"
+    proxy
+    # The network: networkd's wait-online is off, so the default route, for up to 30 s.
+    for ((i = 0; i < 300; i++)); do
+      [[ -z $(ip -4 route show default 2>/dev/null) ]] || break
+      sleep 0.1
+    done
+    mkdir -p "$R/run"
+    src=$(mktemp -d "$R/run/devvm-kmod.XXXXXX")
+    trap 'rm -rf "$src"' EXIT
+    # apt reads the mirror list as its own user, _apt.
+    chmod 755 "$src"
+    lists=$src/lists
+    mkdir -p "$lists/partial"
+    mirrors "$snap" > "$src/mirrors"
+    chmod 644 "$src/mirrors"
+    # A folder of files has no by-hash folders, so apt asks for each list by its own name. apt reads
+    # the package lists alone (target=Packages), which the modules image carries, and none of the
+    # other lists that apt's config names, translations, AppStream, command-not-found or
+    # apt-file's contents among them, which only the snapshot service would give, whatever a
+    # package in the VM adds to that config.
+    for s in "$codename" "$codename-updates" "$codename-security"; do
+      printf 'deb [by-hash=no target=Packages signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] mirror+file:%s %s main\n' "$src/mirrors" "$s"
+    done > "$src/sources.list"
+    # A server that sends nothing for 10 s is tried again, at most three times, so an archive that
+    # stalls costs under a minute before the snapshot service's turn, of the 230 s.
+    # apt's proxies are cidata's, or DIRECT with none: devvm writes the proxy into apt's config
+    # (95devvm-proxy) once the VM boots, after this, so there it's the last start's, whose port
+    # can differ, as can its address between the open tier and a confined one on a Linux host,
+    # and apt's config wins over the environment. The URL, password included, goes on apt's
+    # command line: it's world-readable in the VM anyway, in /etc/environment once Lima's boot.sh
+    # writes it, and in 95devvm-proxy.
+    apt=(-q -o "Dir::Etc::SourceList=$src/sources.list" -o Dir::Etc::SourceParts=- -o "Dir::State::Lists=$lists"
+      -o "Acquire::http::Proxy=${http_proxy:-${HTTP_PROXY:-DIRECT}}"
+      -o "Acquire::https::Proxy=${https_proxy:-${HTTPS_PROXY:-DIRECT}}"
+      -o APT::Get::List-Cleanup=0 -o Acquire::Retries=3 -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10
+      -o DPkg::Lock::Timeout=60)
+    apt-get "${apt[@]}" update || fail "can't install $headers: apt can't read the snapshot of $snap"
+    if [[ $(dpkg-query -W -f='${Status}' "$headers" 2>/dev/null) == 'install ok installed' ]]; then
+      reinstall=(--reinstall)
+    fi
+    DEBIAN_FRONTEND=noninteractive apt-get "${apt[@]}" install -y --no-install-recommends ${reinstall[@]+"${reinstall[@]}"} "$headers" 2>&1 |
+      fromsnapshot "$snap" || rc=$?
+    ((rc == 0)) || fail "can't install $headers from Ubuntu's archive or the snapshot of $snap"
+    [[ -e $mods/build/Makefile ]] || fail "$headers is installed, and $mods/build still has no Makefile"
+  fi
+  dkms autoinstall -k "$rel" || fail "dkms autoinstall failed for $rel"
+}
+
+# notbuilt: each module DKMS has that isn't installed for this kernel, by dkms status's line for
+# it, or, for one with no line for it, as a build that failed leaves, by a line that says so. A
+# line that says installed, but that its file differs from its built copy, is one the new folder
+# lacks, as when putback couldn't take it out of the records, and is named too. A list that fails
+# is a line as well: which modules are installed is unknown.
+notbuilt() {
+  local st line mod seen=$'\n' re='^([^,:[:space:]]+/[^,:[:space:]]+)[,:]'
+  if ! st=$(dkms status 2>/dev/null); then
+    echo "devvm-kmod: dkms status failed after the build"
+    return 0
+  fi
+  while IFS= read -r line; do
+    if [[ $line == *", $rel, "* && ($line != *': installed'* || $line == *'(Differences between built and installed modules)'*) ]]; then
+      printf '%s\n' "$line"
+    fi
+  done <<< "$st"
+  while IFS= read -r line; do
+    [[ $line =~ $re ]] || continue
+    mod=${BASH_REMATCH[1]}
+    [[ $seen != *$'\n'"$mod"$'\n'* ]] || continue
+    seen+=$mod$'\n'
+    if [[ $'\n'$st != *$'\n'"$mod, $rel, "* ]]; then
+      printf '%s, %s: not built\n' "$mod" "$rel"
+    fi
+  done <<< "$st"
+  return 0
+}
+
+# prune: the headers of kernels older than this one that the shim keeps no modules folder for
+# (/var/lib/devvm/kmod-kept: this kernel's release, then the previous one's), purged with dpkg,
+# which leaves any another package depends on, as linux-headers-generic does the newest. Headers
+# of a newer kernel than this one, which apt upgrade installed ahead of it, stay. Each kernel's
+# headers take about 320 MB.
+prune() {
+  local kept=$'\n' line cur abi pkg st pkgs=() re_rel='^([0-9]+\.[0-9]+\.[0-9]+-[0-9]+)-generic$'
+  local re_pkg='^linux-headers-([0-9]+\.[0-9]+\.[0-9]+-[0-9]+)(-generic)?$'
+  [[ -f $R/var/lib/devvm/kmod-kept ]] || return 0
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ ! $line =~ $re_rel ]] || kept+=${BASH_REMATCH[1]}$'\n'
+  done < "$R/var/lib/devvm/kmod-kept"
+  [[ $rel =~ $re_rel ]] || return 0
+  cur=${BASH_REMATCH[1]}
+  while IFS=' ' read -r pkg st; do
+    [[ $st == ii && $pkg =~ $re_pkg ]] || continue
+    abi=${BASH_REMATCH[1]}
+    [[ $kept != *$'\n'"$abi"$'\n'* ]] || continue
+    dpkg --compare-versions "$abi" lt "$cur" || continue
+    pkgs+=("$pkg")
+  done < <(dpkg-query -W -f='${Package} ${db:Status-Abbrev}\n' 'linux-headers-*' 2>/dev/null)
+  ((${#pkgs[@]} > 0)) || return 0
+  log "purging the headers of older kernels: ${pkgs[*]}"
+  if ! DEBIAN_FRONTEND=noninteractive dpkg --purge "${pkgs[@]}"; then
+    log "dpkg couldn't purge all of ${pkgs[*]}: it leaves a package another one depends on"
+    return 1
+  fi
+}
+
+case ${1-} in
+build)
+  build
+  exit
+  ;;
+prune)
+  prune
+  exit
+  ;;
+esac
+[[ -e $mark ]] || exit 0
+if status=$(dkms status 2>&1); then
+  if [[ -z $status ]]; then
+    # devvm reads the report after every move: one an earlier kernel's build left isn't this one's.
+    rm -f "$mark" "$failed"
+    exit 0
+  fi
+  log "building this VM's DKMS modules for $rel"
+  out=$(timeout 230 "$BASH" "$0" build 2>&1) && rc=0 || rc=$?
+else
+  # Without DKMS's list, which modules need building is unknown: that's a failure, not none.
+  rc=1 out="devvm-kmod: dkms status failed: ${status:0:512}"
+fi
+printf '%s\n' "$out" >&2
+mkdir -p "${failed%/*}"
+# dkms autoinstall can end well with a module it didn't build, so what's installed decides.
+missing=$(notbuilt)
+if ((rc == 0)) && [[ -z $missing ]]; then
+  rm -f "$failed"
+else
+  # The modules image it's for, by its devvm/key, as devvm names only a report of the image it
+  # booted; then what isn't installed for this kernel, then why, at most 16 KiB of it.
+  key=unknown
+  IFS= read -r key < "$mods/devvm/key" || true
+  [[ $key =~ ^[0-9a-f]{12}-(subset|full)$ ]] || key=unknown
+  report="devvm-kmod: for $key"$'\n'${missing:+$missing$'\n'}
+  ((rc != 124)) || report+="devvm-kmod: timed out after 230 s"$'\n'
+  while IFS= read -r line; do
+    [[ $line != 'devvm-kmod: '* ]] || report+=$line$'\n'
+  done <<< "$out"
+  tmp=$(mktemp "${failed%/*}/.kmod-failed.XXXXXX")
+  printf '%s' "${report:0:16384}" > "$tmp"
+  # devvm reads it as the VM's user; it names modules and why, nothing secret.
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$failed"
+  log "the DKMS modules for $rel aren't all built: $failed says which"
+fi
+rm -f "$mark"
+# The older kernels' headers, which this one's move left: a failure doesn't stop the boot.
+# A timeout that stopped dpkg partway would leave its database for dpkg --configure -a, so it runs
+# under none of its own, and only by 170 s in, which leaves it over a minute before the unit's
+# 4 minutes run out, where a purge of a few packages takes seconds. After a long build, the next
+# move purges them.
+if ((SECONDS <= 170)); then
+  prune || log "the older kernels' headers stay"
+else
+  log "the build took long, so the older kernels' headers stay until the next move"
+fi

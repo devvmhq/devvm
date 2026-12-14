@@ -153,6 +153,7 @@ func newSetup(t *testing.T, last string) *setup {
 		Builder: s.builder, BaseBuilder: NoBaseBuild{}, State: Store{Path: filepath.Join(dir, "state.json")},
 		Dir: dir, Work: filepath.Join(t.TempDir(), "work"), Log: s.log, Now: func() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) },
 	}
+	s.gh.clock = s.c.now
 	if err := s.c.State.Save(newState(last, 0)); err != nil {
 		t.Fatal(err)
 	}
@@ -972,21 +973,21 @@ func TestSecondManifestRefused(t *testing.T) {
 // Init writes the state from what GitHub has published, drafts aside,
 // and never over a state there is.
 func TestInit(t *testing.T) {
-	s := newSetup(t, "0.1.0")
+	s := newBaseSetup(t, 0)
 	if err := os.Remove(s.c.State.Path); err != nil {
 		t.Fatal(err)
 	}
 	s.gh.addRelease("v0.2.0", false, nil)
 	s.gh.addRelease("v0.2.1-rc.1", false, nil)
 	s.gh.addRelease("v0.3.0", true, nil)
-	s.gh.addRelease("base-7", false, nil)
+	b7 := s.gh.addRelease("base-7", false, nil)
 	if err := s.c.Run(t.Context()); !errors.Is(err, errNoState) {
 		t.Errorf("Run with no state: %v", err)
 	}
 	if err := s.c.Init(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if st := s.state(t); st.Release.Last != "0.2.1-rc.1" || st.Base.Last != 7 {
+	if st := s.state(t); st.Release.Last != "0.2.1-rc.1" || st.Base.Last != 7 || st.Base.Watermark != b7.ID || st.Base.InitLatest != b7.ID {
 		t.Errorf("state: %+v", st)
 	}
 	if err := s.c.Init(t.Context()); err == nil {
@@ -1109,6 +1110,33 @@ func TestWorkEmptiedInPlace(t *testing.T) {
 	}
 }
 
+// A folder a build left mode 000, as a process that escaped QEMU can,
+// is still emptied, nested ones too, so it can't stop later builds.
+func TestEmptyDirUnreadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-000 folder")
+	}
+	dir := t.TempDir()
+	locked := filepath.Join(dir, "vm-1", "a")
+	if err := os.MkdirAll(filepath.Join(locked, "b"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(locked, "b", "disk"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{filepath.Join(locked, "b"), locked} {
+		if err := os.Chmod(p, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := emptyDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Errorf("kept %v", left)
+	}
+}
+
 // Init stops reading once it has seen the newest release and base, so
 // years of bases never stop it, and records the watermark.
 func TestInitPaged(t *testing.T) {
@@ -1119,13 +1147,13 @@ func TestInitPaged(t *testing.T) {
 	for n := range (maxPages + 1) * perPage {
 		b.gh.addRelease("base-"+strconv.Itoa(n+1), false, nil)
 	}
-	b.gh.addRelease("v0.2.0", false, nil)
+	release := b.gh.addRelease("v0.2.0", false, nil)
 	newest := b.gh.addRelease("base-2000", false, nil)
 	if err := b.c.Init(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if st := b.state(t); st.Release.Last != "0.2.0" || st.Base.Last != 2000 || st.Watermark != newest.ID {
-		t.Errorf("state: last %s, base %d, watermark %d", st.Release.Last, st.Base.Last, st.Watermark)
+	if st := b.state(t); st.Release.Last != "0.2.0" || st.Base.Last != 2000 || st.Watermark != release.ID || st.Base.Watermark != newest.ID {
+		t.Errorf("state: last %s, base %d, watermarks %d and %d", st.Release.Last, st.Base.Last, st.Watermark, st.Base.Watermark)
 	}
 }
 

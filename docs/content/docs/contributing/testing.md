@@ -260,6 +260,34 @@ DEVVM_UNREVIEWED=lima:ports-all devvm
 
 It's for tests only, of an emulation before its review: none needs it now, as every emulation is reviewed. It never makes a feature a backend lacks usable, and `devvm doctor` still shows the feature `unreviewed`.
 
+## The slim layout
+
+devvm makes new images, new VMs and remakes in the [slim layout](design.md#the-slim-base), but for a `--from` base, which stays legacy, and the layout goes into each image's key, its record and each VM's `vm.json`, so slim images never take a legacy image's key. Lima builds the slim base, as [building the slim base](../internals/images.md#building-the-slim-base) describes, and makes slim VMs on it, whose disks each start makes again ([a slim VM's disks](../internals/lima.md#a-slim-vms-disks)), so a launch makes a new VM slim and a remake moves an existing VM, legacy or slim, to the slim base. It builds slim layers in slim build VMs and seals their disks ([slim layers](../internals/images.md#slim-layers)), and the shared tools build in the slim base as they do in a legacy one, under the same keys ([building tools](../internals/images.md#building-tools)). `devvm gc` keeps what slim VMs boot, and deletes the kernel bundles none boots ([gc on the slim layout](../internals/images.md#gc-on-the-slim-layout)).
+
+Legacy VMs and images, which every release before 0.2.1 made and which users keep until they move them, still need tests, so a [test build](#test-builds) reads `DEVVM_LAYOUT`, and a release ignores it:
+
+```sh
+DEVVM_LAYOUT=legacy devvm build base   # a legacy base, as a devvm older than 0.2.1 built it
+```
+
+`DEVVM_LAYOUT` takes `legacy` or `slim`, which is devvm's own and the same as leaving it unset, and any other value stops a test build. A layout the backend doesn't build, such as a slim `--from` base, is refused before anything is made (`image_layout_unbuilt`).
+
+- **The CLI tests** set `DEVVM_LAYOUT=legacy` in every script's sandbox, so most scripts' stub calls stay a legacy VM's, which hold for either layout. A script of the slim layout runs `slim_archive` and then `env DEVVM_LAYOUT=`, which gives it devvm's own layout, and one that needs a legacy VM beside a slim one sets `env DEVVM_LAYOUT=legacy` again.
+- **The end-to-end tests** run on the slim layout, and `--legacy` runs their sections that hold for either layout on legacy VMs ([end-to-end tests](tests.md#end-to-end-tests)). The `slim` section makes slim VMs on real Lima and checks the guarantees of the slim base's [threat check](design.md#threat-check) that its VMs hold, as its list says, and the `upgrade` section makes legacy VMs with devvm 0.2.0-rc.1 itself.
+
+A slim base pins a snapshot of Ubuntu's archive at its first build, the daily check for a newer kernel reads Ubuntu's live archive, and devvm's published base comes from its own releases, so six more variables of a test build stand in for Ubuntu's snapshot service, its live archive and its key, and for the published base's releases and keys, and the CLI tests never reach the network:
+
+| Variable | Replaces |
+| --- | --- |
+| `DEVVM_SNAPSHOT` | the time the snapshot is pinned at, `20261128T000000Z` say, in place of the start of the hour before now |
+| `DEVVM_SNAPSHOT_URL` | the snapshot service's archive, in place of `https://snapshot.ubuntu.com/ubuntu`. A `file://` folder works for the pin and the stubs, and a real build VM's apt needs `http://` or `https://` |
+| `DEVVM_ARCHIVE_KEY` | a keyring file in place of devvm's copy of Ubuntu's archive key, which the snapshot's `InRelease` files and a recording's are checked against |
+| `DEVVM_ARCHIVE_URL` | Ubuntu's live archive, which the daily check for a newer kernel reads, in place of your `ubuntu-mirror` and Ubuntu's own; a `file://` folder works |
+| `DEVVM_BASE_URL` | where devvm's published bases are, an HTTPS server laid out as GitHub's releases, in place of `https://github.com/devvmhq/base`, which a release reads. Base is downloaded from it when it's to be made ([downloading the published base](../internals/images.md#downloading-the-published-base)). A test build without it downloads no base, so a test never reaches `devvmhq/base` unless it's given that address |
+| `DEVVM_BASE_KEYS` | the base keys, as `ci=KEY cosign=KEY recovery=KEY`, in place of devvm's own in `packaging/keys`, which has none until the real ones are made, or `none` for no base keys at all, whatever `packaging/keys` holds |
+
+The CLI tests point `DEVVM_SNAPSHOT_URL` at an empty folder, so a slim base that a script builds without `slim_archive` fails at once (`snapshot_unreachable`). The `slim_archive DIR` command makes a made-up archive in `DIR`, signed by a key of the test's own, with `internal/build/buildtest`, sets the four variables to it, and gives the stubs what a slim base's build hands back from it: the packages of a recording (`$STUB_DIR/packages-out.tar`) and the files of `build.sh out` (`$STUB_DIR/slim-out.tar`), whose 4 GiB template is a sparse entry of a few KB. Its live archive, `DIR/live`, has kernel 7.0.0-45.45. `slim_archive DIR TIME…` also makes a snapshot of each `TIME`, and what a kernel bundle's build alone hands back from it, for a script to copy into place before `devvm update` builds it: `$STUB_DIR/packages-TIME.tar`, `bundle-TIME.tar` and, with the full set of modules, `bundle-TIME-full.tar`.
+
 ## A host of any size
 
 devvm reads this machine's CPUs, its memory and the free space on its disks when it fits base to the host, checks a size you give it, checks free space before a build or a new VM, and warns in `devvm doctor`. All of these reads go through `platform.Host`, so the CLI tests can stand in for a host of any size and pass the same way on a large Mac and on a small CI runner. In a test build, three environment variables replace what `platform.Host` reads:

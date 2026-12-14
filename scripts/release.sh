@@ -58,6 +58,14 @@
 #                               never written to a file, as DIR/SHA256SUMS.ci.minisig, with the trusted
 #                               comment devvm-release <version>, checked with TAG's
 #                               packaging/keys/release-ci.pub, which mustn't be a placeholder
+#   scripts/release.sh --ci-tag TAG
+#                               only --ci's checks of the tag TAG, then prints its commit
+#                               (scripts/base-ci.sh recipes runs it for each tag a base is built from)
+#   scripts/release.sh --basebuild TAG DIR
+#                               the tag TAG's devvm-basebuild for this machine's Linux, with --tag's
+#                               checks, built in the same container with the tag's Go and no network,
+#                               as DIR/devvm-basebuild, DIR a folder that doesn't exist yet: the
+#                               co-signer's, which builds each base's root from its release tag with it
 # Needs podman or Docker (DEVVM_RELEASE_RUNTIME names one, else podman is tried first), git, curl, and
 # minisign to sign, pinned in mise.toml: mise exec -- scripts/release.sh. The downloads are kept in
 # ${XDG_CACHE_HOME:-~/.cache}/devvm-release, by their SHA-256, and checked again before each build.
@@ -209,12 +217,31 @@ modules() {
     die "couldn't copy the Go modules to $dest"
 }
 
+# basebuild COMMIT MODS OUT: in the build's container, with no network, as build: COMMIT's
+# cmd/devvm-basebuild, built with its Go (dl/go.tar.gz) from the modules in MODS, as
+# OUT/devvm-basebuild, for the container's own system.
+basebuild() {
+  local commit=$1 mods=$2 dest=$3
+  local_=$(mktemp -d "${TMPDIR:-/tmp}/devvm-release-basebuild.XXXXXX")
+  trap 'rm -rf "$local_"' EXIT
+  export HOME=$local_/home TZ=UTC LC_ALL=C.UTF-8 CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS="-mod=readonly -modcacherw" \
+    GOPATH=$local_/go GOCACHE=$local_/cache GOPROXY=file://$mods GOWORK=off GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
+  mkdir -p "$HOME" "$local_/tools"
+  tar --no-same-owner -xzf dl/go.tar.gz -C "$local_/tools" || die "couldn't unpack Go"
+  [[ -x $local_/tools/go/bin/go ]] || die "mise.lock's Go download holds no go/bin/go"
+  git -C src checkout -q --detach "$commit" || die "couldn't check out $commit"
+  (cd src && "$local_/tools/go/bin/go" build -trimpath -o "$dest/devvm-basebuild" ./cmd/devvm-basebuild) ||
+    die "devvm-basebuild doesn't build"
+}
+
 # In a container: the built commit's release.sh _build VERSION COMMIT URL PUBKEY MODS OUT, which the
-# build below runs, and this checkout's release.sh _modules IN OUT. Every release.sh keeps _build's
-# arguments, since a checkout builds other commits with theirs.
+# build below runs, and this checkout's release.sh _modules IN OUT and _basebuild COMMIT MODS OUT.
+# Every release.sh keeps _build's arguments, since a checkout builds other commits with theirs.
 case ${1:-} in
   _build) shift; build "$@"; exit 0 ;;
   _modules) shift; modules "$@"; exit 0 ;;
+  _basebuild) shift; basebuild "$@"; exit 0 ;;
 esac
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -222,6 +249,14 @@ cd "$root"
 # valid_version VERSION: a release, x.y.z, or a prerelease of one, x.y.z-<word>.N (such as 0.2.0-rc.1
 # or 0.2.0-beta.2).
 valid_version() { [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]; }
+# needs_base_keys VERSION: whether VERSION, a valid one, is a release of 0.2.1 or later, not a
+# prerelease, which ships only with the base keys, so that its devvm downloads devvm's published base.
+needs_base_keys() {
+  local major minor patch
+  [[ $1 != *-* ]] || return 1
+  IFS=. read -r major minor patch <<<"$1"
+  ((10#$major > 0 || 10#$minor > 2 || (10#$minor == 2 && 10#$patch >= 1)))
+}
 # version_file: v, this checkout's VERSION.
 version_file() {
   v=$(tr -d '[:space:]' < VERSION)
@@ -242,15 +277,16 @@ tag_version() {
 # placeholder PUB: whether PUB, a .pub file's text, is marked PLACEHOLDER in its comment.
 placeholder() { [[ $(sed -n 1p <<<"$1") == *PLACEHOLDER* ]]; }
 
-# ci TAG DIR: CI's build of TAG for the co-signer, in DIR (--ci). The tag is checked against
-# DEVVM_RELEASE_SIGNERS, never the tag's own packaging/release-signer, as CI runs the tag's workflow
-# and this script from the tag's commit: the signers are the environment's, which no tag can change.
-ci() {
-  local tag=$1 dir=$2 signers=${DEVVM_RELEASE_SIGNERS:-} main=${DEVVM_RELEASE_MAIN:-refs/remotes/origin/main}
-  local named commit sum name n=0
-  tag_version "$tag" --ci
-  [[ -n $signers && -s $signers ]] || die "--ci needs DEVVM_RELEASE_SIGNERS, an allowed signers file of the keys that sign release tags"
-  [[ $dir == /* && ! -e $dir && ! -L $dir ]] || die "--ci's folder isn't an absolute path that doesn't exist yet: '$dir'"
+# ci_tag TAG WHAT: CI's checks of TAG for WHAT (--ci, --ci-tag), which set commit to its commit. The
+# tag is checked against DEVVM_RELEASE_SIGNERS, never the tag's own packaging/release-signer, as CI
+# runs the tag's workflow and this script from the tag's commit: the signers are the environment's,
+# which no tag can change. It has to be an annotated tag of a release's version, signed by one of
+# them, whose tag object names the tag itself, at a commit on main (DEVVM_RELEASE_MAIN,
+# refs/remotes/origin/main by default).
+ci_tag() {
+  local tag=$1 what=$2 signers=${DEVVM_RELEASE_SIGNERS:-} main=${DEVVM_RELEASE_MAIN:-refs/remotes/origin/main} named
+  tag_version "$tag" "$what"
+  [[ -n $signers && -s $signers ]] || die "$what needs DEVVM_RELEASE_SIGNERS, an allowed signers file of the keys that sign release tags"
   [[ $(git cat-file -t "refs/tags/$tag" 2>/dev/null) == tag ]] || die "no annotated tag $tag (git tag -s $tag)"
   # The tag object names the tag it was made as, which its signature covers: one pushed under
   # another name is another release's.
@@ -260,6 +296,13 @@ ci() {
     die "tag $tag isn't signed by a key in DEVVM_RELEASE_SIGNERS"
   commit=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "no commit for $tag"
   git merge-base --is-ancestor "$commit" "$main" 2>/dev/null || die "tag $tag's commit ${commit:0:12} isn't on main ($main)"
+}
+
+# ci TAG DIR: CI's build of TAG for the co-signer, in DIR (--ci), once the tag checks out (ci_tag).
+ci() {
+  local tag=$1 dir=$2 signers=${DEVVM_RELEASE_SIGNERS:-} sum name n=0
+  ci_tag "$tag" --ci
+  [[ $dir == /* && ! -e $dir && ! -L $dir ]] || die "--ci's folder isn't an absolute path that doesn't exist yet: '$dir'"
   # --tag refuses one or two keys, or a placeholder; CI's build needs all three.
   git cat-file -e "$commit:packaging/keys/release-ci.pub" 2>/dev/null ||
     die "$tag has no release keys in packaging/keys, so its devvm can't check CI's and the co-signer's signatures: make them first (docs/content/docs/contributing/github-setup.md, step 1), or publish it with scripts/publish.sh --local"
@@ -340,8 +383,14 @@ sign_legacy() {
 # What's built: the tag ref, or a snapshot of the commit ref (--head, --commit), which takes its
 # version from the commit's VERSION. A release is signed, --tag's build never is, and a snapshot only
 # with a test key.
-check=false tagonly=false snapshot=false unsigned=false
+check=false tagonly=false snapshot=false unsigned=false basebuild_dir=
 case ${1:-} in
+  --basebuild)
+    [[ $# == 3 ]] || die "--basebuild needs a tag and a folder: --basebuild v<version> DIR"
+    ref=$2 v=${2#v} unsigned=true basebuild_dir=$3
+    { [[ $ref == v* ]] && valid_version "$v"; } || die "--basebuild needs a release's tag, v<version>, not '$ref'"
+    [[ $basebuild_dir == /* && ! -e $basebuild_dir && ! -L $basebuild_dir ]] ||
+      die "--basebuild's folder isn't an absolute path that doesn't exist yet: '$basebuild_dir'" ;;
   --head) snapshot=true ref=HEAD ;;
   --commit)
     [[ $# == 2 && -n ${2:-} ]] || die "--commit needs one commit"
@@ -377,13 +426,18 @@ case ${1:-} in
     [[ $# == 3 ]] || die "--ci-sign needs a tag and a folder: --ci-sign v<version> DIR"
     ci_sign "$2" "$3"
     exit 0 ;;
+  --ci-tag)
+    [[ $# == 2 ]] || die "--ci-tag needs one tag, v<version>"
+    ci_tag "$2" --ci-tag
+    echo "$commit"
+    exit 0 ;;
   --check-tag) check=true tagonly=true unsigned=true ;;
   --sign-legacy)
     [[ $# == 2 ]] || die "--sign-legacy needs one folder"
     sign_legacy "$2"
     exit 0 ;;
   "") ;;
-  *) die "unknown argument '$1' (--head, --commit COMMIT, --tag TAG, --check, --check-tag, --formula-from DIR, --ci TAG DIR, --ci-sign TAG DIR, --sign-legacy DIR)" ;;
+  *) die "unknown argument '$1' (--head, --commit COMMIT, --tag TAG, --check, --check-tag, --formula-from DIR, --ci TAG DIR, --ci-sign TAG DIR, --ci-tag TAG, --sign-legacy DIR, --basebuild TAG DIR)" ;;
 esac
 if [[ -z ${ref:-} ]]; then version_file; ref=v$v; fi
 
@@ -433,7 +487,8 @@ if $sign; then
 fi
 git cat-file -e "$commit:install.sh" 2>/dev/null || die "no install.sh in $ref"
 # The release keys, none or all three, none a placeholder (placeholder, above), and install.sh's
-# lines the same.
+# lines the same; then the base keys, none or all three, none a placeholder either, and all three
+# for a release of 0.2.1 or later.
 if ! $snapshot; then
   keys=" " have=0 missing=
   script=$(git show "$commit:install.sh") || die "couldn't read $ref's install.sh"
@@ -465,6 +520,36 @@ if ! $snapshot; then
     [[ -z $pubkey || $k != "$pubkey" ]] || die "$ref's $f is the old release key, packaging/minisign.pub's: each role needs a key of its own"
     keys+="$k "
     [[ $line == "release_${r}_key=$k" ]] || die "$ref's install.sh has ${line:-no release_${r}_key=}, not $f's key"
+  done
+  # The base keys, which its devvm checks a published base's index with: none, or all three, each a
+  # minisign key of its own, none a release key or the old one, and none a placeholder. None is
+  # committed until the real base keys are made, and its devvm then builds base on each machine,
+  # which only a prerelease or a release older than 0.2.1 may ship with (needs_base_keys).
+  have=0 missing=
+  for r in ci cosign recovery; do
+    if git cat-file -e "$commit:packaging/keys/base-$r.pub" 2>/dev/null; then
+      have=$((have + 1))
+    else
+      missing+=", base-$r.pub"
+    fi
+  done
+  if ((have > 0 && have < 3)); then
+    die "$ref has $have of the 3 base keys in packaging/keys, which a devvm can't check a base with: add ${missing#, } (see docs/content/docs/contributing/maintaining.md)"
+  fi
+  if ((have == 0)) && needs_base_keys "$v"; then
+    die "$ref has no base keys in packaging/keys, which every release from 0.2.1 on ships with, so that its devvm downloads devvm's published base: make them first (docs/content/docs/contributing/maintaining.md), or tag a release candidate"
+  fi
+  for r in ci cosign recovery; do
+    ((have == 3)) || break
+    f=packaging/keys/base-$r.pub
+    pub=$(git show "$commit:$f") || die "couldn't read $ref's $f"
+    k=$(sed -n 2p <<<"$pub")
+    [[ $k =~ ^RW[A-Za-z0-9+/]{54}$ ]] || die "$ref's $f holds no minisign public key on its second line"
+    ! placeholder "$pub" ||
+      die "$ref's $f is a placeholder key: make the real base keys first (docs/content/docs/contributing/maintaining.md)"
+    [[ $keys != *" $k "* ]] || die "$ref's $f is another role's or kind's key: each needs a key of its own"
+    [[ -z $pubkey || $k != "$pubkey" ]] || die "$ref's $f is the old release key, packaging/minisign.pub's: each role needs a key of its own"
+    keys+="$k "
   done
 fi
 if $tagonly; then echo "$commit"; exit 0; fi
@@ -568,7 +653,7 @@ cache=${XDG_CACHE_HOME:-$HOME/.cache}/devvm-release
 # fetch LOCK WHOSE TOOL DEST: TOOL's download for this platform, as LOCK, WHOSE mise.lock (HEAD's,
 # this checkout's), pins it, into DEST, checked; tool_version: its version there.
 fetch() {
-  local lock=$1 whose=$2 tool=$3 dest=$4 n m dl sum from proto files
+  local lock=$1 whose=$2 tool=$3 dest=$4 n m dl sum from proto files part
   # The tool's one [[tools.TOOL]] entry, its version, and its one [tools.TOOL."platforms.PLATFORM"]
   # table: its url and checksum. A lock with two of either (two versions, or a merge gone wrong) is
   # refused, rather than read for whichever comes last.
@@ -594,9 +679,12 @@ fetch() {
   fi
   if [[ ! -f $cache/$sum ]]; then
     mkdir -p "$cache"
+    # A part of this run's own: two runs, such as the co-signer's release and base builds, may
+    # download the same file at once.
+    part=$(mktemp "$cache/$sum.part.XXXXXX") || die "couldn't make a file in $cache"
     curl -fsSL --retry 3 --proto "$proto" --proto-redir =https --connect-timeout 30 --max-time 900 \
-      --max-filesize $((1 << 30)) -o "$cache/$sum.part" --url "$dl" || die "couldn't download $dl"
-    mv "$cache/$sum.part" "$cache/$sum"
+      --max-filesize $((1 << 30)) -o "$part" --url "$dl" || { rm -f "$part"; die "couldn't download $dl"; }
+    mv "$part" "$cache/$sum"
   fi
   cp "$cache/$sum" "$dest"
   [[ $(sha256 "$dest") == "$sum" ]] ||
@@ -610,7 +698,7 @@ newer() {
     exit 1 }'
 }
 fetch "$lock" "$ref's" go "$work/dl/go.tar.gz"
-fetch "$lock" "$ref's" goreleaser "$work/dl/goreleaser.tar.gz"
+[[ -n $basebuild_dir ]] || fetch "$lock" "$ref's" goreleaser "$work/dl/goreleaser.tar.gz"
 # The modules' Go is this checkout's, so the container with the network runs nothing the commit
 # chose. go.sum pins the module files, so they're the same whichever Go downloads them.
 fetch "$(cat "$root/mise.lock")" "this checkout's" go "$tmp/checkout-go.tar.gz"
@@ -701,6 +789,24 @@ opts=("${base[@]}" --network none -v "$work:/work:z" -v "$mods:/mod:ro,z" -v "$o
 $snapshot || opts+=(-e "GORELEASER_CURRENT_TAG=$ref")
 # An unsigned snapshot is a test build, whose install.sh expects no signature; --tag's is the release's.
 if $snapshot && ! $sign; then pubkey=""; fi
+if [[ -n $basebuild_dir ]]; then
+  # devvm-basebuild alone, built by this checkout's release.sh: it's run, never published.
+  cp "$root/scripts/release.sh" "$work/basebuild.sh"
+  echo "==> building $commit's devvm-basebuild in $image, under $runtime as $user"
+  contained "devvm-basebuild's build in $image" "${opts[@]}" "$image" /work/basebuild.sh _basebuild "$commit" /mod /out
+  [[ -d $o && ! -L $o && $(cd -P "$o" && pwd) == "$(cd -P "$tmp" && pwd)/out" ]] ||
+    die "the build's output folder isn't the one it was given: nothing is kept"
+  [[ $(cd "$o" && find . -mindepth 1 -print) == ./devvm-basebuild && -f $o/devvm-basebuild && ! -L $o/devvm-basebuild ]] ||
+    die "the build left something other than devvm-basebuild: nothing is kept"
+  bad=$(find "$o/devvm-basebuild" \( ! -user "$(id -u)" -o -perm -4000 -o -perm -2000 -o -perm -0002 -o -size +256M \) -print) ||
+    die "couldn't read the build's files"
+  [[ -z $bad ]] || die "the build's devvm-basebuild isn't yours, is setuid, setgid or writable by anyone, or is over 256 MiB: nothing is kept"
+  mkdir "$basebuild_dir"
+  { cp "$o/devvm-basebuild" "$basebuild_dir/devvm-basebuild" && chmod 755 "$basebuild_dir/devvm-basebuild"; } ||
+    die "couldn't copy devvm-basebuild to $basebuild_dir"
+  echo "==> $basebuild_dir/devvm-basebuild, from $ref"
+  exit 0
+fi
 echo "==> building $commit in $image, under $runtime as $user"
 contained "the build in $image" "${opts[@]}" "$image" /work/release.sh _build "$v" "$commit" "$url" "$pubkey" /mod /out
 

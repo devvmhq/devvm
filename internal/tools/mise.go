@@ -30,15 +30,15 @@ import (
 
 // The mise devvm resolves the tools lock with, on the host: pinned, and
 // checked against its checksum before it runs.
-const miseVersion = "2026.11.14"
+const miseVersion = "2026.12.7"
 
 // miseSHA256 are the SHA-256s of mise's .tar.gz for each host, which is a
 // third of its binary's size.
 var miseSHA256 = map[string]string{
-	"macos-arm64": "76ff289e5ef2ffdeec54ad75275795d3e05699cb74b9f2f656652d3d1ddd7d11",
-	"macos-x64":   "4ad598c502813f63cb9a82518f60e66f25d2c715e5bd5b949ca66323e94bd154",
-	"linux-arm64": "6afd537b39e2b1fe6594d4448318293d7e8c85469cbb51a6a01b28a6f26fbaf5",
-	"linux-x64":   "42a3ff51c24b4315d679a07bbc598e299dda12fea0dfc0d6f90a543495834831",
+	"macos-arm64": "7cbd0558282ef21460144b5e0f12a4b2fdcf2bc86b958dd81f7f2a21e6db6a8c",
+	"macos-x64":   "1adccb65a30d4c785b14ac3038ba1dc1d1ede718e7942a2e396d6829429350f1",
+	"linux-arm64": "98442d0a565fbd25a8e1393e9a830c8f118215210713065668109bada9e507a4",
+	"linux-x64":   "a2d323c21b4e5386fe556aef130f2268620ad0a2fc4c7aff664e4275868a749f",
 }
 
 const miseURL = "https://github.com/jdx/mise/releases/download/v%[1]s/mise-v%[1]s-%[2]s.tar.gz"
@@ -365,10 +365,22 @@ func (t Versions) Resolve(ctx context.Context, out string) (Lock, error) {
 	if lock, err = t.stepBack(ctx, mise, lock, names, specs); err != nil {
 		return Lock{}, err
 	}
-	if err := state.WriteFile(out+".toml", config); err != nil {
+	// The lock first, its record last: a run killed between them leaves
+	// the new lock under the old record, which is resolved again, never
+	// the old lock under a record that says it's today's.
+	if err := state.WriteFile(out, lock.Bytes()); err != nil {
 		return Lock{}, err
 	}
-	return lock, state.WriteFile(out, lock.Bytes())
+	return lock, state.WriteFile(out+".toml", LockSource(config))
+}
+
+// LockSource is what a tools lock records it was resolved from, in the
+// file beside it: the shared tools' mise.toml, then the mise that
+// resolved it, as a TOML comment. A newer mise can refuse an older one's
+// lock (mise 2026.12 wants options that 2026.11 didn't write), and base's
+// mise is the host's, so a lock another mise resolved is resolved again.
+func LockSource(config []byte) []byte {
+	return append(slices.Clip(config), []byte("\n# devvm: resolved with mise "+miseVersion+"\n")...)
 }
 
 // notFound is what mise's log says of a download that isn't there: an

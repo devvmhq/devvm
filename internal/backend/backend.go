@@ -19,6 +19,8 @@ import (
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/redact"
+	"github.com/devvmhq/devvm/internal/safefile"
+	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
 
@@ -67,6 +69,14 @@ type Images interface {
 	// BuildImage builds an image from its parent (or, for base, from the
 	// backend's own Ubuntu or spec.From) by running its scripts in order.
 	BuildImage(ctx context.Context, spec ImageSpec) (Built, error)
+	// ImportBase makes a slim base's image from its files, kept on this
+	// machine and checked (SlimFiles): spec is base's, its key, root's key
+	// and recipe, whose origin holds the backend's own settings for it.
+	// It's what a slim base's build does once its files are taken, and
+	// what a download of devvm's published base does
+	// (FeatureBaseDownload). Its image never starts. One there already is
+	// an error, and an interrupted or failed one leaves none.
+	ImportBase(ctx context.Context, spec ImageSpec, files SlimFiles) error
 	// Images lists the keys of the images the backend holds.
 	Images(ctx context.Context) ([]string, error)
 	// ImageSize is the disk space an image takes on this machine, in
@@ -96,13 +106,14 @@ type Images interface {
 	// whenever what it makes of them does.
 	ToolFormat() string
 	// Origin is the backend's own steps that base starts with, for base
-	// from f (nil for the backend's own Ubuntu): what it makes base's
-	// disk from, such as its settings, the image it starts from and a
-	// conversion. They go first in base's recipe (image.Recipe's
-	// Origin), so base's key hashes them, and BuildImage is given them
-	// back and runs those, not its own files. None for a backend that
-	// puts nothing of its own in.
-	Origin(f *From) ([]image.Step, error)
+	// from f (nil for the backend's own Ubuntu) in layout: what it makes
+	// base's disk from, such as its settings, the image it starts from
+	// and a conversion, and in the slim layout what its VMs are made
+	// with. They go first in base's recipe (image.Recipe's Origin), so
+	// base's key hashes them, and BuildImage is given them back and runs
+	// those, not its own files. None for a backend that puts nothing of
+	// its own in.
+	Origin(f *From, layout state.ImageLayout) ([]image.Step, error)
 	// PinOrigin pins what base from f (nil for the backend's own Ubuntu)
 	// starts from on this machine, as how asks, so Origin has it to put
 	// in base's recipe: callers pin before they key base for a build.
@@ -195,6 +206,16 @@ type Housekeeping interface {
 	// DeleteCache deletes entries DevvmCache listed, each checked again
 	// first: one that isn't devvm's any more stays.
 	DeleteCache(ctx context.Context, entries []CacheEntry) error
+	// Backing lists the files outside the backend's own folders that its
+	// instances, images' and VMs', read while they run or at their next
+	// start: a slim base's root, which every slim VM and image on it
+	// boots, the kernel bundle its config's kernel came from, and where
+	// its disks are overlays (Lima on Linux) every disk's backing file.
+	// devvm gc keeps every slim base whose root is one and every kernel
+	// bundle one is in; an image whose disk is one stays as the backend
+	// refuses to delete it. It changes nothing; none for a backend whose
+	// instances read no such file.
+	Backing(ctx context.Context) ([]Backing, error)
 }
 
 // Run is how a VM runs now, as its backend says (Machines.Running).
@@ -292,15 +313,24 @@ func (e *RemountError) Error() string { return e.Msg.Error() }
 // Unwrap returns the message, so errors.As finds it.
 func (e *RemountError) Unwrap() error { return e.Msg }
 
-// ImageSpec is an image to build. Its name, its parent's key, From and
-// its Recipe are what go into it, and its key hashes every one of them;
-// the rest is how its build runs, which the image keeps nothing of.
+// ImageSpec is an image to build. Its name, its parent's key, From, its
+// Recipe and its Layout are what go into it, and its key hashes every one
+// of them; the rest is how its build runs, which the image keeps nothing
+// of.
 type ImageSpec struct {
-	Image  string       // its name: base, or base's layers joined with + (docker+foo; image.Name)
-	Key    string       // its key (image.Input's); the backend stores it under it
+	Image string // its name: base, or base's layers joined with + (docker+foo; image.Name)
+	Key   string // its key (image.Input's); the backend stores it under it
+	// Root is a slim base's root's key (image.RootInput's), which its
+	// build's steps get as DEVVM_ROOT_KEY and the kernel's command line
+	// names: "" for every other image, a kernel bundle's build alone
+	// among them.
+	Root   string
 	Parent string       // its parent's key; "" for base
 	From   *From        // base only: the container image it starts from; nil for Ubuntu
 	Recipe image.Recipe // what the build runs, in order, as it is
+	// Layout is how it and the VMs made from it boot and keep their
+	// disks, its parent's: a backend refuses one it can't build.
+	Layout state.ImageLayout
 
 	MemoryGiB float64 // memory while building; 0 for the backend's default
 	Net       Net     // the network the build gets: NetInternet or NetNone
@@ -311,6 +341,103 @@ type ImageSpec struct {
 	// Packages is what base's build is given for its packages, and what
 	// it gives back (internal/build's): nil for neither.
 	Packages *Packages
+	// Slim is what a slim base's build gives back (internal/build's): nil
+	// for any other image.
+	Slim *Slim
+	// Bundle is a slim base's build that gives back a kernel bundle alone
+	// (Slim's Take), from which no image is made: its build VM goes once
+	// its files are taken. Only a slim base's (SlimBase).
+	Bundle bool
+	// Kernel is the kernel bundle a slim layer's build VM boots, the
+	// current one, with the full set of modules when a layer of the image
+	// declares an option only that set builds: a slim layer's alone, which
+	// must have one, and never rebuilding DKMS modules, which a layer's
+	// build refuses (SlimLayerCheck).
+	Kernel Kernel
+}
+
+// SlimLayer reports whether s is a slim layer, built in a clone of its
+// parent's image as a slim VM, which boots s.Kernel.
+func (s ImageSpec) SlimLayer() bool {
+	return s.Layout == state.SlimLayout && s.Parent != ""
+}
+
+// SlimBase reports whether s is a slim base from the backend's own
+// Ubuntu, the one slim image a backend builds yet.
+func (s ImageSpec) SlimBase() bool {
+	return s.Layout == state.SlimLayout && s.Parent == "" && s.From == nil
+}
+
+// SlimDir is the folder in a slim base's build VM that its steps work in
+// (assets/slim/build.sh): files/, what they use, root/, the root being
+// built (SlimRoot), and out/, what the build gives back (Slim).
+const SlimDir = "/var/lib/devvm-build"
+
+// SlimRoot is the root a slim base's build makes, in its build VM: the
+// recipe's steps that run in it are chrooted there (image.Step's Chroot).
+const SlimRoot = SlimDir + "/root"
+
+// SlimTemplateGiB is the size of a slim base's template, the VM's own
+// disk as a new VM on base gets it, which the backend grows to the VM's
+// size: the smallest disk a slim VM has.
+const SlimTemplateGiB = 4
+
+// DiskHeadLen is how much of the start of a disk devvm hands a backend
+// must be zero (ZeroHead): where every format Lima's qcow2 reader and
+// QEMU probe for puts its header, which could name a file on this machine
+// for the backend to read into a VM. EROFS and ext4 on a whole disk leave
+// it unused.
+const DiskHeadLen = 1024
+
+// ReadHead reads the first n bytes of path, a regular file that isn't a
+// link (safefile: a FIFO doesn't block), and its size; fewer when it's
+// shorter.
+func ReadHead(path string, n int) ([]byte, int64, error) {
+	f, err := safefile.Open(path, safefile.Opts{})
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = f.Close() }()
+	b := make([]byte, n)
+	got, err := io.ReadFull(f, b)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return nil, 0, err
+	}
+	return b[:got], f.Info.Size(), nil
+}
+
+// ZeroHead refuses head, the start of a disk, unless its first
+// DiskHeadLen bytes are there and all zero.
+func ZeroHead(head []byte) error {
+	if len(head) < DiskHeadLen {
+		return errors.New("shorter than a disk's header")
+	}
+	for _, b := range head[:DiskHeadLen] {
+		if b != 0 {
+			return errors.New("its first " + strconv.Itoa(DiskHeadLen) + " bytes aren't zero, where a disk image's header would be")
+		}
+	}
+	return nil
+}
+
+// Slim is how a slim base's build gives back its files. Take reads a tar
+// stream of SlimDir/out, which the backend makes as root after the
+// recipe's last step and once Packages' Take has read the packages, which
+// the files' checks rely on, and returns the files it kept, which the
+// image's VM boots. What it reads comes from the build VM, so it checks
+// every byte.
+type Slim struct {
+	Take func(r io.Reader) (SlimFiles, error)
+}
+
+// SlimFiles are a slim base's files on this machine, as its build's Take
+// kept them: the template, its VM's own disk, and its kernel bundle's
+// kernel and initrd, which boot it with the base's key (Key) on the
+// kernel's command line.
+type SlimFiles struct {
+	Template, Kernel, Initrd string
+	Key                      string // base's image key, its folder's name
+	Root                     string // its root's key, which the root's devvm/base-key holds
 }
 
 // ErrBoot marks a build whose VM didn't boot from what base starts from
@@ -331,6 +458,47 @@ func (e *BootError) Unwrap() []error { return []error{e.Err, ErrBoot} }
 // answered), which the backend reports as build_sources_unreachable, not
 // as the step failing.
 const ExitUnreachable = 75
+
+// ExitSnapshotUnreachable is the exit code of a slim base's own script
+// (SlimBuildScript) when it reached Ubuntu's archive but not Ubuntu's
+// snapshot service (assets/slim/build.sh sources), which the backend
+// reports as build_snapshot_unreachable. Any other step that exits with
+// it, a layer's or a feature's, has failed as a script fails.
+const ExitSnapshotUnreachable = 76
+
+// SlimBuildScript is the name of a slim base's own script's steps
+// (assets/slim/build.sh), which no layer's or feature's can be, as their
+// names have no slash.
+const SlimBuildScript = "slim/build.sh"
+
+// SlimLayerCheck is the name of the step that ends a slim layer's recipe
+// (assets/slim/layer-check.sh), which no layer's or feature's can be.
+// It exits with ExitKernelOutput when the layer left something of the
+// kernel's in the image, which the backend reports as
+// layer_kernel_output; any other step's 77 has failed as a script fails.
+const SlimLayerCheck = "slim/layer-check.sh"
+
+// ExitKernelOutput is SlimLayerCheck's exit code for a layer that left
+// kernel modules or kernel packages in the image.
+const ExitKernelOutput = 77
+
+// layerSealArg is SlimBuildScript's argument for a slim layer's seal.
+const layerSealArg = "seal-layer"
+
+// LayerSealStep is the step that ends a slim layer's recipe: the seal of
+// the build VM's disk, the layer's (SlimBuildScript seal-layer, script
+// being the script's own), as root. The backend runs it once the build's
+// CAs and proxy settings are out of the VM, which the seal checks, and
+// runs nothing in the VM after it, as it deletes the keys ssh logs in
+// with.
+func LayerSealStep(script []byte) image.Step {
+	return image.Step{Name: SlimBuildScript, Data: script, Args: []string{layerSealArg}, Root: true}
+}
+
+// LayerSeal reports whether s is a slim layer's seal (LayerSealStep).
+func LayerSeal(s image.Step) bool {
+	return s.Name == SlimBuildScript && slices.Equal(s.Args, []string{layerSealArg}) && s.Root && s.Chroot == ""
+}
 
 // PackagesDir is the folder in a build VM that Packages fills and empties:
 // assets/layers/apt.sh reads in/ and writes out/.
@@ -398,6 +566,10 @@ type ToolsSpec struct {
 	// Size is the build VM's CPUs and memory, for builds running side by
 	// side; zero fields are base's.
 	Size Size
+	// Kernel is the kernel bundle the build VM boots when base is a slim
+	// base, the current one, with its subset of modules; zero for a
+	// legacy base.
+	Kernel Kernel
 	// Hold takes the share's lock again for the run's cleanup that
 	// deletes a failed build's VM, which runs once the build has let go
 	// of it: false when another devvm holds it (a build, gc or the daily
@@ -452,7 +624,37 @@ type Want struct {
 	// AgentForwarding is whether the VM forwards an ssh-agent; changing
 	// it once the VM is made needs FeatureAgentToggle.
 	AgentForwarding bool
+	// Kernel is the kernel a slim VM boots from this start, which a
+	// backend puts where it boots it while the VM is stopped; zero keeps
+	// the one it has, and a VM of another layout has none.
+	Kernel Kernel
 }
+
+// Kernel is a kernel bundle a slim VM boots (paths.Dirs' Kernel), by its
+// key, with its module set: the subset of its modules, or the full set
+// (paths.KernelFullFile). Rebuild says that the VM installs its DKMS
+// modules again for it as it boots, building them for a new kernel, which
+// the start's status line says, as it takes minutes.
+type Kernel struct {
+	Bundle  string
+	Full    bool
+	Rebuild bool
+}
+
+// ErrNoBoot marks a start whose VM didn't boot (NoBootError): a slim VM
+// that powered itself off, as its initrd and shim do on any failure, or
+// that didn't answer over ssh, and was stopped. A start that moved it to
+// another kernel can fall back to the one it had.
+var ErrNoBoot = errors.New("the VM didn't boot")
+
+// NoBootError is a start whose VM didn't boot, with why: errors.Is finds
+// ErrNoBoot, and errors.As the error it wraps (a LoggedError).
+type NoBootError struct{ Err error }
+
+func (e *NoBootError) Error() string { return e.Err.Error() }
+
+// Unwrap returns the error and ErrNoBoot.
+func (e *NoBootError) Unwrap() []error { return []error{e.Err, ErrNoBoot} }
 
 // The project folder mount's cache modes (Want.ProjectCache), as a 9p
 // mount's cache option names them: none reads and writes through to the
@@ -507,6 +709,9 @@ func gibText(g float64) string { return strconv.FormatFloat(g, 'g', -1, 64) }
 type VMSpec struct {
 	Want
 	Name vmname.VM
+	// Layout is its image's (ImageSpec.Layout), which its state records:
+	// a backend refuses one it can't make.
+	Layout state.ImageLayout
 	// CloneAt is where a --clone VM keeps its own clone of the project (the
 	// folder's path); "" for a VM that mounts the folder. A backend may keep
 	// it on a disk of its own.

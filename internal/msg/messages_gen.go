@@ -708,6 +708,56 @@ func BaseBuildTime() M {
 	return M{id: "base_build_time"}
 }
 
+// BaseDownloadBackend is [base_download_backend]: "The {{.backend}} backend can't use devvm's published base, so devvm builds base on this machine."
+func BaseDownloadBackend(backend string) M {
+	return M{id: "base_download_backend", vals: []val{{"backend", backend}}}
+}
+
+// BaseDownloadNone is [base_download_none]: "devvm has no published base to download ({{.why}}), so it builds base on this machine."
+func BaseDownloadNone(why string) M {
+	return M{id: "base_download_none", vals: []val{{"why", why}}}
+}
+
+// BaseDownloadOff is [base_download_off]: "config.toml's base-download is false, so devvm builds base on this machine."
+func BaseDownloadOff() M {
+	return M{id: "base_download_off"}
+}
+
+// BaseDownloadOlder is [base_download_older]: "devvm's newest published base is from Ubuntu's archive at {{.published}}, no newer than this machine's {{.pinned}}, so devvm builds base on this machine."
+func BaseDownloadOlder(pinned string, published string) M {
+	return M{id: "base_download_older", vals: []val{{"pinned", pinned}, {"published", published}}}
+}
+
+// BaseDownloadRefused is [base_download_refused]: "devvm refused its published base ({{.why}}), so it builds base on this machine."
+func BaseDownloadRefused(why string) M {
+	return M{id: "base_download_refused", vals: []val{{"why", why}}}
+}
+
+// BaseDownloadStalled is [base_download_stalled]: "Downloading base stalled ({{.why}}), and devvm kept what came. Run the command again to go on from there, or devvm rebuild base --local to build base on this machine."
+func BaseDownloadStalled(why string) M {
+	return M{id: "base_download_stalled", vals: []val{{"why", why}}}
+}
+
+// BaseDownloadUnreachable is [base_download_unreachable]: "devvm couldn't reach its published base ({{.why}}), so it builds base on this machine."
+func BaseDownloadUnreachable(why string) M {
+	return M{id: "base_download_unreachable", vals: []val{{"why", why}}}
+}
+
+// BaseDownloadWaiting is [base_download_waiting]: "waiting for another devvm to finish downloading devvm's published base"
+func BaseDownloadWaiting() M {
+	return M{id: "base_download_waiting"}
+}
+
+// BaseDownloaded is [base_downloaded]: "base comes from devvm's published base {{.tag}}, which two of devvm's base keys signed"
+func BaseDownloaded(tag string) M {
+	return M{id: "base_downloaded", vals: []val{{"tag", tag}}}
+}
+
+// BaseDownloading is [base_downloading]: "downloading base from {{.tag}} ({{.size}} MB)"
+func BaseDownloading(size string, tag string) M {
+	return M{id: "base_downloading", vals: []val{{"size", size}, {"tag", tag}}}
+}
+
 // BaseFeatures is [base_features]: "The base image has these features: {{.features}}. To change them, run devvm setup."
 func BaseFeatures(features string) M {
 	return M{id: "base_features", vals: []val{{"features", features}}}
@@ -721,6 +771,16 @@ func BaseFeaturesNone() M {
 // BaseFitted is [base_fitted]: "This machine has less than base asks for, so base and its VMs get {{.cpus}} CPUs and {{.memory}} GiB of memory unless you give them a size. devvm size -g sets the size new VMs get."
 func BaseFitted(cpus string, memory string) M {
 	return M{id: "base_fitted", vals: []val{{"cpus", cpus}, {"memory", memory}}}
+}
+
+// BasePublishedFinding is [base_published_finding]: "finding devvm's newest published base"
+func BasePublishedFinding() M {
+	return M{id: "base_published_finding"}
+}
+
+// BasePublishedWaiting is [base_published_waiting]: "waiting for another devvm to finish reading the published base"
+func BasePublishedWaiting() M {
+	return M{id: "base_published_waiting"}
 }
 
 // BaseWillRebuild is [base_will_rebuild]: "The base image and the images built on it rebuild with these features when you next use them."
@@ -738,9 +798,19 @@ func BuildFailed(image string, reason string) M {
 	return M{id: "build_failed", vals: []val{{"image", image}, {"reason", reason}}}
 }
 
+// BuildSnapshotUnreachable is [build_snapshot_unreachable]: "{{.script}} in {{.vm}} reached Ubuntu's archive but not Ubuntu's snapshot service, which keeps the versions of base's packages that the archive no longer has. The service may be down, so run the command again later."
+func BuildSnapshotUnreachable(script string, vm vmname.VM) M {
+	return M{id: "build_snapshot_unreachable", vals: []val{{"script", script}, {"vm", string(vm)}}}
+}
+
 // BuildSourcesUnreachable is [build_sources_unreachable]: "{{.script}} in {{.vm}} reached no package source, neither the mirror you set nor Ubuntu's archive. Check that you're online, then run the command again."
 func BuildSourcesUnreachable(script string, vm vmname.VM) M {
 	return M{id: "build_sources_unreachable", vals: []val{{"script", script}, {"vm", string(vm)}}}
+}
+
+// BuildingFullSet is [building_full_set]: "building the full set of kernel {{.version}}'s modules"
+func BuildingFullSet(version string) M {
+	return M{id: "building_full_set", vals: []val{{"version", version}}}
 }
 
 // BuildingImage is [building_image]: "building image {{.image}} ({{.key}})"
@@ -816,6 +886,11 @@ func CheckingBackend(name string) M {
 // CheckingImage is [checking_image]: "checking image {{.image}}"
 func CheckingImage(image string) M {
 	return M{id: "checking_image", vals: []val{{"image", image}}}
+}
+
+// CheckingKernel is [checking_kernel]: "checking the kernel of Ubuntu's archive at {{.time}}"
+func CheckingKernel(time string) M {
+	return M{id: "checking_kernel", vals: []val{{"time", time}}}
 }
 
 // CheckingNetwork is [checking_network]: "checking {{.vm}}'s network"
@@ -1508,6 +1583,16 @@ func DeletedCache(backend string, count int) M {
 	return M{id: "deleted_cache", plural: true, count: count, vals: []val{{"backend", backend}, {"count", strconv.Itoa(count)}}}
 }
 
+// DeletedDownloads is [deleted_downloads]: "deleted {{.count}} files that downloads of devvm's published base left"
+func DeletedDownloads(count int) M {
+	return M{id: "deleted_downloads", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
+}
+
+// DeletedFullSets is [deleted_full_sets]: "deleted the full sets of modules of {{.count}} kernels"
+func DeletedFullSets(count int) M {
+	return M{id: "deleted_full_sets", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
+}
+
 // DeletedHistory is [deleted_history]: "deleted {{.count}} exports of agents' history"
 func DeletedHistory(count int) M {
 	return M{id: "deleted_history", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
@@ -1516,6 +1601,11 @@ func DeletedHistory(count int) M {
 // DeletedImage is [deleted_image]: "deleted image {{.image}} ({{.key}})"
 func DeletedImage(image string, key string) M {
 	return M{id: "deleted_image", vals: []val{{"image", image}, {"key", key}}}
+}
+
+// DeletedKernels is [deleted_kernels]: "deleted {{.count}} kernel bundles"
+func DeletedKernels(count int) M {
+	return M{id: "deleted_kernels", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
 }
 
 // DeletedLinkSockets is [deleted_link_sockets]: "deleted {{.count}} sockets of link sessions, port forwarders or proxies"
@@ -1556,6 +1646,11 @@ func DeletedToolsNoVM(count int) M {
 // DeletedUnfinishedBuild is [deleted_unfinished_build]: "deleted {{.key}}, left over from a failed build"
 func DeletedUnfinishedBuild(key string) M {
 	return M{id: "deleted_unfinished_build", vals: []val{{"key", key}}}
+}
+
+// DeletedUnnamedDisks is [deleted_unnamed_disks]: "deleted {{.count}} disks that no VM named"
+func DeletedUnnamedDisks(count int) M {
+	return M{id: "deleted_unnamed_disks", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
 }
 
 // Deleting is [deleting]: "deleting {{.what}}"
@@ -1988,9 +2083,19 @@ func GCDeadLinks(count int) M {
 	return M{id: "gc_dead_links", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
 }
 
+// GCDownloads is [gc_downloads]: "{{.count}} files that downloads of devvm's published base left are a week old or no longer of use ({{.size}})."
+func GCDownloads(count int, size string) M {
+	return M{id: "gc_downloads", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"size", size}}}
+}
+
 // GCFailed is [gc_failed]: "Cleaning up failed: {{.reason}}."
 func GCFailed(reason string) M {
 	return M{id: "gc_failed", vals: []val{{"reason", reason}}}
+}
+
+// GCFullSets is [gc_full_sets]: "The full sets of modules of {{.count}} kernels that no VM uses ({{.size}}): {{.versions}}."
+func GCFullSets(count int, size string, versions string) M {
+	return M{id: "gc_full_sets", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"size", size}, {"versions", versions}}}
 }
 
 // GCHistory is [gc_history]: "{{.count}} exports of agents' history ({{.size}}), the only copy of a deleted VM's:"
@@ -2011,6 +2116,11 @@ func GCImage(image string, key string) M {
 // GCImages is [gc_images]: "Stale and unfinished images:"
 func GCImages() M {
 	return M{id: "gc_images"}
+}
+
+// GCKernels is [gc_kernels]: "{{.count}} kernel bundles that no VM boots or falls back to ({{.size}}): {{.versions}}."
+func GCKernels(count int, size string, versions string) M {
+	return M{id: "gc_kernels", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"size", size}, {"versions", versions}}}
 }
 
 // GCLinkSockets is [gc_link_sockets]: "{{.count}} sockets are left from link sessions, port forwarders or proxies that ended."
@@ -2096,6 +2206,11 @@ func GCToolsNoVM(count int, size string, tools string) M {
 // GCUnfinished is [gc_unfinished]: "  {{.key}}, left over from a failed build"
 func GCUnfinished(key string) M {
 	return M{id: "gc_unfinished", vals: []val{{"key", key}}}
+}
+
+// GCUnnamedDisks is [gc_unnamed_disks]: "{{.count}} disks that no VM names are left ({{.size}})."
+func GCUnnamedDisks(count int, size string) M {
+	return M{id: "gc_unnamed_disks", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"size", size}}}
 }
 
 // GitAppeared is [git_appeared]: "A git repo appeared in this folder after its VM was made. If you didn't make it, check its hooks and config before you run git here."
@@ -2598,9 +2713,14 @@ func ImageFrom(from string, image string) M {
 	return M{id: "image_from", vals: []val{{"from", from}, {"image", image}}}
 }
 
-// ImageInUse is [image_in_use]: "Image {{.key}} can't be deleted, because these VMs use its disk: {{.vms}}."
+// ImageInUse is [image_in_use]: "Image {{.key}} can't be deleted, because these VMs or images use its disk: {{.vms}}."
 func ImageInUse(key string, vms string) M {
 	return M{id: "image_in_use", vals: []val{{"key", key}, {"vms", vms}}}
+}
+
+// ImageLayoutUnbuilt is [image_layout_unbuilt]: "{{.what}} can't be made with the {{.layout}} layout, because the {{.backend}} backend makes legacy images and VMs, and slim ones only on its own Ubuntu base. Unset DEVVM_LAYOUT."
+func ImageLayoutUnbuilt(backend string, layout string, what string) M {
+	return M{id: "image_layout_unbuilt", vals: []val{{"backend", backend}, {"layout", layout}, {"what", what}}}
 }
 
 // ImageLeftover is [image_leftover]: "Image {{.key}} is left over from a failed build of {{.image}}, so devvm builds it again."
@@ -2693,6 +2813,206 @@ func Kept(vm vmname.VM) M {
 	return M{id: "kept", vals: []val{{"vm", string(vm)}}}
 }
 
+// KernelBuildFailed is [kernel_build_failed]: "The newer kernel for VMs on the slim layout didn't build: {{.reason}}. Each keeps the kernel it has. Run devvm update again once that's fixed."
+func KernelBuildFailed(reason string) M {
+	return M{id: "kernel_build_failed", vals: []val{{"reason", reason}}}
+}
+
+// KernelBuilding is [kernel_building]: "building the kernel from Ubuntu's archive at {{.time}}"
+func KernelBuilding(time string) M {
+	return M{id: "kernel_building", vals: []val{{"time", time}}}
+}
+
+// KernelBundleDamaged is [kernel_bundle_damaged]: "The current kernel in {{.folder}} is damaged: {{.why}}. Delete the folder, then run devvm update again, which builds it again."
+func KernelBundleDamaged(folder string, why string) M {
+	return M{id: "kernel_bundle_damaged", vals: []val{{"folder", folder}, {"why", why}}}
+}
+
+// KernelCheckStale is [kernel_check_stale]: "Ubuntu's archive hasn't been checked for a newer kernel since {{.date}}, so VMs on the slim layout may lack a newer kernel's fixes. Check this machine's network, and the ubuntu-mirror in config.toml if you set one."
+func KernelCheckStale(date string) M {
+	return M{id: "kernel_check_stale", vals: []val{{"date", date}}}
+}
+
+// KernelChecksFailed is [kernel_checks_failed]: "{{.vm}} booted kernel {{.version}} but failed devvm's checks on it, so once it's stopped, its next start boots kernel {{.from}} again, and asks before it tries {{.version}} again."
+func KernelChecksFailed(from string, version string, vm vmname.VM) M {
+	return M{id: "kernel_checks_failed", vals: []val{{"from", from}, {"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelCurrent is [kernel_current]: "Every VM on the slim layout moves to kernel {{.version}} at its next start, and devvm asks first for one with DKMS modules."
+func KernelCurrent(version string) M {
+	return M{id: "kernel_current", vals: []val{{"version", version}}}
+}
+
+// KernelDamagedKept is [kernel_damaged_kept]: "{{.vm}} stays on kernel {{.from}}, because kernel {{.version}}'s files in {{.folder}} are damaged: {{.why}}. Delete the folder, then run devvm update, which builds it again."
+func KernelDamagedKept(folder string, from string, version string, vm vmname.VM, why string) M {
+	return M{id: "kernel_damaged_kept", vals: []val{{"folder", folder}, {"from", from}, {"version", version}, {"vm", string(vm)}, {"why", why}}}
+}
+
+// KernelDkmsFailed is [kernel_dkms_failed]: "{{.vm}}'s DKMS modules {{.modules}} aren't built for kernel {{.version}}. In the VM, /var/lib/devvm/kmod-failed says why."
+func KernelDkmsFailed(modules string, version string, vm vmname.VM) M {
+	return M{id: "kernel_dkms_failed", vals: []val{{"modules", modules}, {"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelDkmsFailedUnnamed is [kernel_dkms_failed_unnamed]: "{{.vm}}'s DKMS modules aren't all built for kernel {{.version}}. In the VM, /var/lib/devvm/kmod-failed says why."
+func KernelDkmsFailedUnnamed(version string, vm vmname.VM) M {
+	return M{id: "kernel_dkms_failed_unnamed", vals: []val{{"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelDownloadFallback is [kernel_download_fallback]: "devvm can't download the kernel or its modules from its published base ({{.why}}), so it builds them on this machine."
+func KernelDownloadFallback(why string) M {
+	return M{id: "kernel_download_fallback", vals: []val{{"why", why}}}
+}
+
+// KernelDownloadStalled is [kernel_download_stalled]: "Downloading the kernel from devvm's published base stalled ({{.why}}), and devvm kept what came. Run devvm update again to go on from there, or set base-download = false in config.toml to build it on this machine."
+func KernelDownloadStalled(why string) M {
+	return M{id: "kernel_download_stalled", vals: []val{{"why", why}}}
+}
+
+// KernelDownloading is [kernel_downloading]: "downloading the kernel from {{.tag}} ({{.size}} MB)"
+func KernelDownloading(size string, tag string) M {
+	return M{id: "kernel_downloading", vals: []val{{"size", size}, {"tag", tag}}}
+}
+
+// KernelFellBack is [kernel_fell_back]: "{{.vm}} didn't start on kernel {{.version}}, so devvm starts it on kernel {{.from}} again. Its next start asks before it tries {{.version}} again."
+func KernelFellBack(from string, version string, vm vmname.VM) M {
+	return M{id: "kernel_fell_back", vals: []val{{"from", from}, {"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelFullSetDamaged is [kernel_full_set_damaged]: "The full set of kernel {{.version}}'s modules, {{.file}}, is damaged: {{.why}}. Delete the file, and devvm builds it again when it's next needed, or says why it can't."
+func KernelFullSetDamaged(file string, version string, why string) M {
+	return M{id: "kernel_full_set_damaged", vals: []val{{"file", file}, {"version", version}, {"why", why}}}
+}
+
+// KernelFullSetDamagedKept is [kernel_full_set_damaged_kept]: "{{.vm}} keeps the kernel it has, because the full set of kernel {{.version}}'s modules, {{.file}}, is damaged: {{.why}}. Delete the file, and {{.vm}}'s next start builds it again, or says why it can't."
+func KernelFullSetDamagedKept(file string, version string, vm vmname.VM, why string) M {
+	return M{id: "kernel_full_set_damaged_kept", vals: []val{{"file", file}, {"version", version}, {"vm", string(vm)}, {"why", why}}}
+}
+
+// KernelFullSetFailedKept is [kernel_full_set_failed_kept]: "{{.vm}} keeps the kernel it has, because devvm couldn't build the full set of kernel {{.version}}'s modules: {{.reason}}. Its next start, or devvm update, builds it once that's fixed."
+func KernelFullSetFailedKept(reason string, version string, vm vmname.VM) M {
+	return M{id: "kernel_full_set_failed_kept", vals: []val{{"reason", reason}, {"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelFullSetFailedSubset is [kernel_full_set_failed_subset]: "{{.vm}} starts with kernel {{.version}}'s subset of modules, because devvm couldn't build that kernel's full set: {{.reason}}. Its next start, or devvm update, builds it once that's fixed."
+func KernelFullSetFailedSubset(reason string, version string, vm vmname.VM) M {
+	return M{id: "kernel_full_set_failed_subset", vals: []val{{"reason", reason}, {"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelFullSetNoRecord is [kernel_full_set_no_record]: "The full set of modules for the kernel in {{.folder}} can't be built, because the kernel's record can't be read: {{.why}}. Delete the folder if it's still there, then run devvm update, which builds the current kernel again."
+func KernelFullSetNoRecord(folder string, why string) M {
+	return M{id: "kernel_full_set_no_record", vals: []val{{"folder", folder}, {"why", why}}}
+}
+
+// KernelFullSetSubset is [kernel_full_set_subset]: "{{.vm}} starts with kernel {{.version}}'s subset of modules, because this devvm can't build that kernel's full set. Run devvm update, which builds the kernel again, and {{.vm}} moves to its full set at its next start."
+func KernelFullSetSubset(version string, vm vmname.VM) M {
+	return M{id: "kernel_full_set_subset", vals: []val{{"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelFullSetUnbuildable is [kernel_full_set_unbuildable]: "This devvm can't build the full set of kernel {{.version}}'s modules, because it builds that kernel, in {{.folder}}, differently than the devvm that built it. Run devvm update, which builds the kernel again."
+func KernelFullSetUnbuildable(folder string, version string) M {
+	return M{id: "kernel_full_set_unbuildable", vals: []val{{"folder", folder}, {"version", version}}}
+}
+
+// KernelGoneKept is [kernel_gone_kept]: "{{.vm}} stays on kernel {{.from}}, because kernel {{.version}}'s files are gone from this machine. Run devvm update, which builds it again."
+func KernelGoneKept(from string, version string, vm vmname.VM) M {
+	return M{id: "kernel_gone_kept", vals: []val{{"from", from}, {"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelKept is [kernel_kept]: "{{.vm}} stays on kernel {{.from}}, without the fixes in kernel {{.version}}. Run devvm again and answer yes to move it."
+func KernelKept(from string, version string, vm vmname.VM) M {
+	return M{id: "kernel_kept", vals: []val{{"from", from}, {"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelModulesFellBack is [kernel_modules_fell_back]: "{{.vm}} didn't start with another set of kernel {{.version}}'s modules, so devvm starts it with the set it had again. Its next start asks before it tries the other set again."
+func KernelModulesFellBack(version string, vm vmname.VM) M {
+	return M{id: "kernel_modules_fell_back", vals: []val{{"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelModulesKept is [kernel_modules_kept]: "{{.vm}} keeps its set of kernel {{.version}}'s modules. Run devvm again and answer yes to move it to the other set."
+func KernelModulesKept(version string, vm vmname.VM) M {
+	return M{id: "kernel_modules_kept", vals: []val{{"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelModulesMove is [kernel_modules_move]: "{{.vm}} has DKMS modules, which are installed again in another set of kernel {{.version}}'s modules as it starts, and may fail to install. Move it now?"
+func KernelModulesMove(version string, vm vmname.VM) M {
+	return M{id: "kernel_modules_move", vals: []val{{"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelModulesMoveRefused is [kernel_modules_move_refused]: "{{.vm}} keeps its set of kernel {{.version}}'s modules, because devvm asks before it moves it to the other set, and asks only in a terminal. Run devvm in one."
+func KernelModulesMoveRefused(version string, vm vmname.VM) M {
+	return M{id: "kernel_modules_move_refused", vals: []val{{"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelModulesMoving is [kernel_modules_moving]: "Moving {{.vm}} to another set of kernel {{.version}}'s modules."
+func KernelModulesMoving(version string, vm vmname.VM) M {
+	return M{id: "kernel_modules_moving", vals: []val{{"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelModulesRetry is [kernel_modules_retry]: "{{.vm}} didn't start with another set of kernel {{.version}}'s modules at an earlier start, so it kept the set it had. Try the other set again?"
+func KernelModulesRetry(version string, vm vmname.VM) M {
+	return M{id: "kernel_modules_retry", vals: []val{{"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelMove is [kernel_move]: "{{.vm}} has DKMS modules, which are built again for kernel {{.version}} as it starts, and may fail to build. Move it from kernel {{.from}} to {{.version}} now?"
+func KernelMove(from string, version string, vm vmname.VM) M {
+	return M{id: "kernel_move", vals: []val{{"from", from}, {"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelMoveRefused is [kernel_move_refused]: "{{.vm}} stays on its kernel, because devvm asks before it moves it to kernel {{.version}}, and asks only in a terminal. Run devvm in one."
+func KernelMoveRefused(version string, vm vmname.VM) M {
+	return M{id: "kernel_move_refused", vals: []val{{"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelMoving is [kernel_moving]: "Moving {{.vm}} to kernel {{.version}}."
+func KernelMoving(version string, vm vmname.VM) M {
+	return M{id: "kernel_moving", vals: []val{{"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelNewer is [kernel_newer]: "Ubuntu has a newer kernel, {{.version}}, for the VMs on the slim layout. Run devvm update in any folder to move them all to it."
+func KernelNewer(version string) M {
+	return M{id: "kernel_newer", vals: []val{{"version", version}}}
+}
+
+// KernelNone is [kernel_none]: "This machine has no current kernel for a build VM made from {{.image}} to boot, so nothing was built. Run devvm rebuild base, which makes its kernel current."
+func KernelNone(image string) M {
+	return M{id: "kernel_none", vals: []val{{"image", image}}}
+}
+
+// KernelNotNewer is [kernel_not_newer]: "Ubuntu's archive at {{.time}} has kernel {{.version}}, which isn't newer than the current kernel {{.current}}, so each VM keeps the kernel it has. Run devvm update again in an hour, once the archive's snapshots have the newer one."
+func KernelNotNewer(current string, time string, version string) M {
+	return M{id: "kernel_not_newer", vals: []val{{"current", current}, {"time", time}, {"version", version}}}
+}
+
+// KernelNotPublished is [kernel_not_published]: "Ubuntu has kernel {{.version}}, which devvm's published base doesn't have yet, so VMs on the slim layout keep the kernel they have. Run devvm update again in a day or two."
+func KernelNotPublished(version string) M {
+	return M{id: "kernel_not_published", vals: []val{{"version", version}}}
+}
+
+// KernelOwnDamaged is [kernel_own_damaged]: "{{.vm}} can't stay on kernel {{.from}}, as its files are damaged or gone: {{.why}}. devvm moves it to kernel {{.version}} without asking, and builds any DKMS modules it has again for that kernel."
+func KernelOwnDamaged(from string, version string, vm vmname.VM, why string) M {
+	return M{id: "kernel_own_damaged", vals: []val{{"from", from}, {"version", version}, {"vm", string(vm)}, {"why", why}}}
+}
+
+// KernelPinWaiting is [kernel_pin_waiting]: "waiting for another devvm to finish changing the current kernel"
+func KernelPinWaiting() M {
+	return M{id: "kernel_pin_waiting"}
+}
+
+// KernelPublishedBehind is [kernel_published_behind]: "devvm's published base has been behind Ubuntu's kernels since {{.date}}, and it still lacks kernel {{.version}}, so VMs on the slim layout lack its fixes. Set base-download = false in config.toml, and devvm update builds it on this machine."
+func KernelPublishedBehind(date string, version string) M {
+	return M{id: "kernel_published_behind", vals: []val{{"date", date}, {"version", version}}}
+}
+
+// KernelRetry is [kernel_retry]: "{{.vm}} didn't start on kernel {{.version}} at an earlier start, so it kept kernel {{.from}}. Try {{.version}} again?"
+func KernelRetry(from string, version string, vm vmname.VM) M {
+	return M{id: "kernel_retry", vals: []val{{"from", from}, {"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelSnapshotBeforeCurrent is [kernel_snapshot_before_current]: "The newer kernel would come from Ubuntu's archive as it was at {{.time}}, before the current kernel's at {{.current}}, so each VM keeps the kernel it has. Check this machine's clock, then run devvm update again."
+func KernelSnapshotBeforeCurrent(current string, time string) M {
+	return M{id: "kernel_snapshot_before_current", vals: []val{{"current", current}, {"time", time}}}
+}
+
 // KeyLoaded is [key_loaded]: "The key is loaded. To load it automatically after a reboot, add this to ~/.ssh/config:\n      Host *\n        AddKeysToAgent yes"
 func KeyLoaded() M {
 	return M{id: "key_loaded"}
@@ -2726,6 +3046,21 @@ func LayerCreated(layer string, policy string, script string) M {
 // LayerExists is [layer_exists]: "{{.file}} already exists. Edit it, or choose another name."
 func LayerExists(file string) M {
 	return M{id: "layer_exists", vals: []val{{"file", file}}}
+}
+
+// LayerKernelDeclarationBad is [layer_kernel_declaration_bad]: "Line {{.line}} of the layer {{.layer}}, {{.text}}, isn't a devvm-kernel line devvm reads. Write # devvm-kernel: then the kernel options the layer needs, such as CONFIG_WIREGUARD, at most 64 in all."
+func LayerKernelDeclarationBad(layer string, line string, text string) M {
+	return M{id: "layer_kernel_declaration_bad", vals: []val{{"layer", layer}, {"line", line}, {"text", text}}}
+}
+
+// LayerKernelFeatureMissing is [layer_kernel_feature_missing]: "The layer {{.layer}} needs {{.option}}, which kernel {{.version}} doesn't build, as a module or built in. Take it off the layer's devvm-kernel line."
+func LayerKernelFeatureMissing(layer string, option string, version string) M {
+	return M{id: "layer_kernel_feature_missing", vals: []val{{"layer", layer}, {"option", option}, {"version", version}}}
+}
+
+// LayerKernelOutput is [layer_kernel_output]: "The layer's build in {{.vm}} left kernel modules or a kernel package in the image, which the VMs made from it can't use, as they boot devvm's kernel: its build log names each. Install DKMS modules and kernel packages in the project's VM instead."
+func LayerKernelOutput(vm vmname.VM) M {
+	return M{id: "layer_kernel_output", vals: []val{{"vm", string(vm)}}}
 }
 
 // LayerNameInvalid is [layer_name_invalid]: "{{.layer}} can't be a layer's name. Use lowercase letters, digits and dashes, starting with a letter or a digit."
@@ -4393,6 +4728,11 @@ func ReadingVMs() M {
 	return M{id: "reading_vms"}
 }
 
+// RebuildBaseCurrent is [rebuild_base_current]: "base is already built from the snapshot of Ubuntu's archive that devvm pins now, so devvm builds nothing new. A newer snapshot comes at the start of each hour, so run devvm rebuild base again then, and devvm update in each VM's folder."
+func RebuildBaseCurrent() M {
+	return M{id: "rebuild_base_current"}
+}
+
 // RebuildReplaces is [rebuild_replaces]: "Rebuilding {{.image}} replaces it and deletes the images built on it: {{.above}}.\ndevvm builds them again when they're next needed, and VMs keep the images they have."
 func RebuildReplaces(above string, image string) M {
 	return M{id: "rebuild_replaces", vals: []val{{"above", above}, {"image", image}}}
@@ -4968,6 +5308,166 @@ func SizeStoredInvalid(key string, value string, vm vmname.VM) M {
 	return M{id: "size_stored_invalid", vals: []val{{"key", key}, {"value", value}, {"vm", string(vm)}}}
 }
 
+// SlimBaseNew is [slim_base_new]: "New VMs get the slim layout, which is smaller and starts faster. Run devvm update in {{.vm}}'s folder to move it, which keeps its home folder but not the packages you installed with apt."
+func SlimBaseNew(vm vmname.VM) M {
+	return M{id: "slim_base_new", vals: []val{{"vm", string(vm)}}}
+}
+
+// SlimBaseNewClone is [slim_base_new_clone]: "New VMs get the slim layout, which is smaller and starts faster. To move {{.vm}}, run devvm clone off in its folder, which offers to fetch its clone's work first, then devvm clone on."
+func SlimBaseNewClone(vm vmname.VM) M {
+	return M{id: "slim_base_new_clone", vals: []val{{"vm", string(vm)}}}
+}
+
+// SlimBootFailed is [slim_boot_failed]: "{{.vm}} didn't boot. Its console log, {{.console}}, says why."
+func SlimBootFailed(console string, vm vmname.VM) M {
+	return M{id: "slim_boot_failed", vals: []val{{"console", console}, {"vm", string(vm)}}}
+}
+
+// SlimBundleDamaged is [slim_bundle_damaged]: "{{.file}} can't boot {{.vm}}: {{.why}}. Delete {{.folder}}, then run devvm update, which builds the current kernel again if that's the one, and {{.vm}} starts on the current kernel."
+func SlimBundleDamaged(file string, folder string, vm vmname.VM, why string) M {
+	return M{id: "slim_bundle_damaged", vals: []val{{"file", file}, {"folder", folder}, {"vm", string(vm)}, {"why", why}}}
+}
+
+// SlimBundleDiffers is [slim_bundle_differs]: "The kernel kept in {{.dir}} isn't the one base's build made, as its {{.file}} differs or is missing. Delete that folder if no base you keep was built with it, or wait an hour and run devvm rebuild base, which then pins a newer snapshot of Ubuntu's archive."
+func SlimBundleDiffers(dir string, file string) M {
+	return M{id: "slim_bundle_differs", vals: []val{{"dir", dir}, {"file", file}}}
+}
+
+// SlimDiskHead is [slim_disk_head]: "Zero the first 1024 bytes of {{.vm}}'s disk and start it?"
+func SlimDiskHead(vm vmname.VM) M {
+	return M{id: "slim_disk_head", vals: []val{{"vm", string(vm)}}}
+}
+
+// SlimDiskHeadKept is [slim_disk_head_kept]: "{{.vm}} didn't start, because the first 1024 bytes of its disk aren't zero. Run devvm again in a terminal and answer yes to zero them."
+func SlimDiskHeadKept(vm vmname.VM) M {
+	return M{id: "slim_disk_head_kept", vals: []val{{"vm", string(vm)}}}
+}
+
+// SlimDiskHeadRefused is [slim_disk_head_refused]: "{{.vm}} doesn't start until devvm zeroes the first 1024 bytes of its disk, which it asks about only in a terminal. Run devvm in one."
+func SlimDiskHeadRefused(vm vmname.VM) M {
+	return M{id: "slim_disk_head_refused", vals: []val{{"vm", string(vm)}}}
+}
+
+// SlimDiskHeadWhy is [slim_disk_head_why]: "Something in {{.vm}} wrote to the first 1024 bytes of its disk, where Lima reads a disk image's header. Zeroing them leaves its file system as it is."
+func SlimDiskHeadWhy(vm vmname.VM) M {
+	return M{id: "slim_disk_head_why", vals: []val{{"vm", string(vm)}}}
+}
+
+// SlimDiskSourceRefused is [slim_disk_source_refused]: "{{.file}} can't be {{.vm}}'s disk: {{.why}}. Run devvm rebuild base, then devvm update in the VM's folder, which makes it again on the new base."
+func SlimDiskSourceRefused(file string, vm vmname.VM, why string) M {
+	return M{id: "slim_disk_source_refused", vals: []val{{"file", file}, {"vm", string(vm)}, {"why", why}}}
+}
+
+// SlimDisks is [slim_disks]: "making {{.vm}}'s root and modules disks again"
+func SlimDisks(vm vmname.VM) M {
+	return M{id: "slim_disks", vals: []val{{"vm", string(vm)}}}
+}
+
+// SlimDisksCopied is [slim_disks_copied]: "{{.vm}}'s root and modules disks are full copies at each start, because devvm's Lima home {{.home}} is on another volume than {{.images}}. Starts are faster with DEVVM_LIMA_HOME on the same volume."
+func SlimDisksCopied(home string, images string, vm vmname.VM) M {
+	return M{id: "slim_disks_copied", vals: []val{{"home", home}, {"images", images}, {"vm", string(vm)}}}
+}
+
+// SlimDisksDeleteFailed is [slim_disks_delete_failed]: "Deleting {{.vm}}'s root and modules disks failed."
+func SlimDisksDeleteFailed(vm vmname.VM) M {
+	return M{id: "slim_disks_delete_failed", vals: []val{{"vm", string(vm)}}}
+}
+
+// SlimDisksDeleting is [slim_disks_deleting]: "deleting {{.vm}}'s root and modules disks"
+func SlimDisksDeleting(vm vmname.VM) M {
+	return M{id: "slim_disks_deleting", vals: []val{{"vm", string(vm)}}}
+}
+
+// SlimDisksFailed is [slim_disks_failed]: "Making {{.vm}}'s root and modules disks again failed."
+func SlimDisksFailed(vm vmname.VM) M {
+	return M{id: "slim_disks_failed", vals: []val{{"vm", string(vm)}}}
+}
+
+// SlimDisksUnnamedDeleting is [slim_disks_unnamed_deleting]: "deleting {{.count}} disks that no VM names"
+func SlimDisksUnnamedDeleting(count int) M {
+	return M{id: "slim_disks_unnamed_deleting", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
+}
+
+// SlimDisksUnnamedFailed is [slim_disks_unnamed_failed]: "Deleting the disks that no VM names failed."
+func SlimDisksUnnamedFailed() M {
+	return M{id: "slim_disks_unnamed_failed"}
+}
+
+// SlimLayerRefused is [slim_layer_refused]: "devvm refused the {{.image}} image that {{.vm}} built, as its disk can't start the VMs made from it: {{.why}}. Its next launch builds it again."
+func SlimLayerRefused(image string, vm vmname.VM, why string) M {
+	return M{id: "slim_layer_refused", vals: []val{{"image", image}, {"vm", string(vm)}, {"why", why}}}
+}
+
+// SlimRefused is [slim_refused]: "devvm refused the files base's build gave back, so it keeps none of them: {{.why}}."
+func SlimRefused(why string) M {
+	return M{id: "slim_refused", vals: []val{{"why", why}}}
+}
+
+// SlimRootChanged is [slim_root_changed]: "The {{.image}} image ({{.key}}) was built on base's root as it was before base was built again with other bytes, so devvm won't use it. Delete it with devvm images rm {{.image}}, and its next build makes it again on base as it is now."
+func SlimRootChanged(image string, key string) M {
+	return M{id: "slim_root_changed", vals: []val{{"image", image}, {"key", key}}}
+}
+
+// SlimTakeFailed is [slim_take_failed]: "Taking base's root, template and kernel out of {{.vm}} failed."
+func SlimTakeFailed(vm vmname.VM) M {
+	return M{id: "slim_take_failed", vals: []val{{"vm", string(vm)}}}
+}
+
+// SlimVMBusy is [slim_vm_busy]: "{{.vm}} isn't stopped, so devvm can't make its root and modules disks again before it starts. Run devvm stop, then run the command again."
+func SlimVMBusy(vm vmname.VM) M {
+	return M{id: "slim_vm_busy", vals: []val{{"vm", string(vm)}}}
+}
+
+// SlimVMConfigRefused is [slim_vm_config_refused]: "{{.vm}}'s Lima settings in {{.file}} aren't as devvm made them for the slim layout, so it doesn't start: {{.why}}. Run devvm update in its folder to make it again."
+func SlimVMConfigRefused(file string, vm vmname.VM, why string) M {
+	return M{id: "slim_vm_config_refused", vals: []val{{"file", file}, {"vm", string(vm)}, {"why", why}}}
+}
+
+// SlimVMConfigUnreadable is [slim_vm_config_unreadable]: "Lima can't read {{.vm}}'s settings in {{.file}}, so devvm can't tell which images, kernels and disks it uses, and deletes no image, kernel or disk of the slim layout while it's there. Mend that file or delete the VM, then run the command again."
+func SlimVMConfigUnreadable(file string, vm vmname.VM) M {
+	return M{id: "slim_vm_config_unreadable", vals: []val{{"file", file}, {"vm", string(vm)}}}
+}
+
+// SlimVMRootChanged is [slim_vm_root_changed]: "{{.vm}} doesn't start, because it was made on base's root before base was built again with other bytes, and its disk can't be used on the new one. Its home folder and any commits you haven't fetched are only on that disk, so copy the VM's folder in devvm's Lima home before you delete it."
+func SlimVMRootChanged(vm vmname.VM) M {
+	return M{id: "slim_vm_root_changed", vals: []val{{"vm", string(vm)}}}
+}
+
+// SnapshotListUnreachable is [snapshot_list_unreachable]: "Neither Ubuntu's archive nor its snapshot service gave {{.list}} as the snapshot of {{.time}} has it, so devvm can't build from that snapshot. Check that you're online, and if you are, try again later, as the snapshot service may be down."
+func SnapshotListUnreachable(list string, time string) M {
+	return M{id: "snapshot_list_unreachable", vals: []val{{"list", list}, {"time", time}}}
+}
+
+// SnapshotListsFetching is [snapshot_lists_fetching]: "fetching Ubuntu's package lists as they were at {{.time}}"
+func SnapshotListsFetching(time string) M {
+	return M{id: "snapshot_lists_fetching", vals: []val{{"time", time}}}
+}
+
+// SnapshotPinWaiting is [snapshot_pin_waiting]: "waiting for another devvm to finish pinning Ubuntu's archive"
+func SnapshotPinWaiting() M {
+	return M{id: "snapshot_pin_waiting"}
+}
+
+// SnapshotPinned is [snapshot_pinned]: "base's packages come from Ubuntu's archive as it was at {{.time}}"
+func SnapshotPinned(time string) M {
+	return M{id: "snapshot_pinned", vals: []val{{"time", time}}}
+}
+
+// SnapshotPinnedStored is [snapshot_pinned_stored]: "Ubuntu's snapshot service didn't answer, so base's packages come from Ubuntu's archive as it was at {{.time}}, which devvm checked already. Run devvm rebuild base once the service answers to take a newer one."
+func SnapshotPinnedStored(time string) M {
+	return M{id: "snapshot_pinned_stored", vals: []val{{"time", time}}}
+}
+
+// SnapshotRefused is [snapshot_refused]: "{{.suite}} from Ubuntu's snapshot service at {{.url}} wasn't pinned: {{.why}}. Check that nothing between you and the service serves an old copy, then run the command again."
+func SnapshotRefused(suite string, url string, why string) M {
+	return M{id: "snapshot_refused", vals: []val{{"suite", suite}, {"url", url}, {"why", why}}}
+}
+
+// SnapshotUnreachable is [snapshot_unreachable]: "Reading {{.url}} from Ubuntu's snapshot service failed, so base's packages can't be pinned. Check that you're online. If you are, the service may be down, so try again later."
+func SnapshotUnreachable(url string) M {
+	return M{id: "snapshot_unreachable", vals: []val{{"url", url}}}
+}
+
 // SpaceBackendUnknown is [space_backend_unknown]: "The {{.backend}} backend didn't answer, so its VMs and images aren't counted."
 func SpaceBackendUnknown(backend string) M {
 	return M{id: "space_backend_unknown", vals: []val{{"backend", backend}}}
@@ -5058,6 +5558,11 @@ func Starting(what string) M {
 	return M{id: "starting", vals: []val{{"what", what}}}
 }
 
+// StartingDkms is [starting_dkms]: "starting {{.what}} and installing its DKMS modules again"
+func StartingDkms(what string) M {
+	return M{id: "starting_dkms", vals: []val{{"what", what}}}
+}
+
 // StopFailed is [stop_failed]: "{{.vm}} didn't stop."
 func StopFailed(vm vmname.VM) M {
 	return M{id: "stop_failed", vals: []val{{"vm", string(vm)}}}
@@ -5081,6 +5586,11 @@ func Stopping(vm vmname.VM) M {
 // SyncFailed is [sync_failed]: "Setting up {{.vm}} failed."
 func SyncFailed(vm vmname.VM) M {
 	return M{id: "sync_failed", vals: []val{{"vm", string(vm)}}}
+}
+
+// TakingSlim is [taking_slim]: "taking base's root, template and kernel out of {{.vm}}"
+func TakingSlim(vm vmname.VM) M {
+	return M{id: "taking_slim", vals: []val{{"vm", string(vm)}}}
 }
 
 // TierLinkedClients is [tier_linked_clients]: "{{.vms}} link to {{.vm}} from a stricter tier than {{.tier}}, so it keeps its tier. Remove those links with devvm link rm in their folders first."
@@ -5548,7 +6058,7 @@ func UpgradeNoLatest(url string) M {
 	return M{id: "upgrade_no_latest", vals: []val{{"url", url}}}
 }
 
-// UpgradeNotVersion is [upgrade_not_version]: "--to takes a release's version, such as 0.2.0 or 0.2.0-rc.1, not {{.value}}."
+// UpgradeNotVersion is [upgrade_not_version]: "--to takes a release's version, such as 0.2.1 or 0.2.1-rc.1, not {{.value}}."
 func UpgradeNotVersion(value string) M {
 	return M{id: "upgrade_not_version", vals: []val{{"value", value}}}
 }
@@ -5975,13 +6485,27 @@ var specs = map[string]spec{
 	"bad_secret_scheme":               {fields: []string{"given"}},
 	"bad_secret_service":              {},
 	"base_build_time":                 {},
+	"base_download_backend":           {fields: []string{"backend"}},
+	"base_download_none":              {fields: []string{"why"}},
+	"base_download_off":               {},
+	"base_download_older":             {fields: []string{"pinned", "published"}},
+	"base_download_refused":           {fields: []string{"why"}},
+	"base_download_stalled":           {fields: []string{"why"}},
+	"base_download_unreachable":       {fields: []string{"why"}},
+	"base_download_waiting":           {},
+	"base_downloaded":                 {fields: []string{"tag"}},
+	"base_downloading":                {fields: []string{"size", "tag"}},
 	"base_features":                   {fields: []string{"features"}},
 	"base_features_none":              {},
 	"base_fitted":                     {fields: []string{"cpus", "memory"}},
+	"base_published_finding":          {},
+	"base_published_waiting":          {},
 	"base_will_rebuild":               {},
 	"branch_names_invalid":            {fields: []string{"refs"}},
 	"build_failed":                    {fields: []string{"image", "reason"}},
+	"build_snapshot_unreachable":      {fields: []string{"script", "vm"}},
 	"build_sources_unreachable":       {fields: []string{"script", "vm"}},
+	"building_full_set":               {fields: []string{"version"}},
 	"building_image":                  {fields: []string{"image", "key"}},
 	"building_image_from":             {fields: []string{"from", "image", "key"}},
 	"building_tool":                   {fields: []string{"tool"}},
@@ -5997,6 +6521,7 @@ var specs = map[string]spec{
 	"ca_waiting":                      {},
 	"checking_backend":                {fields: []string{"name"}},
 	"checking_image":                  {fields: []string{"image"}},
+	"checking_kernel":                 {fields: []string{"time"}},
 	"checking_network":                {fields: []string{"vm"}},
 	"checking_tools":                  {},
 	"checking_vm":                     {fields: []string{"vm"}},
@@ -6135,8 +6660,11 @@ var specs = map[string]spec{
 	"delete_parent_vm":                {fields: []string{"dir", "vm"}},
 	"deleted":                         {fields: []string{"vm"}},
 	"deleted_cache":                   {plural: true, fields: []string{"backend", "count"}},
+	"deleted_downloads":               {plural: true, fields: []string{"count"}},
+	"deleted_full_sets":               {plural: true, fields: []string{"count"}},
 	"deleted_history":                 {plural: true, fields: []string{"count"}},
 	"deleted_image":                   {fields: []string{"image", "key"}},
+	"deleted_kernels":                 {plural: true, fields: []string{"count"}},
 	"deleted_link_sockets":            {plural: true, fields: []string{"count"}},
 	"deleted_mise":                    {plural: true, fields: []string{"count"}},
 	"deleted_nix_cache":               {plural: true, fields: []string{"count", "size"}},
@@ -6145,6 +6673,7 @@ var specs = map[string]spec{
 	"deleted_tools":                   {plural: true, fields: []string{"count"}},
 	"deleted_tools_no_vm":             {plural: true, fields: []string{"count"}},
 	"deleted_unfinished_build":        {fields: []string{"key"}},
+	"deleted_unnamed_disks":           {plural: true, fields: []string{"count"}},
 	"deleting":                        {fields: []string{"what"}},
 	"desktop_failed":                  {fields: []string{"reason"}},
 	"desktop_no_layer":                {fields: []string{"vm"}},
@@ -6231,11 +6760,14 @@ var specs = map[string]spec{
 	"gc_confirm":                      {},
 	"gc_dead_link":                    {fields: []string{"name", "port", "target", "vm"}},
 	"gc_dead_links":                   {plural: true, fields: []string{"count"}},
+	"gc_downloads":                    {plural: true, fields: []string{"count", "size"}},
 	"gc_failed":                       {fields: []string{"reason"}},
+	"gc_full_sets":                    {plural: true, fields: []string{"count", "size", "versions"}},
 	"gc_history":                      {plural: true, fields: []string{"count", "size"}},
 	"gc_history_export":               {fields: []string{"date", "size", "vm"}},
 	"gc_image":                        {fields: []string{"image", "key"}},
 	"gc_images":                       {},
+	"gc_kernels":                      {plural: true, fields: []string{"count", "size", "versions"}},
 	"gc_link_sockets":                 {plural: true, fields: []string{"count"}},
 	"gc_mise":                         {plural: true, fields: []string{"count", "size"}},
 	"gc_names_need_tools":             {fields: []string{"tool"}},
@@ -6253,6 +6785,7 @@ var specs = map[string]spec{
 	"gc_tools_making":                 {plural: true, fields: []string{"count", "tools"}},
 	"gc_tools_no_vm":                  {plural: true, fields: []string{"count", "size", "tools"}},
 	"gc_unfinished":                   {fields: []string{"key"}},
+	"gc_unnamed_disks":                {plural: true, fields: []string{"count", "size"}},
 	"git_appeared":                    {},
 	"git_changed":                     {fields: []string{"paths", "vm"}},
 	"git_changed_more":                {plural: true, fields: []string{"count", "paths", "vm"}},
@@ -6354,6 +6887,7 @@ var specs = map[string]spec{
 	"image_building":                  {fields: []string{"key"}},
 	"image_from":                      {fields: []string{"from", "image"}},
 	"image_in_use":                    {fields: []string{"key", "vms"}},
+	"image_layout_unbuilt":            {fields: []string{"backend", "layout", "what"}},
 	"image_leftover":                  {fields: []string{"image", "key"}},
 	"image_missing":                   {fields: []string{"key"}},
 	"image_ready":                     {fields: []string{"image"}},
@@ -6372,6 +6906,46 @@ var specs = map[string]spec{
 	"interrupted_vm":                  {fields: []string{"vm"}},
 	"json_shows_only":                 {fields: []string{"command"}},
 	"kept":                            {fields: []string{"vm"}},
+	"kernel_build_failed":             {fields: []string{"reason"}},
+	"kernel_building":                 {fields: []string{"time"}},
+	"kernel_bundle_damaged":           {fields: []string{"folder", "why"}},
+	"kernel_check_stale":              {fields: []string{"date"}},
+	"kernel_checks_failed":            {fields: []string{"from", "version", "vm"}},
+	"kernel_current":                  {fields: []string{"version"}},
+	"kernel_damaged_kept":             {fields: []string{"folder", "from", "version", "vm", "why"}},
+	"kernel_dkms_failed":              {fields: []string{"modules", "version", "vm"}},
+	"kernel_dkms_failed_unnamed":      {fields: []string{"version", "vm"}},
+	"kernel_download_fallback":        {fields: []string{"why"}},
+	"kernel_download_stalled":         {fields: []string{"why"}},
+	"kernel_downloading":              {fields: []string{"size", "tag"}},
+	"kernel_fell_back":                {fields: []string{"from", "version", "vm"}},
+	"kernel_full_set_damaged":         {fields: []string{"file", "version", "why"}},
+	"kernel_full_set_damaged_kept":    {fields: []string{"file", "version", "vm", "why"}},
+	"kernel_full_set_failed_kept":     {fields: []string{"reason", "version", "vm"}},
+	"kernel_full_set_failed_subset":   {fields: []string{"reason", "version", "vm"}},
+	"kernel_full_set_no_record":       {fields: []string{"folder", "why"}},
+	"kernel_full_set_subset":          {fields: []string{"version", "vm"}},
+	"kernel_full_set_unbuildable":     {fields: []string{"folder", "version"}},
+	"kernel_gone_kept":                {fields: []string{"from", "version", "vm"}},
+	"kernel_kept":                     {fields: []string{"from", "version", "vm"}},
+	"kernel_modules_fell_back":        {fields: []string{"version", "vm"}},
+	"kernel_modules_kept":             {fields: []string{"version", "vm"}},
+	"kernel_modules_move":             {fields: []string{"version", "vm"}},
+	"kernel_modules_move_refused":     {fields: []string{"version", "vm"}},
+	"kernel_modules_moving":           {fields: []string{"version", "vm"}},
+	"kernel_modules_retry":            {fields: []string{"version", "vm"}},
+	"kernel_move":                     {fields: []string{"from", "version", "vm"}},
+	"kernel_move_refused":             {fields: []string{"version", "vm"}},
+	"kernel_moving":                   {fields: []string{"version", "vm"}},
+	"kernel_newer":                    {fields: []string{"version"}},
+	"kernel_none":                     {fields: []string{"image"}},
+	"kernel_not_newer":                {fields: []string{"current", "time", "version"}},
+	"kernel_not_published":            {fields: []string{"version"}},
+	"kernel_own_damaged":              {fields: []string{"from", "version", "vm", "why"}},
+	"kernel_pin_waiting":              {},
+	"kernel_published_behind":         {fields: []string{"date", "version"}},
+	"kernel_retry":                    {fields: []string{"from", "version", "vm"}},
+	"kernel_snapshot_before_current":  {fields: []string{"current", "time"}},
 	"key_loaded":                      {},
 	"key_loaded_keychain":             {},
 	"keychain_save_failed":            {fields: []string{"secret"}},
@@ -6379,6 +6953,9 @@ var specs = map[string]spec{
 	"lacks_layers":                    {fields: []string{"layers", "vm"}},
 	"layer_created":                   {fields: []string{"layer", "policy", "script"}},
 	"layer_exists":                    {fields: []string{"file"}},
+	"layer_kernel_declaration_bad":    {fields: []string{"layer", "line", "text"}},
+	"layer_kernel_feature_missing":    {fields: []string{"layer", "option", "version"}},
+	"layer_kernel_output":             {fields: []string{"vm"}},
 	"layer_name_invalid":              {fields: []string{"layer"}},
 	"layer_name_reserved":             {fields: []string{"layer"}},
 	"layer_new_failed":                {fields: []string{"reason"}},
@@ -6712,6 +7289,7 @@ var specs = map[string]spec{
 	"reading_pasted":                  {fields: []string{"dir", "vm"}},
 	"reading_space":                   {},
 	"reading_vms":                     {},
+	"rebuild_base_current":            {},
 	"rebuild_replaces":                {fields: []string{"above", "image"}},
 	"rebuilds_waiting":                {},
 	"remade":                          {fields: []string{"image", "vm"}},
@@ -6827,6 +7405,38 @@ var specs = map[string]spec{
 	"size_pending_running":            {fields: []string{"size", "vm"}},
 	"size_question":                   {fields: []string{"have_cpus", "have_memory"}},
 	"size_stored_invalid":             {fields: []string{"key", "value", "vm"}},
+	"slim_base_new":                   {fields: []string{"vm"}},
+	"slim_base_new_clone":             {fields: []string{"vm"}},
+	"slim_boot_failed":                {fields: []string{"console", "vm"}},
+	"slim_bundle_damaged":             {fields: []string{"file", "folder", "vm", "why"}},
+	"slim_bundle_differs":             {fields: []string{"dir", "file"}},
+	"slim_disk_head":                  {fields: []string{"vm"}},
+	"slim_disk_head_kept":             {fields: []string{"vm"}},
+	"slim_disk_head_refused":          {fields: []string{"vm"}},
+	"slim_disk_head_why":              {fields: []string{"vm"}},
+	"slim_disk_source_refused":        {fields: []string{"file", "vm", "why"}},
+	"slim_disks":                      {fields: []string{"vm"}},
+	"slim_disks_copied":               {fields: []string{"home", "images", "vm"}},
+	"slim_disks_delete_failed":        {fields: []string{"vm"}},
+	"slim_disks_deleting":             {fields: []string{"vm"}},
+	"slim_disks_failed":               {fields: []string{"vm"}},
+	"slim_disks_unnamed_deleting":     {plural: true, fields: []string{"count"}},
+	"slim_disks_unnamed_failed":       {},
+	"slim_layer_refused":              {fields: []string{"image", "vm", "why"}},
+	"slim_refused":                    {fields: []string{"why"}},
+	"slim_root_changed":               {fields: []string{"image", "key"}},
+	"slim_take_failed":                {fields: []string{"vm"}},
+	"slim_vm_busy":                    {fields: []string{"vm"}},
+	"slim_vm_config_refused":          {fields: []string{"file", "vm", "why"}},
+	"slim_vm_config_unreadable":       {fields: []string{"file", "vm"}},
+	"slim_vm_root_changed":            {fields: []string{"vm"}},
+	"snapshot_list_unreachable":       {fields: []string{"list", "time"}},
+	"snapshot_lists_fetching":         {fields: []string{"time"}},
+	"snapshot_pin_waiting":            {},
+	"snapshot_pinned":                 {fields: []string{"time"}},
+	"snapshot_pinned_stored":          {fields: []string{"time"}},
+	"snapshot_refused":                {fields: []string{"suite", "url", "why"}},
+	"snapshot_unreachable":            {fields: []string{"url"}},
 	"space_backend_unknown":           {fields: []string{"backend"}},
 	"space_caches_note":               {},
 	"space_failed":                    {fields: []string{"reason"}},
@@ -6845,11 +7455,13 @@ var specs = map[string]spec{
 	"start_no_ssh":                    {fields: []string{"console", "vm"}},
 	"started_with_warnings":           {fields: []string{"vm"}},
 	"starting":                        {fields: []string{"what"}},
+	"starting_dkms":                   {fields: []string{"what"}},
 	"stop_failed":                     {fields: []string{"vm"}},
 	"stop_vm_failed":                  {fields: []string{"reason"}},
 	"stopped":                         {fields: []string{"vm"}},
 	"stopping":                        {fields: []string{"vm"}},
 	"sync_failed":                     {fields: []string{"vm"}},
+	"taking_slim":                     {fields: []string{"vm"}},
 	"tier_linked_clients":             {fields: []string{"tier", "vm", "vms"}},
 	"tier_linked_targets":             {fields: []string{"targets", "tier", "vm"}},
 	"token_is_placeholder":            {},

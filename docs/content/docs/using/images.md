@@ -142,7 +142,7 @@ A row that's greyed out, such as a part a flag gave or a VM's layers in `devvm t
 
 ## Base
 
-`base` is the image that every other image is built on. It is Ubuntu 26.04's cloud image with git, git-lfs, build-essential, ripgrep, jq, sqlite3 and mise added, followed by the optional [features](customizing.md#base-image-features) you chose, such as oh-my-bash and fzf. Docker comes as a [layer of devvm's](#built-in-layers), so you choose it when you customize a new VM, or give `devvm --layers docker`. With `--from`, base starts from a container image instead of Ubuntu's ([details](from.md)). A VM made from base gets 4 CPUs, 8 GiB of memory and a 100 GiB disk unless you give it another size, and on a small machine it gets fewer CPUs and less memory ([size and ports](ports-size.md#size-and-ports)).
+`base` is the image that every other image is built on. It is Ubuntu 26.04 with git, git-lfs, build-essential, ripgrep, jq, sqlite3 and mise added, followed by the optional [features](customizing.md#base-image-features) you chose, such as oh-my-bash and fzf. Docker comes as a [layer of devvm's](#built-in-layers), so you choose it when you customize a new VM, or give `devvm --layers docker`. With `--from`, base starts from a container image instead of Ubuntu's ([details](from.md)). A VM made from base gets 4 CPUs, 8 GiB of memory and a 100 GiB disk unless you give it another size, and on a small machine it gets fewer CPUs and less memory ([size and ports](ports-size.md#size-and-ports)).
 
 Your VMs use Ubuntu's live archive, and base keeps no package lists, so run `sudo apt update` in a VM before you install a package, and `apt upgrade` then gets the current updates:
 
@@ -151,9 +151,54 @@ sudo apt update && sudo apt install PACKAGE   # in the VM: fetch the lists first
 sudo apt upgrade                              # the current updates
 ```
 
-base drops the server extras that Ubuntu's cloud image comes with, such as snapd and apt's background updates, which saves 0.9 GB of disk and 100 MB of memory per VM ([base's size](../internals/images.md#bases-size)). The everyday tools stay, such as htop, tmux, lsof, strace, tcpdump, rsync and nano.
+base is built in the slim layout, which [building the slim base](../internals/images.md#building-the-slim-base) explains:
 
-The first time devvm builds base on this machine, it starts from the newest release of Ubuntu's cloud image and installs the newest packages from Ubuntu's archive, or first from a [mirror you set](settings.md#an-ubuntu-mirror). devvm keeps a copy of each package it installed, so building the same base again, such as after `devvm images rm base`, installs exactly those packages from the copies, with no network for them. `devvm rebuild base` starts again from the newest image and packages ([rebuilding](#rebuilding)).
+- **One shared root.** Every VM on base shares one read-only root of about 380 MB and has a disk of its own that holds only what the VM writes, about 40 MB after a new VM's first boot, so ten VMs take little more room than one.
+- **Ubuntu's own kernel, booted directly,** with an init of devvm's in place of cloud-init, so a stopped VM starts in a few seconds. A daily check says when Ubuntu has a newer kernel, and `devvm update` moves the VMs to it ([kernel updates](#kernel-updates)).
+- **The everyday tools,** such as htop, tmux, lsof, strace, tcpdump, rsync and nano, and none of the server extras that Ubuntu's cloud image comes with, such as snapd and apt's background updates.
+
+### Where base comes from
+
+The first time devvm needs base on this machine, it downloads devvm's published base when it can. That's base's root and its kernel, which two builders of devvm's, GitHub's CI and a machine of the maintainer's, built from your devvm's own recipe, and which two of devvm's three base keys signed. That's about 385 MB, less than half of what a build downloads, and devvm checks every file before it uses any of it ([what a downloaded base trusts](../safety/_index.md#a-downloaded-base)). When devvm can't download it, it says why in one line and builds base on this machine instead:
+
+| devvm says | Why |
+| --- | --- |
+| `base-download` is false | your `config.toml` turns downloads off ([downloading base](settings.md#downloading-base)) |
+| the backend can't use it | the backend lacks the download, which Lima has |
+| no published base to download | none is published for your devvm's version, or for the features you chose, as the published base has every feature; a devvm built without devvm's base keys, such as one built from its source, downloads none |
+| no newer than this machine's | this machine's base is from a newer state of Ubuntu's archive than the published base, and devvm never goes back. `devvm rebuild base` also builds when they're from the same state, which would be the same base |
+| couldn't reach it | the network, a company proxy or a firewall refused GitHub |
+| refused it | a file or a signature failed devvm's checks, which names what failed |
+
+A download that starts and then stalls builds nothing. devvm keeps what came and stops, and the next command that needs base goes on from where it stopped, because a network too slow for the download would be slower still for a build. `devvm rebuild base --local` builds base on this machine instead.
+
+```sh
+devvm images rm base         # base again later: the newest published base, or, when devvm can't download it, the same base built from devvm's copies of its packages
+devvm rebuild base           # start again from the newest published base, or else build from the newest packages
+devvm rebuild base --local   # build base on this machine, never downloading it
+```
+
+To build base, devvm uses a VM of the newest release of Ubuntu's cloud image, which it downloads first, 943 MB, and it pins base's packages, about 300 of them, to Ubuntu's archive as it was an hour before, through Ubuntu's snapshot service. The packages download from Ubuntu's archive, or first from a [mirror you set](settings.md#an-ubuntu-mirror), so a build takes a few minutes on a fast link. A package that the archive no longer lists, such as an older kernel's, comes from the snapshot service itself, which can be much slower. devvm keeps a copy of each package a build installed, so building the same base again installs exactly those packages from the copies ([rebuilding](#rebuilding)).
+
+### VMs on the legacy layout
+
+```sh
+devvm update                  # in a legacy VM's folder: make it again on the slim layout, after asking
+devvm update --force          # the same without asking, as a script must
+devvm clone off; devvm clone on  # a --clone VM: clone off offers to fetch the clone's work first
+devvm ls --json               # each VM's layout, legacy or slim
+```
+
+A VM that a devvm older than 0.2.1 made is on the legacy layout, which gives it a disk of its own copied from Ubuntu's cloud image with base's packages, booted through GRUB and cloud-init. It keeps working as it is until you move it, and the first launch of such a VM on this machine says once that new VMs get the slim layout and how to move it. Its image is outdated from then on, so `devvm update` asks to make it again on the slim layout, as for any [outdated VM](#outdated-vms):
+
+- It keeps the VM's home folder, the project folder and its settings, and it keeps the old VM aside until the new one has started, so a step that fails puts the old one back ([what a VM made again keeps](#what-a-vm-made-again-keeps)).
+- Everything else on the VM's disk is lost, such as the packages you installed with apt, programs installed outside your home, and Docker's images. A script that runs `devvm update --force` moves each legacy VM the first time it runs, so leave `--force` out until you're ready.
+- `devvm layer add` and `devvm layer rm` make a legacy VM again on the slim layout in the same way.
+- A `--clone` VM, whose clone of the repo is on its disk, is refused by `devvm update`, `devvm layer add` and `devvm layer rm`, so run `devvm clone off`, which offers to fetch the clone's work first, and then `devvm clone on`, which makes it a `--clone` VM on the slim layout ([switching a VM that exists](clone.md#switching-a-vm-that-exists)).
+- A VM made with `--from` stays on the legacy layout, as its base does, and the slim layout doesn't make it outdated ([starting from a container image](from.md)).
+- A legacy base drops the server extras of Ubuntu's cloud image, which saves 0.9 GB of disk and 100 MB of memory per legacy VM ([base's size](../internals/images.md#bases-size)), and `sudo apt upgrade` updates its kernel, as on any Ubuntu.
+
+Once this devvm has run, an older devvm refuses devvm's folders, because it would start a VM on the slim layout without its disks, so you can't go back to an older release ([a newer devvm changed devvm's folders](troubleshooting.md#a-newer-devvm-changed-devvms-folders)).
 
 ## Layers
 
@@ -287,17 +332,21 @@ A new VM gets the tools chosen for it when devvm makes it, and keeps those versi
 When you edit a layer's script, devvm builds that layer again the next time it's used, together with every layer built on it, and it reuses the layers below. A new choice of base's features rebuilds base and everything on it in the same way. To build an image again yourself:
 
 ```sh
-devvm rebuild base     # base again from the newest packages (on Lima, the newest cloud image too)
-devvm rebuild docker   # the docker layer again, on base as it is now
+devvm rebuild base           # base again: the newest published base when it's newer, or else built from the newest packages
+devvm rebuild base --local   # base built on this machine from the newest packages, never downloaded
+devvm rebuild docker         # the docker layer again, on base as it is now
 ```
 
-`devvm rebuild IMAGE` builds an image again from its parent as the parent is now, where IMAGE is base or a stack of layers, such as `docker` or `foo+bar`. That's how you get the newest packages that a script installs without a pin. On Lima, `devvm rebuild base` also starts base again from the newest release of Ubuntu's cloud image, which devvm otherwise picks only the first time it builds base on this machine. devvm also builds the images on it again, on the new image, the next time they're needed. When there are such images, devvm lists them first and, in a terminal, asks before it goes on. After the build, devvm deletes the old images that no VM uses.
+`devvm rebuild IMAGE` builds an image again from its parent as the parent is now, where IMAGE is base or a stack of layers, such as `docker` or `foo+bar`. That's how you get the newest packages that a script installs without a pin. devvm also builds the images on it again, on the new image, the next time they're needed. When there are such images, devvm lists them first and, in a terminal, asks before it goes on. After the build, devvm deletes the old images that no VM uses. Shared tools aren't images, so `devvm rebuild` refuses a shared tool's name, and `devvm update` and `devvm tools update` get their newer versions.
 
-Shared tools aren't images, so `devvm rebuild` refuses a shared tool's name, and `devvm update` and `devvm tools update` get their newer versions. [Rebuilding](../internals/images.md#rebuilding) explains how devvm tells which images to build again.
+- **On the slim layout, `devvm rebuild base`** first looks for devvm's newest published base, and when it's from a newer state of Ubuntu's archive than base on this machine, devvm downloads it rather than building one, as on a [first run](#where-base-comes-from).
+- **Otherwise, or with `--local`,** devvm builds base, and without `--local` it says why it didn't download. On Lima it pins the newest cloud image and Ubuntu's archive as it was an hour before, so a slim base rebuilt within that hour builds nothing new, and says so.
+
+[Rebuilding](../internals/images.md#rebuilding) explains how devvm tells which images to build again.
 
 ## Outdated VMs
 
-A VM keeps the image it was made from. When that image, or one it's built on, changes after an edited script, another choice of base's features or a [rebuild](#rebuilding), the VM is outdated. devvm then warns on each launch, names the images that changed and `devvm update`, and leaves the VM as it is.
+A VM keeps the image it was made from. When that image, or one it's built on, changes after an edited script, another choice of base's features or a [rebuild](#rebuilding), the VM is outdated, and so is every VM on the [legacy layout](#vms-on-the-legacy-layout) but one made with `--from`, as devvm builds images on the slim base now. devvm then warns on each launch, names the images that changed and `devvm update`, and leaves the VM as it is.
 
 ```sh
 devvm update               # move the VM to the newest shared tools, and to its image's new build after asking
@@ -324,6 +373,49 @@ What `devvm update` does in each case:
 
 `devvm tools update` moves the VM to newer shared tools alone, and it never makes the VM again, even when the VM is outdated ([adding and removing tools](toolchains.md#adding-and-removing-tools)).
 
+## Kernel updates
+
+```sh
+devvm update   # download or build Ubuntu's newer kernel, which every VM on the slim layout moves to at its next start
+devvm restart  # move this folder's VM to it now
+```
+
+Every VM on the slim layout boots Ubuntu's own kernel, which devvm keeps on this machine, one current kernel for all of them, so a new kernel builds no image again. Unless `base-download = false` is in `config.toml`, devvm downloads the kernel from [its published base](#where-base-comes-from), and when it can't, it says why and builds the kernel on this machine. devvm never downloads or builds a kernel on its own, and `sudo apt upgrade` in a VM doesn't change the kernel it boots, so a kernel's fixes reach these VMs only through `devvm update` on this machine. `devvm update`, in any folder, downloads or builds the newer kernel before it does anything else, makes it current and says so, and each VM moves to it at its next start, while it's stopped:
+
+- **A VM without DKMS modules** moves without a question, and devvm says so.
+- **A VM with DKMS modules,** which devvm reads at each launch, is asked first, because its modules are built again for the new kernel as it boots, which can take minutes and can fail. A no keeps the VM on its kernel, with a warning at each start that it lacks the newer kernel's fixes, and the next start asks again. Without a terminal, devvm keeps the kernel and says to run it in one. A module that doesn't build is named in a warning, and `/var/lib/devvm/kmod-failed` in the VM says why. The build installs the kernel's headers from Ubuntu's archive, and from Ubuntu's snapshot service, `snapshot.ubuntu.com`, when the archive no longer has them, as for an older kernel. devvm's built-in hosts include both, so it works on the allowlist tier, but on the none tier the module isn't built.
+- **A VM that doesn't start on the new kernel,** or doesn't mount its project folder on it, starts again on the kernel it had, and devvm says so. One that fails devvm's network check on it is stopped, as any VM is, and its next start boots the kernel it had. Either way, a later start asks before it tries the new kernel again.
+- **A VM whose own kernel is damaged or gone** moves to the current one without a question, since staying would strand it, and a VM whose new kernel is damaged or gone stays on its own, with a warning that names the folder to delete or `devvm update`, which builds it again.
+
+When `devvm update` can't move the VMs on, it says why, every VM keeps the kernel it has, and the command goes on with the folder's VM:
+
+- When the kernel's download or build fails, run `devvm update` again once its cause is fixed.
+- When the kernel's download stalls, devvm builds nothing and keeps what came, so run `devvm update` again to go on from there.
+- When Ubuntu has a newer kernel that devvm's published base doesn't have yet, run `devvm update` again in a day or two.
+- When the newer kernel isn't in Ubuntu's snapshot of the archive yet, run `devvm update` again in an hour.
+- When this machine's clock would have it build from an older snapshot than the current kernel's, check the clock.
+- When the current kernel's files are damaged, delete the folder devvm names, and `devvm update` builds it again.
+
+At most once a day, a launch in a terminal checks Ubuntu's archive, or your [mirror](settings.md#an-ubuntu-mirror), and devvm's published base for a newer kernel. When the published base has a newer kernel, or Ubuntu's archive has one and devvm builds its kernels or knows of no published one, the launch says so and names `devvm update`. Each launch warns in two more cases:
+
+- **The daily check is a week behind:** it hasn't read Ubuntu's archive for a week, so the VMs may lack a newer kernel's fixes. Check this machine's network, and the `ubuntu-mirror` you set.
+- **The published base is a week behind:** Ubuntu has had a newer kernel for over a week, and devvm's published base still lacks it, so the VMs lack its fixes. `base-download = false` in `config.toml` has `devvm update` build it on this machine.
+
+A layer's or a shared tool's build needs the current kernel too, and when this machine has none, such as after you deleted `~/.local/share/devvm/images/kernel.json`, the build says so, and `devvm rebuild base` makes base's kernel current again. A VM on the [legacy layout](#vms-on-the-legacy-layout) boots the kernel on its own disk, which `sudo apt upgrade` in the VM updates. [Kernel updates](../internals/images.md#kernel-updates) has how devvm finds, builds and checks each kernel.
+
+### Kernel modules
+
+```toml
+kernel-modules = "full"  # in ~/.config/devvm/config.toml: every VM on the slim layout gets the kernel's full set
+```
+
+Ubuntu's kernel keeps most of its drivers and features as modules. A VM gets a subset of them by default, about 1,070 modules of networking, file systems, crypto, block devices, virtio, vhost, KVM and the devices that Lima presents, which takes 40 to 46 MB. Ubuntu's full set, about 250 MB, comes only when [`kernel-modules`](settings.md#kernel-modules) is `full`, or when a layer declares a kernel feature that only the full set has ([kernel features a layer needs](customizing.md#kernel-features-a-layer-needs)). devvm downloads it from its published base while that still has the kernel, and otherwise builds it. [The kernel's modules](../internals/images.md#the-kernels-modules) has the details.
+
+- **A VM moves between the two sets** at its next start, as it moves to a new kernel, and it's asked first when it has DKMS modules. As it boots, the DKMS modules it had installed go into the new set from the copies DKMS already built for that kernel, and devvm names any module that doesn't go in.
+- **A full set that fails to build,** such as offline, never stops a VM. It keeps the kernel it has, or starts with the subset, devvm says why, and its next start or `devvm update` builds the full set once that's fixed.
+- **A damaged full set's file** is named for you to delete, and the next start that needs it builds it again.
+- **After an upgrade of devvm that builds the kernel differently,** devvm can't build the older kernel's full set, so a VM starts with the subset, and `devvm update` builds the kernel again.
+
 ## Listing images
 
 `devvm images` prints two tables, each with a header, and it shows what a row lacks as `-`. The first table lists the images by name, with unfinished builds last:
@@ -335,7 +427,7 @@ What `devvm update` does in each case:
 | `DIGEST` | the first 12 hex digits of that image's SHA-256 |
 | `KEY` | its key, which `devvm images rm` also takes |
 | `STATE` | `current`, `stale` when what it's built from has changed since it was built, `unfinished` for a build that didn't finish, or `building` while another devvm builds it |
-| `SIZE` | the disk it takes, in powers of 1024 (`2.1G`). On macOS an image is a clone of its parent's disk, and the blocks they share count for both |
+| `SIZE` | the disk it takes, in powers of 1024 (`380M`): for a slim base, its root and the template of each VM's disk. On macOS an image is a clone of its parent's disk, and the blocks they share count for both |
 
 The second table lists the [shared tools](#shared-tools) that devvm has built, by the name you choose them by, such as `node` for node, pnpm and bun. The toolchains come first, then the agents, with each tool's versions newest first:
 
@@ -348,7 +440,7 @@ The second table lists the [shared tools](#shared-tools) that devvm has built, b
 | `VMS` | how many VMs have it |
 | `STATE` | `current` for the version new VMs get, `in use` for another version a VM has, `unused` for neither, `not built` for the current version of a tool devvm has other versions of, and `not installed` when devvm has no version of it |
 
-After the tables, devvm says on stderr how many images are stale or unfinished and how much disk the unused tools take, when there are any. It ends with the disk that the images and shared tools take together, and when the [shared Nix cache](toolchains.md#nix-projects) holds anything, the disk it takes of its cap. `devvm space` shows the rest of what devvm keeps ([what devvm keeps](space.md#devvm-space)).
+After the tables, devvm says on stderr how many of the stale or unfinished images `devvm gc` would delete, which leaves out a stale image on the slim layout that a VM still boots, and how much disk the unused tools take, when there are any. It ends with the disk that the images and shared tools take together, and when the [shared Nix cache](toolchains.md#nix-projects) holds anything, the disk it takes of its cap. `devvm space` shows the rest of what devvm keeps ([what devvm keeps](space.md#devvm-space)).
 
 ### devvm images --json
 
@@ -359,6 +451,7 @@ After the tables, devvm says on stderr how many images are stale or unfinished a
 | `backend` | the [backend](../backends/_index.md) that has the image or built the tool, `lima`. Only a built tool has it |
 | `digest` | an image's full SHA-256 of what its base started from |
 | `sized` | whether devvm knows an image's size |
+| `layout` | how an image and the VMs made from it boot and keep their disks: `slim`, or `legacy` for a `--from` base's images and those a devvm older than 0.2.1 built ([VMs on the legacy layout](#vms-on-the-legacy-layout)). An unfinished build has none |
 | `built` | whether devvm has built a tool image. Only a built one has `backend` and `libc` |
 | `total` | the disk the images and shared tools take together |
 | `unused_tools` | the part the unused tool images take |
@@ -374,9 +467,10 @@ After the tables, devvm says on stderr how many images are stale or unfinished a
       "digest": "sha256:8eb876c2ccc4b6ff89e4a65d511815923b285e04503ba465809bf587f763da24",
       "key": "7a76021c46ef",
       "state": "current",
-      "size": 2254857830,
+      "size": 398458880,
       "sized": true,
-      "backend": "lima"
+      "backend": "lima",
+      "layout": "slim"
     }
   ],
   "tools": [
@@ -392,7 +486,7 @@ After the tables, devvm says on stderr how many images are stale or unfinished a
       "state": "current"
     }
   ],
-  "total": 2380686950,
+  "total": 524288000,
   "unused_tools": 0,
   "nix_cache": {
     "files": 0,
@@ -421,12 +515,14 @@ devvm gc --orphans                    # also what's left of VMs deleted outside 
 devvm gc --caches                     # also devvm's share of Lima's caches
 ```
 
-`devvm gc` deletes four things:
+`devvm gc` deletes six things:
 
-1. what `devvm images` lists as stale or unfinished
-2. the shared tools it lists as `unused`
-3. the older versions of the mise that devvm runs on this machine to look up the tools' versions, which an upgrade of devvm leaves behind, except one that changed in the last hour, because another devvm may be downloading it
-4. the [shared Nix cache](toolchains.md#nix-projects)'s least recently used files, while it takes more than its cap, the `nix-cache.size` [retention setting](settings.md#retention), which is 10 GiB when it's off
+1. what `devvm images` lists as stale or unfinished, but a stale image on the slim layout that a VM still boots
+2. the kernels that no VM on the slim layout boots or would start on again, once they're an hour old, which keeps the current kernel and each VM's kernel before its last move
+3. the shared tools it lists as `unused`
+4. the older versions of the mise that devvm runs on this machine to look up the tools' versions, which an upgrade of devvm leaves behind, except one that changed in the last hour, because another devvm may be downloading it
+5. the [shared Nix cache](toolchains.md#nix-projects)'s least recently used files, while it takes more than its cap, the `nix-cache.size` [retention setting](settings.md#retention), which is 10 GiB when it's off
+6. what downloads of [devvm's published base](#where-base-comes-from) left: a file or a stalled download's part that hasn't changed for a week, and the files of a download's record that a killed run left, but nothing that a devvm is downloading or reading
 
 devvm's mise and the shared Nix cache are both in `cache/` in [devvm's data folder](space.md#devvms-data-folder), which holds only what devvm makes again when it needs it, so you can also delete that folder yourself at any time. gc lists them all first and, in a terminal, asks. Without a terminal, it deletes nothing unless you give `--force`, which deletes without asking, in a terminal too. Its flags do more:
 
@@ -435,7 +531,7 @@ devvm's mise and the shared Nix cache are both in `cache/` in [devvm's data fold
 - When a shared tool that a new VM's state lists is gone before the VM's first shell, for example because you deleted it by hand, devvm names the tools it couldn't mount and stops, and the VM stays. Run `devvm tools update` in the folder, which builds the missing tools again and opens the VM ([a shared tool doesn't mount](troubleshooting.md#a-shared-tool-doesnt-mount)).
 - `devvm gc --history` also deletes the [exports](coding-agents.md#history) of agents' history that `devvm history export` and `devvm rm` saved, which are the only copy of a deleted VM's history, and `--older-than DURATION` keeps those newer than that [duration](command-line.md#flags-and-values), such as `12h`, `30d` or `2w`. gc never deletes exports without `--history`.
 - `devvm gc --nix-cache` also deletes the rest of the shared Nix cache. VMs download its packages again when they need them.
-- `devvm gc --orphans` also deletes what devvm keeps for VMs that their backend no longer has, such as one you deleted with `limactl delete` instead of `devvm rm`, and with it the hold their state has on their shared tools ([leftovers](space.md#leftovers-of-a-vm-deleted-outside-devvm)).
+- `devvm gc --orphans` also deletes what devvm keeps for VMs that their backend no longer has, such as one you deleted with `limactl delete` instead of `devvm rm`, and with it the hold their state has on their shared tools, and the root and modules disks of VMs on the slim layout that no VM names, which hold nothing of a VM's own ([leftovers](space.md#leftovers-of-a-vm-deleted-outside-devvm)).
 - `devvm gc --caches` then frees devvm's share of Lima's own caches, such as its downloads of Ubuntu's cloud image, after asking, or without asking with `--force`, which it needs without a terminal ([Lima's caches](space.md#limas-caches)).
 - `devvm gc --retention` then applies the [retention settings](settings.md#retention) at once, which devvm otherwise applies at most once a day. They're all off until you set them.
 - When Lima can't list its images while one of your VMs uses it, for example because Lima isn't installed, gc warns and leaves Lima's images, shared tools, VM leftovers and caches alone. It also leaves the shared tools whose record doesn't name the backend that built them, because they may be Lima's. gc still succeeds, so run `devvm doctor` to see what's wrong with Lima, then run gc again once it answers. `devvm images` fails instead, because it lists all the images or none.

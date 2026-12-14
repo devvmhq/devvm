@@ -251,6 +251,25 @@ func TestGuestMountOptions(t *testing.T) {
 	}
 }
 
+// A slim VM's read of its DKMS modules: none, or with guest-dkms some,
+// then, when it asks, what devvm-kmod wrote of the ones it didn't build.
+func TestGuestDKMS(t *testing.T) {
+	s := newSandbox(t)
+	s.ok("", "limactl", "create", "--name=a", "--tty=false", "-")
+	read := "cd '/' && exec 'sh' '-c' 'dkms status'"
+	failed := "cd '/' && exec 'sh' '-c' 'dkms status; head -c 16384 /var/lib/devvm/kmod-failed'"
+	if out := s.ok("", "limactl", "shell", "--workdir", "/", "a", "sh", "-c", read); out != "devvm-no-dkms\n" {
+		t.Errorf("none: %q", out)
+	}
+	s.write("guest-dkms", "zfs/2.3.4, 7.0.0-45-generic, aarch64: added\n")
+	if out := s.ok("", "limactl", "shell", "--workdir", "/", "a", "sh", "-c", read); out != "devvm-dkms\n" {
+		t.Errorf("some: %q", out)
+	}
+	if out := s.ok("", "limactl", "shell", "--workdir", "/", "a", "sh", "-c", failed); out != "devvm-dkms\nzfs/2.3.4, 7.0.0-45-generic, aarch64: added\n" {
+		t.Errorf("failed: %q", out)
+	}
+}
+
 // create, clone, edit, start, stop and delete keep Lima's instances as
 // list --json shows them.
 func TestLimactlLifecycle(t *testing.T) {
@@ -1112,6 +1131,17 @@ func TestHost(t *testing.T) {
 	s.ok("", "qemu-img", "create", "-f", "qcow2", filepath.Join(s.dir, "d", "disk"))
 	if !exists(filepath.Join(s.dir, "d", "disk")) {
 		t.Error("create")
+	}
+	// An overlay's backing file, recorded as its instance's.
+	s.ok("", "qemu-img", "create", "-q", "-f", "qcow2", "-b", "/l/img/disk", "-F", "raw", filepath.Join(s.dir, "e", "disk"))
+	if out := s.ok("", "qemu-img", "info", "-U", "--output=json", filepath.Join(s.dir, "e", "disk")); out != `{"format":"qcow2","backing-filename":"/l/img/disk"}`+"\n" {
+		t.Errorf("an overlay's info %q", out)
+	}
+	// One that isn't an instance's disk names it in its own bytes, which a
+	// copy keeps.
+	s.ok("", "qemu-img", "create", "-q", "-f", "qcow2", "-b", "/l/images/root.erofs", "-F", "raw", filepath.Join(s.dir, "f", "disk.qcow2"))
+	if out := s.ok("", "qemu-img", "info", "-U", "--output=json", filepath.Join(s.dir, "f", "disk.qcow2")); out != `{"format":"qcow2","backing-filename":"/l/images/root.erofs"}`+"\n" {
+		t.Errorf("a datadisk overlay's info %q", out)
 	}
 	s.env["STUB_SW_VERS"] = "15.0"
 	s.env["STUB_UNAME_S"] = "Linux"

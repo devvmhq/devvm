@@ -6,7 +6,8 @@
 // converting one type to another. The rest, by concern:
 //
 //   - The start: start.go's starter.bringUp is every path's one start,
-//     with its requirements, confinementFor and hostChecks.
+//     with its requirements, confinementFor and hostChecks; root.go is a
+//     slim VM's record of its base's root, which a start checks.
 //   - The finder: finder.go's target finds the VM a command acts on, as
 //     its need says; target.go is that VM, read once, and what a command
 //     does with it; move.go is a VM whose folder moved, devvm adopt VM.
@@ -30,7 +31,9 @@
 //     devvm layer add, devvm layer rm, devvm update and devvm clone, and
 //     home.go its home folder's copy.
 //   - Housekeeping (housekeep.go): images, shared tools, exports and
-//     leftovers, for devvm images, gc, space and retention; Exports
+//     leftovers, for devvm images, gc, space and retention; slimgc.go,
+//     what gc keeps of the slim layout, its images and kernel bundles, and
+//     the backends' disks no VM names; Exports
 //     (exports.go): the exports of agents' history, their .folder files,
 //     Newest.
 //   - Tools (tools.go): a VM's shared tools; Settings (settings.go,

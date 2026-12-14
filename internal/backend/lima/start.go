@@ -32,6 +32,13 @@ const limaHost = "192.168.5.2"
 // limaHostName is limaHost's name in every Lima guest.
 const limaHostName = "host.lima.internal"
 
+// The consoles' logs a VM's kernel writes to, in its Lima folder: QEMU's
+// serial port, and vz's virtio console.
+const (
+	serialLog  = "serial.log"
+	serialvLog = "serialv.log"
+)
+
 // haPIDFile is the pid file of the VM's hostagent, in Lima's own folder
 // for it.
 func (l *Lima) haPIDFile(vm vmname.VM) string { return filepath.Join(l.Dirs.LimaVM(vm), "ha.pid") }
@@ -50,7 +57,7 @@ func (l *Lima) haPIDFile(vm vmname.VM) string { return filepath.Join(l.Dirs.Lima
 func (l *Lima) vmLogs(vm vmname.VM) []string {
 	dir := l.Dirs.LimaVM(vm)
 	var out []string
-	for _, name := range []string{"serial.log", "serialv.log", "serialp.log", "ha.stdout.log", "ha.stderr.log"} {
+	for _, name := range []string{serialLog, serialvLog, "serialp.log", "ha.stdout.log", "ha.stderr.log"} {
 		out = append(out, filepath.Join(dir, name))
 	}
 	return out
@@ -66,12 +73,23 @@ func (l *Lima) vmLogs(vm vmname.VM) []string {
 // HTTP_PROXY and HTTPS_PROXY (and lowercase), its password written into
 // lima.yaml by devvm, never in limactl's arguments.
 func (l *machines) Start(ctx context.Context, vm vmname.VM, w backend.Want, c backend.Confinement) error {
-	return l.start(ctx, vm, &w, c)
+	return boot(ctx, l, vm, &w, w.Kernel, c)
 }
 
-// start is Start, for a project VM (w set) or a build's VM (w nil: its
-// config is left as it was made, but for c's).
+// start is Start, for a project VM (w set, booting its Kernel) or a
+// build's VM (w nil: its config is left as it was made, but for c's), a
+// slim one booting the kernel it came with.
 func (l *machines) start(ctx context.Context, vm vmname.VM, w *backend.Want, c backend.Confinement) error {
+	var k backend.Kernel
+	if w != nil {
+		k = w.Kernel
+	}
+	return boot(ctx, l, vm, w, k, c)
+}
+
+// boot is start, a slim VM booting the kernel k (zero for the one it
+// came with): a slim build VM's, its spec's.
+func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k backend.Kernel, c backend.Confinement) error {
 	if err := l.checkGlobalConfigs(); err != nil {
 		return err
 	}
@@ -90,10 +108,17 @@ func (l *machines) start(ctx context.Context, vm vmname.VM, w *backend.Want, c b
 	// A driver left running without its hostagent (a start cut short
 	// on a slow host) holds the VM's disk, so a new one can't start:
 	// it's stopped with --force first.
+	stopped := backend.Status(in.Status) == backend.StatusStopped
 	if backend.Status(in.Status) == statusBroken && in.DriverPID != 0 && in.HostAgentPID == 0 {
 		if err := l.stop(ctx, vm, "--force"); err != nil {
 			return err
 		}
+		stopped = true
+	}
+	// A slim VM's root and modules disks, made again from their files
+	// before anything of Lima's reads them, and the kernel it boots.
+	if err := (slimDisks{l.Lima}).remake(ctx, in, stopped, k); err != nil {
+		return err
 	}
 	sshPort := c.SSHPort
 	if sshPort == 0 && c.Net != backend.NetDirect {
@@ -145,8 +170,15 @@ func (l *machines) start(ctx context.Context, vm vmname.VM, w *backend.Want, c b
 	}
 	cmd.Env = setEnv(cmd.Env, env...)
 	defer l.redactLog(vm)
-	if err := l.Runner.Run(ctx, msg.Starting(shown(ctx, vm)), cmd); err != nil {
-		if err := l.degraded(ctx, vm, c.AgentSocket); err != nil {
+	// A VM that installs its DKMS modules again as it boots, building them
+	// for a new kernel, takes minutes, and the status line says why.
+	step := msg.Starting(shown(ctx, vm))
+	if k.Rebuild {
+		step = msg.StartingDkms(shown(ctx, vm))
+	}
+	started := time.Now()
+	if err := l.Runner.Run(ctx, step, cmd); err != nil {
+		if err := l.degraded(ctx, in, c.AgentSocket, started); err != nil {
 			return err
 		}
 	}
@@ -183,13 +215,34 @@ func (l *machines) redactLog(vm vmname.VM) {
 // failed), which is usable: carry on with a warning. Unless it doesn't
 // answer over ssh: then it never booted (QEMU can keep running a guest
 // stuck in its firmware), and it's stopped. Its check carries agent, the
-// start's.
-func (l *machines) degraded(ctx context.Context, vm vmname.VM, agent string) error {
+// start's. A slim VM (as was, its config before the start) that isn't
+// running powered itself off, as its initrd and shim do on any failure,
+// with why on its console, which the error names when this start, begun
+// at started, wrote it: one that failed before the guest booted left the
+// last boot's. A slim VM whose boot this start wrote why it stopped, or
+// that didn't answer ssh and was stopped, is a backend.NoBootError, so a
+// start that moved it to another kernel can fall back to the one it had;
+// a start that failed before the guest booted isn't.
+func (l *machines) degraded(ctx context.Context, was instance, agent string, started time.Time) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	vm := was.Name
+	slim := len(slimNamed(was)) > 0
+	noBoot := func(m msg.M) error {
+		if slim {
+			return &backend.NoBootError{Err: backend.Logged(m)}
+		}
+		return backend.Logged(m)
+	}
 	in, err := l.inspect(ctx, vm)
 	if err != nil || backend.Status(in.Status) != backend.StatusRunning {
+		console := slimDisks{l.Lima}.console(was)
+		// Only a boot that wrote why it stopped is the kernel's to blame:
+		// a start that failed on this machine wasn't one.
+		if fi, err := os.Stat(console); err == nil && slim && fi.Size() > 0 && !fi.ModTime().Before(started) {
+			return noBoot(msg.SlimBootFailed(console, vm))
+		}
 		return backend.Logged(msg.StartFailed(vm))
 	}
 	sctx, cancel := context.WithTimeout(ctx, l.SSHTimeout)
@@ -198,8 +251,17 @@ func (l *machines) degraded(ctx context.Context, vm vmname.VM, agent string) err
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		_ = l.Runner.Run(ctx, msg.Stopping(vm), l.limactl(ctx, "stop", "--force", vm.String()))
-		return backend.Logged(msg.StartNoSSH(filepath.Join(l.Dirs.LimaVM(vm), "serial*.log"), vm))
+		if l.OS == "darwin" && slim {
+			err = slimDisks{l.Lima}.stopVM(ctx, was, true)
+		} else {
+			err = l.Runner.Run(ctx, msg.Stopping(vm), l.limactl(ctx, "stop", "--force", vm.String()))
+		}
+		m := msg.StartNoSSH(filepath.Join(l.Dirs.LimaVM(vm), "serial*.log"), vm)
+		if err != nil {
+			// Not stopped, so not one a start can boot on another kernel.
+			return backend.Logged(m.Because(err))
+		}
+		return noBoot(m)
 	}
 	l.Warn(msg.StartedWithWarnings(vm))
 	return nil

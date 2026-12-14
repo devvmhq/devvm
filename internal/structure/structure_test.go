@@ -34,22 +34,23 @@ func devvm() rules {
 		// fake's own types each implement.
 		maxMethods: 24,
 		largeTypes: map[string]large{
-			"internal/paths.Dirs": {67, "one method per folder or file devvm uses: a list (a VM's own files are paths.VM's)"},
-			"internal/ui.UI":      {47, "the one terminal: messages and where they go, as text or names, the logo, errors with the caller's exit code, prompts and their refusals, whether the picker shows, status line, tables, run log and how many are kept, cleanups, signals and what waits for them"},
+			"internal/paths.Dirs": {87, "one method per folder or file devvm uses: a list (a VM's own files are paths.VM's)"},
+			"internal/ui.UI":      {48, "the one terminal: messages and where they go, as text or names, the logo, errors with the caller's exit code, prompts and their refusals, whether the picker shows, status line and a phase's numbered steps, tables, run log and how many are kept, cleanups, signals and what waits for them"},
 		},
 		allowedVars: devvmVars(),
 		// hostgit runs git without fsmonitor, hooks, filters, GIT_* or prompts, ssh only; tests, stubtest.Git (GitEnv).
 		commands: map[string]string{"git": "internal/hostgit"},
 		// The co-signer is a program of its own, which imports none of
-		// devvm's packages but internal/minisign: its git fetches over
-		// HTTPS into repositories it makes, which hostgit refuses.
+		// devvm's packages but internal/minisign and internal/baseindex:
+		// its git fetches over HTTPS into repositories it makes, which
+		// hostgit refuses.
 		commandsFree: map[string]map[string]string{"git": {"internal/cosign/build.go": "devvm-cosign's git, on repositories it makes from its own checkout and devvm's on GitHub, over HTTPS, with no config but its own"}},
 		testCommands: map[string]string{"git": "internal/stubtest"},
 		execSites:    devvmExecSites(), goroutineSites: devvmGoroutineSites(), unboundedReads: devvmUnboundedReads(), folderIDOwner: "internal/platform", exactFolderIDs: devvmExactFolderIDs(), statusSites: devvmStatusSites(), statusFree: devvmStatusFree(),
 		// The registry's backends are behind its guard: only backend.As
 		// finds their other interfaces.
 		guardOwner: "internal/backend/guard.go",
-		literals:   devvmLiterals(), every: everyOwner{agents.Names(), "internal/agents", "agents.Names()"},
+		literals:   devvmLiterals(), literalForms: devvmLiteralForms(), every: everyOwner{agents.Names(), "internal/agents", "agents.Names()"},
 		names: devvmNames(), nameFree: devvmNameFree(), switches: devvmSwitches(), switchFree: devvmSwitchFree(),
 		namesFree: []string{"internal/stubtest"}, // the stubs, named after the commands they stand in for
 		// An image's name is read once, by internal/image: its layers are
@@ -125,14 +126,22 @@ func devvmLayers() []layer {
 		{
 			// The co-signer holds a release key: only its own
 			// program runs its code, and it runs none of devvm's
-			// but the signature checks.
+			// but the signature checks and the base index's reader,
+			// both standard library alone.
 			name: "only cmd/devvm-cosign runs the co-signer",
 			from: []string{"..."}, exceptFrom: []string{"cmd/devvm-cosign", "internal/cosign"},
 			to: []string{"internal/cosign"},
 		},
 		{
-			name: "the co-signer imports only internal/minisign",
-			from: []string{"internal/cosign", "cmd/devvm-cosign"}, exceptTo: []string{"internal/minisign", "internal/cosign"},
+			// The published base's builder is a program of its own,
+			// which CI and the co-signer run: devvm never runs it.
+			name: "only cmd/devvm-basebuild runs the base builder",
+			from: []string{"..."}, exceptFrom: []string{"cmd/devvm-basebuild", "internal/basebuild"},
+			to: []string{"internal/basebuild"},
+		},
+		{
+			name: "the co-signer imports only internal/minisign and internal/baseindex",
+			from: []string{"internal/cosign", "cmd/devvm-cosign"}, exceptTo: []string{"internal/minisign", "internal/baseindex", "internal/cosign"},
 			to: []string{"..."},
 		},
 		{
@@ -141,9 +150,11 @@ func devvmLayers() []layer {
 			to: []string{"internal/backend/backendtest"},
 		},
 		{
-			name: "upgradetest and minisigntest are for tests",
-			from: []string{"..."}, exceptFrom: []string{"internal/upgrade/upgradetest", "internal/minisign/minisigntest"},
-			to: []string{"internal/upgrade/upgradetest", "internal/minisign/minisigntest"},
+			name: "upgradetest, minisigntest, buildtest and ubuntutest are for tests",
+			from: []string{"..."}, exceptFrom: []string{
+				"internal/upgrade/upgradetest", "internal/minisign/minisigntest", "internal/build/buildtest", "internal/ubuntu/ubuntutest",
+			},
+			to: []string{"internal/upgrade/upgradetest", "internal/minisign/minisigntest", "internal/build/buildtest", "internal/ubuntu/ubuntutest"},
 		},
 		{
 			name: "stubtest, leaktest and memnet are for tests",
@@ -173,6 +184,7 @@ func devvmLayers() []layer {
 				"assets", "locales", "packaging", "internal/platform", "internal/msg/gen", "internal/testbuild", "internal/hostgit",
 				"internal/shell", "internal/vmname", "internal/daemon", "internal/fetch", "internal/jsonc",
 				"internal/redact", "internal/agents", "internal/safefile", "internal/landlock", "internal/leaktest", "internal/memnet", "internal/minisign/...",
+				"internal/baseindex",
 			},
 			to: []string{"..."},
 		},
@@ -194,13 +206,13 @@ func devvmLayers() []layer {
 			to: []string{"..."},
 		},
 		{
-			name: "internal/state imports only internal/msg, internal/paths, internal/platform and internal/vmname",
-			from: []string{"internal/state"}, exceptTo: []string{"internal/msg", "internal/paths", "internal/platform", "internal/vmname"},
+			name: "internal/state imports only internal/baseindex, internal/msg, internal/paths, internal/platform and internal/vmname",
+			from: []string{"internal/state"}, exceptTo: []string{"internal/baseindex", "internal/msg", "internal/paths", "internal/platform", "internal/vmname"},
 			to: []string{"..."},
 		},
 		{
-			name: "internal/image imports only assets, internal/agents, internal/msg, internal/paths and internal/shell",
-			from: []string{"internal/image"}, exceptTo: []string{"assets", "internal/agents", "internal/msg", "internal/paths", "internal/shell"},
+			name: "internal/image imports only assets, internal/agents, internal/baseindex, internal/msg, internal/paths and internal/shell",
+			from: []string{"internal/image"}, exceptTo: []string{"assets", "internal/agents", "internal/baseindex", "internal/msg", "internal/paths", "internal/shell"},
 			to: []string{"..."},
 		},
 		{
@@ -339,7 +351,10 @@ func devvmExecSites() map[string]string {
 	return map[string]string{
 		"internal/hostgit/hostgit.go":            "the host git runner: git without the repo's fsmonitor, hooks or filters",
 		"internal/cosign/build.go":               "devvm-cosign's git and release.sh, its own program's, logged to the journal and the build's log",
+		"internal/cosign/vm.go":                  "devvm-cosign's base builds, its own program's: the tag's devvm-basebuild key, skopeo, passt and QEMU, logged to the journal",
 		"internal/cosign/notify.go":              "devvm-cosign's notify command, the maintainer's own, with a fixed environment, logged to the journal",
+		"internal/basebuild/container.go":        "devvm-basebuild's docker or podman, its own program's, the build's container, logged to its stderr",
+		"internal/basebuild/plan.go":             "CI's plan: each release's own devvm-basebuild, whose root's key is read, its errors in the plan's",
 		"internal/backend/lima/limactl.go":       "limactl's command, which Lima's Runner runs into the run log",
 		"internal/backend/lima/lima.go":          "qemu-img's command, which Lima's Runner runs",
 		"internal/backend/lima/oci.go":           "docker save's command, which Lima's Runner runs",
@@ -372,10 +387,11 @@ func devvmGoroutineSites() map[string]string {
 	return map[string]string{
 		"internal/backend/lima/buildproxy.go: buildProxy":   detached + "the build VM's logs' keeper (vmlog.KeepVM), which the build's done or the end of its context stops",
 		"internal/vmlog/rotate.go: Keep":                    "Keep's wg.Wait, each log's look ending with ctx",
-		"internal/backend/lima/packages.go: sendPackages":   "sendPackages, on sent, once the VM's tar has stopped reading and the pipe is closed",
-		"internal/backend/lima/packages.go: takePackages":   "takePackages, on taken, once the VM's tar has ended and the pipe is closed",
+		"internal/backend/steps.go: SendPackages":           "SendPackages, on sent, once the build's tar has stopped reading and the pipe is closed",
+		"internal/backend/steps.go: takeOut":                "takeOut, on taken, once the build's tar has ended and the pipe is closed, or drain after the take or the command ends, or at once when the take refuses or ctx ends (the AfterFunc, which takeOut's deferred stop ends)",
 		"internal/backend/lima/qemu.go: Connect":            detached + "QEMU's side to the connection, which ends as Connect closes it; devvm _qemu connect exits once Connect returns",
 		"internal/cli/release.go: releaseNotice":            detached + "the release check's refresh, which the run waits for up to releaseWait and then leaves: the run's context and the fetch client's timeout bound it",
+		"internal/cli/kernel.go: kernelNotice":              detached + "the daily kernel check's refresh, which the run waits for up to releaseWait and then leaves: the run's context and the check's own timeout bound it",
 		"internal/daemon/daemon.go: Spawn":                  "the Handle's Done, closed once it has reaped the process, which ends it",
 		"internal/tools/parallel.go: Share.buildAll":        "buildAll's wg.Wait, each slot's worker ending once the files to build are all handed out",
 		"internal/fetch/resume.go: Resumable.try":           detached + "the stall's AfterFunc, which only cancels the try's own context, and which the try's deferred stop ends",
@@ -383,6 +399,8 @@ func devvmGoroutineSites() map[string]string {
 		"internal/desktop/relay.go: Relay.dialVM":           detached + "the VM's handshake, which ends once dialVM closes the VM's connection at a timeout or ctx's end, its result in a buffered channel",
 		"internal/desktop/relay.go: Relay.carry":            detached + "the closer, which carry's deferred cancel ends, and the copy to the viewer, which ends once the closer closes both connections",
 		"internal/gitprotect/repos.go: scanAll":             "scanAll's wg.Wait",
+		"internal/build/download.go: fetched.fetchAll":      "fetchAll's wg.Wait, each file's download ending with its context, which fetchAll cancels once one fails",
+		"internal/build/download.go: fetched.logProgress":   "fetchAll, on done, once it has cancelled the context the log's ticker ends with",
 		"internal/memnet/memnet.go: Conn.wake":              detached + "a deadline's AfterFunc, which only wakes the connection's waiting ends, and which a later deadline or its close stops",
 		"internal/memnet/memnet.go: Listener.SetDeadline":   detached + "a deadline's AfterFunc, which only wakes a waiting Accept, and which a later deadline or the listener's close stops",
 		"internal/platform/pin_linux.go: WaitExit":          "the process's end, or WaitExit's stop, which closes the pidfd its wait in Go's poller is on",
@@ -452,6 +470,7 @@ func devvmStatusFree() map[string]string {
 		"internal/structure": "the structure test",
 		"cmd":                "the entry point, which runs the UI",
 		"internal/cosign":    "devvm-cosign, a program of its own that a systemd timer runs, with no terminal: it logs each step to the journal",
+		"internal/basebuild": "devvm-basebuild, a program of its own that CI and the co-signer run, with no terminal: it logs each step to its stderr",
 	}
 }
 
@@ -466,7 +485,7 @@ func devvmStatusSites() map[string]string {
 		clone    = "a --clone VM's host git, under its caller's status line: a new --clone VM's and devvm clone on's look at its repos (clone_planning), a launch's setup (setting_up_vm), devvm clone add's (clone_reading, clone_adding), clone fetch's (clone_fetching), the check before a delete or a remake (clone_checking) and clone off's (git_protecting)"
 		imported = "under devvm agent import's status lines (agent_import_reading, agent_store_saving)"
 		saved    = "under devvm agent save's status lines (agent_save_comparing, agent_store_saving)"
-		build    = "under a build's status line (checking_image), around its lookups and steps"
+		build    = "under a build's status line (checking_image, or devvm update's checking_kernel), around its lookups and steps, or the daily kernel check, which a launch waits for a second at most"
 		release  = "under devvm upgrade's status lines (upgrade_checking, upgrade_downloading), or the daily release check, which a launch waits for a second at most"
 		inVM     = "a command in the VM, under its caller's status line (TestLaunchStatusLines checks a launch's), or on the terminal with the streams its caller gives it"
 		keychain = "one call to macOS's security tool, which answers at once; macOS shows its own dialog when it asks"
@@ -487,7 +506,9 @@ func devvmStatusSites() map[string]string {
 		"internal/from/from.go: DockerID":                         build,
 		"internal/from/from.go: DockerRunning":                    build,
 		"internal/from/registry.go: Registry.token":               build,
-		"internal/ubuntu/ubuntu.go: Finder.fetch":                 build,
+		"internal/ubuntu/ubuntu.go: Finder.get":                   build,
+		"internal/ubuntu/snapshot.go: Finder.SnapshotList":        "under its caller's status line: a slim build's lists that devvm hasn't kept (snapshot_lists_fetching)",
+		"internal/build/published.go: PublishedBases.fetch":       "under PublishedBases.Newest's status line (base_published_finding)",
 		"internal/ubuntu/ubuntu.go: Download":                     "under its caller's status line: Lima's download of the cloud image (downloading_ubuntu)",
 		"internal/gitprotect/gitprotect.go: git":                  launch,
 		"internal/gitprotect/gitprotect.go: hasHooks":             launch,
@@ -583,16 +604,35 @@ func devvmExactFolderIDs() map[string]string {
 // run as a command in a VM or on this machine, a second copy of the
 // VM-name grammar can read a project VM as an image, which gc deletes, and
 // a second copy of an agent's folders below the home folder can leave its
-// logins or history where its registry entry no longer looks.
+// logins or history where its registry entry no longer looks, and a second
+// reader of the published base's index could take an index that
+// internal/baseindex refuses, or read one index another way.
 func devvmLiterals() map[string]literalOwner {
 	literals := map[string]literalOwner{
 		`'\''`:         {"internal/shell", "shell.Quote"},
 		`[0-9a-f]{14}`: {"internal/vmname", "vmname.IsVM"},
+		// The published base's index: its file's name and its schema's
+		// roots, so no second reader can take one index two ways.
+		"base-index.json": {"internal/baseindex", "baseindex.Name and baseindex.Parse"},
+		`json:"roots"`:    {"internal/baseindex", "baseindex.Index and baseindex.Parse"},
 	}
 	for _, p := range agentHomePaths(agents.Defs) {
 		literals[p] = literalOwner{"internal/agents", "an agents.Def's paths"}
 	}
 	return literals
+}
+
+// devvmLiteralForms are devvm's literals that can be spelled more than
+// one way: a key's shape, an image's, a root's or a bundle's, which every
+// package judges with baseindex.IsKey (image.IsKey for devvm's), as a
+// whole pattern of twelve hex digits, anchored at both ends, with its
+// class and anchors written any of the usual ways. A pattern built from a
+// length's constant, as vmname builds its hash's, isn't a literal it can
+// see.
+func devvmLiteralForms() map[string]literalOwner {
+	return map[string]literalOwner{
+		`(\^|\\A)\[(0-9a-f|a-f0-9|0-9A-Fa-f|0-9a-fA-F|A-Fa-f0-9|a-fA-F0-9|\\da-f|a-f\\d|\\da-fA-F|\[:xdigit:\])\]\{12(,12)?\}(\$|\\z)`: {"internal/baseindex", "baseindex.IsKey"},
+	}
 }
 
 // agentHomePaths are the agents' paths below the home folder: each one's

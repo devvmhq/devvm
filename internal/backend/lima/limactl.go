@@ -157,6 +157,10 @@ type instance struct {
 	HostAgentPID int     `json:"hostAgentPID"`
 	DriverPID    int     `json:"driverPID"`
 	Config       *config `json:"config"`
+	// unreadable is set for an instance listed with no config, as Lima
+	// lists one whose lima.yaml it can't load: list gives it an empty one,
+	// so nothing devvm reads of it can be told from one devvm didn't set.
+	unreadable bool
 }
 
 // config is the parts of a VM's Lima config devvm reads.
@@ -175,6 +179,11 @@ type config struct {
 		LocalPort    int   `json:"localPort"`
 		ForwardAgent *bool `json:"forwardAgent"`
 	} `json:"ssh"`
+	// Images is what it boots, as devvm made it: a slim VM's kernel and
+	// command line name its base and kernel bundle (slimDisks.of).
+	Images []limaImage `json:"images"`
+	// AdditionalDisks is a slim VM's root and modules disks (slimDisks.of).
+	AdditionalDisks []limaDisk `json:"additionalDisks"`
 }
 
 // mount is one of a VM's mounts, as Lima's config and --set have it: the
@@ -520,7 +529,7 @@ func (l *Lima) list(ctx context.Context) ([]instance, error) {
 			return nil, fmt.Errorf("limactl list: %w", err)
 		}
 		if in.Config == nil {
-			in.Config = &config{}
+			in.Config, in.unreadable = &config{}, true
 		}
 		ins = append(ins, in)
 	}
