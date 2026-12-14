@@ -278,3 +278,6 @@ These changes are on `main` and go out in the next release.
 ### Fixed
 
 - On macOS, a VM's connection through its proxy no longer ends the moment it opens, which happened to as many as one in ten on a busy Mac ([details](https://next.devvm.dev/docs/releases/0.2.2/#connections-that-ended-at-once-on-macos)).
+### Fixed
+
+- A connection to a host whose first address never answers, such as IPv6 behind a broken route, now waits 250 milliseconds for the next address instead of 15 seconds. Thanks to @0xD1M4 for the fix ([details](https://next.devvm.dev/docs/releases/0.2.2/#an-address-that-never-answers), [#89](https://github.com/devvmhq/devvm/pull/89)).
