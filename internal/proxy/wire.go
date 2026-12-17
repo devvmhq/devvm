@@ -13,9 +13,11 @@ package proxy
 // The broker sends start first; the child answers ready, or failed. After that only the child
 // asks (value, file, link, token, lookup, dial), and the broker answers each with a frame of the
 // same id, in any order; the child may cancel a lookup or a dial it gave up on (cancel), which
-// gets no answer of its own. Nothing logs a frame: an error names only its type and the rule it broke. A secret's value
-// crosses as a string in a wire struct, which only the encoder fills (Reveal) and the decoder makes
-// a redact.Secret at once (where secret values live, in design.md).
+// gets no answer of its own, and says it has each descriptor as it reads it (received), which the
+// broker holds its own copy of until then (handedOver). Nothing logs a frame: an error names only
+// its type and the rule it broke. A secret's value crosses as a string in a wire struct, which
+// only the encoder fills (Reveal) and the decoder makes a redact.Secret at once (where secret
+// values live, in design.md).
 
 import (
 	"bytes"
@@ -35,7 +37,7 @@ import (
 )
 
 // protocolVersion is the protocol's version: a start or a ready of another fails the start.
-const protocolVersion = 1
+const protocolVersion = 2
 
 // wireMax bounds a frame's JSON: a watched file of 1 MiB in base64, with room to spare.
 const wireMax = 2 << 20
@@ -52,6 +54,8 @@ const (
 	frameLookup = "lookup"
 	frameDial   = "dial"
 	frameCancel = "cancel"
+	// The child has the descriptor that the reply of the frame's ID carried (handedOver).
+	frameReceived = "received"
 )
 
 // errFrameTooLong is send's error for a frame past wireMax, which it never sends.
@@ -80,10 +84,18 @@ type frameConn struct {
 	wmu sync.Mutex
 	// oob is the room each read has for one descriptor's control message.
 	oob []byte
+	// roomWait is how long a frame with a descriptor tries again for room: macOS refuses a
+	// descriptor at once (EMSGSIZE) while the other end's buffer, 8 KiB, has no room for it,
+	// where Linux waits, and a large reply ahead of it can fill the buffer for a moment.
+	roomWait time.Duration
 }
 
+// descriptorRoomWait is a frameConn's roomWait: long enough for a child that reads to make room
+// behind the largest frame, short enough that one that doesn't read holds a reply no longer.
+const descriptorRoomWait = 2 * time.Second
+
 func newFrameConn(c net.Conn) *frameConn {
-	return &frameConn{c: c, oob: make([]byte, syscall.CmsgSpace(4))}
+	return &frameConn{c: c, oob: make([]byte, syscall.CmsgSpace(4)), roomWait: descriptorRoomWait}
 }
 
 // send writes v as one frame, with fd, when it isn't nil, on its first bytes. A frame past
@@ -91,8 +103,11 @@ func newFrameConn(c net.Conn) *frameConn {
 func (f *frameConn) send(v any, fd *os.File) error { return f.sendThen(v, fd, nil) }
 
 // sendThen is send, calling locked, when it isn't nil, once the frame has the connection to
-// itself, just before it's written; a frame that isn't sent never calls it.
-func (f *frameConn) sendThen(v any, fd *os.File, locked func()) error {
+// itself, just before it's written; a frame that isn't sent never calls it. When the write fails
+// before a byte of the frame went, it calls the undo that locked returned, if any, still holding
+// the connection. Once a byte went, a failed write closes the connection, as the frames after
+// it couldn't be read apart, and the pair ends.
+func (f *frameConn) sendThen(v any, fd *os.File, locked func() (undo func())) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -104,22 +119,53 @@ func (f *frameConn) sendThen(v any, fd *os.File, locked func()) error {
 	buf = append(buf, b...)
 	f.wmu.Lock()
 	defer f.wmu.Unlock()
+	undo := func() {}
 	if locked != nil {
-		locked()
+		if u := locked(); u != nil {
+			undo = u
+		}
 	}
+	went := 0
 	if fd != nil {
 		u, ok := f.c.(*net.UnixConn)
 		if !ok {
+			undo()
 			return errors.New("a descriptor needs a unix socket")
 		}
-		n, _, err := u.WriteMsgUnix(buf, syscall.UnixRights(int(fd.Fd())), nil)
-		if err != nil {
+		n, err := f.writeRights(u, buf, fd)
+		if err != nil && n == 0 {
+			undo()
 			return err
 		}
-		buf = buf[n:]
+		went, buf = n, buf[n:]
+		if err != nil {
+			_ = f.c.Close()
+			return err
+		}
 	}
-	_, err = f.c.Write(buf)
+	n, err := f.c.Write(buf)
+	switch {
+	case err != nil && went+n == 0:
+		undo()
+	case err != nil:
+		_ = f.c.Close()
+	}
 	return err
+}
+
+// writeRights writes buf's first bytes with fd, trying again while the other end has no room for
+// a descriptor (EMSGSIZE, macOS's), for up to roomWait, a few milliseconds apart. It waits on the
+// real clock, as the room it waits for is a real socket's, which only the child's reads make.
+func (f *frameConn) writeRights(u *net.UnixConn, buf []byte, fd *os.File) (int, error) {
+	rights := syscall.UnixRights(int(fd.Fd()))
+	end := time.Now().Add(f.roomWait)
+	for wait := time.Millisecond; ; wait = min(2*wait, 32*time.Millisecond) {
+		n, _, err := u.WriteMsgUnix(buf, rights, nil)
+		if n > 0 || !errors.Is(err, syscall.EMSGSIZE) || time.Now().Add(wait).After(end) {
+			return n, err
+		}
+		time.Sleep(wait)
+	}
 }
 
 // recv reads one frame, into v, refusing a field v's type doesn't have, and the descriptor that
@@ -149,7 +195,7 @@ func (f *frameConn) recv(v any) (*os.File, error) {
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil || d.More() {
-		return nil, broke("a frame that isn't one of version 1's")
+		return nil, broke("a frame that isn't one of version 2's")
 	}
 	if len(fds) == 0 {
 		return nil, nil
@@ -245,7 +291,8 @@ type toChild struct {
 }
 
 // toBroker is a frame the child sends: ready or failed, then requests, each with an ID of its own,
-// and cancel, with the ID of a lookup or a dial it gave up on, and no field.
+// cancel, with the ID of a lookup or a dial it gave up on, and received, with the ID of a reply
+// whose descriptor it read; neither of the last two has a field.
 type toBroker struct {
 	Type   string         `json:"type"`
 	ID     uint64         `json:"id"`
@@ -260,14 +307,14 @@ type toBroker struct {
 }
 
 // fields reports whether f has the fields of its type alone: the ones a frame of it must have,
-// and none of another's; a cancel has none.
+// and none of another's; a cancel and a received have none.
 func (f toBroker) fields() bool {
 	set := map[string]bool{
 		frameReady: f.Ready != nil, frameFailed: f.Failed != nil, frameValue: f.Value != nil,
 		frameFile: f.File != nil, frameLink: f.Link != nil, frameToken: f.Token != nil,
 		frameLookup: f.Lookup != nil, frameDial: f.Dial != nil,
 	}
-	if f.Type == frameCancel {
+	if f.Type == frameCancel || f.Type == frameReceived {
 		return onlyField(set, "")
 	}
 	return onlyField(set, f.Type)

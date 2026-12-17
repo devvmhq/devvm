@@ -211,8 +211,8 @@ func newChildServer(st childStart, host hostSide, own fs.FS, l *log.Logger, out 
 
 // brokerClient is the broker as the child asks it, over the socketpair (hostSide): each request a
 // frame of an ID of its own, its reply the broker's frame of the same ID, in any order. It keeps
-// to the broker's caps on each type at once (requestCaps), waiting for a slot. Neither side
-// cancels a request: the broker's own timeouts end each.
+// to the broker's caps on each type at once (requestCaps), waiting for a slot. It cancels a lookup
+// or a dial it gave up on (cancel); every other request ends with the broker's own timeouts.
 type brokerClient struct {
 	fc    *frameConn
 	slots map[string]chan struct{}
@@ -253,7 +253,8 @@ var errBrokerGone = errors.New("the broker is gone")
 
 // read reads the broker's replies until its end closes or a frame breaks the rules: a second
 // start, a reply to no request or of another type than its request's, which ends the pair. A
-// descriptor that comes with anything but a link's reply that says it carries one is closed. It
+// descriptor that comes with anything but a link's or a dial's reply that says it carries one is
+// closed, and the broker is told it has each that says so (received). It
 // returns why it ended, and every request waiting then fails.
 func (c *brokerClient) read() error {
 	err := c.readReplies()
@@ -283,9 +284,23 @@ func (c *brokerClient) readReplies() error {
 			closeFile(fd)
 			return broke("a reply to no request")
 		}
-		if fd != nil && (f.Link == nil || !f.Link.FD) && (f.Dial == nil || !f.Dial.FD) {
+		carries := (f.Link != nil && f.Link.FD) || (f.Dial != nil && f.Dial.FD)
+		if fd != nil && !carries {
 			closeFile(fd)
 			fd = nil
+		}
+		if carries {
+			// The broker holds a copy of the descriptor, and the request's slot, until it hears
+			// the child has it (handedOver), so it's told for every reply that says it carries
+			// one, whether it came or not, before anything uses it, and before the request's slot
+			// comes back here, so the broker's is free for the next request.
+			if err := c.fc.send(toBroker{Type: frameReceived, ID: f.ID}, nil); err != nil {
+				closeFile(fd)
+				if p.dropped {
+					p.release()
+				}
+				return err
+			}
 		}
 		if p.dropped {
 			closeFile(fd)

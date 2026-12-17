@@ -38,14 +38,6 @@ func pairOf(t *testing.T) (broker, child *frameConn) {
 	return conn(fds[0], "broker"), conn(fds[1], "child")
 }
 
-// handOverTries is how many connections a test asks the broker for, over pairOf's socket, before
-// it fails for their data. On macOS, a socket in transit over SCM_RIGHTS can arrive with its
-// reading side shut when a unix socket that still holds descriptors is closed at that moment
-// (design.md, Things learned): what the test writes reaches the far end, but its read ends before
-// the answer. On a loaded machine, as many as one in ten arrive that way, so asking once more
-// isn't enough, and ten in a row that read as ended is a broken handover, not the kernel.
-const handOverTries = 10
-
 // rawFrame writes a frame of body, its length first, on f's connection, as a child that a VM took
 // over could.
 func rawFrame(t *testing.T, f *frameConn, n uint32, body []byte) {
@@ -208,7 +200,7 @@ func FuzzBrokerFrames(f *testing.F) {
 		`{"type":"dial","id":7,"dial":{"addr":"[::7f00:1]:80"}}`, `{"type":"dial","id":7,"dial":{"addr":"[fe80::1%en0]:80"}}`,
 		`{"type":"dial","id":7,"dial":{"addr":"0.0.0.0:80"}}`, `{"type":"dial","id":7,"dial":{"addr":"` + ownAddr + `:443"}}`,
 		`{"type":"dial","id":7,"dial":{"proxy":"https"}}`, `{"type":"dial","id":7,"dial":{"addr":"1.1.1.1:443","proxy":"http"}}`,
-		`{"type":"cancel","id":7}`,
+		`{"type":"cancel","id":7}`, `{"type":"received","id":7}`, `{"type":"received","id":7,"dial":{"addr":"1.1.1.1:443"}}`,
 	} {
 		f.Add([]byte(s))
 	}
@@ -267,7 +259,9 @@ func FuzzBrokerFrames(f *testing.F) {
 		if _, ok := requestCaps()[fr.Type]; !ok || !fr.fields() {
 			return // serveChild ends the pair
 		}
-		b.answer(t.Context(), br, fr, func() {})
+		handed := &handedOver{}
+		defer handed.end()
+		b.answer(t.Context(), br, handed, fr, func() {})
 		var reply toChild
 		fd, err := ch.recv(&reply)
 		closeFile(fd)

@@ -68,6 +68,9 @@ type broker struct {
 	start childStart
 	// failed counts the lines of the child's failed lookups and connections (logFailed).
 	failed perMinute
+	// caps is how many of each request type serveChild answers at once; nil is requestCaps, and
+	// tests set smaller ones.
+	caps map[string]int
 }
 
 // watchedFiles are c's files that change while the proxy runs, in the order the child names them:
@@ -245,21 +248,133 @@ func (r *running) cancel(id uint64) {
 	}
 }
 
+// handedOver is what the broker keeps of each descriptor it handed the child: a copy of its own,
+// and the slot of the request it answered, in the order the frames went on the socket, until the
+// child says it has it (received). On macOS, a socket in flight whose every reference is in
+// messages, as one whose sender has closed its own copy is, is taken by the kernel's collector of
+// descriptors in flight for unreachable, which runs whenever any unix socket on the Mac is freed,
+// and has its reading side shut (design.md, Things learned). So a copy stays open until the child
+// has its own. The slot is held as long, so a child that never says so holds no more of the
+// broker's descriptors than the caps.
+//
+// The copy is a descriptor of its own (heldCopy), never the number the frame passes: a send that
+// waits for the socket passes that number again on each try, so if a received the child sent
+// early closed it, the number could name whatever the broker opened next.
+type handedOver struct {
+	mu    sync.Mutex
+	held  []heldFD
+	ended bool
+}
+
+// heldFD is one descriptor the child hasn't said it has: its reply's ID, the broker's copy, and
+// its request's slot to give back (free).
+type heldFD struct {
+	id   uint64
+	cp   *os.File
+	free func()
+}
+
+// heldCopy is a copy of fd for handedOver to hold, close-on-exec before any program can start
+// (as socketpair makes its own), so no program the broker runs holds the connection.
+func heldCopy(fd *os.File) (*os.File, error) {
+	rc, err := fd.SyscallConn()
+	if err != nil {
+		return nil, err
+	}
+	var n int
+	var derr error
+	if err := rc.Control(func(raw uintptr) {
+		syscall.ForkLock.RLock()
+		defer syscall.ForkLock.RUnlock()
+		if n, derr = syscall.Dup(int(raw)); derr == nil {
+			syscall.CloseOnExec(n)
+		}
+	}); err != nil {
+		return nil, err
+	}
+	if derr != nil {
+		return nil, derr
+	}
+	return os.NewFile(uintptr(n), "held"), nil
+}
+
+// add keeps cp, the broker's copy of the reply id's descriptor, and its slot's free, until the
+// child says it has it. Once the pair has ended (end) it keeps nothing and returns false: the
+// caller closes cp and frees the slot.
+func (h *handedOver) add(id uint64, cp *os.File, free func()) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.ended {
+		return false
+	}
+	h.held = append(h.held, heldFD{id, cp, free})
+	return true
+}
+
+// drop takes cp back, the last copy added, whose frame didn't go: the caller closes it and frees
+// its slot.
+func (h *handedOver) drop(cp *os.File) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i := len(h.held) - 1; i >= 0; i-- {
+		if h.held[i].cp == cp {
+			h.held = append(h.held[:i], h.held[i+1:]...)
+			return
+		}
+	}
+}
+
+// received closes the oldest copy the broker holds and frees its slot, the child having said it
+// has the reply id's descriptor. The child reads them in the order they went, so another ID, or
+// none held, breaks the rules.
+func (h *handedOver) received(id uint64) error {
+	h.mu.Lock()
+	if len(h.held) == 0 || h.held[0].id != id {
+		h.mu.Unlock()
+		return broke("a received for no descriptor the child was sent")
+	}
+	got := h.held[0]
+	h.held[0] = heldFD{}
+	h.held = h.held[1:]
+	h.mu.Unlock()
+	_ = got.cp.Close()
+	got.free()
+	return nil
+}
+
+// end closes every copy the broker still holds, as the pair ends, and keeps none after.
+func (h *handedOver) end() {
+	h.mu.Lock()
+	held := h.held
+	h.held, h.ended = nil, true
+	h.mu.Unlock()
+	for _, g := range held {
+		_ = g.cp.Close()
+		g.free()
+	}
+}
+
 // linkConnsMax is how many link connections the child asks for at once: the link session's cap
 // on a client's connections.
 const linkConnsMax = 256
 
 // serveChild answers the child's requests on fc, each in a goroutine of its own, until the child
-// closes its end (io.EOF) or sends a frame that breaks the rules: one that isn't a request or a
-// cancel, or carries a descriptor. ctx is the broker's life, which a request's lookup or exchange
-// outlives no further than its own timeout; a lookup or a dial ends sooner when the child cancels
-// it.
+// closes its end (io.EOF) or sends a frame that breaks the rules: one that isn't a request, a
+// cancel or a received, a received for no descriptor it holds (handedOver), or one that carries a
+// descriptor. ctx is the broker's life, which a request's lookup or exchange outlives no further
+// than its own timeout; a lookup or a dial ends sooner when the child cancels it.
 func (b *broker) serveChild(ctx context.Context, fc *frameConn) error {
+	caps := b.caps
+	if caps == nil {
+		caps = requestCaps()
+	}
 	slots := map[string]chan struct{}{}
-	for t, n := range requestCaps() {
+	for t, n := range caps {
 		slots[t] = make(chan struct{}, n)
 	}
 	under := &running{m: map[uint64]*context.CancelFunc{}}
+	handed := &handedOver{}
+	defer handed.end()
 	for {
 		var f toBroker
 		fd, err := fc.recv(&f)
@@ -272,6 +387,12 @@ func (b *broker) serveChild(ctx context.Context, fc *frameConn) error {
 		}
 		if f.Type == frameCancel && f.fields() {
 			under.cancel(f.ID)
+			continue
+		}
+		if f.Type == frameReceived && f.fields() {
+			if err := handed.received(f.ID); err != nil {
+				return err
+			}
 			continue
 		}
 		slot, ok := slots[f.Type]
@@ -290,7 +411,7 @@ func (b *broker) serveChild(ctx context.Context, fc *frameConn) error {
 		}
 		go func() {
 			defer done()
-			b.answer(rctx, fc, f, func() { <-slot })
+			b.answer(rctx, fc, handed, f, func() { <-slot })
 		}()
 	}
 }
@@ -298,7 +419,7 @@ func (b *broker) serveChild(ctx context.Context, fc *frameConn) error {
 // quoteType is a frame's type as an error names it: one of the protocol's, or "another".
 func quoteType(t string) string {
 	switch t {
-	case frameStart, frameReady, frameFailed, frameValue, frameFile, frameLink, frameToken, frameLookup, frameDial, frameCancel:
+	case frameStart, frameReady, frameFailed, frameValue, frameFile, frameLink, frameToken, frameLookup, frameDial, frameCancel, frameReceived:
 		return t
 	}
 	return "another"
@@ -308,10 +429,9 @@ func quoteType(t string) string {
 // has the socket to itself, just before it's written: the child gives its own slot back as the
 // reply comes, and may send its next request at once, which then finds the broker's free, so a
 // child that keeps the caps never gets busy. A reply that waits for the socket holds its slot,
-// so a child that doesn't read holds no more of the broker's answers than the caps.
-func (b *broker) answer(ctx context.Context, fc *frameConn, f toBroker, free func()) {
-	free = sync.OnceFunc(free)
-	defer free()
+// so a child that doesn't read holds no more of the broker's answers than the caps. A reply that
+// carries a descriptor gives a copy of it and its slot to handed instead (sendReply).
+func (b *broker) answer(ctx context.Context, fc *frameConn, handed *handedOver, f toBroker, free func()) {
 	reply := toChild{Type: f.Type, ID: f.ID}
 	var fd *os.File
 	var err error
@@ -330,7 +450,6 @@ func (b *broker) answer(ctx context.Context, fc *frameConn, f toBroker, free fun
 	case frameLink:
 		fd, err = b.linkFile(ctx, f.Link.Host, f.Link.Port)
 		if err == nil {
-			defer func() { _ = fd.Close() }()
 			reply.Link = &wireLink{FD: true}
 		}
 	case frameToken:
@@ -346,7 +465,6 @@ func (b *broker) answer(ctx context.Context, fc *frameConn, f toBroker, free fun
 	case frameDial:
 		fd, err = b.dialFile(ctx, *f.Dial)
 		if err == nil {
-			defer func() { _ = fd.Close() }()
 			reply.Dial = &wireDial{FD: true}
 		}
 	}
@@ -358,16 +476,61 @@ func (b *broker) answer(ctx context.Context, fc *frameConn, f toBroker, free fun
 			b.logFailed(f.Type, err)
 		}
 		reply = toChild{Type: f.Type, ID: f.ID, Error: errorCodeOf(err)}
+		closeFile(fd)
 		fd = nil
 	}
-	serr := fc.sendThen(reply, fd, free)
-	if errors.Is(serr, errFrameTooLong) {
-		// A reply too long to send, such as a file the broker read to its cap, is refused, so
-		// the child's request never waits on it.
-		serr = fc.sendThen(toChild{Type: f.Type, ID: f.ID, Error: codeTooLong}, nil, free)
+	b.sendReply(fc, handed, reply, fd, free)
+}
+
+// sendReply sends reply on fc, with fd, its descriptor, when it isn't nil, which it closes once
+// the frame is written or not: only this goroutine closes the number the frame passes. A reply
+// without one gives its slot back (free) once it has the socket to itself. A reply with one gives
+// handed a copy of it and its slot instead, as it's written, until the child says it has the
+// descriptor; the child says so before it gives its own slot back, so it still never gets busy.
+// A descriptor that didn't go, its frame not begun, is taken back, and the request refused
+// (codeFailed), as is a reply too long to send (codeTooLong), so the child's request never waits
+// on one that never comes.
+func (b *broker) sendReply(fc *frameConn, handed *handedOver, reply toChild, fd *os.File, free func()) {
+	free = sync.OnceFunc(free)
+	defer closeFile(fd)
+	locked := func() (undo func()) { free(); return nil }
+	var cp *os.File
+	kept, undone := false, false // handed has cp and the slot; the descriptor didn't go
+	if fd != nil {
+		var err error
+		if cp, err = heldCopy(fd); err != nil {
+			b.logFailed(reply.Type, err)
+			reply, fd = toChild{Type: reply.Type, ID: reply.ID, Error: codeFailed}, nil
+		} else {
+			locked = func() (undo func()) {
+				if kept = handed.add(reply.ID, cp, free); !kept {
+					return nil
+				}
+				return func() { handed.drop(cp); kept, undone = false, true }
+			}
+		}
+	}
+	defer func() {
+		if !kept {
+			closeFile(cp)
+			free()
+		}
+	}()
+	serr := fc.sendThen(reply, fd, locked)
+	if undone && serr != nil && !errors.Is(serr, net.ErrClosed) {
+		// A child that keeps its end full makes each of these fail, so they're logged as its
+		// failed connections are, at most failedLogMax a minute.
+		b.logFailed(reply.Type, serr)
+	}
+	if errors.Is(serr, errFrameTooLong) || undone {
+		code := codeTooLong
+		if undone {
+			code = codeFailed
+		}
+		serr = fc.sendThen(toChild{Type: reply.Type, ID: reply.ID, Error: code}, nil, func() func() { free(); return nil })
 	}
 	if serr != nil && !errors.Is(serr, net.ErrClosed) {
-		b.log.Printf("the child's %s request: %v", f.Type, serr)
+		b.log.Printf("the child's %s request: %v", reply.Type, serr)
 	}
 }
 

@@ -119,7 +119,7 @@ func TestHandshake(t *testing.T) {
 				_ = c.send(toBroker{Type: frameReady, Ready: &wireReady{Version: protocolVersion, Exe: "other"}}, nil)
 			}, false, 0, "another build"},
 			{"another version", func(c *frameConn, _ *fakeChild) {
-				_ = c.send(toBroker{Type: frameReady, Ready: &wireReady{Version: 2, Exe: "e"}}, nil)
+				_ = c.send(toBroker{Type: frameReady, Ready: &wireReady{Version: protocolVersion + 1, Exe: "e"}}, nil)
 			}, false, 0, "another version"},
 			{"a request first", func(c *frameConn, _ *fakeChild) {
 				_ = c.send(toBroker{Type: frameValue, Value: &wireValueKey{}}, nil)
@@ -507,20 +507,12 @@ func TestBrokerClient(t *testing.T) {
 	if f, err := client.file(0); err != nil || !strings.Contains(string(f.data), `"gh"`) || f.st.size != int64(len(f.data)) || f.st.ino == 0 {
 		t.Errorf("file: %+v, %v", f, err)
 	}
-	// A link that reads empty may have lost its data in transit (handOverTries), so another is
-	// asked for.
-	var got []byte
-	for range handOverTries {
-		conn, err := client.link(t.Context(), "db", 5432)
-		if err != nil {
-			t.Fatalf("link: %v", err)
-		}
-		got, _ = io.ReadAll(conn)
-		_ = conn.Close()
-		if len(got) > 0 {
-			break
-		}
+	conn, err := client.link(t.Context(), "db", 5432)
+	if err != nil {
+		t.Fatalf("link: %v", err)
 	}
+	got, _ := io.ReadAll(conn)
+	_ = conn.Close()
 	if string(got) != "hello from the link" {
 		t.Errorf("the link's connection reads %q", got)
 	}
@@ -792,7 +784,7 @@ func TestStartOfRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(w *wireStart){
-		"another version":     func(w *wireStart) { w.Version = 2 },
+		"another version":     func(w *wireStart) { w.Version = protocolVersion + 1 },
 		"no password":         func(w *wireStart) { w.Password = "" },
 		"an unknown kind":     func(w *wireStart) { w.Files = append(w.Files, wireWatch{Kind: "other", Path: "/o"}) },
 		"a second links list": func(w *wireStart) { w.Files = append(w.Files, wireWatch{Kind: watchLinks, Path: "/m"}) },

@@ -273,3 +273,8 @@ These changes are on `main` and go out in the next release.
 ### Fixed
 
 - Any choice of features now downloads the published base, instead of building base on this machine for minutes, and changing the choice rebuilds nothing but a `--from` base ([choosing features](https://devvm.dev/docs/using/customizing/#choosing-features), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
+1. Run `devvm restart` in the folder of each VM that runs as you upgrade, so its proxy gets the fix for connections that ended at once on macOS ([details](https://next.devvm.dev/docs/releases/0.2.2/#connections-that-ended-at-once-on-macos)).
+
+### Fixed
+
+- On macOS, a VM's connection through its proxy no longer ends the moment it opens, which happened to as many as one in ten on a busy Mac ([details](https://next.devvm.dev/docs/releases/0.2.2/#connections-that-ended-at-once-on-macos)).

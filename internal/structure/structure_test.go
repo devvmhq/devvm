@@ -408,7 +408,7 @@ func devvmGoroutineSites() map[string]string {
 		"internal/platform/pinrun_linux.go: runChild":       "runChild, on passed, once it has closed the signals' channel",
 		"internal/platform/pinrun_linux.go: RunPinned":      "keep, which returns the child's end that it sends",
 		"internal/proxy/process.go: runBroker":              detached + "the lifeline's watch, which runs for the broker's life and ends it once the VM's hostagent is gone, the SSH agent relay's accept loop, which ends once runBroker's deferred close closes its listener, and the VM's logs' keeper (IO.KeepLogs), which runBroker's deferred stop ends",
-		"internal/proxy/broker.go: broker.serveChild":       detached + "each of the child's requests' answer, which ends within its lookup's or token exchange's lookupTimeout, or its link's dial's, whatever happens to the pair",
+		"internal/proxy/broker.go: broker.serveChild":       detached + "each of the child's requests' answer, which ends within its lookup's or token exchange's lookupTimeout, or its link's dial's, and then once its reply is written, or the socket closes, as each of live's ends closes it",
 		"internal/proxy/broker.go: broker.handshake":        detached + "the read of the child's answer, which ends once the socket does, as a start that fails closes it, its result in a buffered channel",
 		"internal/proxy/broker.go: broker.live":             detached + "serveChild's read of the child's requests, which ends once the socket closes, as each of live's ends closes it, its result in a buffered channel",
 		"internal/proxy/child.go: runChildOn":               "runChildOn, on ended, once the broker client's read has ended, which closing the socket ends",

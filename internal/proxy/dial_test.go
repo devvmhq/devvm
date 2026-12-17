@@ -419,23 +419,15 @@ func TestBrokerClientDial(t *testing.T) {
 	if _, err := client.lookup(t.Context(), "1.2.3.4."); err == nil || !strings.Contains(err.Error(), codeRefused) {
 		t.Errorf("an address to look up: %v", err)
 	}
-	// A connection that reads as ended may have lost its data in transit (handOverTries), so
-	// another is asked for.
-	buf := make([]byte, 4)
-	var readErr error
-	for range handOverTries {
-		conn, err := client.dial(t.Context(), netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(port))) //nolint:gosec // a port the system gave
-		if err != nil {
-			t.Fatalf("a port a rule names: %v", err)
-		}
-		<-accepted
-		_, _ = conn.Write([]byte("ping"))
-		_, readErr = io.ReadFull(conn, buf)
-		_ = conn.Close()
-		if !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
-			break
-		}
+	conn, err := client.dial(t.Context(), netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(port))) //nolint:gosec // a port the system gave
+	if err != nil {
+		t.Fatalf("a port a rule names: %v", err)
 	}
+	<-accepted
+	buf := make([]byte, 4)
+	_, _ = conn.Write([]byte("ping"))
+	_, readErr := io.ReadFull(conn, buf)
+	_ = conn.Close()
 	if readErr != nil || string(buf) != "ping" {
 		t.Errorf("the connection reads %q, %v", buf, readErr)
 	}
