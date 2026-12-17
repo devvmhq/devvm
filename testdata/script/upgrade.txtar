@@ -22,10 +22,17 @@ stdout '^==> upgrade_latest_is latest=0.2.0\n==> upgrade_other_install path=\S+/
 ! exec devvm upgrade --force
 stderr '^devvm: upgrade_other_install path=\S+/devvm$'
 
-# A build from the source, which says no release's version.
+# A build from a checkout, which says a pseudo-version, no release's.
+env DEVVM_TEST_VERSION=0.0.0-20261105120000-0123456789ab+dirty
+! exec devvm upgrade --force
+stderr '^devvm: upgrade_checkout_build version=0\.0\.0-20261105120000-0123456789ab\+dirty$'
+
+# This build, with the version Go stamped from the checkout and no
+# release's: refused as a checkout's, or, on a clean checkout at a release
+# tag, which Go stamps with the tag's version, as go install's.
 env DEVVM_TEST_VERSION=
 ! exec devvm upgrade --force
-stderr '^devvm: upgrade_checkout_build version=\S+$'
+stderr '^devvm: upgrade_(checkout_build|go_install) version=\S+$'
 env DEVVM_TEST_VERSION=0.1.0
 
 # install.sh's: ~/.local/lib/devvm/0.1.0/devvm, which bin/devvm links to.
