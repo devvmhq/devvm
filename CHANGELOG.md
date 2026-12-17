@@ -262,42 +262,42 @@ The first release of devvm, which gives each project folder an isolated VM of it
 
 ## Unreleased
 
-These changes are on `main` and go out in the next release.
+These changes are on `main` and go out in 0.2.2, which follows 0.2.1 with any choice of features downloading devvm's published base, and fixes. Install it with `brew upgrade devvm`, or with `devvm upgrade` or the install script. If you installed a release candidate with Homebrew, run `brew upgrade devvm-rc` instead.
+
+Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/releases/0.2.2/), which has its full story.
+
+### Highlights
+
+- Any choice of features now downloads devvm's published base, where all but one built base on this machine, and a new choice reaches your VMs at their next launch, with no rebuild ([details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
+- On macOS, a VM's connections through its proxy no longer end the moment they open, which happened to as many as one in ten on a busy Mac ([details](https://devvm.dev/docs/releases/0.2.2/#connections-that-ended-at-once-on-macos)).
+- A host whose first address never answers, such as over a broken IPv6 route, no longer holds each connection for 15 seconds. Thanks to @0xD1M4 for the fix ([details](https://devvm.dev/docs/releases/0.2.2/#an-address-that-never-answers), [#89](https://github.com/devvmhq/devvm/pull/89)).
+- `devvm build --from` now converts a large image that only Docker has, such as one with Flutter or a JDK. Thanks to @johnnyggalt for the report ([details](https://devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has), [#91](https://github.com/devvmhq/devvm/issues/91)).
 
 ### What to do
 
-1. Run `devvm update` in each VM's folder when you're ready, so it follows your choice of features. If you changed oh-my-bash's theme, set it again in `~/.bashrc.omb` afterwards ([choosing features](https://devvm.dev/docs/using/customizing/#choosing-features), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
-2. Expect each `--from` base, and the images on it, to build again once, the next time you use it ([details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
-3. Let a base you build on this machine reach GitHub, because it now fetches every feature's downloads whichever you chose ([where base comes from](https://devvm.dev/docs/using/images/#where-base-comes-from), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
+1. Run `devvm restart` in the folder of each VM that runs as you upgrade, so its proxy gets the fix for connections that ended at once on macOS ([details](https://devvm.dev/docs/releases/0.2.2/#connections-that-ended-at-once-on-macos)).
+2. Run `devvm update` in each VM's folder when you're ready, so it follows your choice of features. If you changed oh-my-bash's theme, set it again in `~/.bashrc.omb` afterwards ([choosing features](https://devvm.dev/docs/using/customizing/#choosing-features), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
+3. Expect each `--from` base, and the images on it, to build again once, the next time you use it, and each VM made with `--from` to show as outdated until `devvm update` makes it again, whenever it suits you ([details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base), [details](https://devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has)).
+4. Let a base you build on this machine reach GitHub, because it now fetches every feature's downloads whichever you chose ([where base comes from](https://devvm.dev/docs/using/images/#where-base-comes-from), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
 
 ### Fixed
 
 - Any choice of features now downloads the published base, instead of building base on this machine for minutes, and changing the choice rebuilds nothing but a `--from` base ([choosing features](https://devvm.dev/docs/using/customizing/#choosing-features), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
-1. Run `devvm restart` in the folder of each VM that runs as you upgrade, so its proxy gets the fix for connections that ended at once on macOS ([details](https://next.devvm.dev/docs/releases/0.2.2/#connections-that-ended-at-once-on-macos)).
+- On macOS, a VM's connection through its proxy no longer ends the moment it opens, which happened to as many as one in ten on a busy Mac ([details](https://devvm.dev/docs/releases/0.2.2/#connections-that-ended-at-once-on-macos)).
+- A connection to a host whose first address never answers, such as IPv6 behind a broken route, now waits 250 milliseconds for the next address instead of 15 seconds. Thanks to @0xD1M4 for the fix ([details](https://devvm.dev/docs/releases/0.2.2/#an-address-that-never-answers), [#89](https://github.com/devvmhq/devvm/pull/89)).
+- `devvm build --from` now converts a large image that only Docker has, such as one with Flutter or a JDK, where the build VM ran out of space. Thanks to @johnnyggalt for the report ([details](https://devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has), [#91](https://github.com/devvmhq/devvm/issues/91)).
+- A VM's ports are now forwarded when the path to devvm's data folder is long, and a forwarder that can't start is warned about with its reason, not a log that doesn't exist ([details](https://devvm.dev/docs/releases/0.2.2/#forwarded-ports-with-a-long-data-folder)).
+- A new VM's disk below 100 GiB, such as `disk = 20` in `config.toml`, is now refused as smaller than its image's, with no VM named that doesn't exist yet ([details](https://devvm.dev/docs/releases/0.2.2/#a-new-vms-disk-below-its-images)).
+- A launch on a base devvm downloaded no longer says that base starts from Ubuntu's cloud image, and pins none ([details](https://devvm.dev/docs/releases/0.2.2/#ubuntus-cloud-image-on-a-downloaded-base)).
 
-### Fixed
-
-- On macOS, a VM's connection through its proxy no longer ends the moment it opens, which happened to as many as one in ten on a busy Mac ([details](https://next.devvm.dev/docs/releases/0.2.2/#connections-that-ended-at-once-on-macos)).
-### Fixed
-
-- A connection to a host whose first address never answers, such as IPv6 behind a broken route, now waits 250 milliseconds for the next address instead of 15 seconds. Thanks to @0xD1M4 for the fix ([details](https://next.devvm.dev/docs/releases/0.2.2/#an-address-that-never-answers), [#89](https://github.com/devvmhq/devvm/pull/89)).
 <details><summary>If you use release candidates</summary>
 
-- Homebrew's `devvm-rc` no longer offers a release before it's published, and `devvm upgrade --to` says when a version has no published release, before it asks ([upgrading](https://next.devvm.dev/docs/using/upgrading/#upgrading), [details](https://next.devvm.dev/docs/releases/0.2.2/#a-release-that-isnt-published-yet)).
-### Fixed
-
-- `devvm build --from` now converts a large image that only Docker has, such as one with Flutter or a JDK, where the build VM ran out of space ([details](https://next.devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has), [#91](https://github.com/devvmhq/devvm/issues/91)).
-
-<details><summary>If you use --from</summary>
-
-- A VM made with `--from` shows as outdated after you upgrade, because base's conversion changed, and `devvm update` makes it again whenever it suits you ([details](https://next.devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has)).
+- Homebrew's `devvm-rc` no longer offers a release before it's published, and `devvm upgrade --to` says when a version has no published release, before it asks ([upgrading](https://devvm.dev/docs/using/upgrading/#upgrading), [details](https://devvm.dev/docs/releases/0.2.2/#a-release-that-isnt-published-yet)).
 
 </details>
-### Fixed
 
-- A new VM's disk below 100 GiB, such as `disk = 20` in `config.toml`, is now refused as smaller than its image's, with no VM named that doesn't exist yet ([details](https://next.devvm.dev/docs/releases/0.2.2/#a-new-vms-disk-below-its-images)).
-- A launch on a base devvm downloaded no longer says that base starts from Ubuntu's cloud image, and pins none ([details](https://next.devvm.dev/docs/releases/0.2.2/#ubuntus-cloud-image-on-a-downloaded-base)).
-- The published base's download gives its size in MB of a million bytes, as the docs do, where it gave MiB as MB ([details](https://next.devvm.dev/docs/releases/0.2.2/#the-downloads-size-in-mb)).
-### Fixed
+<details><summary>Internal changes</summary>
 
-- A VM's ports are now forwarded when the path to devvm's data folder is long, and a forwarder that can't start is warned about with its reason, not a log that doesn't exist ([details](https://next.devvm.dev/docs/releases/0.2.2/#forwarded-ports-with-a-long-data-folder)).
+- The published base's download gives its size in MB of a million bytes, as the docs do, where it gave MiB as MB ([details](https://devvm.dev/docs/releases/0.2.2/#the-downloads-size-in-mb)).
+
+</details>
