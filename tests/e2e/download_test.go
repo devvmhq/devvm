@@ -28,15 +28,17 @@ import (
 // downloadSection checks devvm's download of its published base, from a
 // base this run publishes itself: devvm-basebuild builds and packs it on
 // this machine, in its container, at the snapshot of the hour before now
-// (kept for later runs while its snapshot is under 40 days old and its
-// recipe the same), an index of its entries is signed with base keys of
-// the run's own, and a server on this machine serves it as devvmhq/base
-// does. Each check downloads into a fresh data folder of its own, and a
-// Lima home of its own, which the section deletes: a first run downloads
-// base and makes no build VM, and a VM on it boots its root and kernel;
-// devvm update downloads a kernel bundle that's gone, and its full set,
-// with no build VM; a download cut halfway keeps its part and the next run goes on from it;
-// and a base one key alone signed is refused, and base is built here.
+// (kept for later runs while its snapshot is under 40 days old, its
+// recipe the same and Ubuntu's archive still lists its packages), an
+// index of its entries is signed with base keys of the run's own, and a
+// server on this machine serves it as devvmhq/base does. Each check
+// downloads into a fresh data folder of its own, and a Lima home of its
+// own, which the section deletes: a first run downloads base and makes
+// no build VM, and a VM on it boots its root and kernel; devvm update
+// downloads a kernel bundle that's gone, and its full set, with no build
+// VM; a download cut halfway keeps its part and the next run goes on
+// from it; and a base one key alone signed is refused, and base is built
+// here.
 func downloadSection(s *S) {
 	d := &pubBase{s: s, cache: filepath.Join(slotWork(0), "basebuild", runtime.GOARCH)}
 	s.Defer(d.cleanup)
@@ -77,9 +79,9 @@ func downloadTools() []tool {
 }
 
 // publish builds devvm-basebuild and, unless its cache holds this
-// recipe's base of a snapshot under 40 days old, the published base;
-// then serves it, signed by CI's and the co-signer's keys of the run's
-// own, over TLS.
+// recipe's base of a snapshot under 40 days old and not stale, the
+// published base; then serves it, signed by CI's and the co-signer's
+// keys of the run's own, over TLS.
 func (d *pubBase) publish() error {
 	bin := filepath.Join(d.s.sb.work, "devvm-basebuild")
 	if _, err := d.s.Run(Cmd{Args: []string{"go", "build", "-o", bin, "./cmd/devvm-basebuild"}, Dir: d.s.sb.root, Env: []string{"CGO_ENABLED=0"}}); err != nil {
@@ -109,8 +111,8 @@ func (d *pubBase) publish() error {
 }
 
 // cached is the cache's fragment, when it's of this recipe's root and
-// kernel bundle, by their keys, and of a snapshot under 40 days old; nil
-// otherwise.
+// kernel bundle, by their keys, of a snapshot under 40 days old, and not
+// stale (staleRecord); nil otherwise.
 func (d *pubBase) cached(bin string) (*baseindex.Fragment, error) {
 	fr, err := d.fragment()
 	if err != nil {
@@ -137,7 +139,16 @@ func (d *pubBase) cached(bin string) (*baseindex.Fragment, error) {
 	if err != nil || b.Key() != k.Key {
 		return nil, nil //nolint:nilerr // another recipe's bundle: build again
 	}
-	d.s.Note("devvm-basebuild's base of " + fr.Snapshot + " from the cache")
+	record := filepath.Join(d.cache, baseindex.FileOf(fr.Roots[0].Files, baseindex.RoleRecord).Name)
+	why, err := staleRecord(d.s.r.ctx, ubuntu.New(assets.FS, ""), record, ubuntu.ArchiveURL(runtime.GOARCH))
+	if err != nil {
+		return nil, fmt.Errorf("whether the cached base of %s is stale: %w", fr.Snapshot, err)
+	}
+	if why != "" {
+		d.s.Note("devvm-basebuild's base of " + fr.Snapshot + " in the cache is stale, as " + why + ": building it again")
+		return nil, nil
+	}
+	d.s.Note("devvm-basebuild's base of " + fr.Snapshot + " from the cache, every package of its record still in Ubuntu's archive")
 	return fr, nil
 }
 
@@ -422,10 +433,20 @@ func (d *pubBase) atRecord() error {
 		return fmt.Errorf("%w\n%s", err, lastLines(res.Out, 20))
 	}
 	res, err := d.s.Run(Cmd{Args: []string{d.s.sb.devvm, "build", "base"}, Env: append(append([]string{}, env...), "DEVVM_SNAPSHOT_URL=http://127.0.0.1:9/ubuntu")})
-	if err != nil {
+	runlog := readText(CaptureLine(res.Out, `^ *log_details file=(.*)$`))
+	gone := snapshotFetches(res.Out + "\n" + runlog)
+	switch {
+	case err != nil && gone != "":
+		// A package the staleness check couldn't see, for instance one of
+		// the build's own tools, or one a pocket's own server dropped
+		// before the archive's lists did, has left Ubuntu's archive.
+		if rerr := os.RemoveAll(d.cache); rerr != nil {
+			return fmt.Errorf("the published base's snapshot has a package Ubuntu's archive no longer lists, and its cache, %s, couldn't be deleted (delete it before the next run): %w\n%s", d.cache, errors.Join(err, rerr), gone)
+		}
+		return fmt.Errorf("the published base's snapshot has a package Ubuntu's archive no longer lists, so its cache is deleted and the next run builds it again: %w\n%s", err, gone)
+	case err != nil:
 		return fmt.Errorf("%w\n%s", err, lastLines(res.Out, 20))
 	}
-	runlog := readText(CaptureLine(res.Out, `^ *log_details file=(.*)$`))
 	switch {
 	case !Matches(res.Out, `^==> base_download_off$`) || !Matches(res.Out, `^==> building_image image=base key=`):
 		return fmt.Errorf("base wasn't built here:\n%s", lastLines(res.Out, 10))

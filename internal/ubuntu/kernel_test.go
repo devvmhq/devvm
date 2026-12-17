@@ -161,6 +161,59 @@ func TestFinderKernel(t *testing.T) {
 	}
 }
 
+// LiveList gives one of a live pocket's lists in the gzip its InRelease
+// names beside it, checked; a gzip that isn't that one, or an InRelease
+// that names no gzip of the list, fails it.
+func TestFinderLiveList(t *testing.T) {
+	k := ubuntutest.NewKey()
+	f := kernelFinder(t, k)
+	suite, path := Series+"-updates", "main/binary-arm64/Packages"
+	list := "Package: git\nVersion: 1:2.51.0-1ubuntu1\n"
+	gz := gzipped(t, list)
+	for name, c := range map[string]struct {
+		lists   map[string][]byte // in the InRelease
+		served  []byte            // the gzip at its path
+		wantErr string
+	}{
+		"its list":        {map[string][]byte{path: []byte(list), path + ".gz": gz}, gz, ""},
+		"another gzip":    {map[string][]byte{path: []byte(list), path + ".gz": gz}, gzipped(t, "Package: vim\n"), "isn't the list its InRelease names"},
+		"no gzip of it":   {map[string][]byte{path: []byte(list)}, gz, "names no gzip of " + path},
+		"over a week ago": {map[string][]byte{path: []byte(list), path + ".gz": gz}, gz, "over a week ago"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			d := filepath.Join(dir, "dists", suite)
+			if err := os.MkdirAll(filepath.Join(d, "main", "binary-arm64"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			date := f.Now().Add(-time.Hour)
+			if name == "over a week ago" {
+				date = f.Now().Add(-8 * 24 * time.Hour)
+			}
+			for n, data := range map[string][]byte{"InRelease": k.InRelease(suite, date, c.lists), path + ".gz": c.served} {
+				if err := os.WriteFile(filepath.Join(d, n), data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r, err := f.LiveRelease(t.Context(), "file://"+dir, suite)
+			var got []byte
+			if err == nil {
+				lists := r.ListsFor("arm64")
+				if len(lists) != 1 {
+					t.Fatalf("lists %v", lists)
+				}
+				got, err = f.LiveList(t.Context(), "file://"+dir, r, lists[0])
+			}
+			switch {
+			case c.wantErr == "" && (err != nil || !bytes.Equal(got, gz)):
+				t.Errorf("LiveList = %d bytes, %v; want its gzip", len(got), err)
+			case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
+				t.Errorf("err = %v, want one with %q", err, c.wantErr)
+			}
+		})
+	}
+}
+
 // The live archive is Ubuntu's ports archive for arm64, its main one for
 // amd64.
 func TestArchiveURL(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -87,48 +88,75 @@ func (f *Finder) Kernel(ctx context.Context, archive string, notBefore time.Time
 // suiteKernel is Kernel for one suite: ErrNoKernel for one whose list
 // names none, or whose InRelease is older than notBefore.
 func (f *Finder) suiteKernel(ctx context.Context, base, suite string, notBefore time.Time) (string, error) {
-	u := base + "/dists/" + suite + "/InRelease"
-	b, err := f.fetch(ctx, u)
-	if err != nil {
-		return "", err
-	}
-	r, err := VerifyRelease(f.Assets, b, f.Now())
+	r, err := f.LiveRelease(ctx, base, suite)
 	switch {
 	case err != nil:
 		return "", err
-	case r.Suite != suite:
-		return "", errors.New(u + " is " + r.Suite + "'s InRelease")
-	case r.Date.Before(f.Now().Add(-staleAfter)):
-		// Ubuntu signs these pockets at least daily: an older one is a
-		// mirror or a network holding updates back, which fails the check
-		// rather than finding nothing newer.
-		return "", errors.New(u + " is dated " + r.Date.Format(time.DateOnly) + ", over a week ago")
 	case r.Date.Before(notBefore):
 		return "", ErrNoKernel
 	}
 	path := "main/binary-" + f.Arch + "/Packages.gz"
-	var list *List
-	for i := range r.gz {
-		if r.gz[i].Path == path {
-			list = &r.gz[i]
-		}
-	}
-	if list == nil {
+	i := slices.IndexFunc(r.gz, func(l List) bool { return l.Path == path })
+	if i < 0 {
 		return "", ErrNoKernel
 	}
-	lu := base + "/dists/" + suite + "/" + path
-	if list.Size > listGzMax {
-		return "", errors.New(lu + " is over its cap")
-	}
-	gz, err := f.get(ctx, f.Client, lu, listGzMax)
+	gz, err := f.liveGz(ctx, base, suite, r.gz[i])
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(gz)
-	if hex.EncodeToString(sum[:]) != list.SHA256 || int64(len(gz)) != list.Size {
-		return "", errors.New(lu + " isn't the list its InRelease names")
-	}
 	return newestKernel(gz)
+}
+
+// LiveRelease is suite's InRelease at base, Ubuntu's live archive or
+// your mirror of it: signed by Ubuntu's archive key at f.Now(), suite's,
+// and dated within a week (staleAfter). Ubuntu signs the pockets that
+// carry updates at least daily, so an older one is a mirror or a network
+// holding updates back, which fails rather than finding nothing newer.
+func (f *Finder) LiveRelease(ctx context.Context, base, suite string) (Release, error) {
+	u := strings.TrimRight(base, "/") + "/dists/" + suite + "/InRelease"
+	b, err := f.fetch(ctx, u)
+	if err != nil {
+		return Release{}, err
+	}
+	r, err := VerifyRelease(f.Assets, b, f.Now())
+	switch {
+	case err != nil:
+		return Release{}, err
+	case r.Suite != suite:
+		return Release{}, errors.New(u + " is " + r.Suite + "'s InRelease")
+	case r.Date.Before(f.Now().Add(-staleAfter)):
+		return Release{}, errors.New(u + " is dated " + r.Date.Format(time.DateOnly) + ", over a week ago")
+	}
+	return r, nil
+}
+
+// LiveList is l, one of r's package lists (ListsFor), in the gzip r names
+// beside it, from base, the live archive r came from (LiveRelease),
+// checked by its SHA-256 and size. It doesn't unpack it.
+func (f *Finder) LiveList(ctx context.Context, base string, r Release, l List) ([]byte, error) {
+	gz, ok := r.gzOf(l)
+	if !ok {
+		return nil, errors.New(r.Suite + "'s InRelease names no gzip of " + l.Path)
+	}
+	return f.liveGz(ctx, base, r.Suite, gz)
+}
+
+// liveGz is gz, a list in gzip of suite's InRelease, from base, at most
+// listGzMax of it, checked by its SHA-256 and size.
+func (f *Finder) liveGz(ctx context.Context, base, suite string, gz List) ([]byte, error) {
+	u := strings.TrimRight(base, "/") + "/dists/" + suite + "/" + gz.Path
+	if gz.Size > listGzMax {
+		return nil, errors.New(u + " is over its cap")
+	}
+	b, err := f.get(ctx, f.Client, u, listGzMax)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(b)
+	if hex.EncodeToString(sum[:]) != gz.SHA256 || int64(len(b)) != gz.Size {
+		return nil, errors.New(u + " isn't the list its InRelease names")
+	}
+	return b, nil
 }
 
 // newestKernel reads a gzipped Packages list, at most listMax of it, for
