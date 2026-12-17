@@ -99,7 +99,8 @@ func TestRace(t *testing.T) {
 		// late ignores its attempt's end, so race still waits for it at the stagger: no attempt
 		// starts then, and the connection it makes after the caller gave up is closed, not won.
 		{"the caller gives up before a late one connects", []string{lateSix, goodFour}, "", 400 * time.Millisecond, []string{lateSix}, 100 * time.Millisecond},
-		// giveUp connects just after the caller gives up: race has stopped waiting, so it isn't won.
+		// giveUp connects as the caller gives up, so race's select may see either first: either way,
+		// it isn't won.
 		{"one connects as the caller gives up", []string{giveUpSix, goodFour}, "", 0, []string{giveUpSix}, 0},
 		{"the caller gave up already", []string{goodSix, goodFour}, "", 0, nil, -1},
 		// raceMax attempts that never answer hold the next address back until one of them fails.

@@ -570,10 +570,9 @@ const raceMax = 4
 
 // race connects to the first of addrs that answers: each attempt starts dialStagger after the last,
 // or at once when one fails, with at most raceMax under way, and once ctx has ended none starts
-// and race stops waiting for a winner. The rest are cancelled, and race waits for each, closing
-// any that connected meanwhile, so none outlives it. When none connects, the error is the first
-// address's, as Go's dialer reports, or ctx's when the first address's attempt connected after
-// ctx ended.
+// and none is won. The rest are cancelled, and race waits for each, closing any that connected
+// meanwhile, so none outlives it. When none connects, the error is the first address's, as Go's
+// dialer reports, or ctx's when ctx ended as the first address's attempt connected.
 func (e *egress) race(ctx context.Context, addrs []netip.Addr, port uint16) (net.Conn, error) {
 	if len(addrs) == 0 {
 		return nil, errors.New("no address to connect to")
@@ -581,6 +580,7 @@ func (e *egress) race(ctx context.Context, addrs []netip.Addr, port uint16) (net
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	caller := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	results := make(chan net.Conn, len(addrs))
 	errs := make([]error, len(addrs))
@@ -623,6 +623,10 @@ func (e *egress) race(ctx context.Context, addrs []netip.Addr, port uint16) (net
 		if c := <-results; c != nil {
 			_ = c.Close()
 		}
+	}
+	if won != nil && caller.Err() != nil { // it came as the caller gave up, and select took it first
+		_ = won.Close()
+		return nil, caller.Err()
 	}
 	if won != nil {
 		return won, nil
