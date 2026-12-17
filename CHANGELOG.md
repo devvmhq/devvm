@@ -281,3 +281,8 @@ These changes are on `main` and go out in the next release.
 ### Fixed
 
 - A connection to a host whose first address never answers, such as IPv6 behind a broken route, now waits 250 milliseconds for the next address instead of 15 seconds. Thanks to @0xD1M4 for the fix ([details](https://next.devvm.dev/docs/releases/0.2.2/#an-address-that-never-answers), [#89](https://github.com/devvmhq/devvm/pull/89)).
+<details><summary>If you use release candidates</summary>
+
+- Homebrew's `devvm-rc` no longer offers a release before it's published, and `devvm upgrade --to` says when a version has no published release, before it asks ([upgrading](https://next.devvm.dev/docs/using/upgrading/#upgrading), [details](https://next.devvm.dev/docs/releases/0.2.2/#a-release-that-isnt-published-yet)).
+
+</details>

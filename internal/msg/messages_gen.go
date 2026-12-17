@@ -6063,6 +6063,11 @@ func UpgradeNoLatest(url string) M {
 	return M{id: "upgrade_no_latest", vals: []val{{"url", url}}}
 }
 
+// UpgradeNotPublished is [upgrade_not_published]: "No release of devvm {{.version}} is published at {{.url}}/releases, so nothing was installed. Check the version, or run devvm upgrade --to {{.version}} again once its release is out."
+func UpgradeNotPublished(url string, version string) M {
+	return M{id: "upgrade_not_published", vals: []val{{"url", url}, {"version", version}}}
+}
+
 // UpgradeNotVersion is [upgrade_not_version]: "--to takes a release's version, such as 0.2.1 or 0.2.1-rc.1, not {{.value}}."
 func UpgradeNotVersion(value string) M {
 	return M{id: "upgrade_not_version", vals: []val{{"value", value}}}
@@ -7561,6 +7566,7 @@ var specs = map[string]spec{
 	"upgrade_no_archive":              {fields: []string{"archive", "version"}},
 	"upgrade_no_key":                  {},
 	"upgrade_no_latest":               {fields: []string{"url"}},
+	"upgrade_not_published":           {fields: []string{"url", "version"}},
 	"upgrade_not_version":             {fields: []string{"value"}},
 	"upgrade_nothing_installed":       {},
 	"upgrade_other_install":           {fields: []string{"path"}},

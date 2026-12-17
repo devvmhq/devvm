@@ -115,11 +115,11 @@ stdout '^==> upgrade_available current=0.3.0-rc.1 latest=0.3.0$'
 
 # Homebrew's devvm-rc follows prereleases: its check reads the releases
 # feed, and a launch announces a newer prerelease, then the release once
-# it's out.
+# it's out, never while its release is still a draft.
 mkdir $WORK/Cellar/devvm-rc/0.3.0-rc.1/bin
 cp_exe $DEVVM_BIN/devvm $WORK/Cellar/devvm-rc/0.3.0-rc.1/bin/devvm
 env DEVVM=$WORK/Cellar/devvm-rc/0.3.0-rc.1/bin/devvm
-release_server 0.2.0 0.3.0-rc.2 0.3.0-rc.1
+release_server -draft 0.3.0 0.2.0 0.3.0-rc.2 0.3.0-rc.1
 json_set $DATA/cache/release.json tried=2026-01-01T00:00:00Z
 ttyin -stdin $WORK/no.txt
 ! exec $DEVVM

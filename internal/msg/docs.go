@@ -100,6 +100,7 @@ var docs = map[string]string{ //nolint:gosec // message IDs and pages, not crede
 	"program_broken_fix":              "backends/lima#requirements",
 	"program_old_fix":                 "backends/lima#requirements",
 	"upgrade_no_latest":               "using/upgrading#upgrading",
+	"upgrade_not_published":           "using/upgrading#upgrading",
 	"upgrade_latest_older":            "using/upgrading#an-older-release",
 	"upgrade_brew_version":            "using/upgrading#an-older-release",
 	"upgrade_prerelease_ahead":        "using/upgrading#trying-a-prerelease",

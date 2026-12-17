@@ -55,8 +55,8 @@ internal/trust 95.0
 internal/ubuntu 97.9
 internal/ubuntu/ubuntutest 95.0
 internal/ui 97.3
-internal/upgrade 93.9
-internal/upgrade/upgradetest 98.8
+internal/upgrade 94.6
+internal/upgrade/upgradetest 99.0
 internal/vm 89.6
 internal/vmlog 97.6
 internal/vmname 100.0

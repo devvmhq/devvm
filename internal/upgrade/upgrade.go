@@ -79,7 +79,8 @@ type Options struct {
 // Homebrew's devvm-rc, which follows prereleases (Newest). It refuses a
 // newest release older than this devvm, as a server sending an old
 // release would, unless o.Version names it; for a prerelease of a
-// release not yet out, that's no failure, only said.
+// release not yet out, that's no failure, only said. o.Version's release
+// must be published, which it checks before asking (checkPublished).
 func (u Upgrader) Upgrade(ctx context.Context, o Options) error {
 	if u.Install.Kind == Other || !Valid(u.Current) {
 		return u.NotInstalled()
@@ -112,6 +113,11 @@ func (u Upgrader) Upgrade(ctx context.Context, o Options) error {
 	case c < 0 && o.Version == "":
 		return msg.UpgradeLatestOlder(u.Current, target)
 	}
+	if o.Version != "" {
+		if err := u.checkPublished(ctx, target); err != nil {
+			return err
+		}
+	}
 	if ok, err := u.confirm(o, target, c < 0); !ok || err != nil {
 		return err
 	}
@@ -119,6 +125,22 @@ func (u Upgrader) Upgrade(ctx context.Context, o Options) error {
 		return u.brew(ctx)
 	}
 	return u.script(ctx, target)
+}
+
+// checkPublished fails when version, which --to names, has no published
+// release, such as one still a draft, before devvm upgrade asks about
+// it, rather than once it has asked and its download fails.
+func (u Upgrader) checkPublished(ctx context.Context, version string) error {
+	done := u.Status(msg.UpgradeChecking())
+	ok, err := u.Source.published(ctx, version)
+	done()
+	switch {
+	case err != nil:
+		return msg.UpgradeDownloadFailed(sumsName, version).Because(err)
+	case !ok:
+		return msg.UpgradeNotPublished(u.Source.URL, version)
+	}
+	return nil
 }
 
 // confirm asks before installing target, unless o.Force; false, having

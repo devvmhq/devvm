@@ -3,11 +3,13 @@ package upgrade
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/xml"
 	"errors"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +28,9 @@ const (
 	signatureCap = 4 << 10
 	// feedCap is the releases feed's: its few newest releases' notes.
 	feedCap = 2 << 20
+	// feedProbes is how many of the feed's versions are asked whether
+	// they're published at most: GitHub's feed lists ten.
+	feedProbes = 10
 	// archiveCap is an archive's: devvm's binary and three text files
 	// are far less.
 	archiveCap = 256 << 20
@@ -78,10 +83,10 @@ func (s Source) Latest(ctx context.Context) (string, error) {
 	return v, nil
 }
 
-// Newest returns the newest release's version, prereleases included, as
-// Homebrew's devvm-rc follows them, from the repository's releases feed
-// (releases.atom), which lists the newest releases, prereleases among
-// them, and needs no API either.
+// Newest returns the newest published release's version, prereleases
+// included, as Homebrew's devvm-rc follows them, from the repository's
+// releases feed (releases.atom), which lists the newest releases,
+// prereleases and drafts among them, and needs no API either.
 func (s Source) Newest(ctx context.Context) (string, error) {
 	newest, _, err := s.feed(ctx)
 	return newest, err
@@ -106,36 +111,86 @@ type atomFeed struct {
 	} `xml:"entry"`
 }
 
-// feed reads the releases feed: the newest release, prereleases
-// included, and the newest that isn't a prerelease, "" when the feed
-// lists none.
+// feed reads the releases feed: the newest published release,
+// prereleases included, and the newest published one that isn't a
+// prerelease, "" when the feed lists none. The feed lists a release as
+// soon as its tag is pushed, while the release is still a draft, so each
+// version counts only once it's published, newest first, which takes one
+// request for each version it passes over or finds: one or two, and one
+// more for each draft, feedProbes at most.
 func (s Source) feed(ctx context.Context) (newest, latest string, err error) {
+	vs, err := s.feedVersions(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	probes := 0
+	for _, v := range vs {
+		if newest != "" && Prerelease(v) {
+			continue // only the newest release that isn't one is left to find
+		}
+		if probes++; probes > feedProbes {
+			break
+		}
+		ok, err := s.published(ctx, v)
+		if err != nil {
+			return "", "", msg.UpgradeNoLatest(s.URL).Because(err)
+		}
+		if !ok {
+			continue
+		}
+		newest = cmp.Or(newest, v)
+		if !Prerelease(v) {
+			latest = v
+			break
+		}
+	}
+	switch {
+	case newest == "" && probes > feedProbes:
+		return "", "", msg.UpgradeNoLatest(s.URL).Because(errors.New("none of the releases feed's newest versions is published"))
+	case newest == "":
+		return "", "", msg.UpgradeNoLatest(s.URL).Because(errors.New("the releases feed lists no published release"))
+	}
+	return newest, latest, nil
+}
+
+// feedVersions reads the releases feed's versions, newest first, each
+// once.
+func (s Source) feedVersions(ctx context.Context) ([]string, error) {
 	body, err := fetch.Get(ctx, s.Client, s.URL+"/releases.atom", feedCap)
 	if err != nil {
-		return "", "", msg.UpgradeNoLatest(s.URL).Because(err)
+		return nil, msg.UpgradeNoLatest(s.URL).Because(err)
 	}
 	var f atomFeed
 	if err := xml.Unmarshal(body, &f); err != nil {
-		return "", "", msg.UpgradeNoLatest(s.URL).Because(err)
+		return nil, msg.UpgradeNoLatest(s.URL).Because(err)
 	}
+	var vs []string
 	for _, e := range f.Entries {
 		for _, l := range e.Links {
-			_, v, ok := strings.Cut(l.Href, "/releases/tag/v")
-			if !ok || !Valid(v) {
-				continue
-			}
-			if newest == "" || Compare(v, newest) > 0 {
-				newest = v
-			}
-			if !Prerelease(v) && (latest == "" || Compare(v, latest) > 0) {
-				latest = v
+			if _, v, ok := strings.Cut(l.Href, "/releases/tag/v"); ok && Valid(v) {
+				vs = append(vs, v)
 			}
 		}
 	}
-	if newest == "" {
-		return "", "", msg.UpgradeNoLatest(s.URL)
+	slices.SortFunc(vs, func(a, b string) int { return Compare(b, a) })
+	return slices.Compact(vs), nil
+}
+
+// published reports whether version's release is published: whether its
+// SHA256SUMS is there, which a HEAD asks without downloading it. GitHub
+// has a draft's tag page but none of its files for anyone but the
+// repository's maintainers, so a draft's SHA256SUMS isn't found (404),
+// and nor is the SHA256SUMS of a version with no release. Any other
+// failure, such as offline, is returned.
+func (s Source) published(ctx context.Context, version string) (bool, error) {
+	_, err := fetch.Resolve(ctx, s.Client, s.URL+"/releases/download/v"+version+"/"+sumsName)
+	switch {
+	case err == nil:
+		return true, nil
+	case fetch.Gone(err):
+		return false, nil
 	}
-	return newest, latest, nil
+	return false, err
 }
 
 // Archive is the name of version's archive for the platform this devvm

@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/upgrade"
 	"github.com/devvmhq/devvm/internal/upgrade/upgradetest"
@@ -503,6 +504,113 @@ func TestUpgradeHomebrewRC(t *testing.T) {
 	}
 }
 
+// A release whose tag is pushed while it's still a draft is in the
+// releases feed but not published: it's never the newest release, for an
+// install that follows prereleases or one that doesn't, and the newest
+// published one is offered in its place.
+func TestNewestSkipsDrafts(t *testing.T) {
+	dir := t.TempDir()
+	keg := filepath.Join(dir, "Cellar", "devvm-rc", "0.2.0-rc.1", "bin")
+	writeExe(t, keg, upgradetest.Script("0.2.0-rc.1"))
+	f := newFixture(t, "0.2.0-rc.1")
+	f.release("0.1.0", true)
+	f.release("0.2.0-rc.1", false)
+	f.release("0.2.0-rc.2", false)
+	f.srv.Draft("0.2.0")
+	f.srv.Draft("0.2.1-rc.1")
+	up := f.upgrader()
+	up.Install = upgrade.Detect(filepath.Join(keg, "devvm"))
+
+	for pre, want := range map[bool]string{true: "0.2.0-rc.2", false: "0.1.0"} {
+		if v, err := up.Source.Find(t.Context(), pre); err != nil || v != want {
+			t.Errorf("Find(prereleases %v) = %q, %v, want %q", pre, v, err, want)
+		}
+	}
+	err := up.Upgrade(t.Context(), upgrade.Options{})
+	r, ok := errors.AsType[*msg.Refusal](err)
+	if !ok || msg.NamesOf(r.Question) != "upgrade_confirm_brew current=0.2.0-rc.1 formula=devvm-rc version=0.2.0-rc.2" {
+		t.Errorf("devvm-rc's upgrade: %v", err)
+	}
+
+	// With the newest prerelease a draft too, an install on the newest
+	// published one has nothing newer.
+	f.srv.Draft("0.2.0-rc.2")
+	up.Current = "0.2.0-rc.1"
+	av, err := up.Source.Check(t.Context(), up.Current, true)
+	if err != nil || av.Latest != "0.2.0-rc.1" || av.Newer {
+		t.Errorf("Check with every newer release a draft: %+v, %v", av, err)
+	}
+}
+
+// Reading the feed asks whether a version is published only for the
+// newest, the newest release when a prerelease is newer, and each draft
+// passed over, and never for more than ten.
+func TestFeedRequests(t *testing.T) {
+	key := upgradetest.NewSigners()
+	srv := upgradetest.NewServer(t)
+	for _, v := range []string{"0.1.0", "0.1.1-rc.1", "0.2.0-rc.1", "0.2.0-rc.2"} {
+		srv.Add(v, upgradetest.NewRelease(key, v, nil), v == "0.1.0")
+	}
+	src := upgrade.NewSource(srv.URL, nil, "")
+	src.Client.Trust(srv.Roots())
+	sums := func(vs ...string) []string {
+		var p []string
+		for _, v := range vs {
+			p = append(p, "/releases/download/v"+v+"/SHA256SUMS")
+		}
+		return p
+	}
+	if _, err := src.Newest(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := srv.Heads(), sums("0.2.0-rc.2", "0.1.0"); !slices.Equal(got, want) {
+		t.Errorf("asked %q, want %q", got, want)
+	}
+	srv.Draft("0.2.0")
+	if _, err := src.Newest(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := srv.Heads(), sums("0.2.0", "0.2.0-rc.2", "0.1.0"); !slices.Equal(got, want) {
+		t.Errorf("with a draft, asked %q, want %q", got, want)
+	}
+	for i := range 10 {
+		srv.Draft("0.3." + strconv.Itoa(i))
+	}
+	if _, err := src.Newest(t.Context()); msg.IDOf(err) != "upgrade_no_latest" {
+		t.Errorf("ten drafts: %v", err)
+	}
+	if got := srv.Heads(); len(got) != 10 {
+		t.Errorf("ten drafts: asked %d times, %q", len(got), got)
+	}
+}
+
+// devvm upgrade --to a release that isn't published, a draft's or one
+// with no release at all, says so before it asks, and installs nothing.
+func TestUpgradeToUnpublished(t *testing.T) {
+	f := newFixture(t, "0.1.0")
+	f.release("0.1.0", true)
+	f.srv.Draft("0.2.0")
+	var asked msg.Recorder
+	f.fake.Terminal = true
+	f.fake.OnConfirm = func(m msg.M) bool { asked.Add(m); return true }
+	for _, v := range []string{"0.2.0", "9.9.9"} {
+		err := f.upgrader().Upgrade(t.Context(), upgrade.Options{Version: v})
+		if got := msg.NamesOf(err); got != "upgrade_not_published url="+f.srv.URL+" version="+v {
+			t.Errorf("--to %s: %s", v, got)
+		}
+	}
+	// Offline, it can't tell, and says SHA256SUMS couldn't be downloaded.
+	up := f.upgrader()
+	up.Source = upgrade.NewSource("https://127.0.0.1:1", nil, "")
+	if got := msg.NamesOf(up.Upgrade(t.Context(), upgrade.Options{Version: "0.2.0"})); got != "upgrade_download_failed file=SHA256SUMS version=0.2.0" {
+		t.Errorf("offline: %s", got)
+	}
+	if got := asked.IDs(); len(got) != 0 {
+		t.Errorf("asked %q", got)
+	}
+	f.unchanged()
+}
+
 // The releases feed: a feed devvm can't read, or one without a release,
 // has no newest release.
 func TestNewestFeed(t *testing.T) {
@@ -511,6 +619,26 @@ func TestNewestFeed(t *testing.T) {
 	src.Client.Trust(empty.Roots())
 	if _, err := src.Newest(t.Context()); msg.IDOf(err) != "upgrade_no_latest" {
 		t.Errorf("no releases: %v", err)
+	}
+	empty.Draft("0.2.0")
+	if _, err := src.Newest(t.Context()); msg.IDOf(err) != "upgrade_no_latest" {
+		t.Errorf("drafts alone: %v", err)
+	}
+	// A release's files that answer anything but found or not found
+	// leave the newest release unknown, rather than passing over it.
+	failing := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/releases.atom" {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write([]byte(`<feed><entry><link href="https://x/releases/tag/v0.2.0"/></entry></feed>`))
+	}))
+	t.Cleanup(failing.Close)
+	src = upgrade.NewSource(failing.URL, nil, "")
+	src.Client.Trust(rootsOf(failing))
+	_, err := src.Newest(t.Context())
+	if se, ok := errors.AsType[*fetch.StatusError](err); msg.IDOf(err) != "upgrade_no_latest" || !ok || se.Code != http.StatusBadGateway {
+		t.Errorf("a release's files failing: %v", err)
 	}
 	garbled := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("<feed><entry>"))

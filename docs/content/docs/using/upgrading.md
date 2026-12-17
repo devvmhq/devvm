@@ -18,7 +18,7 @@ devvm upgrade --to 0.1.0      # install that release, even one older than the de
 devvm upgrade --to VERSION    # install a prerelease by its version, which only --to installs
 ```
 
-It says which release it will install in place of the devvm you have, and asks first, so without a terminal or with `--no-input` it needs `--force`.
+It says which release it will install in place of the devvm you have, and asks first, so without a terminal or with `--no-input` it needs `--force`. It offers only a published release, never one still being made, and when `--to` names a version with no published release, it says so before it asks and installs nothing.
 
 You don't have to remember to check. When you run devvm in a terminal, it checks at most once a day for a newer release without making you wait, and when one is out it says so in one line that names devvm upgrade. It never upgrades on its own, and `release-check = false` in `config.toml` or `DEVVM_NO_RELEASE_CHECK=1` turns the check off ([the release check](settings.md#the-release-check)).
 

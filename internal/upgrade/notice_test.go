@@ -92,6 +92,39 @@ func TestRefreshPrereleases(t *testing.T) {
 	}
 }
 
+// The daily check records a release only once it's published: the feed
+// lists a tag as soon as it's pushed, while its release is still a
+// draft, so a draft is no newest release, a prerelease's or a release's,
+// and the check records the newest published one in its place.
+func TestRefreshSkipsDrafts(t *testing.T) {
+	key := upgradetest.NewSigners()
+	srv := upgradetest.NewServer(t)
+	srv.Add("0.1.0", upgradetest.NewRelease(key, "0.1.0", nil), true)
+	srv.Add("0.2.0-rc.1", upgradetest.NewRelease(key, "0.2.0-rc.1", nil), false)
+	srv.Draft("0.2.0")
+	srv.Draft("0.3.0-rc.1")
+	src := upgrade.NewSource(srv.URL, nil, "")
+	src.Client.Trust(srv.Roots())
+	path := filepath.Join(t.TempDir(), "cache", "release.json")
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	if err := src.Refresh(t.Context(), path, now, true); err != nil {
+		t.Fatal(err)
+	}
+	k := upgrade.ReadKnown(path)
+	if k.Latest != "0.1.0" || k.Newest != "0.2.0-rc.1" {
+		t.Fatalf("following prereleases, recorded %+v", k)
+	}
+	if got := k.Next("0.2.0-rc.1", true); got != "" {
+		t.Errorf("0.2.0-rc.1 hears of %q", got)
+	}
+	if err := src.Refresh(t.Context(), path, now, false); err != nil {
+		t.Fatal(err)
+	}
+	if k := upgrade.ReadKnown(path); k.Latest != "0.1.0" || k.Next("0.1.0", false) != "" {
+		t.Fatalf("not following prereleases, recorded %+v", k)
+	}
+}
+
 // Refresh records the newest release and the try; offline it keeps what
 // was known, records the try, and returns the error. A record devvm can't
 // read is none.

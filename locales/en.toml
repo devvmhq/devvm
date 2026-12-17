@@ -4477,6 +4477,10 @@ other = "running brew upgrade {{.formula}}"
 description = "url is the repository whose releases devvm upgrade reads, such as https://github.com/devvmhq/devvm"
 other = "The newest release at {{.url}}/releases couldn't be found. Check your connection, then run devvm upgrade again."
 
+[upgrade_not_published]
+description = "version is the release devvm upgrade --to names, such as 0.2.1; url is the repository whose releases devvm upgrade reads, such as https://github.com/devvmhq/devvm"
+other = "No release of devvm {{.version}} is published at {{.url}}/releases, so nothing was installed. Check the version, or run devvm upgrade --to {{.version}} again once its release is out."
+
 [upgrade_latest_is]
 other = "The newest release is devvm {{.latest}}."
 

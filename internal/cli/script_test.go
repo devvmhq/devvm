@@ -517,7 +517,9 @@ func running(cmd *exec.Cmd) bool {
 // release key, by CI's and the co-signer's keys and by the old key, all
 // keys of its own. With -legacy only the old key signs it, as 0.1 and
 // 0.2's releases are, with -keys only the release keys do, and with
-// -badsig other keys sign it. It points devvm upgrade at it:
+// -badsig other keys sign it. Each -draft VERSION is a release still a
+// draft: in the releases feed, with none of its files. It points devvm
+// upgrade at it:
 // DEVVM_REPO_URL, the release keys' public halves in DEVVM_RELEASE_KEYS,
 // the old key's in DEVVM_RELEASE_KEY, and its certificate in
 // $WORK/release-ca.pem, DEVVM_RELEASE_CA.
@@ -525,8 +527,15 @@ func releaseServer(ts *testscript.TestScript, neg bool, args []string) {
 	keys := upgradetest.NewSigners()
 	signers := keys
 	shape := func(r upgradetest.Release) upgradetest.Release { return r }
+	var drafts []string
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		switch args[0] {
+		case "-draft":
+			if len(args) < 2 {
+				ts.Fatalf("release_server: -draft takes a VERSION")
+			}
+			drafts = append(drafts, args[1])
+			args = args[1:]
 		case "-badsig":
 			signers = upgradetest.NewSigners()
 		case "-legacy":
@@ -539,12 +548,15 @@ func releaseServer(ts *testscript.TestScript, neg bool, args []string) {
 		args = args[1:]
 	}
 	if neg || len(args) == 0 {
-		ts.Fatalf("usage: release_server [-badsig] [-legacy|-keys] LATEST [VERSION...]")
+		ts.Fatalf("usage: release_server [-badsig] [-legacy|-keys] [-draft VERSION]... LATEST [VERSION...]")
 	}
 	s := upgradetest.Start()
 	ts.Defer(s.Close)
 	for i, v := range args {
 		s.Add(v, shape(upgradetest.NewRelease(signers, v, nil)), i == 0)
+	}
+	for _, v := range drafts {
+		s.Draft(v)
 	}
 	ca := ts.MkAbs("release-ca.pem")
 	ts.Check(os.WriteFile(ca, s.CA(), 0o600))

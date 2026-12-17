@@ -158,6 +158,11 @@ type Server struct {
 	mu       sync.Mutex
 	latest   string
 	releases map[string]Release
+	// drafts are the versions whose tags are pushed and whose releases
+	// are drafts, not published yet.
+	drafts map[string]bool
+	// heads are the paths HEAD requests asked for, in order.
+	heads []string
 }
 
 // NewServer starts a server over TLS, closed when t ends.
@@ -169,7 +174,7 @@ func NewServer(t testing.TB) *Server {
 
 // Start starts a server over TLS, which the caller closes.
 func Start() *Server {
-	s := &Server{releases: map[string]Release{}}
+	s := &Server{releases: map[string]Release{}, drafts: map[string]bool{}}
 	s.Server = httptest.NewTLSServer(http.HandlerFunc(s.serve))
 	return s
 }
@@ -182,6 +187,26 @@ func (s *Server) Add(version string, r Release, latest bool) {
 	if latest {
 		s.latest = version
 	}
+}
+
+// Draft adds version as GitHub has a release whose tag is pushed while
+// the release is a draft: the releases feed lists it and its tag's page
+// is there, but releases/latest skips it and none of its files
+// downloads, as they don't for anyone but the repository's maintainers.
+func (s *Server) Draft(version string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.drafts[version] = true
+}
+
+// Heads returns the paths HEAD requests have asked for, in order, and
+// forgets them.
+func (s *Server) Heads() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.heads
+	s.heads = nil
+	return h
 }
 
 // Roots trusts the server's certificate alone.
@@ -200,17 +225,20 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := r.URL.Path
+	if r.Method == http.MethodHead {
+		s.heads = append(s.heads, p)
+	}
 	switch {
 	case p == "/releases/latest" && s.latest != "":
 		http.Redirect(w, r, "/releases/tag/v"+s.latest, http.StatusFound)
 	case p == "/releases.atom":
 		s.feed(w)
-	case strings.HasPrefix(p, "/releases/tag/v") && s.releases[strings.TrimPrefix(p, "/releases/tag/v")] != nil:
+	case strings.HasPrefix(p, "/releases/tag/v") && s.listed(strings.TrimPrefix(p, "/releases/tag/v")):
 		w.WriteHeader(http.StatusOK)
 	case strings.HasPrefix(p, "/releases/download/v"):
 		v, name, _ := strings.Cut(strings.TrimPrefix(p, "/releases/download/v"), "/")
 		body, ok := s.releases[v][name]
-		if !ok {
+		if !ok || s.drafts[v] {
 			http.NotFound(w, r)
 			return
 		}
@@ -220,11 +248,23 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// listed reports whether the feed lists version: a release's or a
+// draft's.
+func (s *Server) listed(version string) bool {
+	return s.releases[version] != nil || s.drafts[version]
+}
+
 // feed writes the releases feed, as GitHub's releases.atom lists them:
-// the feed's own link, then an entry for each release, prereleases too,
-// its link the release's page.
+// the feed's own link, then an entry for each release, prereleases and
+// drafts too, its link the release's page.
 func (s *Server) feed(w http.ResponseWriter) {
-	vs := slices.Sorted(maps.Keys(s.releases))
+	vs := slices.Collect(maps.Keys(s.releases))
+	for v := range s.drafts {
+		if s.releases[v] == nil {
+			vs = append(vs, v)
+		}
+	}
+	slices.Sort(vs)
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" +
 		`<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en-US">` + "\n" +
