@@ -35,6 +35,8 @@ type raceNet struct {
 const (
 	deadSix1    = "2001:db8::1"
 	deadSix2    = "2001:db8::2"
+	deadFour1   = "192.0.2.21"
+	deadFour2   = "192.0.2.22"
 	lateSix     = "2001:db8::3"
 	giveUpSix   = "2001:db8::6"
 	refusedFour = "192.0.2.9"
@@ -49,7 +51,7 @@ func (n *raceNet) connect(ctx context.Context, _, address string) (net.Conn, err
 	n.tried = append(n.tried, a)
 	n.mu.Unlock()
 	switch a {
-	case deadSix1, deadSix2:
+	case deadSix1, deadSix2, deadFour1, deadFour2:
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -100,6 +102,8 @@ func TestRace(t *testing.T) {
 		// giveUp connects just after the caller gives up: race has stopped waiting, so it isn't won.
 		{"one connects as the caller gives up", []string{giveUpSix, goodFour}, "", 0, []string{giveUpSix}, 0},
 		{"the caller gave up already", []string{goodSix, goodFour}, "", 0, nil, -1},
+		// raceMax attempts that never answer hold the next address back until one of them fails.
+		{"at most raceMax at once", []string{deadSix1, deadSix2, deadFour1, deadFour2, goodFour}, goodFour, dialWait, []string{deadSix1, deadFour1, deadSix2, deadFour2, goodFour}, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

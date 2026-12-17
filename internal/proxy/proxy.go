@@ -561,9 +561,16 @@ func (e *egress) dial(ctx context.Context, host string, port int) (net.Conn, err
 // (RFC 8305's Happy Eyeballs), so an address that never answers costs this, not dialWait.
 const dialStagger = 250 * time.Millisecond
 
+// raceMax is how many of a race's attempts are under way at once. The VM picks the name, and so
+// how many addresses it has, so without it one tunnel to a name whose addresses never answer would
+// start one more every dialStagger, and hold as many of the broker's dials (dialsMax) for
+// dialWait. interleave puts the other family second, so a family that never answers still costs
+// one dialStagger.
+const raceMax = 4
+
 // race connects to the first of addrs that answers: each attempt starts dialStagger after the last,
-// or at once when the last failed, and once ctx has ended none starts and race stops waiting for a
-// winner. The rest are cancelled, and race waits for each, closing any that connected meanwhile,
+// or at once when the last failed, with at most raceMax under way, and once ctx has ended none
+// starts and race stops waiting for a winner. The rest are cancelled, and race waits for each, closing any that connected meanwhile,
 // so none outlives it. When none connects, the error is the first address's, as Go's dialer
 // reports, or ctx's when the first address's attempt connected after ctx ended.
 func (e *egress) race(ctx context.Context, addrs []netip.Addr, port uint16) (net.Conn, error) {
@@ -579,7 +586,7 @@ func (e *egress) race(ctx context.Context, addrs []netip.Addr, port uint16) (net
 	stagger := time.NewTimer(dialStagger)
 	defer stagger.Stop()
 	next, pending := 0, 0
-	more := func() bool { return next < len(addrs) && ctx.Err() == nil }
+	more := func() bool { return next < len(addrs) && pending < raceMax && ctx.Err() == nil }
 	start := func() {
 		i := next
 		next, pending = next+1, pending+1
