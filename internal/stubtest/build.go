@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -28,17 +29,21 @@ func sources() []string {
 // stubCache is the test process's stubs' folder.
 var stubCache = sync.OnceValue(func() *cache { return &cache{} })
 
-// A cache is the stubs' folder once found or built.
+// A cache is the stubs' folder once found or built, and the folder held
+// open with a shared lock for as long as the test process runs, so no
+// other process's prune removes it.
 type cache struct {
-	mu  sync.Mutex
-	dir string
+	mu   sync.Mutex
+	dir  string
+	held *os.File
 }
 
 // built is the stubs' folder: the binary and its links, in
 // $TMPDIR/devvm-stubs-<hash>, the hash of its sources and Go's version.
 // Every test process, and every run until the sources change, finds it
-// there, so the binary builds once; folders a day old that another
-// build left are removed. One that's gone (a test's TMPDIR) is built
+// there, so the binary builds once. Each process that uses a folder holds
+// it with a shared lock until it ends, and folders a day old that no
+// process holds are removed. One that's gone (a test's TMPDIR) is built
 // again.
 func built() (string, error) {
 	c := stubCache()
@@ -47,41 +52,103 @@ func built() (string, error) {
 	if c.dir != "" && exists(filepath.Join(c.dir, "stub")) {
 		return c.dir, nil
 	}
-	dir, err := build()
-	if err == nil {
-		c.dir = dir
-	}
-	return dir, err
-}
-
-// build builds the stubs' folder, unless it's there already.
-func build() (string, error) {
-	root, err := moduleRoot()
+	dir, held, err := build()
 	if err != nil {
 		return "", err
+	}
+	if c.held != nil {
+		_ = c.held.Close()
+	}
+	c.dir, c.held = dir, held
+	return dir, nil
+}
+
+// buildTries is how many times build builds a folder that another
+// process's prune removes before this one could hold it.
+const buildTries = 3
+
+// build holds the stubs' folder, building it first unless it's there
+// already, and returns it with the held folder.
+func build() (string, *os.File, error) {
+	root, err := moduleRoot()
+	if err != nil {
+		return "", nil, err
 	}
 	sum, err := sourcesHash(root)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	dir := filepath.Join(os.TempDir(), "devvm-stubs-"+sum)
-	if _, err := os.Stat(filepath.Join(dir, "stub")); err == nil {
-		return dir, nil
+	for try := 0; ; try++ {
+		held, err := hold(dir)
+		if err != nil {
+			return "", nil, err
+		}
+		if held != nil {
+			prune(dir)
+			return dir, held, nil
+		}
+		if try == buildTries {
+			break
+		}
+		if err := buildAt(root, dir); err != nil {
+			return "", nil, err
+		}
 	}
-	tmp, err := os.MkdirTemp(os.TempDir(), "devvm-stubs-new.")
+	return "", nil, fmt.Errorf("stubtest: %s was removed %d times while it was being built", dir, buildTries)
+}
+
+// hold opens dir and takes its shared lock, which prune never removes a
+// folder under; nil when dir, or its stub, isn't there, or when the
+// folder locked is no longer dir (pruned, then built again meanwhile).
+func hold(dir string) (*os.File, error) {
+	f, err := os.Open(dir) //nolint:gosec // the stubs' own folder
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return "", err
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	locked, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if !stillAt(dir, locked) {
+		_ = f.Close()
+		return nil, nil
+	}
+	return f, nil
+}
+
+// stillAt reports whether the folder locked is still dir, with its stub:
+// not pruned before the lock was taken, nor built again since.
+func stillAt(dir string, locked os.FileInfo) bool {
+	now, err := os.Stat(dir)
+	return err == nil && os.SameFile(locked, now) && exists(filepath.Join(dir, "stub"))
+}
+
+// buildAt builds the stubs' folder at dir, in a folder of its own that
+// it then renames to dir, so no process sees one half built. When
+// another process built it meanwhile, its folder stays, and when one is
+// still being pruned there, build's next hold finds it gone.
+func buildAt(root, dir string) error {
+	tmp, err := os.MkdirTemp(filepath.Dir(dir), "devvm-stubs-new.")
+	if err != nil {
+		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	if err := buildInto(root, tmp); err != nil {
-		return "", err
+		return err
 	}
-	// Another test process may have built it meanwhile: its folder stays.
-	if err := os.Rename(tmp, dir); err != nil && !exists(filepath.Join(dir, "stub")) {
-		return "", err
+	if err := os.Rename(tmp, dir); err != nil && !exists(dir) {
+		return err
 	}
-	prune(dir)
-	return dir, nil
+	return nil
 }
 
 // buildInto builds the binary into dir, then links each stub's name to
@@ -136,13 +203,37 @@ func sourcesHash(root string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil))[:16], nil
 }
 
-// prune removes the stubs' folders other than keep that are a day old.
+// prune removes the stubs' folders beside keep, other than keep, that are
+// a day old and that no test process holds (hold): another worktree's
+// tests may still use a folder its sources built a day ago.
 func prune(keep string) {
-	old, _ := filepath.Glob(filepath.Join(os.TempDir(), "devvm-stubs-*"))
+	old, _ := filepath.Glob(filepath.Join(filepath.Dir(keep), "devvm-stubs-*"))
 	for _, d := range old {
-		if fi, err := os.Stat(d); d != keep && err == nil && time.Since(fi.ModTime()) > 24*time.Hour {
-			_ = os.RemoveAll(d)
+		if d != keep {
+			removeUnheld(d)
 		}
+	}
+}
+
+// removeUnheld removes dir when it's a day old and no process holds its
+// lock, holding it exclusively meanwhile, so no process takes it while it
+// goes. Its age is read once locked, and only while dir is still the
+// folder locked, so one pruned and built afresh meanwhile stays.
+func removeUnheld(dir string) {
+	f, err := os.Open(dir) //nolint:gosec // the stubs' own folder
+	if err != nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		return
+	}
+	locked, err := f.Stat()
+	if err != nil || time.Since(locked.ModTime()) <= 24*time.Hour {
+		return
+	}
+	if now, err := os.Stat(dir); err == nil && os.SameFile(locked, now) {
+		_ = os.RemoveAll(dir)
 	}
 }
 

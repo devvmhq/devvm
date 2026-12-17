@@ -179,12 +179,23 @@ func TestBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	if err := buildInto(root, dir); err != nil {
+	t.Setenv("TMPDIR", t.TempDir())
+	dir, held, err := build()
+	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = held.Close() })
 	if l, err := os.Readlink(filepath.Join(dir, "limactl")); err != nil || l != "stub" {
 		t.Errorf("limactl links to %q, %v", l, err)
+	}
+	// Built meanwhile by another process: its folder stays, and is held.
+	if err := buildAt(root, dir); err != nil {
+		t.Errorf("building where another process built: %v", err)
+	}
+	if again, held, err := build(); again != dir || err != nil {
+		t.Errorf("build again = %q, %v; want %q", again, err, dir)
+	} else {
+		_ = held.Close()
 	}
 	sum, err := sourcesHash(root)
 	if err != nil || len(sum) != 16 {
@@ -214,6 +225,58 @@ func TestBuild(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if _, err := moduleRoot(); err == nil {
 		t.Error("a module root outside the repo")
+	}
+}
+
+// A folder another test process holds is never pruned, however old; one
+// without its stub, or gone, isn't held, so it's built again.
+func TestHold(t *testing.T) {
+	tmp := t.TempDir()
+	mk := func(name string, stub bool) string {
+		d := filepath.Join(tmp, "devvm-stubs-"+name)
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if stub {
+			if err := os.WriteFile(filepath.Join(d, "stub"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return d
+	}
+	held, unheld, empty, keep := mk("held", true), mk("unheld", true), mk("empty", false), mk("keep", true)
+	for _, d := range []string{empty, filepath.Join(tmp, "devvm-stubs-gone")} {
+		if f, err := hold(d); f != nil || err != nil {
+			t.Errorf("hold(%s) = %v, %v; want nothing held", filepath.Base(d), f, err)
+		}
+	}
+	f, err := hold(held)
+	if f == nil || err != nil {
+		t.Fatalf("hold = %v, %v", f, err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	day := time.Now().Add(-25 * time.Hour)
+	for _, d := range []string{held, unheld, empty} {
+		if err := os.Chtimes(d, day, day); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prune(keep)
+	if !exists(held) || exists(unheld) || exists(empty) || !exists(keep) {
+		t.Errorf("after prune: held %v, unheld %v, empty %v, keep %v", exists(held), exists(unheld), exists(empty), exists(keep))
+	}
+	// A folder built again at its path after the lock was taken on the
+	// one pruned is another folder.
+	pruned, err := os.Stat(keep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(keep, keep+".pruned"); err != nil {
+		t.Fatal(err)
+	}
+	mk("keep", true)
+	if stillAt(keep, pruned) {
+		t.Error("a folder built again is still the one locked")
 	}
 }
 
