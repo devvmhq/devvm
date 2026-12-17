@@ -23,9 +23,10 @@ type raceConn struct {
 
 // raceNet is a network where each address behaves as its name in the test says: dead never answers
 // until its attempt is cancelled or dialWait passes, refused fails at once, late connects after
-// 400 ms whatever happens to its attempt, and the rest connect at once. Each failure but a
-// cancelled attempt's starts with its address.
+// 400 ms whatever happens to its attempt, giveUp ends the caller's ctx (giveUp) and connects, and the
+// rest connect at once. Each failure but a cancelled attempt's starts with its address.
 type raceNet struct {
+	giveUp context.CancelFunc
 	mu     sync.Mutex
 	tried  []string
 	closed []string
@@ -35,6 +36,7 @@ const (
 	deadSix1    = "2001:db8::1"
 	deadSix2    = "2001:db8::2"
 	lateSix     = "2001:db8::3"
+	giveUpSix   = "2001:db8::6"
 	refusedFour = "192.0.2.9"
 	goodFour    = "192.0.2.1"
 	goodSix     = "2001:db8::4"
@@ -58,6 +60,8 @@ func (n *raceNet) connect(ctx context.Context, _, address string) (net.Conn, err
 		return nil, fmt.Errorf("%s: connection refused", a)
 	case lateSix:
 		time.Sleep(400 * time.Millisecond)
+	case giveUpSix:
+		n.giveUp()
 	}
 	c, peer := memnet.Pipe()
 	go func() {
@@ -81,7 +85,7 @@ func TestRace(t *testing.T) {
 		want   string // the address connected to, or "" for none
 		took   time.Duration
 		tried  []string      // in the order race started them
-		giveUp time.Duration // when the caller gives up, or 0 for never
+		giveUp time.Duration // when the caller gives up, below 0 before race, or 0 for never
 	}{
 		{"dead IPv6 first", []string{deadSix1, deadSix2, goodFour}, goodFour, dialStagger, []string{deadSix1, goodFour}, 0},
 		{"refused fails over at once", []string{refusedFour, goodFour}, goodFour, 0, []string{refusedFour, goodFour}, 0},
@@ -90,21 +94,27 @@ func TestRace(t *testing.T) {
 		{"a late one is closed", []string{lateSix, goodFour}, goodFour, 400 * time.Millisecond, []string{lateSix, goodFour}, 0},
 		{"all dead", []string{deadSix1, deadSix2}, "", dialStagger + dialWait, []string{deadSix1, deadSix2}, 0},
 		{"the caller gives up", []string{deadSix1, deadSix2, goodFour}, "", 100 * time.Millisecond, []string{deadSix1}, 100 * time.Millisecond},
+		// late ignores its attempt's end, so race still waits for it at the stagger: no attempt
+		// starts then, and the connection it makes after the caller gave up is closed, not won.
+		{"the caller gives up before a late one connects", []string{lateSix, goodFour}, "", 400 * time.Millisecond, []string{lateSix}, 100 * time.Millisecond},
+		// giveUp connects just after the caller gives up: race has stopped waiting, so it isn't won.
+		{"one connects as the caller gives up", []string{giveUpSix, goodFour}, "", 0, []string{giveUpSix}, 0},
+		{"the caller gave up already", []string{goodSix, goodFour}, "", 0, nil, -1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				n := &raceNet{}
+				ctx, giveUp := context.WithCancel(t.Context())
+				defer giveUp()
+				if c.giveUp != 0 {
+					ctx, giveUp = context.WithTimeout(ctx, c.giveUp)
+					defer giveUp()
+				}
+				n := &raceNet{giveUp: giveUp}
 				e := &egress{connect: n.connect}
 				var addrs []netip.Addr
 				for _, a := range c.addrs {
 					addrs = append(addrs, netip.MustParseAddr(a))
-				}
-				ctx := t.Context()
-				if c.giveUp > 0 {
-					var cancel context.CancelFunc
-					ctx, cancel = context.WithTimeout(ctx, c.giveUp)
-					defer cancel()
 				}
 				began := time.Now()
 				conn, err := e.race(ctx, interleave(addrs), 80)
@@ -118,7 +128,10 @@ func TestRace(t *testing.T) {
 				if got != c.want || took != c.took {
 					t.Errorf("race = %q in %v, %v; want %q in %v", got, took, err, c.want, c.took)
 				}
-				if c.want == "" && (err == nil || c.giveUp == 0 && !strings.HasPrefix(err.Error(), c.addrs[0]+":")) {
+				if (conn == nil) == (err == nil) {
+					t.Errorf("race = %v, %v; want a connection or an error", conn, err)
+				}
+				if c.want == "" && (err == nil || ctx.Err() == nil && !strings.HasPrefix(err.Error(), c.addrs[0]+":")) {
 					t.Errorf("race failed with %v, want the error of %s", err, c.addrs[0])
 				}
 				n.mu.Lock()
@@ -126,8 +139,8 @@ func TestRace(t *testing.T) {
 				if !slices.Equal(n.tried, c.tried) {
 					t.Errorf("tried %v, want %v", n.tried, c.tried)
 				}
-				if c.addrs[0] == lateSix && !slices.Contains(n.closed, lateSix) {
-					t.Errorf("the late connection wasn't closed: %v", n.closed)
+				if first := c.addrs[0]; (first == lateSix || first == giveUpSix) && got != first && !slices.Contains(n.closed, first) {
+					t.Errorf("%s's connection, which race didn't return, wasn't closed: %v", first, n.closed)
 				}
 			})
 		})

@@ -562,12 +562,16 @@ func (e *egress) dial(ctx context.Context, host string, port int) (net.Conn, err
 const dialStagger = 250 * time.Millisecond
 
 // race connects to the first of addrs that answers: each attempt starts dialStagger after the last,
-// or at once when the last failed, and none starts once ctx has ended. The rest are cancelled, and
-// race waits for each, closing any that connected meanwhile, so none outlives it. When none
-// connects, the error is the first address's, as Go's dialer reports.
+// or at once when the last failed, and once ctx has ended none starts and race stops waiting for a
+// winner. The rest are cancelled, and race waits for each, closing any that connected meanwhile,
+// so none outlives it. When none connects, the error is the first address's, as Go's dialer
+// reports, or ctx's when the first address's attempt connected after ctx ended.
 func (e *egress) race(ctx context.Context, addrs []netip.Addr, port uint16) (net.Conn, error) {
 	if len(addrs) == 0 {
 		return nil, errors.New("no address to connect to")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	results := make(chan net.Conn, len(addrs))
@@ -588,7 +592,7 @@ func (e *egress) race(ctx context.Context, addrs []netip.Addr, port uint16) (net
 	}
 	start()
 	var won net.Conn
-	for won == nil && pending > 0 {
+	for won == nil && pending > 0 && ctx.Err() == nil {
 		var tick <-chan time.Time
 		if more() {
 			tick = stagger.C
@@ -600,7 +604,10 @@ func (e *egress) race(ctx context.Context, addrs []netip.Addr, port uint16) (net
 				start()
 			}
 		case <-tick:
-			start()
+			if more() { // ctx may have ended as the stagger did
+				start()
+			}
+		case <-ctx.Done():
 		}
 	}
 	cancel()
@@ -612,7 +619,10 @@ func (e *egress) race(ctx context.Context, addrs []netip.Addr, port uint16) (net
 	if won != nil {
 		return won, nil
 	}
-	return nil, errs[0]
+	if errs[0] != nil {
+		return nil, errs[0]
+	}
+	return nil, ctx.Err()
 }
 
 // interleave is addrs, in the resolver's order, alternating between the first address's family and
