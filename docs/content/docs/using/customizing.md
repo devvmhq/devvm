@@ -1,10 +1,10 @@
 ---
 title: Customizing images
-explainer: Add your own layers and choose base's features
+explainer: Add your own layers and choose the features enabled in your VMs
 weight: 7
 ---
 
-You customize images with your own layers, which add what a project needs, and by choosing base's features, which are devvm's optional extras that every VM gets. Your layers live in `~/.config/devvm` (`$XDG_CONFIG_HOME/devvm`), not next to devvm's binary, so upgrading devvm keeps them. To give every new VM something of your own, write it as a layer and make it one of the layers new VMs get ([extras of your own](#extras-of-your-own)).
+You customize images with your own layers, which add what a project needs, and by choosing which features, devvm's optional extras for your shell, are enabled in your VMs. Your layers live in `~/.config/devvm` (`$XDG_CONFIG_HOME/devvm`), not next to devvm's binary, so upgrading devvm keeps them. To give every new VM something of your own, write it as a layer and make it one of the layers new VMs get ([extras of your own](#extras-of-your-own)).
 
 ## Your own layers
 
@@ -67,7 +67,7 @@ A layer on a `--from` base keeps the kernel of its own disk, and devvm doesn't r
 
 ## Base image features
 
-Features are optional extras that devvm builds into [`base`](images.md#base) after base's own setup, so every VM has them.
+Features are devvm's optional extras for your shell, which you enable or disable in your VMs and can change at any time.
 
 | Feature | What it adds |
 | --- | --- |
@@ -79,19 +79,23 @@ The desktop that [`devvm desktop`](desktop.md) opens isn't a feature but a [buil
 
 ### Choosing features
 
-On its first run, devvm asks which features `base` gets, after the size and coding agents that new VMs get and before it shows what the folder's new VM gets. devvm build and devvm rebuild ask too, until the features are chosen. The list starts with every feature chosen, and you choose in it as in [any of devvm's lists](images.md#choosing-in-a-list). Without a terminal, devvm chooses every feature. devvm prints the choice and saves it, in the order the features run. When `features` in [`config.toml`](settings.md#configtoml) chooses them, devvm doesn't ask.
-
-To change the choice:
-
 ```sh
 devvm setup                     # asks again, starting from the current choice
-devvm setup --features fzf,omb  # without asking
-devvm setup --features none     # without asking, and base gets no features
+devvm setup --features fzf,omb  # enables only fzf and oh-my-bash, without asking
+devvm setup --features none     # disables every feature, without asking
 ```
 
-In a terminal, `devvm setup` asks for the features among its other questions, which [devvm setup](settings.md#devvm-setup) lists in order. `--features` asks for none of the others. Without a terminal, `devvm setup` keeps the choice. devvm refuses a name that isn't a feature, and an empty `--features ''`, and then nothing changes. You can also choose them by hand with `features` in `config.toml`, such as `features = ["fzf", "omb"]`, which wins over what `devvm setup` saved, and then `devvm setup --features` refuses to change them. `features = []` chooses none, and devvm skips a name without a script, with a warning.
+Each VM picks up a new choice at its next launch.
 
-A new choice makes `base` and the images built on it rebuild the next time they're used, and `devvm setup` says so. The old images are then stale, and [`devvm gc`](images.md#cleaning-up) deletes them.
+- **On the first run,** devvm asks which features to enable in your VMs, after the size and coding agents that new VMs get and before the folder's new VM's summary, and devvm build and devvm rebuild ask too until they're chosen. The list starts with every feature chosen, and you choose in it as in [any of devvm's lists](images.md#choosing-in-a-list). Without a terminal, devvm chooses every feature, and it prints and saves the choice.
+- **In a terminal,** `devvm setup` asks for the features among its other questions, which [devvm setup](settings.md#devvm-setup) lists in order, and `--features` asks for none of the others. Without a terminal, `devvm setup` keeps the choice.
+- **By hand,** `features` in [`config.toml`](settings.md#configtoml), such as `features = ["fzf", "omb"]`, wins over what `devvm setup` saved, and then `devvm setup --features` refuses to change it and devvm doesn't ask. `features = []` disables every feature, and devvm warns of a name there that isn't a feature.
+- **What devvm refuses:** a name that isn't a feature, and an empty `--features ''`, and then nothing changes.
+- **oh-my-bash's settings,** such as its theme (`OSH_THEME`), are in `~/.bashrc.omb`, which `devvm update` replaces with base's, as it does `~/.bashrc`, so set them again after an update. Put shell settings of your own in a file of yours in `~/.bashrc.d`, which `devvm update` keeps.
+- **A VM made by an older devvm** follows the choice once [`devvm update`](images.md#outdated-vms) has moved it.
+- **A `--from` base** is built with the features chosen, so a new choice rebuilds it the next time it's used, and `devvm setup` says so. Its VMs get a feature you enable once [`devvm update`](images.md#outdated-vms) moves them, and [`devvm gc`](images.md#cleaning-up) then deletes the old images.
+
+How it works is in [features in VMs](../internals/images.md#features-in-vms).
 
 ### Extras of your own
 

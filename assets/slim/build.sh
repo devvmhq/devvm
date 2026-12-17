@@ -420,9 +420,10 @@ finish() {
   # No tldr pages (the cli-tools feature's tldr --update): tldr fetches them at its first use instead.
   rm -rf "$ROOT/etc/skel/.cache/tealdeer"
   # Nothing of oh-my-bash's install (the omb feature) that differs from one build to the next: its
-  # backup of /etc/skel/.bashrc, named by the time, and its clone's .git, whose index and logs hold
-  # the builder's times and host name. It's pinned, so nothing updates it in a VM.
-  rm -rf "$ROOT"/etc/skel/.bashrc.omb-backup-* "$ROOT/etc/skel/.oh-my-bash/.git"
+  # clone's .git, whose index and logs hold the builder's times and host name. It's pinned, so
+  # nothing updates it in a VM. (omb.sh puts its installer's backup of ~/.bashrc, named by the time,
+  # back in place itself.)
+  rm -rf "$ROOT/etc/skel/.oh-my-bash/.git"
   mkdir -p "$ROOT/etc/skel/.config/tealdeer"
   printf '[updates]\nauto_update = true\n' > "$ROOT/etc/skel/.config/tealdeer/config.toml"
   echo localhost > "$ROOT/etc/hostname"

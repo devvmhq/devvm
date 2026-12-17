@@ -425,18 +425,19 @@ func (b PublishedBases) newerThanPin(i baseindex.Index) error {
 }
 
 // entry is p with this devvm's entry: the root whose key it works out
-// for the index's snapshot, its architecture and its chosen features, and
-// the kernel bundle that root boots, whose key it works out from the
-// entry's versions and its own copies of the bundle's files.
+// for the index's snapshot and its architecture (BaseBuild.RootKey, which
+// every feature is in, whichever are chosen), and the kernel bundle that
+// root boots, whose key it works out from the entry's versions and its
+// own copies of the bundle's files.
 func (b PublishedBases) entry(p Published) (Published, error) {
 	i, arch := p.Index, archOf(b.Arch)
-	key, err := b.rootKeyAt(i.Snapshot)
+	key, err := BaseBuild(b).RootKey(i.Snapshot)
 	if err != nil {
 		return Published{}, err
 	}
 	r, k, ok := i.Entry(key, arch)
 	if !ok {
-		return Published{}, pubNone(fmt.Errorf("%s has no root %s on %s, this devvm's with its features", baseindex.Tag(i.Serial), key, arch))
+		return Published{}, pubNone(fmt.Errorf("%s has no root %s on %s, this devvm's", baseindex.Tag(i.Serial), key, arch))
 	}
 	bundle, err := image.NewBundle(b.Assets, k.PackageVersion, arch, i.Snapshot, k.Busybox)
 	if err != nil {
@@ -447,16 +448,4 @@ func (b PublishedBases) entry(p Published) (Published, error) {
 	}
 	p.Root, p.Kernel = r, k
 	return p, nil
-}
-
-// rootKeyAt is the key of the root this devvm builds at the snapshot of
-// time at (image.RootInput), with its chosen features, for its
-// architecture.
-func (b PublishedBases) rootKeyAt(at string) (string, error) {
-	features, err := b.chosenFeatures()
-	if err != nil {
-		return "", err
-	}
-	p, err := slimRecipe{b.Env}.plan(planned{Input: image.Input{Image: image.Base}}, inputs{features: features, snapshot: at})
-	return p.Root, err
 }

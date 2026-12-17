@@ -49,9 +49,12 @@ func (b *Env) featureStep(name string) (image.Step, error) {
 	return image.Step{Name: name + ".sh", Data: data}, err
 }
 
-// chosenFeatures returns the features chosen for base, as config.toml or
-// settings.json chooses them, or until they're chosen, every feature.
-func (b *Env) chosenFeatures() ([]string, error) {
+// ChosenFeatures returns the features chosen, as config.toml or
+// settings.json chooses them, or until they're chosen, every feature:
+// those VMs turn on. Every slim base has all of them, and each launch's
+// setup turns on these in the VM (guest/sync.sh's /etc/devvm/features); a
+// legacy or --from base has only those chosen when it was built.
+func (b *Env) ChosenFeatures() ([]string, error) {
 	def, err := settings.Read(b.Dirs)
 	if err != nil || def.Features.Chosen {
 		return def.Features.Names, err
@@ -59,7 +62,7 @@ func (b *Env) chosenFeatures() ([]string, error) {
 	return b.Features(), nil
 }
 
-// Choose asks which features base gets until they're chosen
+// Choose asks which features VMs turn on until they're chosen
 // (PickFeatures): with devvm's first run's other questions, before a new
 // VM's summary, and before anything is built.
 func (b Choice) Choose() error {
@@ -70,11 +73,11 @@ func (b Choice) Choose() error {
 	return err
 }
 
-// PickFeatures asks which features base gets (Pick), starting from those
+// PickFeatures asks which features VMs turn on (Pick), starting from those
 // chosen (every one until they're chosen). It saves and prints the choice,
-// and reports whether it changed base's features.
+// and reports whether it changed the features.
 func (b Choice) PickFeatures() (changed bool, err error) {
-	before, err := b.chosenFeatures()
+	before, err := b.ChosenFeatures()
 	if err != nil {
 		return false, err
 	}
@@ -100,11 +103,11 @@ type Feature struct {
 	On         bool
 }
 
-// SetFeatures chooses these features for base, in the order features
-// run, and saves and prints the choice. It reports whether that changed
-// base's features. A name that isn't a feature is no_feature.
+// SetFeatures chooses these features for VMs to turn on, in the order
+// features run, and saves and prints the choice. It reports whether that
+// changed the features. A name that isn't a feature is no_feature.
 func (b Choice) SetFeatures(want []string) (changed bool, err error) {
-	before, err := b.chosenFeatures()
+	before, err := b.ChosenFeatures()
 	if err != nil {
 		return false, err
 	}

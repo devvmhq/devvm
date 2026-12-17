@@ -73,6 +73,7 @@ func slimSection(s *S) {
 		s.Note(fmt.Sprintf("slim: a new VM's first launch, made and booted, in %s", first.Round(100*time.Millisecond)))
 	}
 	sv.files(vm)
+	sv.features(dir, vm)
 	sv.coldStart(dir, vm)
 	sv.kernelChecks(vm)
 	sv.port(vm)
@@ -128,6 +129,77 @@ func (sv *slimVMs) devvm(dir string, args ...string) (Res, error) {
 // ending at once.
 func (sv *slimVMs) relaunch(dir string) (Res, error) {
 	return sv.s.Run(Cmd{Args: []string{sv.s.sb.devvm}, Dir: dir, Stdin: "exit\n", Env: sv.env})
+}
+
+// features checks that vm's base has every feature's software, whichever
+// are chosen, and that its interactive shells turn on only the chosen
+// ones: none, the sandbox's choice in a run that isn't the features
+// tier, then every one, then none again, each at the VM's next launch,
+// with no build. The other choices launch with a copy of the sandbox's
+// config folder, so no other section's --from base, whose key holds its
+// features, moves.
+func (sv *slimVMs) features(dir, vm string) {
+	sv.s.Check("a slim VM has every feature's software and turns on only the chosen features, a new choice at its next launch, with no build", func() error {
+		if vm == "" {
+			return errNo
+		}
+		own := filepath.Join(sv.s.sb.work, "features-config")
+		defer func() { _ = os.RemoveAll(own) }()
+		if err := os.RemoveAll(own); err != nil {
+			return err
+		}
+		if err := os.CopyFS(own, os.DirFS(sv.s.sb.config())); err != nil {
+			return err
+		}
+		all := `features = ["cli-tools", "fzf", "omb"]` + "\n"
+		if err := os.WriteFile(filepath.Join(own, "devvm", "config.toml"), []byte(all), 0o600); err != nil {
+			return err
+		}
+		// The sandbox's own choice: every feature in the features tier,
+		// none otherwise (sandbox.writeConfig).
+		theirs := ""
+		if sv.s.sb.o.every {
+			theirs = "omb z fzf"
+		}
+		for _, c := range []struct{ config, want string }{{"", theirs}, {own, "omb z fzf"}, {"", theirs}} {
+			env := sv.env
+			if c.config != "" {
+				env = append(append([]string{}, sv.env...), "XDG_CONFIG_HOME="+c.config)
+			}
+			res, err := sv.s.Run(Cmd{Args: []string{sv.s.sb.devvm}, Dir: dir, Stdin: "exit\n", Env: env})
+			if err != nil {
+				return fmt.Errorf("%w\n%s", err, lastLines(res.Out, 20))
+			}
+			if strings.Contains(res.Out, "building_image") {
+				return errors.New("a new choice of features built an image")
+			}
+			on, err := sv.inShell(vm)
+			if err != nil {
+				return err
+			}
+			if on != c.want {
+				return fmt.Errorf("with config %q, an interactive shell turned on %q, want %q", c.config, on, c.want)
+			}
+		}
+		r, err := sv.s.InVM(vm, `command -v eza fzf zoxide bat tldr | wc -l; test -d ~/.oh-my-bash && echo omb-files`)
+		if err != nil {
+			return fmt.Errorf("listing a feature's software: %w", err)
+		}
+		if !Matches(r.Stdout, `^ *5$`) || !Matches(r.Stdout, `^omb-files$`) {
+			return fmt.Errorf("the base lacks a feature's software: %q", r.Stdout)
+		}
+		return nil
+	})
+}
+
+// inShell is what an interactive shell in vm turns on of the features,
+// as "omb z fzf" or fewer of them, in that order.
+func (sv *slimVMs) inShell(vm string) (string, error) {
+	r, err := sv.s.InVM(vm, `bash -ic 'on=; [ -n "${OSH:-}" ] && on="$on omb"; declare -F __zoxide_z >/dev/null && on="$on z"; declare -F __fzf_history__ >/dev/null && on="$on fzf"; echo "on=${on# }"' 2>/dev/null`)
+	if err != nil {
+		return "", fmt.Errorf("%q: %w", r.Stdout, err)
+	}
+	return CaptureLine(r.Stdout, `^on=(.*)$`), nil
 }
 
 // files finds the slim base's image key and kernel bundle from vm's

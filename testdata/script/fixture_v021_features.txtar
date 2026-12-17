@@ -1,0 +1,36 @@
+# devvm 0.2.1's state (testdata/v0.2.1/GOOS: see fixture_v021.txtar),
+# whose user chose every feature, then turns some off with today's devvm:
+# it says VMs turn them on and off at their next launch and rebuilds
+# nothing, as no base on this machine is a --from one, and devvm update
+# in app's folder then downloads the published base (base_server, which
+# has every feature) rather than building one, whatever is chosen.
+[!darwin] [!linux] skip 'a fixture for macOS and Linux only'
+env GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+env DEVVM_LAYOUT=
+mkdir $HOME/src/db $HOME/src/app $HOME/src/web $HOME/src/scratch
+cd $HOME/src/app
+exec git init -q -b main
+exec git commit -q --allow-empty -m one
+cd $HOME/src/web
+exec git init -q -b main
+exec git commit -q --allow-empty -m one
+cd $HOME/src/scratch
+exec git init -q
+cd $HOME/src/app
+fixture v0.2.1
+vm_name APP app
+slim_archive $WORK/archive
+base_server
+env DEVVM_SNAPSHOT=
+
+exec devvm setup --features fzf
+stdout '^==> base_features features=fzf$'
+stdout '^==> features_next_launch$'
+! stdout 'base_will_rebuild|gc_old_hint'
+! stdout 'building_image'
+
+stub_reset
+exec devvm update --force
+stdout '^==> base_downloaded tag=base-\d{14}$'
+! stdout 'building_image image=base|base_download_'
+! stderr 'unreadable|corrupt|refused|failed|remake_undone'

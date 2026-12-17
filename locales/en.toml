@@ -572,21 +572,24 @@ description = "reason is an error from the system, in English"
 other = "Making this folder's VM again failed: {{.reason}}."
 
 [features_help]
-other = "Pick the base image features. Use up and down to move, space to toggle and enter to confirm."
+other = "Pick the features to enable in your VMs. You can change them at any time with devvm setup. Use up and down to move, space to toggle and enter to confirm."
 
 [base_features]
 description = "features is a space-separated list of names"
-other = "The base image has these features: {{.features}}. To change them, run devvm setup."
+other = "These features are enabled in your VMs: {{.features}}. To change them, run devvm setup."
 
 [base_features_none]
-other = "The base image has no features. To choose some, run devvm setup."
+other = "No features are enabled in your VMs. To enable some, run devvm setup."
+
+[features_next_launch]
+other = "Each VM picks up the change at its next launch."
 
 [no_feature]
 description = "features is a space-separated list of names"
 other = "There's no feature {{.feature}}. Choose from {{.features}}."
 
 [base_will_rebuild]
-other = "The base image and the images built on it rebuild with these features when you next use them."
+other = "The --from bases on this machine, and the images built on them, rebuild with these features when you next use them, and devvm update moves their VMs onto them."
 
 [gc_old_hint]
 other = "After they rebuild, run devvm gc to delete the old ones."
@@ -2134,7 +2137,7 @@ description = "backend is a backend's name, such as lima"
 other = "The {{.backend}} backend can't use devvm's published base, so devvm builds base on this machine."
 
 [base_download_none]
-description = "why is what devvm found: no base keys, none published, or none for this devvm's version and features"
+description = "why is what devvm found: no base keys, none published, or none for this devvm's version"
 other = "devvm has no published base to download ({{.why}}), so it builds base on this machine."
 
 [base_download_older]

@@ -5,7 +5,7 @@ set -euxo pipefail
 omb_commit=94c2977eda06f230aafa9628fcd869123f01896b
 
 # Its own installer, from the pinned commit and cloning from it (OSH_REPOSITORY), so nothing comes
-# from master. Replaces ~/.bashrc (backed up first); re-add the ~/.bashrc.d loader afterwards.
+# from master. It replaces ~/.bashrc, backed up first, which is put back below.
 # A clone that fails, or stays slower than 1 KB/s for 30 s, is tried again, five tries in all.
 tmp=$(mktemp -d)
 for try in 1 2 3 4 5; do
@@ -20,7 +20,13 @@ OSH_REPOSITORY="$tmp/omb" bash "$tmp/omb/tools/install.sh" --unattended
 rm -rf "$tmp"
 git -C ~/.oh-my-bash rev-parse HEAD | grep -x "$omb_commit"
 git -C ~/.oh-my-bash remote set-url origin https://github.com/ohmybash/oh-my-bash
-grep -qs bashrc.d ~/.bashrc || echo 'for f in ~/.bashrc.d/*.sh; do [ -r "$f" ] && . "$f"; done' >> ~/.bashrc
+# Its .bashrc becomes ~/.bashrc.omb, which base's ~/.bashrc reads in place of the system's settings
+# while omb is on in the VM, and base's ~/.bashrc, which the installer backed up, comes back.
+mv ~/.bashrc ~/.bashrc.omb
+backups=(~/.bashrc.omb-backup-*)
+[[ ${#backups[@]} == 1 && -f ${backups[0]} ]] || { echo "omb.sh: no one backup of ~/.bashrc" >&2; exit 1; }
+mv "${backups[0]}" ~/.bashrc
+grep -q '^# devvm: settings' ~/.bashrc
 # No background update checks; the image is rebuilt to update.
-sed -i 's/^# *DISABLE_AUTO_UPDATE="true"/DISABLE_AUTO_UPDATE="true"/' ~/.bashrc
-grep -q '^DISABLE_AUTO_UPDATE="true"' ~/.bashrc
+sed -i 's/^# *DISABLE_AUTO_UPDATE="true"/DISABLE_AUTO_UPDATE="true"/' ~/.bashrc.omb
+grep -q '^DISABLE_AUTO_UPDATE="true"' ~/.bashrc.omb

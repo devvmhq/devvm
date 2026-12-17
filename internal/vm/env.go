@@ -139,7 +139,7 @@ type Env struct {
 	// (where the output of a backend's Exec goes too), and the run's
 	// cleanup stack.
 	msg.Reporter
-	// PickFeatures asks which features base gets (build.Env.Pick), and
+	// PickFeatures asks which features VMs turn on (build.Env.Pick), and
 	// PickParts shows the tools picker (nil shows none): each set by its
 	// caller. PickOne shows rows under help for one to be chosen, starting
 	// from the first that's on, and returns the index of the one chosen

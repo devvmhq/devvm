@@ -6,7 +6,7 @@
 // Env is what images are built with, and what the groups share: keys,
 // layers, the features there are, base's C library. Builds builds and
 // rebuilds images; Images lists and deletes them, with their records;
-// Choice chooses base's features.
+// Choice chooses the features VMs turn on.
 package build
 
 import (
@@ -94,7 +94,7 @@ type Env struct {
 	// Reporter is where it prints and asks, its caller's, and the run
 	// log, for lines that aren't messages.
 	msg.Reporter
-	// Pick asks which features base gets, each as chosen so far.
+	// Pick asks which features VMs turn on, each as chosen so far.
 	Pick func([]Feature) []Feature
 	// Force is a rebuild's --force: it replaces the images built on the
 	// one it rebuilds without asking, the answer where it can't ask.
@@ -162,7 +162,7 @@ type Builds struct{ *Env }
 // them.
 type Images struct{ *Env }
 
-// Choice is base's features: asking which it gets, or setting them.
+// Choice is the features VMs turn on: asking which, or setting them.
 type Choice struct{ *Env }
 
 // Names reads and checks images' names against the layers there are.
@@ -568,6 +568,15 @@ func (b *Env) proxy() *settings.CompanyProxy {
 	return b.Tools.Proxy
 }
 
+// warnUnknown warns of each chosen feature without a script in p, base's
+// plan, as its build or download makes it: a legacy or --from base skips
+// it, and in a slim one, which has every feature, it turns nothing on.
+func (b Builds) warnUnknown(p planned) {
+	for _, f := range p.unknown {
+		b.Warn(msg.UnknownFeature(f))
+	}
+}
+
 // build builds name and what it's built on, unless they're built, base
 // falling back to an older origin when it doesn't boot (fallBack) once its
 // first build has let go of its lock.
@@ -633,9 +642,7 @@ func (b Builds) buildOnce(ctx context.Context, name image.Name) error {
 			return err
 		}
 	}
-	for _, f := range p.unknown {
-		b.Warn(msg.UnknownFeature(f))
-	}
+	b.warnUnknown(p)
 	libc, glibc, rootSHA := "", "", ""
 	if parent := name.Parent(); parent != "" {
 		if err := b.build(ctx, parent); err != nil {

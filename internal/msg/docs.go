@@ -160,6 +160,8 @@ var docs = map[string]string{ //nolint:gosec // message IDs and pages, not crede
 	"layer_created":                   "using/customizing#your-own-layers",
 	"base_features":                   "using/customizing#choosing-features",
 	"base_features_none":              "using/customizing#choosing-features",
+	"features_next_launch":            "using/customizing#choosing-features",
+	"base_will_rebuild":               "using/customizing#choosing-features",
 	"unknown_feature":                 "using/customizing#choosing-features",
 	"script_failed":                   "using/troubleshooting#a-build-fails",
 	"build_sources_unreachable":       "using/troubleshooting#no-package-source-answers",

@@ -34,7 +34,7 @@ network = "allowlist"
 # The ports new VMs forward: all, none, or ports and ranges.
 ports = "5173,8000-8010"
 
-# The features base gets, in the order they run, or [] for none.
+# The features enabled in your VMs, or [] for none.
 features = ["cli-tools", "fzf", "omb"]
 
 # The coding agents new VMs get, or [] for none.
@@ -97,7 +97,7 @@ Each key takes what its command takes:
 | --- | --- |
 | `network` | a tier, `open`, `internet`, `allowlist` or `none`, as `devvm network -g` sets it ([choosing a tier](../safety/network.md#choosing-a-tier)), and never `learn`, because each VM [learns the hosts it needs](../safety/network.md#learning-the-hosts-a-vm-needs) on its own |
 | `ports` | `all`, `none` or a list, as `devvm ports -g` takes it ([size and ports](ports-size.md#size-and-ports)) |
-| `features` | the [features](customizing.md#choosing-features) that base gets |
+| `features` | the [features](customizing.md#choosing-features) enabled in your VMs |
 | `agents` | the [coding agents](#coding-agents-for-new-vms) that new VMs get |
 | `layers` | the [layers](#layers-for-new-vms) that new VMs get, bottom first |
 | `cpus` | a whole number, as `devvm size -g` takes it |
@@ -188,9 +188,9 @@ devvm reads all of `config.toml` each time it needs a default, and it checks eve
 
 ## devvm setup
 
-`devvm setup` chooses what new VMs get. In a terminal, it asks five questions, each starting from the current choice, and saves each answer in `~/.local/share/devvm/settings.json`, as the command for that setting saves it. It skips a question that [`config.toml`](#configtoml) answers, saying so, and it refuses a flag that would change what `config.toml` sets.
+`devvm setup` chooses the features enabled in your VMs and what new VMs get. In a terminal, it asks five questions, each starting from the current choice, and saves each answer in `~/.local/share/devvm/settings.json`, as the command for that setting saves it. It skips a question that [`config.toml`](#configtoml) answers, saying so, and it refuses a flag that would change what `config.toml` sets.
 
-1. The [features](customizing.md#choosing-features) that base gets.
+1. The [features](customizing.md#choosing-features) enabled in your VMs, which each VM picks up at its next launch.
 2. The [CPUs and memory](ports-size.md#choosing-new-vms-size) that new VMs get, as `devvm size -g` saves them.
 3. The [network tier](../safety/network.md#network-tiers) that new VMs get, as `devvm network -g` saves it: `open`, `internet`, `allowlist`, which is the default, or `none`. Each new VM's summary shows that tier, and when you customize the VM in a terminal, devvm asks for its tier, with Enter keeping the one the summary showed ([what a new VM gets](images.md#what-a-new-vm-gets)). `--network TIER` chooses for one VM and wins over the saved choice.
 4. The [coding agents](#coding-agents-for-new-vms) that new VMs get.
@@ -198,19 +198,19 @@ devvm reads all of `config.toml` each time it needs a default, and it checks eve
 
 ```sh
 devvm setup                          # asks all five questions
-devvm setup --features fzf,omb       # base's features, without asking
-devvm setup --features none          # base gets no features
+devvm setup --features fzf,omb       # enable only fzf and oh-my-bash in your VMs, without asking
+devvm setup --features none          # disable every feature in your VMs
 devvm setup --agents claude,codex    # new VMs' coding agents, without asking
 devvm setup --layers docker          # new VMs' layers, without asking
 ```
 
-`devvm setup` has three flags of its own, and each one chooses without asking anything. `--features LIST` chooses base's features, as a comma-separated list or `none` for none, and devvm refuses an empty `--features ''`. `--agents LIST` chooses new VMs' coding agents in the same way, and `--layers LIST` chooses new VMs' layers. With any of the flags, what the flags leave out stays as it is. Without a terminal and without flags, `devvm setup` asks nothing and keeps base's features, saving every feature when none was chosen yet. To change new VMs' size without asking, use `devvm size -g` ([choosing new VMs' size](ports-size.md#choosing-new-vms-size)), and to change their network tier, use `devvm network -g` ([choosing a tier](../safety/network.md#choosing-a-tier)).
+`devvm setup` has three flags of its own, and each one chooses without asking anything. `--features LIST` chooses the features enabled in your VMs, as a comma-separated list or `none` for none, and devvm refuses an empty `--features ''`. `--agents LIST` chooses new VMs' coding agents in the same way, and `--layers LIST` chooses new VMs' layers. With any of the flags, what the flags leave out stays as it is. Without a terminal and without flags, `devvm setup` asks nothing and keeps the features, saving every feature when none was chosen yet. To change new VMs' size without asking, use `devvm size -g` ([choosing new VMs' size](ports-size.md#choosing-new-vms-size)), and to change their network tier, use `devvm network -g` ([choosing a tier](../safety/network.md#choosing-a-tier)).
 
 ### Coding agents for new VMs
 
 The coding agents you choose in `devvm setup` are the ones a new VM gets unless you choose others for it. The summary devvm shows before it makes the VM names each of them as coming from devvm setup, and when you customize the VM, they're checked in the list ([what a new VM gets](images.md#what-a-new-vm-gets)). `--agents` chooses others for one VM. The choice is for new VMs only, so a VM that exists keeps its agents, and `devvm tools` changes them.
 
-devvm asks for them on its first run in a terminal, together with the size and base's features, until you've chosen them. Until then, and when you choose `none`, new VMs get no agents by default. `devvm setup --agents claude,codex` and `devvm setup --agents none` choose them without asking, and devvm refuses a name that isn't an agent's, suggesting the closest.
+devvm asks for them on its first run in a terminal, together with the size and the features, until you've chosen them. Until then, and when you choose `none`, new VMs get no agents by default. `devvm setup --agents claude,codex` and `devvm setup --agents none` choose them without asking, and devvm refuses a name that isn't an agent's, suggesting the closest.
 
 ### Layers for new VMs
 

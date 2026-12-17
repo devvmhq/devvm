@@ -106,7 +106,7 @@ func imageCmd(ctx context.Context, a *app, f imageFlags, name string, do func(bu
 	return failed(err, func(reason string) msg.M { return msg.BuildFailed(name, reason) })
 }
 
-// pickFeatures returns what asks which features base gets, in u's
+// pickFeatures returns what asks which features VMs turn on, in u's
 // terminal; without one, they stay as they are.
 func pickFeatures(u *ui.UI) func([]build.Feature) []build.Feature {
 	return func(fs []build.Feature) []build.Feature {

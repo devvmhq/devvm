@@ -16,7 +16,7 @@ import (
 // base starts from, its features as chosen and the rebuild counters.
 type inputs struct {
 	from     *backend.From // nil for the backend's own Ubuntu
-	features []string      // base's, in the order chosen
+	features []string      // those chosen, in that order: a legacy or --from base's, and a slim base warns of those without a script
 	rebuilds state.Rebuilds
 	// snapshot is the time of the snapshot a slim base's packages come
 	// from (state.SnapshotPin); "" for another layout, or none pinned.
@@ -33,7 +33,7 @@ func (b *Env) inputs() (inputs, error) {
 	if in.from, err = b.fromAsRecorded(b.From); err != nil {
 		return inputs{}, err
 	}
-	if in.features, err = b.chosenFeatures(); err != nil {
+	if in.features, err = b.ChosenFeatures(); err != nil {
 		return inputs{}, err
 	}
 	if in.rebuilds, err = state.ReadRebuilds(b.Dirs); err != nil {

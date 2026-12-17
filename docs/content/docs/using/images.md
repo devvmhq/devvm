@@ -9,8 +9,8 @@ Every VM is a copy of an image. An image is `base` with your choice of layers on
 ```mermaid
 flowchart TD
   accTitle: Images, VMs and the shared tools
-  accDescr: Ubuntu's cloud image, or a --from image, is the start of base, with the features you chose, and docker is a layer on base. Each VM is a copy of one image, and the shared tools, such as node and claude, are mounted into each VM read-only.
-  ubuntu["Ubuntu's cloud image,<br>or a --from image"] --> base["base, with<br>the features you chose"]
+  accDescr: Ubuntu's cloud image, or a --from image, is the start of base, with its features, and docker is a layer on base. Each VM is a copy of one image, and the shared tools, such as node and claude, are mounted into each VM read-only.
+  ubuntu["Ubuntu's cloud image,<br>or a --from image"] --> base["base, with<br>its features"]
   base --> docker["docker, a layer<br>on base"]
   base -. "a copy" .-> vm1["VM of base,<br>with node"]
   docker -. "a copy" .-> vm2["VM of docker,<br>with node and claude"]
@@ -129,7 +129,7 @@ Only `devvm` takes these options, and another command given one fails as it does
 
 ### Choosing in a list
 
-devvm's lists work the same way everywhere: the new VM's list, its network tiers and ports, `devvm tools`, base's features in `devvm setup`, and the hosts in `devvm network lock`.
+devvm's lists work the same way everywhere: the new VM's list, its network tiers and ports, `devvm tools`, the features in `devvm setup`, and the hosts in `devvm network lock`.
 
 | Key | What it does |
 | --- | --- |
@@ -142,7 +142,7 @@ A row that's greyed out, such as a part a flag gave or a VM's layers in `devvm t
 
 ## Base
 
-`base` is the image that every other image is built on. It is Ubuntu 26.04 with git, git-lfs, build-essential, ripgrep, jq, sqlite3 and mise added, followed by the optional [features](customizing.md#base-image-features) you chose, such as oh-my-bash and fzf. Docker comes as a [layer of devvm's](#built-in-layers), so you choose it when you customize a new VM, or give `devvm --layers docker`. With `--from`, base starts from a container image instead of Ubuntu's ([details](from.md)). A VM made from base gets 4 CPUs, 8 GiB of memory and a 100 GiB disk unless you give it another size, and on a small machine it gets fewer CPUs and less memory ([size and ports](ports-size.md#size-and-ports)).
+`base` is the image that every other image is built on. It is Ubuntu 26.04 with git, git-lfs, build-essential, ripgrep, jq, sqlite3 and mise added, followed by optional [features](customizing.md#base-image-features), such as oh-my-bash and fzf, which you enable or disable in your VMs. Docker comes as a [layer of devvm's](#built-in-layers), so you choose it when you customize a new VM, or give `devvm --layers docker`. With `--from`, base starts from a container image instead of Ubuntu's ([details](from.md)). A VM made from base gets 4 CPUs, 8 GiB of memory and a 100 GiB disk unless you give it another size, and on a small machine it gets fewer CPUs and less memory ([size and ports](ports-size.md#size-and-ports)).
 
 Your VMs use Ubuntu's live archive, and base keeps no package lists, so run `sudo apt update` in a VM before you install a package, and `apt upgrade` then gets the current updates:
 
@@ -165,7 +165,7 @@ The first time devvm needs base on this machine, it downloads devvm's published 
 | --- | --- |
 | `base-download` is false | your `config.toml` turns downloads off ([downloading base](settings.md#downloading-base)) |
 | the backend can't use it | the backend lacks the download, which Lima has |
-| no published base to download | none is published for your devvm's version, or for the features you chose, as the published base has every feature; a devvm built without devvm's base keys, such as one built from its source, downloads none |
+| no published base to download | none is published for your devvm's version; a devvm built without devvm's base keys, such as one built from its source, downloads none |
 | no newer than this machine's | this machine's base is from a newer state of Ubuntu's archive than the published base, and devvm never goes back. `devvm rebuild base` also builds when they're from the same state, which would be the same base |
 | couldn't reach it | the network, a company proxy or a firewall refused GitHub |
 | refused it | a file or a signature failed devvm's checks, which names what failed |
@@ -329,7 +329,7 @@ A new VM gets the tools chosen for it when devvm makes it, and keeps those versi
 
 ## Rebuilding
 
-When you edit a layer's script, devvm builds that layer again the next time it's used, together with every layer built on it, and it reuses the layers below. A new choice of base's features rebuilds base and everything on it in the same way. To build an image again yourself:
+When you edit a layer's script, devvm builds that layer again the next time it's used, together with every layer built on it, and it reuses the layers below. A new choice of features rebuilds a `--from` base and everything on it in the same way ([choosing features](customizing.md#choosing-features)). To build an image again yourself:
 
 ```sh
 devvm rebuild base           # base again: the newest published base when it's newer, or else built from the newest packages
@@ -346,7 +346,7 @@ devvm rebuild docker         # the docker layer again, on base as it is now
 
 ## Outdated VMs
 
-A VM keeps the image it was made from. When that image, or one it's built on, changes after an edited script, another choice of base's features or a [rebuild](#rebuilding), the VM is outdated, and so is every VM on the [legacy layout](#vms-on-the-legacy-layout) but one made with `--from`, as devvm builds images on the slim base now. devvm then warns on each launch, names the images that changed and `devvm update`, and leaves the VM as it is.
+A VM keeps the image it was made from. When that image, or one it's built on, changes after an edited script, another choice of a `--from` base's features or a [rebuild](#rebuilding), the VM is outdated, and so is every VM on the [legacy layout](#vms-on-the-legacy-layout) but one made with `--from`, as devvm builds images on the slim base now. devvm then warns on each launch, names the images that changed and `devvm update`, and leaves the VM as it is.
 
 ```sh
 devvm update               # move the VM to the newest shared tools, and to its image's new build after asking

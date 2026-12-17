@@ -97,9 +97,10 @@ func TestSlimLeaveEmptiesDev(t *testing.T) {
 }
 
 // build.sh finish leaves nothing of oh-my-bash's install that differs
-// from one build to the next: the backup of /etc/skel/.bashrc, named by
-// the time of the build, and the clone's .git, whose index and logs hold
-// the builder's times and host name.
+// from one build to the next, the clone's .git, whose index and logs hold
+// the builder's times and host name, and keeps what the features made of
+// the user's shell: base's ~/.bashrc, the system's (.bashrc.system),
+// oh-my-bash's (.bashrc.omb) and its files.
 func TestSlimFinishOmb(t *testing.T) {
 	h := newSlimHarness(t)
 	h.lend(t, "rm", "mkdir", "find", "awk", "sed")
@@ -113,7 +114,7 @@ esac`)
 	must(t, os.MkdirAll(filepath.Join(h.dir, "out"), 0o750))
 	must(t, os.WriteFile(filepath.Join(h.dir, "out", "bundle.txt"), []byte("release 7.0.0-44-generic\n"), 0o600))
 	for _, p := range []string{
-		"etc/skel/.bashrc", "etc/skel/.bashrc.omb-backup-20261203002553", "etc/skel/.oh-my-bash/oh-my-bash.sh",
+		"etc/skel/.bashrc", "etc/skel/.bashrc.system", "etc/skel/.bashrc.omb", "etc/skel/.oh-my-bash/oh-my-bash.sh",
 		"etc/skel/.oh-my-bash/.git/index", "etc/skel/.oh-my-bash/.git/logs/HEAD", "var/log/apt/history.log",
 	} {
 		h.put(t, p, "x")
@@ -122,8 +123,8 @@ esac`)
 		t.Fatalf("exit %d: %s", code, out)
 	}
 	for p, want := range map[string]bool{
-		"etc/skel/.bashrc": true, "etc/skel/.oh-my-bash/oh-my-bash.sh": true,
-		"etc/skel/.bashrc.omb-backup-20261203002553": false, "etc/skel/.oh-my-bash/.git": false,
+		"etc/skel/.bashrc": true, "etc/skel/.bashrc.system": true, "etc/skel/.bashrc.omb": true,
+		"etc/skel/.oh-my-bash/oh-my-bash.sh": true, "etc/skel/.oh-my-bash/.git": false,
 	} {
 		if got := fileExists(filepath.Join(h.root, p)); got != want {
 			t.Errorf("%s there %v, want %v", p, got, want)

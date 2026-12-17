@@ -291,6 +291,14 @@ func (e syncer) stage(ctx context.Context, st *state.VM, in setupInputs) (*stage
 	s.put("agent-env", 0o644, agentEnv())
 	s.put("toolchain-env", 0o644, toolchainEnv())
 	s.put("version-files.toml", 0o644, versionFiles())
+	// The features on in VMs, a line of their names, which guest/sync.sh
+	// installs as /etc/devvm/features for base's ~/.bashrc and follows
+	// with each feature's drop-in. Reading them builds nothing.
+	on, err := e.Builder(nil, "").ChosenFeatures()
+	if err != nil {
+		return nil, err
+	}
+	s.put("features", 0o644, []byte(strings.Join(on, " ")+"\n"))
 
 	// The host's settings, for every VM.
 	lang := e.Getenv("LC_ALL")

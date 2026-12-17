@@ -165,6 +165,16 @@ func TestNewestPublished(t *testing.T) {
 	if len(during) == 0 || during[0] != "base_published_finding" {
 		t.Errorf("status lines: %q", during)
 	}
+	// Every choice of features takes the one published root: none, one,
+	// every feature in another order, and a name without a script.
+	for _, chosen := range []string{`[]`, `["fzf"]`, `["tools", "fzf"]`, `["fzf", "gone"]`} {
+		s := newPubSetup(t)
+		write(t, s.env.Dirs.Settings(), `{"features": `+chosen+`}`)
+		s.publish(s.index(pubSerial))
+		if p, err := (PublishedBases{s.env}).Newest(t.Context()); err != nil || p.Root.Key != s.root {
+			t.Errorf("features %s: %+v, %v", chosen, p.Root, err)
+		}
+	}
 	// Two of any three roles do; a third that doesn't check out is left
 	// out; a signature that's missing (404) is none.
 	for _, roles := range [][]minisign.Role{{minisign.CI, minisign.Recovery}, {minisign.Cosign, minisign.Recovery}, {minisign.CI, minisign.Cosign, minisign.Recovery}} {
@@ -375,10 +385,6 @@ func checkedRefusals() []refusal {
 			i := s.index(pubSerial)
 			i.Roots, i.Kernels = i.Roots[1:], i.Kernels[1:]
 			s.publish(i)
-		}, PublishedNone, true},
-		{"other features", func(s *pubSetup) {
-			write(s.t, s.env.Dirs.Settings(), `{"features": []}`)
-			s.publish(s.index(pubSerial))
 		}, PublishedNone, true},
 		{"another architecture's devvm", func(s *pubSetup) {
 			s.env.Arch = "amd64"

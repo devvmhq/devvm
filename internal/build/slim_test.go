@@ -320,8 +320,9 @@ func rootAndKey(t *testing.T, st *slimTest) (root, key string) {
 }
 
 // A slim base's root's key moves with what decides the root's bytes: the
-// snapshot, the architecture, a slim file, a feature, the features' order
-// and the build's scripts; not with the backend, its build VM's origin
+// snapshot, the architecture, a slim file, a feature's script, a new
+// feature and the build's scripts; not with the features chosen, which
+// every slim base has all of, the backend, its build VM's origin
 // (the cloud image's pin, base.yaml), the rebuild counter, your CAs or the
 // snapshot service's address. Its image key moves with the root's key,
 // the backend and the origin's settings for the image (slim.yaml), and
@@ -349,11 +350,21 @@ func TestSlimRootKey(t *testing.T) {
 		"the architecture": {func(_ *testing.T, st *slimTest) {
 			st.b.Arch = map[string]string{"arm64": "amd64", "amd64": "arm64"}[runtime.GOARCH]
 		}, moves{true, true}},
-		"a slim file":         {func(t *testing.T, st *slimTest) { edit(t, filepath.Join(assetsDir(st.b), "slim", "devvm-init")) }, moves{true, true}},
-		"the build script":    {func(t *testing.T, st *slimTest) { edit(t, filepath.Join(assetsDir(st.b), "slim", "build.sh")) }, moves{true, true}},
-		"base.sh":             {func(t *testing.T, st *slimTest) { edit(t, filepath.Join(assetsDir(st.b), "layers", "base.sh")) }, moves{true, true}},
-		"a feature":           {func(t *testing.T, st *slimTest) { saveFeatures(t, st.b.Dirs, []string{"fzf"}) }, moves{true, true}},
-		"the features' order": {func(t *testing.T, st *slimTest) { saveFeatures(t, st.b.Dirs, []string{"tools", "fzf"}) }, moves{true, true}},
+		"a slim file":      {func(t *testing.T, st *slimTest) { edit(t, filepath.Join(assetsDir(st.b), "slim", "devvm-init")) }, moves{true, true}},
+		"the build script": {func(t *testing.T, st *slimTest) { edit(t, filepath.Join(assetsDir(st.b), "slim", "build.sh")) }, moves{true, true}},
+		"base.sh":          {func(t *testing.T, st *slimTest) { edit(t, filepath.Join(assetsDir(st.b), "layers", "base.sh")) }, moves{true, true}},
+		// Every feature is in every slim base: the choice only turns
+		// each on or off in VMs, so it moves no key.
+		"a feature's script": {func(t *testing.T, st *slimTest) { edit(t, filepath.Join(assetsDir(st.b), "features", "fzf.sh")) }, moves{true, true}},
+		"a new feature": {func(t *testing.T, st *slimTest) {
+			write(t, filepath.Join(assetsDir(st.b), "features", "new.sh"), "#!/bin/bash\n")
+		}, moves{true, true}},
+		"the chosen features": {func(t *testing.T, st *slimTest) { saveFeatures(t, st.b.Dirs, []string{"fzf"}) }, moves{false, false}},
+		"none chosen":         {func(t *testing.T, st *slimTest) { saveFeatures(t, st.b.Dirs, []string{}) }, moves{false, false}},
+		"the chosen order":    {func(t *testing.T, st *slimTest) { saveFeatures(t, st.b.Dirs, []string{"tools", "fzf"}) }, moves{false, false}},
+		"a name without a script chosen": {func(t *testing.T, st *slimTest) {
+			saveFeatures(t, st.b.Dirs, []string{"fzf", "gone"})
+		}, moves{false, false}},
 		"the backend": {func(_ *testing.T, st *slimTest) {
 			b := backendtest.New("other", st.f.Caps())
 			b.OriginSteps = origin()

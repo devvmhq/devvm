@@ -29,7 +29,7 @@ devvm asks a question only in a terminal, and each question has a flag or a comm
 | --- | --- |
 | the CPUs and memory new VMs get, on the first run | `--cpus` and `--memory`, or `devvm size -g`, or nothing: where devvm can't ask, new VMs get the size they would anyway |
 | the coding agents new VMs get, on the first run and in `devvm setup` | `devvm setup --agents LIST` or `devvm setup --agents none` |
-| base's features, on the first run before the new VM's summary, or on the first build | `devvm setup --features LIST` or `devvm setup --features none` |
+| the features enabled in your VMs, on the first run before the new VM's summary, or on the first build | `devvm setup --features LIST` or `devvm setup --features none` |
 | whether to customize a new VM, after its summary | `--tools`, `--agents`, `--layers`, `--network`, `--ports`, `--cpus`, `--memory` and `--disk`, or nothing: where devvm can't ask, the VM gets what the summary shows |
 | a new VM's toolchains, coding agents and layers, when you customize it | `--tools`, `--agents` and `--layers` |
 | a new VM's network tier, chosen from a list when you customize it | `--network TIER`, or `devvm network -g` with a tier for every new VM, or nothing: where devvm can't show the list, the VM gets the tier the summary shows |

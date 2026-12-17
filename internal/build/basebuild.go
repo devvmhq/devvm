@@ -28,8 +28,8 @@ import (
 // container where devvm builds in a VM: the same recipe (slimRecipe's),
 // run by every builder through backend.RunSteps, and taken through the
 // same checks (slimTake, the packages' taken), into its Env's own
-// folders. Its root has every feature, in their order, as a first run
-// that takes the default has.
+// folders. Its root has every feature, in their order, as every slim
+// base's has.
 
 // BaseBuild builds a slim base's root, and a kernel bundle with its full
 // set of modules, with a builder of its own (backend.Steps), at a
@@ -49,10 +49,10 @@ type Root struct {
 	Record []byte
 }
 
-// recipe is the root's plan at the snapshot of time at: every feature.
+// recipe is the root's plan at the snapshot of time at, which every slim
+// base's is: every feature, whichever are chosen.
 func (b BaseBuild) recipe(at string) (planned, error) {
-	in := inputs{features: b.Features(), snapshot: at}
-	return slimRecipe{b.Env}.plan(planned{Input: image.Input{Image: image.Base}}, in)
+	return slimRecipe{b.Env}.plan(planned{Input: image.Input{Image: image.Base}}, inputs{snapshot: at})
 }
 
 // RootKey is the key of the root BaseBuild builds at the snapshot of time

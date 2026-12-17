@@ -119,7 +119,37 @@ fi
 
 # Interactive shell snippets from features go in ~/.bashrc.d.
 mkdir -p ~/.bashrc.d
-grep -qs bashrc.d ~/.bashrc || echo 'for f in ~/.bashrc.d/*.sh; do [ -r "$f" ] && . "$f"; done' >> ~/.bashrc
+# ~/.bashrc picks the shell's settings: oh-my-bash's (~/.bashrc.omb, the omb feature's) while omb is
+# on in this VM, as /etc/devvm/features says, which every launch's setup writes from your choice
+# (guest/sync.sh), and the system's own otherwise (~/.bashrc.system), then loads ~/.bashrc.d. Until a
+# launch has written the file, omb is on; the other features' drop-ins come with the first launch.
+# Anything appended to ~/.bashrc runs either way.
+if ! grep -qs '^# devvm: settings' ~/.bashrc; then
+  if [[ -f ~/.bashrc ]]; then mv ~/.bashrc ~/.bashrc.system; else : > ~/.bashrc.system; fi
+  cat > ~/.bashrc <<'RC'
+# devvm: settings from oh-my-bash while the omb feature is on in this VM, else the system's own.
+devvm_omb=1
+if [ -r /etc/devvm/features ]; then
+  devvm_on=
+  IFS= read -r devvm_on < /etc/devvm/features
+  case " $devvm_on " in *" omb "*) ;; *) devvm_omb= ;; esac
+  unset devvm_on
+fi
+if [ -n "$devvm_omb" ] && [ -r ~/.bashrc.omb ]; then
+  . ~/.bashrc.omb
+else
+  devvm_omb=
+  if [ -r ~/.bashrc.system ]; then . ~/.bashrc.system; fi
+fi
+# A shell that isn't interactive stops here when oh-my-bash's or the system's settings would have it
+# stop, but with no settings of the system's own (Alpine's), it loads ~/.bashrc.d too.
+case $- in *i*) ;; *) if [ -n "$devvm_omb" ] || [ -s ~/.bashrc.system ]; then unset devvm_omb; return; fi ;; esac
+unset devvm_omb
+for f in ~/.bashrc.d/*.sh; do [ -r "$f" ] && . "$f"; done
+RC
+fi
+# A system ~/.bashrc that loads ~/.bashrc.d itself, which none of the bases devvm supports has, would
+# load each file there twice.
 
 # mise runs the shared tools (the toolchains and the coding agents), read-only images mounted at
 # /opt/devvm/tools by devvm-tools (guest/tools.sh). Each VM's tools and versions are in

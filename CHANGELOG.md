@@ -263,3 +263,13 @@ The first release of devvm, which gives each project folder an isolated VM of it
 ## Unreleased
 
 These changes are on `main` and go out in the next release.
+
+### What to do
+
+1. Run `devvm update` in each VM's folder when you're ready, so it follows your choice of features. If you changed oh-my-bash's theme, set it again in `~/.bashrc.omb` afterwards ([choosing features](https://devvm.dev/docs/using/customizing/#choosing-features), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
+2. Expect each `--from` base, and the images on it, to build again once, the next time you use it ([details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
+3. Let a base you build on this machine reach GitHub, because it now fetches every feature's downloads whichever you chose ([where base comes from](https://devvm.dev/docs/using/images/#where-base-comes-from), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
+
+### Fixed
+
+- Any choice of features now downloads the published base, instead of building base on this machine for minutes, and changing the choice rebuilds nothing but a `--from` base ([choosing features](https://devvm.dev/docs/using/customizing/#choosing-features), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).

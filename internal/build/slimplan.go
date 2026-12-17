@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/base64"
-	"errors"
 	"io/fs"
 	"maps"
 	"path"
@@ -36,7 +35,7 @@ type slimRecipe struct{ b *Env }
 // root in the build VM but base.sh and the features, which run in its
 // root: files.sh with devvm's files after it, apt.sh begin, build.sh
 // sources (the snapshot at in's, its time; none before it's pinned),
-// tools, root and enter, base.sh, the features, build.sh bundle, finish
+// tools, root and enter, base.sh, every feature, build.sh bundle, finish
 // and leave, apt.sh end, then build.sh seal and image (the template's
 // size).
 func (r slimRecipe) plan(p planned, in inputs) (planned, error) {
@@ -70,12 +69,17 @@ func (r slimRecipe) plan(p planned, in inputs) (planned, error) {
 		step("sources", url), step("tools"), step("root", in.snapshot), step("enter"),
 		{Name: "base.sh", Data: base, Chroot: backend.SlimRoot},
 	}
+	// Every feature, in name order, whichever are chosen: the choice
+	// only turns each on or off in VMs (guest/sync.sh), so it's in no
+	// slim key and every choice takes the one published base. A chosen
+	// name without a script is still warned of.
 	for _, f := range in.features {
-		s, err := b.featureStep(f)
-		if errors.Is(err, fs.ErrNotExist) {
+		if !b.isFeature(f) {
 			p.unknown = append(p.unknown, f)
-			continue
 		}
+	}
+	for _, f := range b.Features() {
+		s, err := b.featureStep(f)
 		if err != nil {
 			return planned{}, err
 		}

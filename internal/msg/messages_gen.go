@@ -758,12 +758,12 @@ func BaseDownloading(size string, tag string) M {
 	return M{id: "base_downloading", vals: []val{{"size", size}, {"tag", tag}}}
 }
 
-// BaseFeatures is [base_features]: "The base image has these features: {{.features}}. To change them, run devvm setup."
+// BaseFeatures is [base_features]: "These features are enabled in your VMs: {{.features}}. To change them, run devvm setup."
 func BaseFeatures(features string) M {
 	return M{id: "base_features", vals: []val{{"features", features}}}
 }
 
-// BaseFeaturesNone is [base_features_none]: "The base image has no features. To choose some, run devvm setup."
+// BaseFeaturesNone is [base_features_none]: "No features are enabled in your VMs. To enable some, run devvm setup."
 func BaseFeaturesNone() M {
 	return M{id: "base_features_none"}
 }
@@ -783,7 +783,7 @@ func BasePublishedWaiting() M {
 	return M{id: "base_published_waiting"}
 }
 
-// BaseWillRebuild is [base_will_rebuild]: "The base image and the images built on it rebuild with these features when you next use them."
+// BaseWillRebuild is [base_will_rebuild]: "The --from bases on this machine, and the images built on them, rebuild with these features when you next use them, and devvm update moves their VMs onto them."
 func BaseWillRebuild() M {
 	return M{id: "base_will_rebuild"}
 }
@@ -1923,9 +1923,14 @@ func ExportingDocker(from string) M {
 	return M{id: "exporting_docker", vals: []val{{"from", from}}}
 }
 
-// FeaturesHelp is [features_help]: "Pick the base image features. Use up and down to move, space to toggle and enter to confirm."
+// FeaturesHelp is [features_help]: "Pick the features to enable in your VMs. You can change them at any time with devvm setup. Use up and down to move, space to toggle and enter to confirm."
 func FeaturesHelp() M {
 	return M{id: "features_help"}
+}
+
+// FeaturesNextLaunch is [features_next_launch]: "Each VM picks up the change at its next launch."
+func FeaturesNextLaunch() M {
+	return M{id: "features_next_launch"}
 }
 
 // FetchBeforeDelete is [fetch_before_delete]: "Fetch them into local branches {{.prefix}}/* before the clone goes?"
@@ -6729,6 +6734,7 @@ var specs = map[string]spec{
 	"exported":                        {fields: []string{"file", "vm"}},
 	"exporting_docker":                {fields: []string{"from"}},
 	"features_help":                   {},
+	"features_next_launch":            {},
 	"fetch_before_delete":             {fields: []string{"prefix"}},
 	"fetch_before_delete_repos":       {plural: true, fields: []string{"count"}},
 	"fetch_failed":                    {fields: []string{"command", "vm"}},

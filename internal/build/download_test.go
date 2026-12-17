@@ -60,7 +60,7 @@ func newDLTest(t *testing.T) *dlTest {
 	keys := buildtest.NewBaseSigners()
 	st.b.BaseURL, st.b.BaseKeys = srv.URL, keys.Public()
 	st.b.Now = func() time.Time { return time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC) }
-	root, err := (PublishedBases{st.b}).rootKeyAt(st.s.At)
+	root, err := (BaseBuild{st.b}).RootKey(st.s.At)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +401,7 @@ func TestDownloadFallsBack(t *testing.T) {
 			}
 			old := d.s
 			old.At = "20261127T000000Z"
-			root, err := (PublishedBases{d.b}).rootKeyAt(old.At)
+			root, err := (BaseBuild{d.b}).RootKey(old.At)
 			if err != nil {
 				t.Fatal(err)
 			}

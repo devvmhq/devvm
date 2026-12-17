@@ -39,6 +39,9 @@
 #                colon; installed as /etc/devvm/toolchains.sh, which devvm-tools.sh reads
 #   version-files.toml  the VM's mise's idiomatic_version_file_enable_tools setting: the toolchains'
 #                tools whose version files (.nvmrc, global.json) a project chooses versions with
+#   features     the features on in the VM, a line of their names, installed as /etc/devvm/features,
+#                which base's ~/.bashrc reads for oh-my-bash; feature_dropins puts the others'
+#                drop-ins in ~/.bashrc.d while they're on
 #   opencode-import.json  the store's opencode logins as opencode auth import reads them, with
 #                placeholders (none: no opencode login in the store); opencode.sh imports them
 #   hosts        the VM's links (devvm checked them): a line per target, "ADDRESS NAME
@@ -118,6 +121,14 @@ cmp -s "$s/tools" /etc/devvm/tools 2>/dev/null || sudo install -D -m 644 "$s/too
 cmp -s "$s/toolchain-env" /etc/devvm/toolchains.sh 2>/dev/null ||
   sudo install -D -m 644 "$s/toolchain-env" /etc/devvm/toolchains.sh
 cmp -s "$s/agent-env" /etc/devvm/agents.sh 2>/dev/null || sudo install -D -m 644 "$s/agent-env" /etc/devvm/agents.sh
+# The features on in this VM, which base's ~/.bashrc reads for oh-my-bash, root's so that only sudo
+# changes it until the next launch writes it again. The other features follow it below
+# (feature_dropins).
+if ! cmp -s "$s/features" /etc/devvm/features 2>/dev/null; then
+  # Written whole and renamed, so a shell starting meanwhile reads the old file or the new one.
+  sudo install -D -m 644 -o root -g root "$s/features" /etc/devvm/features.new
+  sudo mv -f /etc/devvm/features.new /etc/devvm/features
+fi
 # A tool it can't mount fails the setup, and devvm names it from /run/devvm/tools-unmounted.
 sudo /usr/local/sbin/devvm-tools
 {
@@ -193,10 +204,56 @@ if [[ -n $cursor ]]; then
 fi
 mise reshim 2>/dev/null || true
 # A command over ssh runs bash non-interactively, and bash then reads ~/.bashrc instead of BASH_ENV:
-# its first line, before the "not interactive: return". Features (oh-my-bash) and users replace ~/.bashrc.
+# its first line, before the "not interactive: return". An older base's oh-my-bash and users replace ~/.bashrc.
 if [[ "$(head -1 ~/.bashrc 2>/dev/null)" != '. /etc/profile.d/devvm-tools.sh' ]]; then
   { echo '. /etc/profile.d/devvm-tools.sh'; cat ~/.bashrc 2>/dev/null || true; } > ~/.bashrc.tmp && mv ~/.bashrc.tmp ~/.bashrc
 fi
+# dropin_ours BASE FILE KEPT: whether FILE, a regular file and not a link, is devvm's drop-in: base's
+# copy BASE ("" for none) or the copy KEPT that devvm put there last.
+dropin_ours() {
+  [[ -f $2 && ! -L $2 ]] || return 1
+  { [[ -n $1 ]] && cmp -s "$1" "$2"; } || { [[ -f $3 ]] && cmp -s "$3" "$2"; }
+}
+# feature_dropins ON [FROM]: each feature's shell setup that base has, FROM/FEATURE/NAME.sh
+# (/usr/share/devvm/features), is ~/.bashrc.d/NAME.sh while FEATURE is a word of ON, the features on in
+# this VM, and is taken out while it isn't, as long as the file there is devvm's: base's copy, or the
+# copy devvm put there last, which it keeps in ~/.local/state/devvm/features, so a later base's change
+# to a drop-in replaces the old one. A file of that name that you made or changed, or a link, stays as
+# it is. A drop-in that base no longer has goes when it's devvm's, and so does its kept copy. An image
+# without FROM, one made before features were turned on and off, keeps the drop-ins its home has but
+# those devvm kept a copy of, which its base no longer has.
+feature_dropins() {
+  local on=" $1 " from=${2:-/usr/share/devvm/features} kept=~/.local/state/devvm/features d f name to feature
+  mkdir -p ~/.bashrc.d "$kept"
+  for d in "$from"/*/; do
+    [[ -d $d ]] || continue
+    feature=${d%/}
+    feature=${feature##*/}
+    for f in "$d"*.sh; do
+      [[ -f $f ]] || continue
+      name=${f##*/} to=~/.bashrc.d/${f##*/}
+      if [[ $on == *" $feature "* ]]; then
+        if [[ ! -e $to && ! -L $to ]] || dropin_ours "$f" "$to" "$kept/$name"; then
+          cmp -s "$f" "$to" || { cp "$f" "$to.devvm" && mv -f "$to.devvm" "$to"; }
+          cp "$f" "$kept/$name"
+        fi
+      elif dropin_ours "$f" "$to" "$kept/$name"; then
+        rm -f "$to" "$kept/$name"
+      elif [[ ! -e $to && ! -L $to ]]; then
+        rm -f "$kept/$name"
+      fi
+    done
+  done
+  for f in "$kept"/*.sh; do
+    [[ -f $f ]] || continue
+    name=${f##*/}
+    set -- "$from"/*/"$name"
+    [[ ! -f $1 ]] || continue
+    if dropin_ours "" ~/.bashrc.d/"$name" "$f"; then rm -f ~/.bashrc.d/"$name"; fi
+    rm -f "$f"
+  done
+}
+feature_dropins "$(head -1 "$s/features")"
 # "(devvm) " before the prompt. Themes (oh-my-bash's) rebuild PS1 before each prompt from
 # PROMPT_COMMAND, and ~/.bashrc.d loads after them, so this hook runs last: an array entry on bash 5.1+
 # (where oh-my-bash appends its own), else appended to the string (where oh-my-bash prepends).

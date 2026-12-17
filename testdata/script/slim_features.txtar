@@ -1,0 +1,40 @@
+# A slim base has every feature, and the choice only turns each on or off
+# in VMs, so any choice downloads devvm's one published base (base_server
+# publishes the root with every feature): none, one, and a name without a
+# script, which is warned of. A new choice then says VMs turn the features
+# on and off at their next launch, and rebuilds nothing on a machine
+# whose bases are all slim.
+[!darwin] [!linux] skip 'the slim layout on macOS and Linux only'
+env IMAGES=$XDG_DATA_HOME/devvm/images
+slim_archive $WORK/archive
+base_server
+env DEVVM_LAYOUT=
+
+# None chosen.
+cp none.json $XDG_DATA_HOME/devvm/settings.json
+exec devvm build base
+stdout '^==> base_downloaded tag=base-\d{14}$'
+! stdout 'building_image|base_download_'
+! stderr .
+exec devvm images rm --force base
+
+# One chosen, and a name without a script.
+cp some.toml $XDG_CONFIG_HOME/devvm/config.toml
+exec devvm build base
+stdout '^==> base_downloaded tag=base-\d{14}$'
+! stdout 'building_image|base_download_'
+stderr '^devvm: unknown_feature feature=nope$'
+rm $XDG_CONFIG_HOME/devvm/config.toml
+
+# A new choice rebuilds nothing: the slim base has every feature.
+exec devvm setup --features omb
+stdout '^==> base_features features=omb$'
+stdout '^==> features_next_launch$'
+! stdout 'base_will_rebuild|gc_old_hint'
+exec devvm build base
+! stdout 'building_image|base_download'
+
+-- none.json --
+{"features": []}
+-- some.toml --
+features = ["fzf", "nope"]

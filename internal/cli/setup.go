@@ -34,13 +34,13 @@ func newSetupCmd(a *app) *cobra.Command {
 			docs: "using/settings#devvm-setup", group: groupMachine,
 			noJSON: "it asks, then changes settings",
 		}.annotations(),
-		Short: "Choose base's features, and new VMs' size, network tier, coding agents and layers",
-		Long: "Choose the features base gets, and new VMs' CPUs, memory, network tier, coding agents and layers. " +
+		Short: "Choose your VMs' features, and new VMs' size, network tier, coding agents and layers",
+		Long: "Choose the features enabled in your VMs, and new VMs' CPUs, memory, network tier, coding agents and layers. " +
 			"In a terminal devvm asks for each, starting from the current choice, and --features, --agents and --layers choose without asking. " +
-			"A new choice of features rebuilds base and the images on it when they're next used, and VMs you already have keep their agents and layers.",
+			"Each VM picks up a new choice of features at its next launch, and VMs you already have keep their agents and layers.",
 		Example: examples(
-			"devvm setup", "answer every question", "devvm setup --features omb,fzf", "give base oh-my-bash and fzf, without asking",
-			"devvm setup --features none", "give base no features",
+			"devvm setup", "answer every question", "devvm setup --features omb,fzf", "enable only oh-my-bash and fzf in your VMs, without asking",
+			"devvm setup --features none", "disable every feature in your VMs",
 			"devvm setup --agents claude,codex", "give new VMs Claude Code and Codex, without asking",
 			"devvm setup --layers docker", "give new VMs the docker layer, without asking",
 		),
@@ -59,7 +59,7 @@ func newSetupCmd(a *app) *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&features, "features", "", "the `LIST` of features base gets, such as fzf,omb, or none")
+	f.StringVar(&features, "features", "", "the `LIST` of features enabled in your VMs, such as fzf,omb, or none")
 	addAgentsFlag(f, &agents, "the `LIST` of coding agents new VMs get by default, such as claude,codex, or none")
 	addLayersFlag(f, &layers, "the `LIST` of layers new VMs' images get by default, bottom first, such as docker,mine, or none")
 	_ = cmd.RegisterFlagCompletionFunc("features", completeFeatures(a))
@@ -68,8 +68,8 @@ func newSetupCmd(a *app) *cobra.Command {
 	return cmd
 }
 
-// setupChoice is what devvm setup's flags choose: base's features and new
-// VMs' agents and layers (nil for none given).
+// setupChoice is what devvm setup's flags choose: the features VMs turn
+// on and new VMs' agents and layers (nil for none given).
 type setupChoice struct {
 	features       *string
 	agents, layers *[]string
@@ -109,13 +109,14 @@ func newSetup(a *app) setup {
 	}
 }
 
-// run saves what c chooses: base's features, then new VMs' agents and
+// run saves what c chooses: the features VMs turn on, then new VMs' agents and
 // layers. With nothing chosen, it asks for those where its pickers are
 // shown (CanPick: what it saves is what they return), with new VMs' size
 // and network tier before the agents; otherwise it keeps the features
-// (every one until they're chosen) and saves them. A change
-// to the features says base rebuilds, and that devvm gc deletes the old
-// images. What config.toml sets isn't asked for, said, and a flag
+// (every one until they're chosen) and saves them. A change to the
+// features says each VM picks it up at its next launch, and with a --from
+// base on this machine, that the base rebuilds and devvm gc deletes the
+// old images. What config.toml sets isn't asked for, said, and a flag
 // choosing it is refused (set_in_config).
 func (s setup) run(c setupChoice) error {
 	dirs, err := s.dirs()
@@ -189,13 +190,13 @@ func (s setup) saveNetwork(dirs paths.Dirs) error {
 	return vm.NetworkChoice{Dirs: dirs, Reporter: s.ui}.Set(mode)
 }
 
-// saveFeatures saves base's features: features' list, or asked for when
-// nil, unless config.toml sets them.
+// saveFeatures saves the features VMs turn on: features' list, or asked
+// for when nil, unless config.toml sets them.
 func (s setup) saveFeatures(dirs paths.Dirs, def settings.Defaults, features *string) error {
 	if features == nil && s.inConfig(dirs, def, settings.KeyFeatures) {
 		return nil
 	}
-	// Choosing base's features reads devvm's folders and files and asks:
+	// Choosing the features reads devvm's folders and files and asks:
 	// no backend builds anything.
 	b := build.Choice{Env: &build.Env{Dirs: dirs, Assets: assets.FS, Reporter: s.ui, Pick: pickFeatures(s.ui)}}
 	var changed bool
@@ -211,12 +212,14 @@ func (s setup) saveFeatures(dirs paths.Dirs, def settings.Defaults, features *st
 	if err != nil || !changed {
 		return err
 	}
-	s.ui.Info(msg.BaseWillRebuild())
-	if built, err := state.AnyImage(dirs); err != nil {
+	// A slim base has every feature, so its VMs only turn them on and off;
+	// a --from base holds those chosen when it was built.
+	s.ui.Info(msg.FeaturesNextLaunch())
+	if from, err := state.AnyFromImage(dirs); err != nil || !from {
 		return err
-	} else if built {
-		s.ui.Say(msg.GCOldHint())
 	}
+	s.ui.Info(msg.BaseWillRebuild())
+	s.ui.Say(msg.GCOldHint())
 	return nil
 }
 

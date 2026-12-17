@@ -1,9 +1,11 @@
-# setup: base's features, and new VMs' size, network policy, agents and
-# layers (all asked in a terminal, which Go tests cover; without one, the
-# size and network policy aren't asked and the features are kept, or
-# every one until they're chosen; --features, --agents and --layers
-# without asking), each saved in settings.json. A new choice of features says base rebuilds, and once
-# images are built that devvm gc deletes the old ones.
+# setup: the features VMs turn on, and new VMs' size, network policy,
+# agents and layers (all asked in a terminal, which Go tests cover;
+# without one, the size and network policy aren't asked and the features
+# are kept, or every one until they're chosen; --features, --agents and
+# --layers without asking), each saved in settings.json. A new choice of
+# features says VMs turn them on and off at their next launch, and, only
+# once a --from base is built, that it rebuilds and devvm gc deletes the
+# old ones. slim_features.txtar has a slim base's.
 env SAVED=$DATA/settings.json
 
 # Kept: none chosen; no size asked.
@@ -23,23 +25,39 @@ exec devvm setup
 stdout '^==> base_features features=cli-tools fzf omb$'
 ! stdout base_will_rebuild
 
-# --features, in the order features run; nothing built yet.
+# --features, in the order features run; nothing built yet, so nothing
+# rebuilds.
 exec devvm setup --features omb,fzf
 stdout '^==> base_features features=fzf omb$'
-stdout '^==> base_will_rebuild$'
-! stdout gc_old_hint
+stdout '^==> features_next_launch$'
+! stdout 'base_will_rebuild|gc_old_hint'
 grep '^  "features": \[\n    "fzf",\n    "omb"\n  \]$' $SAVED
 exec devvm setup --features fzf,omb
-! stdout base_will_rebuild
+! stdout 'features_next_launch|base_will_rebuild'
 
-# Built: a new choice rebuilds base, and gc deletes the old one.
+# A base from Ubuntu built, of an older devvm's layout as this test's
+# builds are: it's never built again for a choice (a VM moves to the slim
+# base), so nothing says it rebuilds.
 exec devvm build base
+exec devvm setup --features cli-tools
+stdout '^==> features_next_launch$'
+! stdout 'base_will_rebuild|gc_old_hint'
+
+# A --from base built (a pinned digest, so nothing is looked up): a new
+# choice rebuilds it, and gc deletes the old one.
+env PIN=node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+env HTTPS_PROXY=http://127.0.0.1:9
+env https_proxy=http://127.0.0.1:9
+env TMPDIR=$WORK/tmp
+mkdir $TMPDIR
+exec devvm --from $PIN build base
 exec devvm setup --features none
 stdout '^==> base_features_none$'
+stdout '^==> features_next_launch$'
 stdout '^==> base_will_rebuild$'
 stdout '^gc_old_hint$'
-exec devvm build base
-stdout '^==> building_image image=base key='
+exec devvm --from $PIN build base
+stdout '^==> building_image_from from=node:24@sha256:a{64} image=base key='
 exec devvm gc --force
 stdout '^gc_image image=base key='
 

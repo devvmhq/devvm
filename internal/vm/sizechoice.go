@@ -203,9 +203,9 @@ func (c SizeChoice) Fitted() Size {
 }
 
 // firstRunSize asks for the size new VMs get on devvm's first run, until
-// base's features are chosen (def), when nothing sets a size and the
+// the features are chosen (def), when nothing sets a size and the
 // user gave neither --cpus nor --memory; where it can't ask, new VMs
-// keep the size they get. The first run chooses base's features after
+// keep the size they get. The first run chooses the features after
 // it (firstRun), so it doesn't ask again.
 func (e creation) firstRunSize(given Size, def settings.Defaults) error {
 	if given.CPUs != "" || given.Memory != "" || def.Features.Chosen {

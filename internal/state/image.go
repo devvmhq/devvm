@@ -205,15 +205,18 @@ func RemoveImage(d paths.Dirs, key string) error {
 	return os.RemoveAll(d.Image(key))
 }
 
-// AnyImage reports whether any image has a record: a folder in the
-// images folder named like a key, 12 hex digits, with a record.json.
-func AnyImage(d paths.Dirs) (bool, error) {
-	keys, err := imageKeys(d)
+// AnyFromImage reports whether any image whose record reads (Images) is
+// on a --from base: such a base holds the features chosen when it was
+// built, and is built again with a new choice, where a slim base holds
+// every feature, and an older devvm's base from Ubuntu is never built
+// again.
+func AnyFromImage(d paths.Dirs) (bool, error) {
+	imgs, err := Images(d)
 	if err != nil {
 		return false, err
 	}
-	for _, k := range keys {
-		if fi, err := os.Stat(d.ImageRecord(k)); err == nil && fi.Mode().IsRegular() {
+	for _, img := range imgs {
+		if img.From != "" {
 			return true, nil
 		}
 	}

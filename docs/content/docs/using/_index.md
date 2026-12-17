@@ -12,7 +12,7 @@ These pages cover what you change as you work, such as the images VMs are made f
 - [Ports and size](ports-size.md): the ports a VM forwards to your machine, and its CPUs, memory and disk.
 - [Managing VMs](vms.md): restarting, stopping, deleting and listing VMs, and what devvm does in a subfolder or when a project folder is made again, moved, deleted or on a disk that isn't connected.
 - [Images and tools](images.md): base, the desktop, docker and nix layers and your own layers, how the shared tools work, which image a new VM gets, and rebuilding, listing and deleting images.
-- [Customizing images](customizing.md): your own layers, and the optional features in every VM, such as oh-my-bash and fzf.
+- [Customizing images](customizing.md): your own layers, and the optional features you enable in your VMs, such as oh-my-bash and fzf.
 - [Settings and files](settings.md): your settings and the commands that write them, devvm's state, and the environment variables devvm reads.
 - [Working on a clone](clone.md): `--clone`, which gives a VM its own clone of the repo instead of mounting the folder.
 - [devcontainer.json](devcontainer.md): what a new VM takes from a project's `devcontainer.json`, and what devvm refuses.

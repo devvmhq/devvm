@@ -2,7 +2,9 @@
 # with devvm's published base (base_server, from slim_archive's made-up
 # archive): devvm rebuild base downloads the published base, as no
 # snapshot is pinned, rather than building one, and deletes none of the
-# fixture's VMs; each still launches, on the layout it had.
+# fixture's VMs; each still launches, on the layout it had. The
+# fixture's own choice of features, none, downloads the published base,
+# which has every feature.
 [!darwin] [!linux] skip 'a fixture for macOS and Linux only'
 env GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mkdir $HOME/src/db $HOME/src/app $HOME/src/web $HOME/src/scratch
@@ -20,7 +22,6 @@ vm_name SCRATCH scratch
 slim_archive $WORK/archive
 base_server
 env DEVVM_LAYOUT=
-json_set $DATA/settings.json 'features:=["cli-tools","fzf","omb"]'
 
 stub_reset
 exec devvm rebuild base --force

@@ -88,7 +88,7 @@ check=$(mktemp -d /var/tmp/check.XXXXXX)                 # short, as Lima's sock
 (
   unset DEVVM_LIMA_HOME                                    # so its VMs stay out of your own Lima home
   export XDG_DATA_HOME=$check/data XDG_CONFIG_HOME=$check/config   # this subshell's alone
-  devvm build base                                         # downloads the published base: keep every feature when it asks
+  devvm build base                                         # downloads the published base
   shasum -a 256 "$check"/data/devvm/images/*/root.erofs "$check"/data/devvm/images/*/template.raw
   devvm images rm --force base
   echo 'base-download = false' >> "$check/config/devvm/config.toml"

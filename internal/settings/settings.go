@@ -47,7 +47,7 @@ type Value struct {
 	Source Source
 }
 
-// List is a default list in effect: base's features, or new VMs' agents
+// List is a default list in effect: the features VMs turn on, or new VMs' agents
 // or layers. Chosen is false while nothing sets it (FromBuiltin), and then
 // Names is nil; once chosen, Names may be empty.
 type List struct {
@@ -65,7 +65,7 @@ type Defaults struct {
 	// CPUs, Memory and Disk are new VMs' size (ParseCPUs, ParseGiB, in
 	// GiB): "" for the image's.
 	CPUs, Memory, Disk Value
-	// Features are base's features; Agents new VMs' coding agents; Layers
+	// Features are the features VMs turn on; Agents new VMs' coding agents; Layers
 	// the layers new VMs' images get, bottom first, in the order an image's
 	// name joins them.
 	Features, Agents, Layers List

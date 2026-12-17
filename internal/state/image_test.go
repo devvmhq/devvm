@@ -89,10 +89,12 @@ func TestImageUnknownFields(t *testing.T) {
 	}
 }
 
-// AnyImage counts only records: folders named like a key, with one.
-func TestAnyImage(t *testing.T) {
+// AnyFromImage counts only records of images on a --from base: folders
+// named like a key, with a record that reads, from a container image,
+// but not a slim one, nor an older devvm's base from Ubuntu.
+func TestAnyFromImage(t *testing.T) {
 	d := testDirs(t)
-	if found, err := AnyImage(d); err != nil || found {
+	if found, err := AnyFromImage(d); err != nil || found {
 		t.Errorf("no images folder: %v, %v", found, err)
 	}
 	if err := SetFromDigest(d, "alpine:3", "sha256:aa"); err != nil {
@@ -110,14 +112,24 @@ func TestAnyImage(t *testing.T) {
 	if err := os.MkdirAll(d.Image("0123456789cd"), 0o700); err != nil { // a build that didn't finish
 		t.Fatal(err)
 	}
-	if found, err := AnyImage(d); err != nil || found {
+	write(t, d.ImageRecord("0123456789aa"), `not json`)
+	if found, err := AnyFromImage(d); err != nil || found {
 		t.Errorf("no records: %v, %v", found, err)
 	}
-	if err := WriteImage(d, "0123456789ef", Image{Name: "base"}); err != nil {
+	if err := WriteImage(d, "0123456789ee", Image{Name: "base", Layout: SlimLayout}); err != nil {
 		t.Fatal(err)
 	}
-	if found, err := AnyImage(d); err != nil || !found {
-		t.Errorf("a record: %v, %v", found, err)
+	if err := WriteImage(d, "0123456789ed", Image{Name: "base"}); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := AnyFromImage(d); err != nil || found {
+		t.Errorf("a slim record and an older devvm's: %v, %v", found, err)
+	}
+	if err := WriteImage(d, "0123456789ef", Image{Name: "base", From: "alpine:3"}); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := AnyFromImage(d); err != nil || !found {
+		t.Errorf("a --from record: %v, %v", found, err)
 	}
 }
 

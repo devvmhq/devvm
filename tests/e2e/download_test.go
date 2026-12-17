@@ -44,7 +44,7 @@ func downloadSection(s *S) {
 	s.Check("a fresh data folder downloads base, signed two of three, with no build VM", d.first, Tail(20))
 	s.Check("a VM on the downloaded base boots its root, with its key, and its kernel", d.boots, Tail(20))
 	s.Check("devvm update downloads a gone kernel bundle and its full set from the published base, with no build VM", d.kernels, Tail(20))
-	s.Check("with Ubuntu's snapshot service unreachable, a base of other features builds here at the published base's snapshot, from its record's lists", d.atRecord, Builds(), Tail(20))
+	s.Check("with downloads off and Ubuntu's snapshot service unreachable, base builds here at the published base's snapshot, from its record's lists, the published root whatever features are chosen", d.atRecord, Builds(), Tail(20))
 	s.Check("a download cut halfway keeps its part, and the next run goes on from it", d.resume, Tail(20))
 	s.Check("a base one key alone signed is refused, and base is built on this machine", d.refused, Tail(20))
 }
@@ -238,7 +238,9 @@ func (d *pubBase) home(name string) ([]string, string, error) {
 	if err := os.WriteFile(filepath.Join(cas, "base.pem"), d.srv.CA(), 0o600); err != nil {
 		return nil, "", err
 	}
-	features := `features = ["cli-tools", "fzf", "omb"]` + "\n"
+	// One feature of three: any choice takes the published base, which
+	// has every feature, and VMs turn on only the chosen ones (boots).
+	features := `features = ["omb"]` + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "config", "devvm", "config.toml"), []byte(features), 0o600); err != nil {
 		return nil, "", err
 	}
@@ -294,7 +296,9 @@ func (d *pubBase) first() error {
 
 // boots makes a VM on the downloaded base and checks, in it, that its
 // root is the published root, by its key on the kernel's command line,
-// and that it runs the published kernel; then deletes it.
+// and that it runs the published kernel, and that an interactive shell
+// turns on omb, the one feature chosen, and neither cli-tools' z nor
+// fzf's key bindings, whose software the base has; then deletes it.
 func (d *pubBase) boots() error {
 	env, first := d.firstEnv, d.firstDir
 	if env == nil {
@@ -304,7 +308,9 @@ func (d *pubBase) boots() error {
 	if err := os.MkdirAll(project, 0o700); err != nil {
 		return err
 	}
-	script := `cat /proc/cmdline; echo; uname -r; echo "root-key=$(cat /devvm/base-key)"; exit` + "\n"
+	script := `cat /proc/cmdline; echo; uname -r; echo "root-key=$(cat /devvm/base-key)"` + "\n" +
+		`echo "features=$(cat /etc/devvm/features)"; command -v eza fzf zoxide | wc -l | sed 's/^ */commands=/'` + "\n" +
+		`bash -ic 'echo "omb=${OSH:+on}"; declare -F __zoxide_z >/dev/null && echo z=on; declare -F __fzf_history__ >/dev/null && echo fzf=on' 2>/dev/null; exit 0` + "\n"
 	res, err := d.s.Run(Cmd{Args: []string{d.s.sb.devvm, "--network", "open", "--agents", "none"}, Dir: project, Stdin: script, Env: env})
 	defer func() {
 		_, _ = d.s.Run(Cmd{Args: []string{d.s.sb.devvm, "rm", "--force", "--no-export"}, Dir: project, Env: env})
@@ -320,6 +326,17 @@ func (d *pubBase) boots() error {
 		return fmt.Errorf("the root it booted isn't %s's", root)
 	case !HasLine(strings.ReplaceAll(res.Out, "\r", ""), d.release):
 		return fmt.Errorf("uname -r isn't the published kernel's %s", d.release)
+	}
+	out := strings.ReplaceAll(res.Out, "\r", "")
+	switch {
+	case !HasLine(out, "features=omb"):
+		return errors.New("/etc/devvm/features isn't the choice, omb")
+	case !HasLine(out, "commands=3"):
+		return errors.New("the base lacks a feature's commands: eza, fzf or zoxide")
+	case !HasLine(out, "omb=on"):
+		return errors.New("oh-my-bash, chosen, isn't on in an interactive shell")
+	case HasLine(out, "z=on") || HasLine(out, "fzf=on"):
+		return errors.New("a feature not chosen, zoxide's z or fzf's key bindings, is on")
 	}
 	return nil
 }
@@ -353,7 +370,7 @@ func (d *pubBase) kernels() error {
 		return err
 	}
 	config := filepath.Join(first, "config", "devvm", "config.toml")
-	full := `features = ["cli-tools", "fzf", "omb"]` + "\n" + `kernel-modules = "full"` + "\n"
+	full := `features = ["omb"]` + "\n" + `kernel-modules = "full"` + "\n"
 	if err := os.WriteFile(config, []byte(full), 0o600); err != nil {
 		return err
 	}
@@ -377,8 +394,10 @@ func (d *pubBase) kernels() error {
 }
 
 // atRecord builds base on this machine in the downloaded base's data
-// folder, with features the index has no root for, so the build stands
-// in for a download, at the pinned snapshot, the published base's: with
+// folder, once the downloaded base is deleted and with downloads turned
+// off, so the build stands in for a download, at the pinned snapshot, the
+// published base's, and makes the same root's key, as every slim base has
+// every feature, whichever are chosen: with
 // the snapshot service at an address nothing answers on, in Go and in the
 // build VM, its InRelease files and lists come from the record the
 // download kept, and apt asks the service for nothing. The cloud image
@@ -396,8 +415,11 @@ func (d *pubBase) atRecord() error {
 	config := filepath.Join(first, "config", "devvm", "config.toml")
 	saved, _ := os.ReadFile(config)
 	defer func() { _ = os.WriteFile(config, saved, 0o600) }()
-	if err := os.WriteFile(config, []byte(`features = ["fzf"]`+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(config, []byte("features = [\"fzf\"]\nbase-download = false\n"), 0o600); err != nil {
 		return err
+	}
+	if res, err := d.s.Run(Cmd{Args: []string{d.s.sb.devvm, "images", "rm", "--force", "base"}, Env: env}); err != nil {
+		return fmt.Errorf("%w\n%s", err, lastLines(res.Out, 20))
 	}
 	res, err := d.s.Run(Cmd{Args: []string{d.s.sb.devvm, "build", "base"}, Env: append(append([]string{}, env...), "DEVVM_SNAPSHOT_URL=http://127.0.0.1:9/ubuntu")})
 	if err != nil {
@@ -405,8 +427,10 @@ func (d *pubBase) atRecord() error {
 	}
 	runlog := readText(CaptureLine(res.Out, `^ *log_details file=(.*)$`))
 	switch {
-	case !Matches(res.Out, `^==> base_download_none why=`) || !Matches(res.Out, `^==> building_image image=base key=`):
+	case !Matches(res.Out, `^==> base_download_off$`) || !Matches(res.Out, `^==> building_image image=base key=`):
 		return fmt.Errorf("base wasn't built here:\n%s", lastLines(res.Out, 10))
+	case !builtRoot(images, d.index.Roots[0].Key):
+		return fmt.Errorf("the base built here isn't the published root %s, with fzf alone chosen", d.index.Roots[0].Key)
 	case strings.Contains(res.Out, "snapshot_pinned"):
 		return errors.New("it pinned a snapshot")
 	case !Matches(runlog, `^\+ limactl shell .* sudo bash -s -- sources http://127\.0\.0\.1:9/ubuntu/`+d.index.Snapshot+`$`):
@@ -415,6 +439,18 @@ func (d *pubBase) atRecord() error {
 		return errors.New("apt asked the snapshot service")
 	}
 	return nil
+}
+
+// builtRoot reports whether an image in images was built on this machine
+// with the root's key root, as its record says.
+func builtRoot(images, root string) bool {
+	recs, _ := filepath.Glob(filepath.Join(images, "*", "record.json"))
+	for _, r := range recs {
+		if rec := readText(r); strings.Contains(rec, `"root": "`+root+`"`) && strings.Contains(rec, `"build": {`) {
+			return true
+		}
+	}
+	return false
 }
 
 // linkCloudImage links the cloud image pinned in the images folder from

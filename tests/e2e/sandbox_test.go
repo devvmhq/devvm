@@ -360,8 +360,10 @@ func (sb *sandbox) build(ctx context.Context) error {
 	return nil
 }
 
-// writeConfig chooses base's features: every one in the features tier,
-// none otherwise, so only a run that checks them builds them.
+// writeConfig chooses the features VMs turn on: every one in the
+// features tier, none otherwise. A slim base has every feature whichever
+// are on, and a --from base builds only those on, so only a run that
+// checks them builds them there.
 func (sb *sandbox) writeConfig() error {
 	var fs []string
 	if sb.o.every {

@@ -129,7 +129,7 @@ These options are for a new VM, so a VM that exists ignores them with a warning,
 
 | | |
 | --- | --- |
-| `devvm setup [--features LIST\|none] [--agents LIST\|none] [--layers LIST\|none]` | choose base's features and the coding agents and layers new VMs get, and in a terminal also new VMs' size and network tier ([details](../using/settings.md#devvm-setup)) |
+| `devvm setup [--features LIST\|none] [--agents LIST\|none] [--layers LIST\|none]` | choose the features enabled in your VMs and the coding agents and layers new VMs get, and in a terminal also new VMs' size and network tier ([details](../using/settings.md#devvm-setup)) |
 | `devvm agent import [AGENT...]` | copy the agents' settings and logins from your home folder into devvm's agent store, which every VM gets them from, never their history, asking before it replaces the store's ([details](../using/coding-agents.md#importing-from-this-machine)) |
 | `devvm agent login AGENT [--setup-token] [--device-code] [--api-key]` | log an agent in inside this folder's VM, such as Claude Code to your Claude subscription, or get a Claude Code token with `--setup-token` ([details](../using/coding-agents.md#claude-code-login)), or log an agent in to ChatGPT there, in a browser on this machine or with a code, or save an API key, and keep the login in devvm's agent store for every VM ([details](../using/coding-agents.md#logging-in-with-devvm-agent-login)) |
 | `devvm agent save [AGENT...]` | copy the agents' settings from this folder's VM into devvm's agent store, never their logins or history, after showing what changed and asking ([details](../using/coding-agents.md#saving-a-vms-settings)) |

@@ -84,7 +84,7 @@ devvm [flags]
 - [devvm retention](devvm_retention.md): Show or change what devvm deletes on its own
 - [devvm rm](devvm_rm.md): Delete this folder's VM, or a VM whose folder is gone
 - [devvm secret](devvm_secret.md): List the secrets kept on this machine, for VMs to use
-- [devvm setup](devvm_setup.md): Choose base's features, and new VMs' size, network tier, coding agents and layers
+- [devvm setup](devvm_setup.md): Choose your VMs' features, and new VMs' size, network tier, coding agents and layers
 - [devvm size](devvm_size.md): Show or change this folder's VM's size
 - [devvm space](devvm_space.md): Show what devvm keeps on this machine and the space it takes
 - [devvm ssh-agent](devvm_ssh-agent.md): Show or change SSH agent forwarding for this folder's VM

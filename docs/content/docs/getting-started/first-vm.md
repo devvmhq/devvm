@@ -15,7 +15,7 @@ This page assumes you've [installed devvm](install.md) and that `devvm doctor` f
    devvm
    ```
 
-2. **Answer the first-run questions.** The first time, devvm asks for the CPUs and memory new VMs get, the coding agents they get, and the optional extras the base image gets, such as oh-my-bash and fzf. These set devvm's defaults for every new VM, and `devvm setup` changes them later ([devvm setup](../using/settings.md#devvm-setup)).
+2. **Answer the first-run questions.** The first time, devvm asks for the CPUs and memory new VMs get, the coding agents they get, and which optional extras are enabled in your VMs, such as oh-my-bash and fzf. These set devvm's defaults, and `devvm setup` changes them at any time ([devvm setup](../using/settings.md#devvm-setup)).
 
 3. **Check the summary.** devvm shows what this folder's new VM gets: the toolchains your folder's files call for, the agents and layers you chose for new VMs, its size, its network tier and its ports.
 
@@ -35,7 +35,7 @@ This page assumes you've [installed devvm](install.md) and that `devvm doctor` f
    > [!TIP]
    > Keep allowlist, the default, unless the VM needs more. The allowlist [network tier](../safety/network.md) limits the VM to the hosts you allow, and every tier keeps your secrets on your machine. When you don't know yet which hosts the project needs, choose `learn`: the VM reaches any public host while it learns them, and `devvm network lock` then keeps the ones you choose on the allowlist tier ([learning the hosts a VM needs](../safety/network.md#learning-the-hosts-a-vm-needs)).
 
-5. **Wait for the base image.** The first time, devvm downloads devvm's published base, about 385 MB, which is ready in under a minute on a good link, and later VMs start in seconds. When it can't, such as for extras other than every one in their usual order, it says why and builds base with the extras you chose. A build takes a few minutes once, and downloads Ubuntu's cloud image to build in, 943 MB, and about 300 packages ([where base comes from](../using/images.md#where-base-comes-from)).
+5. **Wait for the base image.** The first time, devvm downloads devvm's published base, about 385 MB, which is ready in under a minute on a good link, and later VMs start in seconds. When it can't or shouldn't, such as on a network that refuses GitHub or with `base-download = false`, it says why and builds base on this machine. A build takes a few minutes once, and downloads Ubuntu's cloud image to build in, 943 MB, and about 300 packages ([where base comes from](../using/images.md#where-base-comes-from)).
 
    ```console
    ==> base comes from devvm's published base base-20261209031700, which two of devvm's base keys signed

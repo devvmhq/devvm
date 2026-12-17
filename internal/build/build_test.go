@@ -758,7 +758,7 @@ func TestFailedBuildHasNoRecord(t *testing.T) {
 	if err := (Builds{b}).Build(t.Context(), "base"); err == nil {
 		t.Fatal("Build succeeded")
 	}
-	if found, err := state.AnyImage(b.Dirs); found || err != nil {
+	if found, err := state.Images(b.Dirs); len(found) > 0 || err != nil {
 		t.Errorf("records after a failed build: %v, %v", found, err)
 	}
 }

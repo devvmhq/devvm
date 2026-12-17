@@ -212,7 +212,13 @@ func (b downloads) download(ctx context.Context, p Published) error {
 			return err
 		}
 	}
-	return fetched{Builds: b.Builds, p: p, key: key, chain: chain, recipe: base.Recipe}.make(ctx)
+	if err := (fetched{Builds: b.Builds, p: p, key: key, chain: chain, recipe: base.Recipe}).make(ctx); err != nil {
+		return err
+	}
+	// Once base is made: a download that fails falls back to a build,
+	// which warns itself.
+	b.warnUnknown(base)
+	return nil
 }
 
 // fetched is a published base's download into base's image of key, its
