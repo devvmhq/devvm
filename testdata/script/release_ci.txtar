@@ -89,13 +89,13 @@ stderr 'already has SHA256SUMS\.ci\.minisig$'
 exec bash ../nokeys.sh
 rm $WORK/log
 ! exec scripts/release.sh --ci v1.2.3 $WORK/nokeys
-stderr '^release: v1\.2\.3 has no release keys in packaging/keys, so its devvm can''t check CI''s and the co-signer''s signatures: make them first \(docs/content/docs/contributing/github-setup\.md, step 1\), or publish it with scripts/publish\.sh --local$'
+stderr '^release: v1\.2\.3 has no release keys in packaging/keys, so its devvm can''t check CI''s and the co-signer''s signatures: make them first \(docs/content/docs/contributing/maintaining\.md, Release keys\), or publish it with scripts/publish\.sh --local$'
 ! exists $WORK/log
 ! exists $WORK/nokeys
 rm $WORK/out/SHA256SUMS.ci.minisig
 stdin ../keys/ci.key
 ! exec scripts/release.sh --ci-sign v1.2.3 $WORK/out
-stderr '^release: v1\.2\.3 has no packaging/keys/release-ci\.pub: make the release keys first \(docs/content/docs/contributing/github-setup\.md, step 1\)$'
+stderr '^release: v1\.2\.3 has no packaging/keys/release-ci\.pub: make the release keys first \(docs/content/docs/contributing/maintaining\.md, Release keys\)$'
 ! exists $WORK/out/SHA256SUMS.ci.minisig
 exec git reset -q --hard HEAD~1
 exec git push -q -f origin main
@@ -107,7 +107,7 @@ exec bash ../tag.sh good v1.2.3
 exec bash ../placeholder.sh
 stdin ../keys/ci.key
 ! exec scripts/release.sh --ci-sign v1.2.3 $WORK/out
-stderr '^release: v1\.2\.3''s packaging/keys/release-ci\.pub is a placeholder key: make the real release keys first \(docs/content/docs/contributing/github-setup\.md, step 1\)$'
+stderr '^release: v1\.2\.3''s packaging/keys/release-ci\.pub is a placeholder key: make the real release keys first \(docs/content/docs/contributing/maintaining\.md, Release keys\)$'
 ! exists $WORK/out/SHA256SUMS.ci.minisig
 
 -- out.want --

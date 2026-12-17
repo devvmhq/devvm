@@ -45,7 +45,7 @@ rm repo/stray
 # A tag whose commit has no release keys: CI's workflow would refuse it.
 exec bash keys.sh none
 ! exec repo/scripts/publish.sh --dry-run
-stderr '^publish: v1\.2\.3''s commit has no release keys in packaging/keys, so CI''s Release workflow refuses it: make them first \(docs/content/docs/contributing/github-setup\.md, step 1\), or publish it from this machine with --local$'
+stderr '^publish: v1\.2\.3''s commit has no release keys in packaging/keys, so CI''s Release workflow refuses it: make them first \(docs/content/docs/contributing/maintaining\.md, Release keys\), or publish it from this machine with --local$'
 exec bash keys.sh real
 
 # No changelog entry for the version: refused, as the co-signer takes the
@@ -136,7 +136,7 @@ stderr '^release: \S+/SHA256SUMS\.ci\.minisig is signed as ''devvm-release 1\.2\
 exec bash draft.sh
 exec mv repo/packaging/keys keys.aside
 ! exec repo/scripts/publish.sh --sign-legacy
-stderr '^release: --sign-legacy checks CI''s and the co-signer''s signatures with the release keys in packaging/keys, which has none: make them first \(docs/content/docs/contributing/github-setup\.md, step 1\)$'
+stderr '^release: --sign-legacy checks CI''s and the co-signer''s signatures with the release keys in packaging/keys, which has none: make them first \(docs/content/docs/contributing/maintaining\.md, Release keys\)$'
 stderr '^publish: nothing signed or uploaded$'
 exec mv keys.aside repo/packaging/keys
 ! grep upload calls

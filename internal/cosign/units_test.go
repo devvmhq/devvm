@@ -178,7 +178,7 @@ func TestEgressRules(t *testing.T) {
 		}
 	}
 	if strings.Contains(stubtest.RepoFile(t, "docs/content/docs/contributing/cosigner.md"), "chain cosign {") {
-		t.Error("the setup page carries a copy of egress.nft's rules: link to the file instead")
+		t.Error("the co-signer's page carries a copy of egress.nft's rules: link to the file instead")
 	}
 }
 

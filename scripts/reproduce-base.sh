@@ -1,6 +1,6 @@
 #!/bin/bash
 # The weekly check that devvm's own build on this machine gives the newest published base's bytes,
-# run on an arm64 Mac and an x86_64 Linux host (docs/content/docs/contributing/tests.md, The weekly
+# run on an arm64 Mac or an x86_64 Linux host where it's installed (docs/content/docs/contributing/tests.md, The weekly
 # check of the published base). Its check is the end-to-end tests' reproduce section; this script
 # keeps a clone of devvm to run it from, runs it when no other end-to-end run is using this
 # machine, and files what it found on devvmhq/devvm with a gh login of its own, DIR/gh.

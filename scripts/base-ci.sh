@@ -125,8 +125,8 @@ keys() {
   fi
   [[ -z $have ]] || die "packaging/keys has$have but not$missing: the base keys are committed together, all three"
   [[ $event == schedule ]] ||
-    die "packaging/keys has no base keys, so no devvm could check a published base: make them first (docs/content/docs/contributing/github-setup.md, step 1)"
-  echo "base-ci: packaging/keys has no base keys yet, so no devvm could check a published base and there's none to build: nothing to do until they're made (docs/content/docs/contributing/github-setup.md, step 1)" >&2
+    die "packaging/keys has no base keys, so no devvm could check a published base: make them first (docs/content/docs/contributing/maintaining.md, Release keys)"
+  echo "base-ci: packaging/keys has no base keys yet, so no devvm could check a published base and there's none to build: nothing to do until they're made (docs/content/docs/contributing/maintaining.md, Release keys)" >&2
   echo ready=false
 }
 

@@ -1,6 +1,6 @@
 # devvm's co-signer, one devvm-cosign command per instance: devvm-cosign@run.service, which
 # devvm-cosign.timer starts hourly, and devvm-cosign@check.service and devvm-cosign@init.service, which
-# the maintainer starts once. docs/content/docs/contributing/cosigner.md sets it up.
+# the maintainer starts once. docs/content/docs/contributing/cosigner.md describes it.
 [Unit]
 Description=devvm's co-signer: %i
 Documentation=https://devvm.dev/docs/contributing/cosigner/

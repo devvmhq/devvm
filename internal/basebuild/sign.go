@@ -25,7 +25,7 @@ const maxSecretKey = 4 << 10
 func (o opts) sign(stdin io.Reader) error {
 	if o.ciKey == "" {
 		return errors.New("this devvm-basebuild has no CI base key built in, packaging/keys/base-ci.pub, to check its signature with: " +
-			"make the base keys first (docs/content/docs/contributing/github-setup.md, step 1)")
+			"make the base keys first (docs/content/docs/contributing/maintaining.md, Release keys)")
 	}
 	pub, err := minisign.ParsePublicKey(o.ciKey)
 	if err != nil {

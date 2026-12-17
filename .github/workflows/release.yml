@@ -47,7 +47,7 @@ jobs:
       - name: Check the release keys
         run: |
           [[ -f packaging/keys/release-ci.pub ]] || {
-            echo "::error::$GITHUB_REF_NAME has no release keys in packaging/keys: make them first (docs/content/docs/contributing/github-setup.md, step 1), or publish it with scripts/publish.sh --local"
+            echo "::error::$GITHUB_REF_NAME has no release keys in packaging/keys: make them first (docs/content/docs/contributing/maintaining.md, Release keys), or publish it with scripts/publish.sh --local"
             exit 1
           }
       # The tag as it is on GitHub, its tag object and signature, whatever the checkout made of it.

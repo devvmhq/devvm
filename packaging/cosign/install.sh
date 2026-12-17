@@ -8,7 +8,7 @@
 # says what's left: the config, the keys, devvm's checkout, the firewall's addresses, the first state
 # and the timer. It installs no package and starts nothing, but reloads a running firewall with the
 # new rules. Running it again replaces the binary, the units and the rules and keeps everything else.
-# docs/content/docs/contributing/cosigner.md is the whole setup.
+# docs/content/docs/contributing/cosigner.md describes what it installs and how the co-signer runs.
 set -euo pipefail
 die() { echo "install: $*" >&2; exit 1; }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,7 +32,7 @@ for c in git bash curl ssh-keygen podman nft; do command -v "$c" >/dev/null || m
 # their builder images with skopeo; arm64's run under qemu-user inside it, whose handler the VM
 # registers itself.
 for c in qemu-system-x86_64 passt skopeo bwrap; do
-  command -v "$c" >/dev/null || echo "install: no $c: the co-signer rebuilds releases without it, but bases need it (see the setup page)" >&2
+  command -v "$c" >/dev/null || echo "install: no $c: the co-signer rebuilds releases without it, but bases need it (docs/content/docs/contributing/cosigner.md, Running it)" >&2
 done
 [[ -c /dev/kvm ]] || echo "install: no /dev/kvm: the co-signer rebuilds releases without it, but bases need it" >&2
 
@@ -87,7 +87,7 @@ if systemctl -q is-active devvm-cosign-egress.service; then
 fi
 
 cat <<EOF
-Installed /usr/local/bin/devvm-cosign and its units. What's left, as the setup page says:
+Installed /usr/local/bin/devvm-cosign and its units. What's left:
   1. $etc/config.toml (root's, group $user, mode 0640), and its key files, root's, mode 0600;
      with a base key, run this script again to load it, and for its builds, the VM that
      packaging/cosign/build-vm.sh makes, in $state/vm, root's, mode 0644, pinned in [base.vm]

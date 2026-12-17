@@ -125,9 +125,9 @@ stderr '^base-ci: packaging/keys has base-cosign\.pub but not base-ci\.pub base-
 rm packaging/keys/base-cosign.pub
 exec scripts/base-ci.sh keys schedule
 stdout '^ready=false$'
-stderr '^base-ci: packaging/keys has no base keys yet, so no devvm could check a published base and there''s none to build: nothing to do until they''re made \(docs/content/docs/contributing/github-setup\.md, step 1\)$'
+stderr '^base-ci: packaging/keys has no base keys yet, so no devvm could check a published base and there''s none to build: nothing to do until they''re made \(docs/content/docs/contributing/maintaining\.md, Release keys\)$'
 ! exec scripts/base-ci.sh keys workflow_dispatch
-stderr '^base-ci: packaging/keys has no base keys, so no devvm could check a published base: make them first \(docs/content/docs/contributing/github-setup\.md, step 1\)$'
+stderr '^base-ci: packaging/keys has no base keys, so no devvm could check a published base: make them first \(docs/content/docs/contributing/maintaining\.md, Release keys\)$'
 ! stdout .
 ! exec scripts/base-ci.sh keys push
 stderr 'make them first'

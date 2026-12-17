@@ -306,7 +306,7 @@ ci() {
   [[ $dir == /* && ! -e $dir && ! -L $dir ]] || die "--ci's folder isn't an absolute path that doesn't exist yet: '$dir'"
   # --tag refuses one or two keys, or a placeholder; CI's build needs all three.
   git cat-file -e "$commit:packaging/keys/release-ci.pub" 2>/dev/null ||
-    die "$tag has no release keys in packaging/keys, so its devvm can't check CI's and the co-signer's signatures: make them first (docs/content/docs/contributing/github-setup.md, step 1), or publish it with scripts/publish.sh --local"
+    die "$tag has no release keys in packaging/keys, so its devvm can't check CI's and the co-signer's signatures: make them first (docs/content/docs/contributing/maintaining.md, Release keys), or publish it with scripts/publish.sh --local"
   # Not local: the trap reads it once ci has returned.
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/devvm-release-ci.XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
@@ -339,9 +339,9 @@ ci_sign() {
   command -v minisign >/dev/null || die "needs minisign to sign SHA256SUMS (mise exec -- scripts/release.sh)"
   commit=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "no tag $tag"
   pub=$(git show "$commit:packaging/keys/release-ci.pub" 2>/dev/null) ||
-    die "$tag has no packaging/keys/release-ci.pub: make the release keys first (docs/content/docs/contributing/github-setup.md, step 1)"
+    die "$tag has no packaging/keys/release-ci.pub: make the release keys first (docs/content/docs/contributing/maintaining.md, Release keys)"
   ! placeholder "$pub" ||
-    die "$tag's packaging/keys/release-ci.pub is a placeholder key: make the real release keys first (docs/content/docs/contributing/github-setup.md, step 1)"
+    die "$tag's packaging/keys/release-ci.pub is a placeholder key: make the real release keys first (docs/content/docs/contributing/maintaining.md, Release keys)"
   [[ ! -t 0 ]] && key=$(cat) && [[ -n $key ]] ||
     die "--ci-sign read no key on its standard input: CI's release key, an unencrypted minisign secret key"
   minisign -S -s <(printf '%s\n' "$key") -m "$dir/SHA256SUMS" -x "$sig" -t "devvm-release $v" </dev/null >/dev/null ||
@@ -366,7 +366,7 @@ sign_legacy() {
   command -v minisign >/dev/null || die "needs minisign to sign SHA256SUMS (mise exec -- scripts/release.sh)"
   [[ -f $key ]] || die "no release key at $key (DEVVM_MINISIGN_KEY)"
   [[ -f $root/packaging/keys/release-ci.pub && -f $root/packaging/keys/release-cosign.pub ]] ||
-    die "--sign-legacy checks CI's and the co-signer's signatures with the release keys in packaging/keys, which has none: make them first (docs/content/docs/contributing/github-setup.md, step 1)"
+    die "--sign-legacy checks CI's and the co-signer's signatures with the release keys in packaging/keys, which has none: make them first (docs/content/docs/contributing/maintaining.md, Release keys)"
   for r in ci cosign; do
     f=$dir/SHA256SUMS.$r.minisig
     [[ -f $f ]] || die "--sign-legacy needs $f"
@@ -516,7 +516,7 @@ if ! $snapshot; then
     k=$(sed -n 2p <<<"$pub")
     [[ $k =~ ^RW[A-Za-z0-9+/]{54}$ ]] || die "$ref's $f holds no minisign public key on its second line"
     ! placeholder "$pub" ||
-      die "$ref's $f is a placeholder key: make the real release keys first (docs/content/docs/contributing/github-setup.md, step 1)"
+      die "$ref's $f is a placeholder key: make the real release keys first (docs/content/docs/contributing/maintaining.md, Release keys)"
     [[ $keys != *" $k "* ]] || die "$ref's $f is another role's key: each role needs a key of its own"
     [[ -z $pubkey || $k != "$pubkey" ]] || die "$ref's $f is the old release key, packaging/minisign.pub's: each role needs a key of its own"
     keys+="$k "

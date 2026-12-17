@@ -1,7 +1,7 @@
 # devvm's co-signer's egress firewall: loads egress.nft, the table that holds the co-signer's user's
 # traffic, at boot before the network comes up, beside firewalld, which changes only its own table.
 # Apply an edit with systemctl reload devvm-cosign-egress, which loads the file in one transaction.
-# docs/content/docs/contributing/cosigner.md sets it up.
+# docs/content/docs/contributing/cosigner.md describes it.
 [Unit]
 Description=devvm's co-signer's egress firewall
 Documentation=https://devvm.dev/docs/contributing/cosigner/

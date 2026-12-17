@@ -13,13 +13,14 @@
 #                                   co-signer publishes the release at its next run
 #   scripts/publish.sh --local      the release built, signed with the old key alone and published from
 #                                   this machine, as before CI and the co-signer, for as long as their
-#                                   GitHub setup isn't done (docs/content/docs/contributing/github-setup.md)
+#                                   GitHub setup isn't done (docs/content/docs/contributing/maintaining.md,
+#                                   What GitHub enforces)
 #   --dry-run                       with any of them, everything up to the question: nothing is pushed,
 #                                   uploaded or published, and the tap gets no commit
 #   scripts/publish.sh --help       this
 # Without --local, it needs git alone, and --sign-legacy needs gh, logged in, and minisign. Both refuse
 # a tag whose commit has no release keys in packaging/keys, which CI's workflow refuses, and say where
-# making them is described (docs/content/docs/contributing/github-setup.md, step 1); --local doesn't
+# making them is described (docs/content/docs/contributing/maintaining.md, Release keys); --local doesn't
 # need them, and signs with the old release key alone while there are none.
 # --local builds dist/ (scripts/release.sh, which asks for the minisign password), shows what it
 # publishes, asks once, then publishes: it pushes main and the tag to origin, makes the GitHub release devvmhq/devvm v<version> with the archives,
@@ -144,7 +145,7 @@ push_tag() {
   # CI's workflow builds only a commit with the three release keys, which its devvm checks CI's and
   # the co-signer's signatures with.
   git cat-file -e "$commit:packaging/keys/release-ci.pub" 2>/dev/null ||
-    die "$tag's commit has no release keys in packaging/keys, so CI's Release workflow refuses it: make them first (docs/content/docs/contributing/github-setup.md, step 1), or publish it from this machine with --local"
+    die "$tag's commit has no release keys in packaging/keys, so CI's Release workflow refuses it: make them first (docs/content/docs/contributing/maintaining.md, Release keys), or publish it from this machine with --local"
   # The co-signer takes the release's notes from the changelog.
   tmp=$(mktemp "${TMPDIR:-/tmp}/devvm-publish.XXXXXX")
   notes "$tmp"

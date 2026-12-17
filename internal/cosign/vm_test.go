@@ -294,8 +294,8 @@ func TestQEMUArgs(t *testing.T) {
 	if p := strings.Join(v.passtArgs("/w/sock"), " "); p != "--foreground --quiet --one-off --no-map-gw --socket /w/sock" {
 		t.Errorf("passt: %s", p)
 	}
-	v.DNS = "10.0.0.1"
-	if p := strings.Join(v.passtArgs("/w/sock"), " "); !strings.HasSuffix(p, "--no-map-gw --socket /w/sock --dns 10.0.0.1") {
+	v.DNS = "192.0.2.1"
+	if p := strings.Join(v.passtArgs("/w/sock"), " "); !strings.HasSuffix(p, "--no-map-gw --socket /w/sock --dns 192.0.2.1") {
 		t.Errorf("passt with a resolver: %s", p)
 	}
 	// QEMU's sandbox: namespaces of its own, no capabilities, and a root

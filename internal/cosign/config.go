@@ -279,8 +279,8 @@ func (c *Config) defaults() {
 
 // defaults fills in what v leaves out: Fedora's and Debian's paths for
 // QEMU, passt, skopeo and bwrap, 8 processors, 12 GiB of memory, a
-// scratch disk of 40 GiB, so a VM fits in the 70 GB the setup asks to
-// keep free (room), and 4 hours, which an arm64 build under emulation
+// scratch disk of 40 GiB, so a VM fits in the 70 GB the co-signer's page
+// asks to keep free (room), and 4 hours, which an arm64 build under emulation
 // needs.
 func (v *VMConfig) defaults() {
 	v.QEMU = cmp.Or(v.QEMU, "/usr/bin/qemu-system-x86_64")
@@ -385,7 +385,7 @@ func owner(repo string) string { o, _, _ := strings.Cut(repo, "/"); return o }
 // and the old key, if any.
 func readKind(kind minisign.Kind, c KindConfig, creds string) (Kind, error) {
 	if len(c.Keys) == 0 {
-		return Kind{}, fmt.Errorf("no %s keys: the co-signer checks with all three, CI's, its own and the recovery key's, so make them first (docs/content/docs/contributing/github-setup.md, step 1)", kind)
+		return Kind{}, fmt.Errorf("no %s keys: the co-signer checks with all three, CI's, its own and the recovery key's, so make them first (docs/content/docs/contributing/maintaining.md, Release keys)", kind)
 	}
 	pub := map[minisign.Role]string{}
 	for r, k := range c.Keys {

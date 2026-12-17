@@ -254,7 +254,7 @@ func TestConfigRefused(t *testing.T) {
 	path, _ := configFiles(t, func(s string) string {
 		return regexp.MustCompile(`(?m)^keys = \{.*\}\n`).ReplaceAllLiteralString(s, "")
 	})
-	if _, err := LoadConfig(path, ""); err == nil || !strings.Contains(err.Error(), "no release keys") || !strings.Contains(err.Error(), "github-setup.md") {
+	if _, err := LoadConfig(path, ""); err == nil || !strings.Contains(err.Error(), "no release keys") || !strings.Contains(err.Error(), "maintaining.md, Release keys") {
 		t.Errorf("no release keys: %v", err)
 	}
 	for _, mode := range []os.FileMode{0o640, 0o604, 0o644} {
