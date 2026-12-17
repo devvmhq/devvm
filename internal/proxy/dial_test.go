@@ -13,8 +13,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/memnet"
 	"github.com/devvmhq/devvm/internal/redact"
 )
 
@@ -306,51 +308,58 @@ func TestLookupErrors(t *testing.T) {
 // A lookup or a connection the child gives up on is cancelled: the broker's lookup ends at once,
 // and its slot is free again, while a value's lookup, which the broker keeps for the next
 // request, runs on. A cancel of an ID that isn't under way is dropped.
+//
+// It runs in a bubble, on a pair in memory: on the real clock, a loaded machine could let a
+// lookup's deadline pass before the client asks, and the client then gives up without asking, so
+// no lookup of the broker's ever starts to be cancelled.
 func TestBrokerCancel(t *testing.T) {
 	t.Parallel()
-	b := testBroker(t)
-	ended := make(chan error, 1)
-	b.net.lookup = func(ctx context.Context, _, name string) ([]netip.Addr, error) {
-		if name == "fast.test." {
-			return []netip.Addr{netip.MustParseAddr("1.2.3.4")}, nil
-		}
-		<-ctx.Done()
-		ended <- ctx.Err()
-		return nil, ctx.Err()
-	}
-	bfc, cfc := pairOf(t)
-	served := make(chan error, 1)
-	go func() { served <- b.serveChild(t.Context(), bfc) }()
-	must(t, cfc.send(toBroker{Type: frameCancel, ID: 42}, nil))
-	client := newBrokerClient(cfc)
-	read := make(chan error, 1)
-	go func() { read <- client.read() }()
-	for range lookupsMax + 1 {
-		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
-		if _, err := client.lookup(ctx, "slow.test."); !errors.Is(err, errGaveUp) {
-			t.Errorf("a lookup given up on: %v", err)
-		}
-		cancel()
-		select {
-		case err := <-ended:
-			if !errors.Is(err, context.Canceled) {
-				t.Errorf("the broker's lookup ended with %v", err)
+	synctest.Test(t, func(t *testing.T) {
+		b := testBroker(t)
+		ended := make(chan error, 1)
+		b.net.lookup = func(ctx context.Context, _, name string) ([]netip.Addr, error) {
+			if name == "fast.test." {
+				return []netip.Addr{netip.MustParseAddr("1.2.3.4")}, nil
 			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("the broker's lookup wasn't cancelled")
+			<-ctx.Done()
+			ended <- ctx.Err()
+			return nil, ctx.Err()
 		}
-	}
-	// More lookups than the cap were given up on, so each slot came back.
-	if addrs, err := client.lookup(t.Context(), "fast.test."); err != nil || len(addrs) != 1 {
-		t.Errorf("after the cancels: %v, %v", addrs, err)
-	}
-	_ = bfc.close()
-	if err := <-read; isRuleError(err) {
-		t.Errorf("the client's read: %v", err)
-	}
-	if err := <-served; isRuleError(err) {
-		t.Errorf("serveChild: %v", err)
-	}
+		a, c := memnet.Pipe()
+		bfc, cfc := newFrameConn(a), newFrameConn(c)
+		served := make(chan error, 1)
+		go func() { served <- b.serveChild(t.Context(), bfc) }()
+		must(t, cfc.send(toBroker{Type: frameCancel, ID: 42}, nil))
+		client := newBrokerClient(cfc)
+		read := make(chan error, 1)
+		go func() { read <- client.read() }()
+		for range lookupsMax + 1 {
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+			if _, err := client.lookup(ctx, "slow.test."); !errors.Is(err, errGaveUp) {
+				t.Errorf("a lookup given up on: %v", err)
+			}
+			cancel()
+			select {
+			case err := <-ended:
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("the broker's lookup ended with %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the broker's lookup wasn't cancelled")
+			}
+		}
+		// More lookups than the cap were given up on, so each slot came back.
+		if addrs, err := client.lookup(t.Context(), "fast.test."); err != nil || len(addrs) != 1 {
+			t.Errorf("after the cancels: %v, %v", addrs, err)
+		}
+		_ = bfc.close()
+		if err := <-read; isRuleError(err) {
+			t.Errorf("the client's read: %v", err)
+		}
+		if err := <-served; isRuleError(err) {
+			t.Errorf("serveChild: %v", err)
+		}
+	})
 }
 
 // The child's side, over a real socketpair: a lookup, and its failure as the resolver's error; a
@@ -410,12 +419,11 @@ func TestBrokerClientDial(t *testing.T) {
 	if _, err := client.lookup(t.Context(), "1.2.3.4."); err == nil || !strings.Contains(err.Error(), codeRefused) {
 		t.Errorf("an address to look up: %v", err)
 	}
-	// On macOS, a socket in transit over SCM_RIGHTS can lose its data when another test's
-	// goroutine closes a unix socket that still holds descriptors (design.md, Things learned),
-	// so a connection that reads as ended is asked for once more.
+	// A connection that reads as ended may have lost its data in transit (handOverTries), so
+	// another is asked for.
 	buf := make([]byte, 4)
 	var readErr error
-	for range 2 {
+	for range handOverTries {
 		conn, err := client.dial(t.Context(), netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(port))) //nolint:gosec // a port the system gave
 		if err != nil {
 			t.Fatalf("a port a rule names: %v", err)

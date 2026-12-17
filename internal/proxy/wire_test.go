@@ -38,6 +38,14 @@ func pairOf(t *testing.T) (broker, child *frameConn) {
 	return conn(fds[0], "broker"), conn(fds[1], "child")
 }
 
+// handOverTries is how many connections a test asks the broker for, over pairOf's socket, before
+// it fails for their data. On macOS, a socket in transit over SCM_RIGHTS can arrive with its
+// reading side shut when a unix socket that still holds descriptors is closed at that moment
+// (design.md, Things learned): what the test writes reaches the far end, but its read ends before
+// the answer. On a loaded machine, as many as one in ten arrive that way, so asking once more
+// isn't enough, and ten in a row that read as ended is a broken handover, not the kernel.
+const handOverTries = 10
+
 // rawFrame writes a frame of body, its length first, on f's connection, as a child that a VM took
 // over could.
 func rawFrame(t *testing.T, f *frameConn, n uint32, body []byte) {

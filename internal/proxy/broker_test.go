@@ -507,11 +507,10 @@ func TestBrokerClient(t *testing.T) {
 	if f, err := client.file(0); err != nil || !strings.Contains(string(f.data), `"gh"`) || f.st.size != int64(len(f.data)) || f.st.ino == 0 {
 		t.Errorf("file: %+v, %v", f, err)
 	}
-	// On macOS, a socket in transit over SCM_RIGHTS can lose its data when another test's
-	// goroutine closes a unix socket that still holds descriptors (design.md, Things learned),
-	// so a link that reads empty is asked for once more.
+	// A link that reads empty may have lost its data in transit (handOverTries), so another is
+	// asked for.
 	var got []byte
-	for range 2 {
+	for range handOverTries {
 		conn, err := client.link(t.Context(), "db", 5432)
 		if err != nil {
 			t.Fatalf("link: %v", err)
