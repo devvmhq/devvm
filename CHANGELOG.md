@@ -284,5 +284,12 @@ These changes are on `main` and go out in the next release.
 <details><summary>If you use release candidates</summary>
 
 - Homebrew's `devvm-rc` no longer offers a release before it's published, and `devvm upgrade --to` says when a version has no published release, before it asks ([upgrading](https://next.devvm.dev/docs/using/upgrading/#upgrading), [details](https://next.devvm.dev/docs/releases/0.2.2/#a-release-that-isnt-published-yet)).
+### Fixed
+
+- `devvm build --from` now converts a large image that only Docker has, such as one with Flutter or a JDK, where the build VM ran out of space ([details](https://next.devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has), [#91](https://github.com/devvmhq/devvm/issues/91)).
+
+<details><summary>If you use --from</summary>
+
+- A VM made with `--from` shows as outdated after you upgrade, because base's conversion changed, and `devvm update` makes it again whenever it suits you ([details](https://next.devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has)).
 
 </details>

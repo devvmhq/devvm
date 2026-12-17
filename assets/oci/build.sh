@@ -38,8 +38,11 @@ fetch_crane() {
 }
 
 # export_image IMAGE TAR: the image's flattened filesystem (layers applied, deletions included).
+# crane reads an image from a tarball only on its input, and copies it whole into a file in
+# $TMPDIR first: here, the work folder on this VM's disk, as /tmp is in memory and smaller than a
+# large image.
 export_image() {
-  if [[ $1 == - ]]; then ./crane export - "$2" < "$out/image.tar"; return; fi
+  if [[ $1 == - ]]; then TMPDIR=$PWD ./crane export - "$2" < "$out/image.tar"; return; fi
   ./crane export --platform "linux/$devvm_arch" "$1" "$2" 2>crane.err && return 0
   cat crane.err >&2
   if grep -q 'no child with platform' crane.err; then

@@ -4,15 +4,19 @@ import (
 	"archive/tar"
 	"io/fs"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"testing/fstest"
 
+	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 )
 
@@ -126,6 +130,56 @@ func TestWriteScripts(t *testing.T) {
 	delete(own, "guest/ca.sh")
 	if _, _, err := writeScripts(own, steps, t.TempDir(), true); err == nil {
 		t.Error("no ca.sh, no error")
+	}
+}
+
+// build.sh's crane reads an image only Docker has, OUT/image.tar, on its
+// input, which it copies whole into a file in $TMPDIR first: the work
+// folder, on the build VM's disk, not the VM's /tmp, which is in memory
+// and smaller than a large image. build.sh runs as the build runs it,
+// after the prelude, in each bash here, with a crane that writes down
+// what it got.
+func TestExportImageFromDocker(t *testing.T) {
+	script, err := image.OwnScript(assets.FS, "oci/build.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	build := filepath.Join(dir, "build.sh")
+	write := func(path, data string, mode os.FileMode) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(build, string(script), 0o600)
+	bashes := []string{}
+	for _, b := range []string{"/bin/bash", "bash"} { // macOS's is 3.2
+		if p, err := exec.LookPath(b); err == nil && !slices.Contains(bashes, p) {
+			bashes = append(bashes, p)
+		}
+	}
+	if len(bashes) == 0 {
+		t.Skip("no bash")
+	}
+	for i, bash := range bashes {
+		out, work := filepath.Join(dir, "out"+strconv.Itoa(i)), filepath.Join(dir, "work"+strconv.Itoa(i))
+		for _, d := range []string{out, work} {
+			if err := os.Mkdir(d, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(filepath.Join(out, "image.tar"), "docker's export\n", 0o600)
+		write(filepath.Join(work, "crane"), "#!/bin/sh\nprintf '%s\\n' \"TMPDIR=${TMPDIR:-}\" \"$*\" > seen\ncat >> seen\n", 0o700)
+		cmd := exec.CommandContext(t.Context(), bash, "-c", `source "$1" && out=$2 && cd "$3" && export_image - rootfs.tar`, "-", build, out, work) //nolint:gosec // the test's own bash and the repo's own script
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "TMPDIR=/tmp"}
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: export_image: %v: %s", bash, err, b)
+		}
+		got, _ := os.ReadFile(filepath.Join(work, "seen")) //nolint:gosec // the test's own folder
+		if want := "TMPDIR=" + work + "\nexport - rootfs.tar\ndocker's export\n"; string(got) != want {
+			t.Errorf("%s: crane got %q, want %q", bash, got, want)
+		}
 	}
 }
 

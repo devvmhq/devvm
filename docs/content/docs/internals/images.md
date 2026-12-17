@@ -396,6 +396,8 @@ The container image's own code runs as root in the build VM, so devvm treats wha
 
 When the registry doesn't give devvm the image ([images only Docker has](../using/from.md#images-only-docker-has)), devvm keys `base` by Docker's image ID instead of a digest. devvm exports the image with `docker save` into the build VM's folder, where crane reads it, and it checks that the export is the image it looked up. The image is saved by name, so if the tag has moved since, for example after a rebuild, devvm stops and asks you to run it again. devvm only asks Docker about images, with `docker image inspect`, `docker info` and `docker save`.
 
+crane takes such an export only on its standard input, which it first copies whole into a temporary file, so `build.sh` has it write that file into the conversion's work folder on the build VM's disk. The VM's `/tmp` is in memory and holds about 4 GiB, which a large image, such as one with a JDK or Flutter, would fill.
+
 ## Versions
 
 devvm doesn't pin the shared tools' versions ([shared tools](../using/images.md#shared-tools)). Instead, the shared tools' `mise.toml`, which devvm ships, says which releases to follow, which is the latest of each tool, and Node 24. The first time a tool is needed, devvm resolves it to upstream's newest release and writes that into the tools lock, `~/.local/share/devvm/mise.lock`, with each download's checksum for every platform that VMs run (Linux, with glibc and with musl). Builds install exactly the lock's versions and check them against those checksums. Resolving needs this machine to be online once, and until it has been, devvm says so (`tools_need_resolve`).
