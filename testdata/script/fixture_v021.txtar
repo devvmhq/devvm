@@ -11,7 +11,8 @@
 # all that 0.2.1's had, and a launch starts each VM as it is, its disks
 # made again from base's root and the bundle's modules, with no Lima
 # edit. Then today's commands work on app as 0.2.1 left it: a secret of
-# your own set again, and devvm rm.
+# your own set again, devvm stop and devvm rm on a VM named from another
+# folder, and devvm rm.
 [!darwin] [!linux] skip 'a fixture for macOS and Linux only'
 env GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 # devvm's own layout, the slim base's, as a release has it.
@@ -37,11 +38,11 @@ exec sh -c 'mkdir "$WORK/before" && cp -R "$DATA" "$WORK/before/data" && cp -R "
 
 # Every VM is listed as 0.2.1 listed it, without a warning.
 exec devvm ls
-[darwin] stdout '^devvm-app-[0-9a-f]{14} +Stopped +base +node,claude,codex,cursor +on +allowlist +1 '
-[linux] stdout '^devvm-app-[0-9a-f]{14} +Stopped +base +node,claude,codex,cursor +off +allowlist +1 '
-stdout '^devvm-db-[0-9a-f]{14} +Stopped +base +- +off +allowlist +- '
-stdout '^devvm-scratch-[0-9a-f]{14} +Stopped +foo +claude +off +none +- '
-stdout '^devvm-web-[0-9a-f]{14} +Stopped +base +go,claude,opencode,pi +clone +open +- '
+[darwin] stdout '^devvm-app-[0-9a-f]{14} +\S+ +Stopped +base +node,claude,codex,cursor +on +allowlist +1 '
+[linux] stdout '^devvm-app-[0-9a-f]{14} +\S+ +Stopped +base +node,claude,codex,cursor +off +allowlist +1 '
+stdout '^devvm-db-[0-9a-f]{14} +\S+ +Stopped +base +- +off +allowlist +- '
+stdout '^devvm-scratch-[0-9a-f]{14} +\S+ +Stopped +foo +claude +off +none +- '
+stdout '^devvm-web-[0-9a-f]{14} +\S+ +Stopped +base +go,claude,opencode,pi +clone +open +- '
 ! stderr .
 exec devvm ls --json
 cp stdout $WORK/ls.json
@@ -236,6 +237,23 @@ json_superset $WORK/fixture/json/secret.json $WORK/secret-after.json
 vm_state $APP_dir/vm.json
 stdout '^secrets\.names=github stripe$'
 stdout '^secrets\.yours\.0\.name=stripe$'
+
+# From another folder, devvm stop and devvm rm name 0.2.1's VMs by their
+# ssh alias, their folder's name or its path, and devvm stop --all stops
+# those that run.
+cd $HOME
+exec devvm stop --all
+! stdout vm_named
+exec devvm stop devvm-db scratch
+stdout '^==> vm_named dir=\S*/home/src/db name=devvm-db vm=devvm-db-[0-9a-f]{14}$'
+stdout '^==> vm_named dir=\S*/home/src/scratch name=scratch vm=devvm-scratch-[0-9a-f]{14}$'
+stub_reset
+exec devvm rm src/db --force --no-export
+stdout '^==> deleted vm=devvm-db-[0-9a-f]{14}$'
+stub_calls
+stdout '^limactl delete -f devvm-db-[0-9a-f]{14}$'
+exists $HOME/src/db
+cd $HOME/src/app
 
 # devvm rm unlocks every .git it locked and deletes the VM and its disks.
 stub_reset

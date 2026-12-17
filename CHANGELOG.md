@@ -262,7 +262,7 @@ The first release of devvm, which gives each project folder an isolated VM of it
 
 ## Unreleased
 
-These changes are on `main` and go out in 0.2.2, in which any choice of features downloads devvm's published base, and the rest are fixes. Install it with `brew upgrade devvm`, or with `devvm upgrade` or the install script. If you installed a release candidate with Homebrew, run `brew upgrade devvm-rc` instead.
+These changes are on `main` and go out in 0.2.2, in which any choice of features downloads devvm's published base, `devvm stop`, `devvm rm` and the other bare verbs take a VM from any folder, and the rest are fixes. Install it with `brew upgrade devvm`, or with `devvm upgrade` or the install script. If you installed a release candidate with Homebrew, run `brew upgrade devvm-rc` instead.
 
 Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/releases/0.2.2/), which has its full story.
 
@@ -272,12 +272,14 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 - On macOS, a VM's connections through its proxy no longer end the moment they open, which happened to as many as one in ten on a busy Mac ([details](https://devvm.dev/docs/releases/0.2.2/#connections-that-ended-at-once-on-macos)).
 - A connection to a host whose first address never answers, such as over a broken IPv6 route, now waits 250 milliseconds for the next address instead of 15 seconds. Thanks to @0xD1M4 for the fix ([details](https://devvm.dev/docs/releases/0.2.2/#an-address-that-never-answers), [#89](https://github.com/devvmhq/devvm/pull/89)).
 - `devvm build --from` now converts a large image that only Docker has, such as one with Flutter or a JDK, where the build VM ran out of space. Thanks to @johnnyggalt for the report ([details](https://devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has), [#91](https://github.com/devvmhq/devvm/issues/91)).
+- `devvm stop`, `devvm rm`, `devvm restart`, `devvm code` and the other bare verbs now take a VM from any folder, by its name, ssh alias, folder's path or folder's name, and `devvm stop --all` stops every running VM ([naming a VM](https://devvm.dev/docs/using/vms/#naming-a-vm), [details](https://devvm.dev/docs/releases/0.2.2/#stop-and-delete-a-vm-from-any-folder)).
 
 ### What to do
 
 1. On macOS, run `devvm restart` in the folder of each VM that was running when you upgraded, so its proxy gets the fix for connections that ended the moment they opened ([details](https://devvm.dev/docs/releases/0.2.2/#connections-that-ended-at-once-on-macos)).
 2. Run `devvm update` in each VM's folder when you're ready, because every VM is outdated on 0.2.2's new base, and once it's moved it follows your choice of features. If you changed oh-my-bash's theme in `~/.bashrc`, set it again in `~/.bashrc.omb` afterwards ([choosing features](https://devvm.dev/docs/using/customizing/#choosing-features), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
 3. Give the next use of each `--from` base a few minutes, because it builds again once, with the images on it, as the scripts that make it changed ([details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base), [details](https://devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has)).
+4. If a script runs `devvm link add` with a folder's name as its TARGET, give the name exactly as the folder has it, because a name in another case or cut short now names no VM ([adding a link](https://devvm.dev/docs/using/links/#adding-a-link), [details](https://devvm.dev/docs/releases/0.2.2/#a-links-target-matched-exactly)).
 
 ### Fixed
 
@@ -301,24 +303,15 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 
 </details>
 
+<details><summary>If you use devvm's --json output in scripts</summary>
+
+- `devvm ls --json` gives each VM's ssh alias as `alias`, and `devvm ls` shows it in an `ALIAS` column after `NAME` ([details](https://devvm.dev/docs/releases/0.2.2/#stop-and-delete-a-vm-from-any-folder)).
+
+</details>
+
 <details><summary>Internal changes</summary>
 
 - A launch on a base devvm downloaded no longer pins Ubuntu's cloud image or says that base starts from it ([details](https://devvm.dev/docs/releases/0.2.2/#ubuntus-cloud-image-on-a-downloaded-base)).
 - The published base's and a kernel's downloads now give their size in MB of a million bytes, as the docs do, where they gave MiB labelled MB ([details](https://devvm.dev/docs/releases/0.2.2/#the-downloads-size-in-mb)).
-These changes are on `main` and go out in the next release.
-
-### Fixed
-
-- `devvm stop`, `devvm rm`, `devvm restart`, `devvm code` and the other bare verbs now take a VM from any folder, by its name, ssh alias, folder's path or folder's name, and `devvm stop --all` stops every running VM ([details](https://devvm.dev/docs/releases/0.2.2/#stop-and-delete-a-vm-from-any-folder)).
-
-<details><summary>If you use links between VMs</summary>
-
-- A link's TARGET that's a folder's name must now match the folder's name exactly, so a name in another case or cut short names no VM ([details](https://devvm.dev/docs/releases/0.2.2/#a-links-target-matched-exactly)).
-
-</details>
-
-<details><summary>If you use devvm's --json output in scripts</summary>
-
-- `devvm ls --json` gives each VM's ssh alias as `alias`, and `devvm ls` shows it in an `ALIAS` column after `NAME` ([details](https://devvm.dev/docs/releases/0.2.2/#stop-and-delete-a-vm-from-any-folder)).
 
 </details>
