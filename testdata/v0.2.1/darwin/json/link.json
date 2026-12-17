@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "links": [
+    {
+      "name": "db",
+      "port": 5432,
+      "target": "devvm-db-03f40f84d8b62d",
+      "target_folder": "/private/tmp/dvt.4058456643/home/src/db",
+      "target_status": "Stopped",
+      "applies": true,
+      "reason": ""
+    }
+  ]
+}

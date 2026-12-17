@@ -1,0 +1,63 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Origin: Ubuntu
+Label: Ubuntu
+Suite: resolute
+Version: 26.04
+Codename: resolute
+Date: Thu, 23 Apr 2026 17:07:15 UTC
+Architectures: amd64 amd64v3 arm64 armhf i386 ppc64el riscv64 s390x
+Components: main restricted universe multiverse
+Description: Ubuntu Resolute 26.04
+MD5Sum:
+ c91a39fd4665cfbf3c6c1eafb1d84f34        924878869 Contents-amd64
+ 58c918d37478aef9085280fae2f5620d         56915356 Contents-amd64.gz
+ ebaee0ad4d8254a25813d33d770e6379        924446993 Contents-amd64v3
+ ed34f5cc5295b9b86966f82002adb4fc         56891375 Contents-amd64v3.gz
+ bde76bdcdc7cbc8a375cb9de5c06cd49        933137491 Contents-arm64
+ 23ccce811a0921312183573476532c57         57329104 Contents-arm64.gz
+ 61c8008c29bcf18032c1fd858f410b69        849442523 Contents-armhf
+ a983cc48d59a1b7109bdbee463151619         52690064 Contents-armhf.gz
+ 7d8a0749c7a571b652101aa483c5a53d        764978801 Contents-i386
+ 12a05743cfb9e411fc68a423f22b28e9         45625810 Contents-i386.gz
+ faf9f7874d785fefce5b0a5da00ecec7        893644142 Contents-ppc64el
+ 3846c8b7474682d6cbc7e70948af3eb3         54905330 Contents-ppc64el.gz
+ 172b1c6f8ffb522cec058cd74d7bbeed        862249485 Contents-riscv64
+ bea66cd0ec622086856b5c76f6e2ea10         53531787 Contents-riscv64.gz
+ aa34fe4e0a69c805e6a5477f4bf7a0c0        867106136 Contents-s390x
+ 4553c4473c32ac157f0289087f8562b1         53575501 Contents-s390x.gz
+ fe88014eb741aa4822e1c1f3599a3c89          7581722 main/binary-amd64/Packages
+ 5d8e2ab78168aeaf24d2854aa3a71b6e          1874082 main/binary-amd64/Packages.gz
+ fc28145c35aad7e8027e81ec22e7bf7c          1480032 main/binary-amd64/Packages.xz
+ aad4f8d66353fd2c767b74b7ae26980f               98 main/binary-amd64/Release
+ 0e63a07e6e2343c22d9c8c72ed67bba4          7692119 main/binary-amd64v3/Packages
+ edec9d5aa049599d72d16d6692bcb0b0          1876758 main/binary-amd64v3/Packages.gz
+ 86c91d7c83a760f0b399d6fed55c22a0          1482560 main/binary-amd64v3/Packages.xz
+ 9eacfa16537b15e53ada616aa5a771f3              100 main/binary-amd64v3/Release
+ 802091d56aa0d2bbf0908431d1f29e94          7533190 main/binary-arm64/Packages
+ dd480d2e3876924aa566bb99aed4548c          1860484 main/binary-arm64/Packages.gz
+ 766781b15a20f5773d32df5aafb4674a          1468492 main/binary-arm64/Packages.xz
+ 8b5e68a6c8ddf1bd2a06f7b66210b7d4               98 main/binary-arm64/Release
+ d285c656f86a901a082a4a6feb53f960          6912049 main/binary-armhf/Packages
+ 44bc7eca65348c7695e524c14e98f0c3          1720639 main/binary-armhf/Packages.gz
+ cf1d5c55d7f0eb3fa30865f3000bf0b3          1357368 main/binary-armhf/Packages.xz
+ 5578fc04a43f0ac0b8ea0d6258dc9003               98 main/binary-armhf/Release
+ 945fb4b794d693d065461e59f262f327          5236263 main/binary-i386/Packages
+ 139c0594f17ccd2f11a1cadeef8468ac          1343068 main/binary-i386/Packages.gz
+ 27304efbf732d72165b9928e0a27518f          1069208 main/binary-i386/Packages.xz
+ c097e2309057af4f3c7516dcfec7ea9d               97 main/binary-i386/Release
+ d1783479d2fe02d69bdae603aba34735          7194940 main/binary-ppc64el/Packages
+ b6eda698d422fe6caedaa25d7757cf3f          1781034 main/binary-ppc64el/Packages.gz
+ 3c5cf03dde2fff9be5b0ae80da17cd99          1403884 main/binary-ppc64el/Packages.xz
+ 476f50d5bb400fabeec02b878196d321              100 main/binary-ppc64el/Release
+ c92cc612abeb9490d67c962f315fa8c8          7012818 main/binary-riscv64/Packages
+ ce8c24f9be92195e9b63766a1bfb9892          1747548 main/binary-riscv64/Packages.gz
+ 8e4df986d653892b4bccb65e146b4f98          1377828 main/binary-riscv64/Packages.xz
+ 507b451355a62f2b1f65d3ff5409dc0c              100 main/binary-riscv64/Release
+ 40ff63efb0e7f02d1db495fd37fc2493          7008559 main/binary-s390x/Packages
+ 00532c31499470096bcbcda83ae2164f          1751008 main/binary-s390x/Packages.gz
+ e298517597e21bd7ea71580cc08554e3          1380556 main/binary-s390x/Packages.xz
+ 9e4a6cd6eee2d852a2b63e2fae472c35               98 main/binary-s390x/Release
+ f380b508d3a690a8f7793e73ad26cb23           128050 main/cnf/Commands-amd64
+ 1c9886c691ef2602855e4f4056449ecb            32440 m

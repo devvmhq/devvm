@@ -19,44 +19,83 @@ import (
 	"github.com/devvmhq/devvm/internal/state"
 )
 
-// Every release's frozen state has no published.json, which reads as no
+// A release before 0.2.1 left no published.json, which reads as no
 // published base accepted, so the first index it checks is held to its
 // signatures and dates alone, then its serial recorded there: whatever it
 // says of this devvm (here, no root for it), an older index is refused
-// from then on.
+// from then on. 0.2.1's records the index it downloaded base from, so an
+// index older than that one is refused as a replay, and the record stays
+// as 0.2.1 wrote it.
 func TestFixturesPublished(t *testing.T) {
 	for _, c := range fixtureCopies(t) {
 		t.Run(c.name(), func(t *testing.T) {
-			if _, err := state.ReadPublished(c.dirs); !errors.Is(err, fs.ErrNotExist) {
+			was, err := state.ReadPublished(c.dirs)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+			case err != nil:
 				t.Fatalf("published.json: %v", err)
+			case c.release == "0.2.1":
+				checkPublishedKept(t, c, was)
+				return
+			default:
+				t.Fatalf("%s left a published.json, which only 0.2.1 has: %+v", c.release, was)
 			}
-			srv := buildtest.NewBaseServer(t)
-			if err := os.MkdirAll(c.dirs.TrustedCAs(), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(c.dirs.TrustedCAs(), "base-server.pem"), srv.CA(), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			keys := buildtest.NewBaseSigners()
-			i := otherRootIndex()
-			data, _ := json.Marshal(i) // strings, numbers and slices of them: it can't fail
-			files := keys.Sign(data, i.Subject(), minisign.CI, minisign.Cosign)
-			files[baseindex.Name] = data
-			srv.Publish(baseindex.Tag(i.Serial), files)
-			e := &build.Env{
-				Dirs: c.dirs, Assets: assets.FS, Arch: "arm64", Reporter: &msg.Fake{}, BaseURL: srv.URL, BaseKeys: keys.Public(),
-				Now: func() time.Time { return time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC) },
-			}
-			_, err := build.PublishedBases{Env: e}.Newest(t.Context())
+			_, err = fixtureNewest(t, c)
 			if pe, ok := errors.AsType[*build.PublishedError](err); !ok || pe.Reason != build.PublishedNone {
 				t.Fatalf("Newest = %v, want no root for this devvm", err)
 			}
 			// Its serial: its snapshot waits for a download that took it.
-			if got, err := state.ReadPublished(c.dirs); err != nil || got.Serial != i.Serial || got.Snapshot != "" {
+			if got, err := state.ReadPublished(c.dirs); err != nil || got.Serial != otherRootIndex().Serial || got.Snapshot != "" {
 				t.Errorf("published.json: %+v, %v", got, err)
 			}
 		})
 	}
+}
+
+// checkPublishedKept checks 0.2.1's published.json, was: the serial,
+// snapshot and index of the base it downloaded, which an older index
+// can't replace.
+func checkPublishedKept(t *testing.T, c fixtureCopy, was state.Published) {
+	t.Helper()
+	if was.Serial != 20261217183130 || was.Snapshot != "20261217T170000Z" || len(was.Index) != 64 || was.Read.IsZero() {
+		t.Fatalf("published.json: %+v", was)
+	}
+	before, err := os.ReadFile(c.dirs.Published())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = fixtureNewest(t, c)
+	if pe, ok := errors.AsType[*build.PublishedError](err); !ok || pe.Reason != build.PublishedRefused || !strings.Contains(err.Error(), "replayed") {
+		t.Fatalf("Newest = %v, want the older index refused as a replay", err)
+	}
+	if after, _ := os.ReadFile(c.dirs.Published()); string(after) != string(before) {
+		t.Errorf("published.json changed:\n%s\n0.2.1 wrote\n%s", after, before)
+	}
+}
+
+// fixtureNewest is the newest published base for c's state, from a base
+// server of the test's own that publishes otherRootIndex alone, signed
+// with base keys of its own.
+func fixtureNewest(t *testing.T, c fixtureCopy) (build.Published, error) {
+	t.Helper()
+	srv := buildtest.NewBaseServer(t)
+	if err := os.MkdirAll(c.dirs.TrustedCAs(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(c.dirs.TrustedCAs(), "base-server.pem"), srv.CA(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keys := buildtest.NewBaseSigners()
+	i := otherRootIndex()
+	data, _ := json.Marshal(i) // strings, numbers and slices of them: it can't fail
+	files := keys.Sign(data, i.Subject(), minisign.CI, minisign.Cosign)
+	files[baseindex.Name] = data
+	srv.Publish(baseindex.Tag(i.Serial), files)
+	e := &build.Env{
+		Dirs: c.dirs, Assets: assets.FS, Arch: "arm64", Reporter: &msg.Fake{}, BaseURL: srv.URL, BaseKeys: keys.Public(),
+		Now: func() time.Time { return time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC) },
+	}
+	return build.PublishedBases{Env: e}.Newest(t.Context())
 }
 
 // otherRootIndex is a good index whose one root is no devvm's.

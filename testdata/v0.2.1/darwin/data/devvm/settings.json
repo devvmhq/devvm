@@ -1,0 +1,15 @@
+{
+  "network": "allowlist",
+  "ports": "3000,5173",
+  "features": [
+    "cli-tools",
+    "fzf",
+    "omb"
+  ],
+  "agents": [
+    "claude",
+    "codex",
+    "opencode"
+  ],
+  "layers": []
+}

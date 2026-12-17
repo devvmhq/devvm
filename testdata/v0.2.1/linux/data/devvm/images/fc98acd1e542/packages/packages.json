@@ -1,0 +1,26 @@
+{
+  "recorded": "2026-12-17T17:00:00Z",
+  "packages": [
+    {
+      "name": "adduser",
+      "version": "3.153ubuntu1",
+      "arch": "all",
+      "sha256": "78de3c5c3ec5657bcbdc10c2b2bcd9cedd78e6814182566f1522af422b26d3ce",
+      "size": 194420,
+      "entry": "Package: adduser\nPriority: important\nSection: admin\nInstalled-Size: 437\nMaintainer: Ubuntu Developers \u003cubuntu-devel-discuss@lists.ubuntu.com\u003e\nArchitecture: all\nVersion: 3.153ubuntu1\nSuggests: liblocale-gettext-perl, perl, cron, quota, ecryptfs-utils (\u003e= 67-1)\nDepends: passwd (\u003e= 1:4.17.2-5)\nFilename: pool/main/a/adduser/adduser_3.153ubuntu1_all.deb\nSize: 194420\nMD5sum: 456dd5ccbc126bfad6d73f4d7cbf55e1\nSHA1: 955c4741e78241703e46b0b07366c0e25c6574bc\nSHA256: 78de3c5c3ec5657bcbdc10c2b2bcd9cedd78e6814182566f1522af422b26d3ce\nSHA512: 57eedf016be823ee5d4ea24904fa4d2239f6fd95f0a30f46adb2505a7066650e0587fd5ae6960aa1c9fee01a17b278ef11d376075dd0b2baab5f3a236f4e3f30\nDescription: add and remove users and groups\nDescription-md5: 969d4648bb1d258cd017f65058d5ffe2\nMulti-Arch: foreign\nOriginal-Maintainer: Debian Adduser Developers \u003cadduser@packages.debian.org\u003e\nOrigin: Ubuntu\nBugs: https://bugs.launchpad.net/ubuntu/+filebug\nTask: cloud-minimal, minimal, server-minimal\n"
+    },
+    {
+      "name": "apt",
+      "version": "3.2.2ubuntu0.1",
+      "arch": "amd64",
+      "sha256": "16da819acc00712b3eaaac220673bcc8629818f2a73e4845238238532e45d176",
+      "size": 1485946,
+      "entry": "Package: apt\nPriority: important\nSection: admin\nInstalled-Size: 4399\nMaintainer: Ubuntu Developers \u003cubuntu-devel-discuss@lists.ubuntu.com\u003e\nArchitecture: amd64\nVersion: 3.2.2ubuntu0.1\nRecommends: ca-certificates\nReplaces: apt-transport-https (\u003c\u003c 1.5~alpha4~), apt-utils (\u003c\u003c 1.3~exp2~)\nSuggests: apt-doc, aptitude | synaptic | wajig, dpkg-dev (\u003e= 1.17.2), gnupg | gnupg2 | gnupg1, powermgmt-base\nProvides: apt-transport-https (= 3.2.2ubuntu0.1)\nDepends: base-passwd (\u003e= 3.6.1) | adduser, gpgv, libapt-pkg7.0 (\u003e= 3.2.2ubuntu0.1), ubuntu-keyring, libc6 (\u003e= 2.38), libgcc-s1 (\u003e= 3.3.1), libseccomp2 (\u003e= 2.4.2), libssl3t64 (\u003e= 3.0.0), libstdc++6 (\u003e= 13.1), libsystemd0\nConflicts: apt-verify, libnettle8 (\u003c\u003c 3.9.1-2.2~)\nBreaks: apt-transport-https (\u003c\u003c 1.5~alpha4~), apt-utils (\u003c\u003c 1.3~exp2~), aptitude (\u003c\u003c 0.8.10)\nFilename: pool/main/a/apt/apt_3.2.2ubuntu0.1_amd64.deb\nSize: 1485946\nMD5sum: e794592308b652c97bcd646ab7805e44\nSHA1: 36f5068fb5240123db72d1d1d4112b12e0057fe3\nSHA256: 16da819acc00712b3eaaac220673bcc8629818f2a73e4845238238532e45d176\nSHA512: fd9e243a298941ce88bc650c65195f69129d1ac471f95f3be52b739b84e35b81a4261583a5ea696740c2b59fce9876e3b72fff69187977c8a88fe33a55bc7c4c\nDescription: commandline package manager\nDescription-md5: 3f0b97e14afb596f4b9585c7ee559e19\nOriginal-Maintainer: APT Development Team \u003cdeity@lists.debian.org\u003e\nOrigin: Ubuntu\nBugs: https://bugs.launchpad.net/ubuntu/+filebug\nTask: cloud-minimal, minimal, server-minimal\nBuild-Essential: yes\n"
+    },
+    {
+      "name": "base-files",
+      "version": "14ubuntu6.3",
+      "arch": "amd64",
+      "sha256": "2dbda984e7036988cb7e1051c88884188056bd190422b720bd5039036a8cdacb",
+      "size": 74706,
+      "entry": "Package: base-files\nPriority: required\nSection: admin\nInstalled-Size: 440\nMaintainer: Ubuntu Developers \u003cubuntu-devel-discuss@lists.ubuntu.com\u003e\nArchitecture: amd64\nVersion: 14ubuntu6.3\nReplaces: base, dpkg (\u003c= 1.15.0), miscutils\nProvides: base, usr-is-merged\nDepends: libc6 (\u003e= 2.34), libcrypt1 (\u003e= 1:4.4.10-10ubuntu3)\nPre-Depends: awk\nBreaks: debian-security-support (\u003c\u003c 2019.04.25), initscripts (\u003c\u003c 2.88dsf-13.3), sendfile (\u003c\u003c 2.1b.20080616-5.2~), ubuntu-server (\u003c\u003c 1.453)\nEssential: yes\nFilename: pool/main/b/base-files/base-files_14ubuntu6.3_amd64.deb\nSize: 74706\nMD5sum: 3c05efbd7f0a0a0cdc7e0e8457413904\nSHA1: de4be320f2ef6342efdeb6012b4f2e348c9d5c5e\nSHA256: 2dbda984e7036988cb7e1051c888

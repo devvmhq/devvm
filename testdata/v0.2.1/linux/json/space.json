@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "devvm": [
+    {
+      "what": "VMs",
+      "backend": "lima",
+      "count": 4,
+      "size": 75071488,
+      "sized": true,
+      "kept": "only copy",
+      "gc": 0,
+      "rest": "devvm rm"
+    },
+    {
+      "what": "images",
+      "backend": "lima",
+      "count": 2,
+      "size": 421974016,
+      "sized": true,
+      "kept": "remade",
+      "gc": 0,
+      "rest": "images rm"
+    },
+    {
+      "what": "tools gnu",
+      "backend": "lima",
+      "count": 9,
+      "size": 36864,
+      "sized": true,
+      "kept": "remade",
+      "gc": 0,
+      "rest": "gc --tool-images"
+    },
+    {
+      "what": "network logs",
+      "count": 13,
+      "size": 36864,
+      "sized": true,
+      "kept": "log",
+      "gc": 0,
+      "rest": "devvm rm"
+    },
+    {
+      "what": "run logs",
+      "count": 10,
+      "size": 65536,
+      "sized": true,
+      "kept": "log",
+      "gc": 0,
+      "rest": "the newest 20 stay"
+    },
+    {
+      "what": "kernels",
+      "count": 1,
+      "size": 68812800,
+      "sized": true,
+      "kept": "remade",
+      "gc": 0,
+      "rest": "-"
+    },
+    {
+      "what": "cloud images",
+      "count": 1,
+      "size": 4096,
+      "sized": true,
+      "kept": "state",
+      "gc": 0,
+      "rest": "gc --caches"
+    },
+    {
+      "what": "state",
+      "count": 1,
+      "size": 29282304,
+      "sized": true,
+      "kept": "state",
+      "gc": 0,
+      "rest": "-"
+    }
+  ],
+  "total": 595283968,
+  "gc": 0,
+  "backends": []
+}

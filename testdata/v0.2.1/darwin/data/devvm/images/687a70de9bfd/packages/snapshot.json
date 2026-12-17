@@ -1,0 +1,9 @@
+{
+  "time": "20261217T170000Z",
+  "in_release": {
+    "resolute": "45f95ce276cdba3e41870516a130e03c58b8b7a79e9546b0efe9e526d255740c",
+    "resolute-security": "3a0f7d5283da9c878f4f4cb0e4b43416cde9c5b98e9901c4bf19ab905ccb8ead",
+    "resolute-updates": "e9a682321d2fbb3bc3f56aa71da479a0cddaf8a37ef2f12d96ddc0a243291ff7"
+  },
+  "pinned": "2026-12-17T20:29:44Z"
+}

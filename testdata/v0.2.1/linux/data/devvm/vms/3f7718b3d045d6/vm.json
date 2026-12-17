@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "id": "911d8cc342a1bb6ba558e42eddc352ca",
+  "name": "devvm-scratch-3f7718b3d045d6",
+  "alias": "devvm-scratch",
+  "image": "foo",
+  "chain": "base=fc98acd1e542 foo=00b602cee950",
+  "dir": "/tmp/dvt.1791759403/home/src/scratch",
+  "folder": "44:143352159:1797539412.534853117",
+  "backend": "lima",
+  "backend_at": "afc07f5a9132327e",
+  "created": "2026-12-17T20:30:20.292531803Z",
+  "made_by": "0.2.1",
+  "layout": "slim",
+  "agent": {
+    "mode": "devvm",
+    "made": {
+      "started": "off_78b35d6d5e39586c63300cfecffad426"
+    }
+  },
+  "clone": {
+    "on": false
+  },
+  "git": {
+    "mode": "off",
+    "chosen": true,
+    "made": {
+      "protected": true,
+      "git_id": "44:143354879:1797539419.946127500",
+      "delegations": "e3b0c44298fc1c14",
+      "nested": true
+    },
+    "watched": {
+      "scanned": true,
+      "sums": {
+        ".git/config": "sha256 cfe7ba1238c9a78be7535d7c63bcaf5a4d5011d46b07c9b45d3bbf7d6c312dfe"
+      }
+    }
+  },
+  "kernel": {
+    "boot": {
+      "bundle": "4e8647db06e7"
+    }
+  },
+  "mount": {
+    "cache": "none"
+  },
+  "net": {
+    "tier": "none",
+    "made": {
+      "check": "ok",
+      "proxy_key": "ec23b24d42b89055ecfa87cc963c126ed13c6f97f53d80490c2ccf45a5dfd0ce",
+      "proxy_salt": "ee173b4f0fa18017ce7d3afbf5763ac7"
+    }
+  },
+  "ports": {
+    "forward": "3000,5173",
+    "host": {
+      "ssh": 18323,
+      "proxy": 18459
+    }
+  },
+  "root": {
+    "sha256": "17c325659410fd4fb68021cb20736c0e3114bf8386fc67508b4ddd7ae4b8a0d8"
+  },
+  "size": {
+    "cpus": "4",
+    "memory": "8"
+  },
+  "tools": {
+    "names": [
+      "claude"
+    ],
+    "made": {
+      "files": [
+        "claude-2.1.295-034dea942516.erofs"
+      ],
+      "libc": "gnu"
+    }
+  }
+}

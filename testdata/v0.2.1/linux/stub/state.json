@@ -1,0 +1,103 @@
+{
+  "instances": {
+    "devvm-app-0b7fd7526d8322": {
+      "status": "Stopped",
+      "cpus": 4,
+      "memory": 8589934592,
+      "disk": 107374182400,
+      "config": {
+        "additionalDisks": "[{\"name\":\"devvm-0b7fd7526d8322-a1966b5c-root\",\"format\":false,\"mount\":false},{\"name\":\"devvm-0b7fd7526d8322-a1966b5c-mods\",\"format\":false,\"mount\":false}]",
+        "dns": "[\"127.0.0.1\"]",
+        "hostResolver.enabled": "false",
+        "images": "[{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/fc98acd1e542/template.raw\",\"arch\":\"x86_64\",\"kernel\":{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/kernels/4e8647db06e7/kernel\",\"cmdline\":\"console=ttyS0 quiet systemd.show_status=0 TERM=linux systemd.tty.term.console=linux systemd.tty.rows.console=24 systemd.tty.columns.console=80 net.ifnames=0 dummy.numdummies=0 devvm.base=147787b9808e devvm.image=fc98acd1e542\"},\"initrd\":{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/kernels/4e8647db06e7/initrd\"}}]",
+        "mounts": "[{\"location\":\"/tmp/dvt.1791759403/home/src/app\",\"writable\":true,\"9p\":{\"cache\":\"none\"}},{\"location\":\"/tmp/dvt.1791759403/config/devvm/agents/claude/.claude/skills\",\"writable\":false},{\"location\":\"/tmp/dvt.1791759403/data/devvm/tools\",\"mountPoint\":\"/mnt/devvm-tools\",\"writable\":false}]",
+        "param.devvm_vm_id": "\"1d2fdc7721d6fe9f447ee766b107a2fb\"",
+        "portForwards": "[{\"guestIP\":\"127.0.0.1\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true},{\"guestIP\":\"0.0.0.0\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true},{\"guestIP\":\"::\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true}]",
+        "propagateProxyEnv": "false",
+        "ssh.forwardAgent": "false",
+        "ssh.localPort": "18321"
+      }
+    },
+    "devvm-db-2c6f2e41f34a27": {
+      "status": "Stopped",
+      "cpus": 4,
+      "memory": 8589934592,
+      "disk": 107374182400,
+      "config": {
+        "additionalDisks": "[{\"name\":\"devvm-2c6f2e41f34a27-cba920c3-root\",\"format\":false,\"mount\":false},{\"name\":\"devvm-2c6f2e41f34a27-cba920c3-mods\",\"format\":false,\"mount\":false}]",
+        "dns": "[\"127.0.0.1\"]",
+        "hostResolver.enabled": "false",
+        "images": "[{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/fc98acd1e542/template.raw\",\"arch\":\"x86_64\",\"kernel\":{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/kernels/4e8647db06e7/kernel\",\"cmdline\":\"console=ttyS0 quiet systemd.show_status=0 TERM=linux systemd.tty.term.console=linux systemd.tty.rows.console=24 systemd.tty.columns.console=80 net.ifnames=0 dummy.numdummies=0 devvm.base=147787b9808e devvm.image=fc98acd1e542\"},\"initrd\":{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/kernels/4e8647db06e7/initrd\"}}]",
+        "mounts": "[{\"location\":\"/tmp/dvt.1791759403/home/src/db\",\"writable\":true,\"9p\":{\"cache\":\"none\"}},{\"location\":\"/tmp/dvt.1791759403/data/devvm/tools\",\"mountPoint\":\"/mnt/devvm-tools\",\"writable\":false}]",
+        "param.devvm_vm_id": "\"a3314714b8f86e05a876822a446c3851\"",
+        "portForwards": "[{\"guestIP\":\"127.0.0.1\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true},{\"guestIP\":\"0.0.0.0\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true},{\"guestIP\":\"::\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true}]",
+        "propagateProxyEnv": "false",
+        "ssh.forwardAgent": "false",
+        "ssh.localPort": "18320"
+      }
+    },
+    "devvm-img-00b602cee950": {
+      "status": "Stopped",
+      "cpus": 4,
+      "memory": 8589934592,
+      "disk": 4294967296,
+      "config": {
+        "additionalDisks": "[]",
+        "images": "[{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/fc98acd1e542/template.raw\",\"arch\":\"x86_64\",\"kernel\":{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/kernels/4e8647db06e7/kernel\",\"cmdline\":\"console=ttyS0 quiet systemd.show_status=0 TERM=linux systemd.tty.term.console=linux systemd.tty.rows.console=24 systemd.tty.columns.console=80 net.ifnames=0 dummy.numdummies=0 devvm.base=147787b9808e devvm.image=fc98acd1e542\"},\"initrd\":{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/kernels/4e8647db06e7/initrd\"}}]",
+        "param.devvm_vm_id": "\"175badfea1f1f1ff8e0b8362d4f8a96d\"",
+        "portForwards": "[{\"guestIP\":\"127.0.0.1\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true},{\"guestIP\":\"0.0.0.0\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true},{\"guestIP\":\"::\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true}]",
+        "propagateProxyEnv": "false",
+        "ssh.localPort": "18323"
+      }
+    },
+    "devvm-img-fc98acd1e542": {
+      "status": "Stopped",
+      "cpus": 4,
+      "memory": 8589934592,
+      "disk": 4294967296,
+      "config": {
+        "images": "[{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/fc98acd1e542/template.raw\",\"arch\":\"x86_64\",\"kernel\":{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/kernels/4e8647db06e7/kernel\",\"cmdline\":\"console=ttyS0 quiet systemd.show_status=0 TERM=linux systemd.tty.term.console=linux systemd.tty.rows.console=24 systemd.tty.columns.console=80 net.ifnames=0 dummy.numdummies=0 devvm.base=147787b9808e devvm.image=fc98acd1e542\"},\"initrd\":{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/kernels/4e8647db06e7/initrd\"}}]"
+      }
+    },
+    "devvm-scratch-3f7718b3d045d6": {
+      "status": "Stopped",
+      "cpus": 4,
+      "memory": 8589934592,
+      "disk": 107374182400,
+      "config": {
+        "additionalDisks": "[{\"name\":\"devvm-3f7718b3d045d6-8db95aa3-root\",\"format\":false,\"mount\":false},{\"name\":\"devvm-3f7718b3d045d6-8db95aa3-mods\",\"format\":false,\"mount\":false}]",
+        "dns": "[\"127.0.0.1\"]",
+        "hostResolver.enabled": "false",
+        "images": "[{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/fc98acd1e542/template.raw\",\"arch\":\"x86_64\",\"kernel\":{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/kernels/4e8647db06e7/kernel\",\"cmdline\":\"console=ttyS0 quiet systemd.show_status=0 TERM=linux systemd.tty.term.console=linux systemd.tty.rows.console=24 systemd.tty.columns.console=80 net.ifnames=0 dummy.numdummies=0 devvm.base=147787b9808e devvm.image=fc98acd1e542\"},\"initrd\":{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/kernels/4e8647db06e7/initrd\"}}]",
+        "mounts": "[{\"location\":\"/tmp/dvt.1791759403/home/src/scratch\",\"writable\":true,\"9p\":{\"cache\":\"none\"}},{\"location\":\"/tmp/dvt.1791759403/config/devvm/agents/claude/.claude/skills\",\"writable\":false},{\"location\":\"/tmp/dvt.1791759403/data/devvm/tools\",\"mountPoint\":\"/mnt/devvm-tools\",\"writable\":false}]",
+        "param.devvm_vm_id": "\"13262a519910f9b5406689b7fffe87e1\"",
+        "portForwards": "[{\"guestIP\":\"127.0.0.1\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true},{\"guestIP\":\"0.0.0.0\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true},{\"guestIP\":\"::\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true}]",
+        "propagateProxyEnv": "false",
+        "ssh.forwardAgent": "false",
+        "ssh.localPort": "18323"
+      }
+    },
+    "devvm-web-7f617551952a6c": {
+      "status": "Stopped",
+      "cpus": 4,
+      "memory": 8589934592,
+      "disk": 107374182400,
+      "config": {
+        "additionalDisks": "[{\"name\":\"devvm-7f617551952a6c-7afae45a-root\",\"format\":false,\"mount\":false},{\"name\":\"devvm-7f617551952a6c-7afae45a-mods\",\"format\":false,\"mount\":false}]",
+        "images": "[{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/fc98acd1e542/template.raw\",\"arch\":\"x86_64\",\"kernel\":{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/kernels/4e8647db06e7/kernel\",\"cmdline\":\"console=ttyS0 quiet systemd.show_status=0 TERM=linux systemd.tty.term.console=linux systemd.tty.rows.console=24 systemd.tty.columns.console=80 net.ifnames=0 dummy.numdummies=0 devvm.base=147787b9808e devvm.image=fc98acd1e542\"},\"initrd\":{\"location\":\"/tmp/dvt.1791759403/data/devvm/images/kernels/4e8647db06e7/initrd\"}}]",
+        "mounts": "[{\"location\":\"/tmp/dvt.1791759403/config/devvm/agents/claude/.claude/skills\",\"writable\":false},{\"location\":\"/tmp/dvt.1791759403/data/devvm/tools\",\"mountPoint\":\"/mnt/devvm-tools\",\"writable\":false}]",
+        "param.devvm_vm_id": "\"db6c6c31791d0a2b2914d3fdeeb1e0c0\"",
+        "portForwards": "[{\"guestIP\":\"127.0.0.1\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true},{\"guestIP\":\"0.0.0.0\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true},{\"guestIP\":\"::\",\"guestPortRange\":[1,65535],\"proto\":\"any\",\"ignore\":true}]",
+        "propagateProxyEnv": "false",
+        "ssh.forwardAgent": "false",
+        "ssh.localPort": "18322"
+      }
+    }
+  },
+  "toolsOuts": {
+    "devvm-tools-build": "/tmp/dvt.1791759403/data/devvm/tools-build.1409658662"
+  },
+  "agent": {
+    "socket": "/tmp/dvt.1791759403/data/devvm/agent.sock"
+  }
+}

@@ -1,0 +1,12 @@
+key 4e8647db06e7
+package-version 7.0.0-48.48
+release 7.0.0-48-generic
+arch amd64
+snapshot 20261217T170000Z
+busybox-static 1:1.37.0-7ubuntu1
+deb busybox-static 1:1.37.0-7ubuntu1 fd605342f62268753076aa7d9321ff098b36ba53e47434145a9aedc28fd141a4
+deb linux-headers-7.0.0-48-generic 7.0.0-48.48 1e0ae5e9b9543315b8dddf32a201b90040d912650d98e628ffd4fdc5e2b34a75
+deb linux-headers-7.0.0-48 7.0.0-48.48 a46abd8c1c02600b23a086ae372f4f4986f3817b44f7c494af79bbff0253605e
+deb linux-image-generic 7.0.0-48.48 6a5da0f49b84e90c6d8c61d840301508fabb717df54b719944472984892fbfa9
+deb linux-image-unsigned-7.0.0-48-generic 7.0.0-48.48 c995ae110306d1f771496210556af90885080bb851d1b9943d5cead7390eb4cd
+deb linux-modules-7.0.0-48-generic 7.0.0-48.48 0f87d62c2a7204e4e27e7b7f7a3915d39b920fc1fac145fc315564b2d3a0f39b

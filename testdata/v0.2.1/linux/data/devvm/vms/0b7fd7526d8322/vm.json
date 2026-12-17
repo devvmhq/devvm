@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "id": "1355f991edd0b6d442ad12eb4c9e9804",
+  "name": "devvm-app-0b7fd7526d8322",
+  "alias": "devvm-app",
+  "image": "base",
+  "chain": "base=fc98acd1e542",
+  "dir": "/tmp/dvt.1791759403/home/src/app",
+  "folder": "44:143352157:1797539412.534616136",
+  "backend": "lima",
+  "backend_at": "afc07f5a9132327e",
+  "created": "2026-12-17T20:30:15.243734022Z",
+  "made_by": "0.2.1",
+  "layout": "slim",
+  "agent": {
+    "mode": "off",
+    "made": {
+      "started": "off_c898fd12ff2a2f0b391bfc1389ae5a3d"
+    }
+  },
+  "clone": {
+    "on": false
+  },
+  "git": {
+    "mode": "off",
+    "made": {
+      "protected": true,
+      "git_id": "44:143352891:1797539414.013403569",
+      "delegations": "e3b0c44298fc1c14",
+      "nested": true
+    },
+    "watched": {
+      "scanned": true,
+      "sums": {
+        ".git/config": "sha256 cfe7ba1238c9a78be7535d7c63bcaf5a4d5011d46b07c9b45d3bbf7d6c312dfe"
+      }
+    }
+  },
+  "kernel": {
+    "boot": {
+      "bundle": "4e8647db06e7"
+    }
+  },
+  "links": {
+    "links": [
+      {
+        "name": "db",
+        "port": 5432,
+        "target": "devvm-db-2c6f2e41f34a27",
+        "target_id": "6b679b1c2f0a9295c58397a9977703ff",
+        "addr": "127.77.0.1"
+      }
+    ],
+    "group": "backend"
+  },
+  "mount": {
+    "cache": "none"
+  },
+  "net": {
+    "tier": "allowlist",
+    "transparent": "off",
+    "made": {
+      "check": "ok",
+      "proxy_key": "828c5270f1044819a89e114f2e83d0831065af666d1bde0eb1743bd294604969",
+      "proxy_salt": "2fffb7b0ef5a4e5101d52d780e0cf6e2"
+    }
+  },
+  "ports": {
+    "forward": "3000,8080",
+    "host": {
+      "ssh": 18321,
+      "proxy": 18413
+    }
+  },
+  "root": {
+    "sha256": "17c325659410fd4fb68021cb20736c0e3114bf8386fc67508b4ddd7ae4b8a0d8"
+  },
+  "secrets": {
+    "names": [
+      "github",
+      "stripe"
+    ],
+    "yours": [
+      {
+        "name": "stripe",
+        "id": "7b47e3d21d4917024a7e028d94efb539",
+        "hosts": [
+          "api.stripe.com"
+        ]
+      }
+    ]
+  },
+  "size": {
+    "cpus": "4",
+    "memory": "8"
+  },
+  "tools": {
+    "names": [
+      "node",
+      "claude",
+      "codex",
+      "cursor"
+    ],
+    "made": {
+      "files": [
+        "node-24.21.0-b4b346198b12.erofs",
+        "pnpm-12.10.1-a3b8a82d2908.erofs",
+        "bun-1.4.2-167a32b8b9b0.erofs",
+        "claude-2.1.295-034dea942516.erofs",
+        "codex-0.162.0-dfeeca5f4422.erofs",
+        "cursor-2026.11.11-b912975-7cdfe03a22bc.erofs"
+      ],
+      "libc": "gnu"
+    }
+  }
+}

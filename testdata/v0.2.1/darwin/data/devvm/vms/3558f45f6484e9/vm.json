@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "id": "14f86a90dc9e6414ae809d675c0d46f6",
+  "name": "devvm-app-3558f45f6484e9",
+  "alias": "devvm-app",
+  "image": "base",
+  "chain": "base=687a70de9bfd",
+  "dir": "/private/tmp/dvt.4058456643/home/src/app",
+  "folder": "16777233:254173372:1797539397.267094616",
+  "folder_volume": "uuid:E3B22E8A-49CD-46EF-AB5B-4F661E8F35E5:254173372:1797539397.267094616",
+  "backend": "lima",
+  "backend_at": "9fb77497b636bc56",
+  "created": "2026-12-17T20:30:07.741252Z",
+  "made_by": "0.2.1",
+  "layout": "slim",
+  "agent": {
+    "mode": "off",
+    "made": {
+      "started": "off_6c255a7d5120303e8b0973b3fdb37410"
+    }
+  },
+  "clone": {
+    "on": false
+  },
+  "git": {
+    "mode": "on",
+    "made": {
+      "protected": true,
+      "git_id": "16777233:254173706:1797539399.527195731",
+      "delegations": "e3b0c44298fc1c14",
+      "nested": true
+    }
+  },
+  "kernel": {
+    "boot": {
+      "bundle": "450319537af8"
+    }
+  },
+  "links": {
+    "links": [
+      {
+        "name": "db",
+        "port": 5432,
+        "target": "devvm-db-03f40f84d8b62d",
+        "target_id": "6d29a57a3603a8bbe19011ca8d476a73",
+        "addr": "127.77.0.1"
+      }
+    ],
+    "group": "backend"
+  },
+  "net": {
+    "tier": "allowlist",
+    "transparent": "off",
+    "made": {
+      "check": "ok",
+      "proxy_key": "a4ad06a34bc3e38db5eac932562fe48212aacae52723e95b54881fb12c0c1a6e",
+      "proxy_salt": "e99fdba42fb75e7db7870b6b3014309e"
+    }
+  },
+  "ports": {
+    "forward": "3000,8080",
+    "host": {
+      "ssh": 10161,
+      "proxy": 10296
+    }
+  },
+  "root": {
+    "sha256": "ce9c86bbfbbad8dfdbeb7cfff53804e5a75eaaae9a2c0663d7d7542d6daef496"
+  },
+  "secrets": {
+    "names": [
+      "github",
+      "stripe"
+    ],
+    "yours": [
+      {
+        "name": "stripe",
+        "id": "a8096bee4f0d0c13e80617e9dc497e7e",
+        "hosts": [
+          "api.stripe.com"
+        ]
+      }
+    ]
+  },
+  "size": {
+    "cpus": "4",
+    "memory": "8"
+  },
+  "tools": {
+    "names": [
+      "node",
+      "claude",
+      "codex",
+      "cursor"
+    ],
+    "made": {
+      "files": [
+        "node-24.21.0-b4b346198b12.erofs",
+        "pnpm-12.10.1-a3b8a82d2908.erofs",
+        "bun-1.4.2-167a32b8b9b0.erofs",
+        "claude-2.1.295-034dea942516.erofs",
+        "codex-0.162.0-dfeeca5f4422.erofs",
+        "cursor-2026.11.11-b912975-7cdfe03a22bc.erofs"
+      ],
+      "libc": "gnu"
+    }
+  }
+}

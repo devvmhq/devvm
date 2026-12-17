@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "vms": [
+    {
+      "name": "devvm-app-0b7fd7526d8322",
+      "status": "Stopped",
+      "image": "base",
+      "tools": [
+        "node",
+        "claude",
+        "codex",
+        "cursor"
+      ],
+      "layout": "slim",
+      "git": "off",
+      "net": "allowlist",
+      "backend": "lima",
+      "folder": "/tmp/dvt.1791759403/home/src/app",
+      "folder_state": "there",
+      "links": 1
+    },
+    {
+      "name": "devvm-db-2c6f2e41f34a27",
+      "status": "Stopped",
+      "image": "base",
+      "tools": [],
+      "layout": "slim",
+      "git": "off",
+      "net": "allowlist",
+      "backend": "lima",
+      "folder": "/tmp/dvt.1791759403/home/src/db",
+      "folder_state": "there",
+      "links": 0
+    },
+    {
+      "name": "devvm-scratch-3f7718b3d045d6",
+      "status": "Stopped",
+      "image": "foo",
+      "tools": [
+        "claude"
+      ],
+      "layout": "slim",
+      "git": "off",
+      "net": "none",
+      "backend": "lima",
+      "folder": "/tmp/dvt.1791759403/home/src/scratch",
+      "folder_state": "there",
+      "links": 0
+    },
+    {
+      "name": "devvm-web-7f617551952a6c",
+      "status": "Stopped",
+      "image": "base",
+      "tools": [
+        "go",
+        "claude",
+        "opencode",
+        "pi"
+      ],
+      "layout": "slim",
+      "git": "clone",
+      "net": "open",
+      "backend": "lima",
+      "folder": "/tmp/dvt.1791759403/home/src/web",
+      "folder_state": "there",
+      "links": 0
+    }
+  ]
+}

@@ -23,6 +23,10 @@ func fixtureBinaries() map[string]map[string]string {
 			"darwin": "54e75bea92df1195bf86dad39b872878f55e49d37eeb20514804736ba3f843fc",
 			"linux":  "81fc8944325de33d1c76d9535b1104b6edcbae285740c888329ef0577a061b79",
 		},
+		"0.2.1": {
+			"darwin": "67539b29de389aa6ab9fd07a9d8a9837e8175077e96d46f988fbfef9f20254d7",
+			"linux":  "f4242b3b369034f6833356814ac6c55b579f57b274f4da84e5a957eae46fa575",
+		},
 	}
 }
 

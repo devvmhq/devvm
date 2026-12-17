@@ -1,0 +1,11 @@
+{
+  "name": "foo",
+  "chain": "base=fc98acd1e542 foo=00b602cee950",
+  "from": "",
+  "digest": "",
+  "libc": "gnu",
+  "layout": "slim",
+  "root_sha256": "17c325659410fd4fb68021cb20736c0e3114bf8386fc67508b4ddd7ae4b8a0d8",
+  "built": "2026-12-17T20:30:20Z",
+  "made_by": "0.2.1"
+}

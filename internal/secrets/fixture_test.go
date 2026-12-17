@@ -29,6 +29,9 @@ func storeFixtures() []storeFixture {
 		// the user's own.
 		{release: "0.2.0-rc.1", vmHash: "888e4a66d84e06", secret: "github", value: "ghp_testfakev020rc1"},
 		{release: "0.2.0-rc.1", vmHash: "888e4a66d84e06", secret: "stripe", value: "sk_test_fakev020rc1"},
+		// 0.2.1's app VM, its github secret and stripe.
+		{release: "0.2.1", vmHash: "0b7fd7526d8322", secret: "github", value: "ghp_testfakev021"},
+		{release: "0.2.1", vmHash: "0b7fd7526d8322", secret: "stripe", value: "sk_test_fakev021"},
 	}
 }
 

@@ -1,0 +1,138 @@
+# devvm update on devvm 0.2.1's state (testdata/v0.2.1/GOOS, which 0.2.1
+# itself made: see fixture_v021.txtar) once devvm's published base is
+# newer than the one 0.2.1 downloaded (base_server, from slim_archive's
+# made-up archive, at a later snapshot and serial). devvm update
+# downloads it and makes app again on it, after asking, through the
+# remake: the history exported, the home folder saved and put back, the
+# old machine set aside, then deleted. app keeps its ID, folder, layout,
+# tier, transparent mode, ports, shared tools, both secrets, links, .git
+# protection and, on Linux, the cache mode 0.2.1 chose, and its next
+# start makes its disks from the new base's root. scratch's layer foo is
+# built again on the new base, and scratch moves to it with its SSH
+# agent. web, a --clone VM, is refused before anything changes, so its
+# clone's work stays.
+[!darwin] [!linux] skip 'a fixture for macOS and Linux only'
+env GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+env DEVVM_LAYOUT=
+mkdir $HOME/src/db $HOME/src/app $HOME/src/web $HOME/src/scratch
+cd $HOME/src/app
+exec git init -q -b main
+exec git commit -q --allow-empty -m one
+cd $HOME/src/web
+exec git init -q -b main
+exec git commit -q --allow-empty -m one
+cd $HOME/src/scratch
+exec git init -q
+fixture v0.2.1
+vm_name APP app
+vm_name WEB web
+vm_name SCRATCH scratch
+exec sh -c 'sed -n "s/^    \"sha256\": \"\(.*\)\"$/\1/p" "$1"' sh $APP_dir/vm.json
+stdout '^[0-9a-f]{64}$'
+cp stdout $WORK/root
+exec sh -c 'sed -n "s/.*\"current\": \"\([0-9a-f]*\)\".*/\1/p" "$DATA/images/kernel.json"'
+stdout '^[0-9a-f]{12}$'
+cp stdout $WORK/bundle
+exec sh -c 'printf %s "$(cat "$WORK/bundle")" > "$WORK/bundle"'
+# A newer published base: a later snapshot and serial than 0.2.1's.
+slim_archive $WORK/archive
+base_server
+# The snapshot is the published base's, as a release's devvm takes it,
+# not slim_archive's own older one.
+env DEVVM_SNAPSHOT=
+
+# web: refused as every remake refuses a --clone VM, before anything runs.
+cd $HOME/src/web
+stub_reset
+! exec devvm update --force
+stderr '^devvm: remake_clone vm=devvm-web-[0-9a-f]{14}$'
+stub_calls
+! stdout 'limactl (stop|rename|clone|delete)'
+vm_state $WEB_dir/vm.json
+stdout '^clone\.on=true$'
+
+cd $HOME/src/app
+exec sh -c 'sed -n "s/^  \"id\": \"\(.*\)\",$/\1/p" "$1"' sh $APP_dir/vm.json
+stdout '^[0-9a-f]{32}$'
+cp stdout $WORK/id
+exec sh -c 'sed -n "s/^  \"chain\": \"\(.*\)\",$/\1/p" "$1"' sh $APP_dir/vm.json
+stdout '^base=[0-9a-f]{12}$'
+cp stdout $WORK/chain
+
+# Without a terminal it names what changed and refuses, changing nothing.
+stub_reset
+! exec devvm update
+stdout '^==> vm_changed changed=base vm=devvm-app-[0-9a-f]{14}$'
+stderr '^devvm: no_input answer=--force$'
+stub_calls
+! stdout 'limactl (stop|rename|clone|delete)'
+exec sh -c 'sed -n "s/^  \"chain\": \"\(.*\)\",$/\1/p" "$1"' sh $APP_dir/vm.json
+cmp stdout $WORK/chain
+
+# --force: the newer base downloaded, and app made again on it by the
+# remake.
+stub_reset
+exec devvm update --force
+stdout '^==> base_downloaded tag=base-\d{14}$'
+! stdout 'building_image image=base'
+stdout '==> exported '
+stdout '==> saving_home vm=devvm-app-[0-9a-f]{14}$'
+stdout '==> remade image=base vm=devvm-app-[0-9a-f]{14}$'
+! stderr 'unreadable|corrupt|layout_|refused|failed|remake_undone|mount_cache_unchosen|slim_vm_root_changed'
+stub_calls
+stdout 'limactl stop devvm-app-[0-9a-f]{14}\n(.*\n)*limactl rename --tty=false devvm-app-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n(.*\n)*limactl clone --tty=false devvm-img-[0-9a-f]+ devvm-app-[0-9a-f]{14} .*\n(.*\n)*.*tar -xzf - --skip-old-files.*\n(.*\n)*limactl delete -f devvm-[0-9a-f]{14}-old\n'
+
+# What it kept, and the new base.
+vm_state $APP_dir/vm.json
+stdout '^image=base$'
+stdout '^net\.tier=allowlist$'
+stdout '^net\.transparent=off$'
+stdout '^ports\.forward='$FIXTURE_PORT_3000','$FIXTURE_PORT_8080'$'
+stdout '^tools\.names=node claude codex cursor$'
+stdout '^secrets\.names=github stripe$'
+stdout '^secrets\.yours\.0\.name=stripe$'
+stdout '^links\.group=backend$'
+[darwin] stdout '^git\.mode=on$'
+[linux] stdout '^git\.mode=off$'
+[linux] stdout '^mount\.cache=none$'
+[darwin] ! stdout '^mount\.cache='
+! stdout '^remake'
+grep '"layout": "slim"' $APP_dir/vm.json
+exec sh -c 'sed -n "s/^  \"id\": \"\(.*\)\",$/\1/p" "$1"' sh $APP_dir/vm.json
+cmp stdout $WORK/id
+exec sh -c 'sed -n "s/^  \"chain\": \"\(.*\)\",$/\1/p" "$1"' sh $APP_dir/vm.json
+! cmp stdout $WORK/chain
+exec sh -c 'sed -n "s/^    \"sha256\": \"\(.*\)\"$/\1/p" "$1"' sh $APP_dir/vm.json
+! cmp stdout $WORK/root
+
+# Transparent mode stays off, as 0.2.1 set it.
+exec tar -xOf $STUB_DIR/sync.tar vm
+! stdout 'DEVVM_TRANSPARENT_ADDR=''198'
+
+# Its next start makes its disks again, from the new base's root.
+exec devvm stop
+stub_reset
+exec devvm
+! stderr 'refused|failed|slim_vm_root_changed'
+stub_calls
+stdout '^limactl disk delete --tty=false --force devvm-[0-9a-f]{14}-[0-9a-f]{8}-root devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods\n(qemu-img create .*\n)?limactl disk import '
+# The kernel bundle 0.2.1 made current stays current, and app boots it:
+# a base's own kernel never moves VMs, as only a newer kernel the daily
+# check found does, through devvm update.
+exec sh -c 'grep -q "\"current\": \"$(cat "$WORK/bundle")\"" "$DATA/images/kernel.json"'
+exec sh -c 'grep -q "\"bundle\": \"$(cat "$WORK/bundle")\"" "$1/vm.json"' sh $APP_dir
+exec devvm stop
+
+# scratch: its layer foo is built again on the new base, and scratch
+# moves to it, with devvm's own SSH agent.
+cd $HOME/src/scratch
+exec devvm update --force --no-export
+stdout '^==> image_ready image=foo$'
+stdout '^==> remade image=foo vm=devvm-scratch-[0-9a-f]{14}$'
+! stderr 'unreadable|corrupt|refused|failed|remake_undone'
+grep '"layout": "slim"' $SCRATCH_dir/vm.json
+vm_state $SCRATCH_dir/vm.json
+stdout '^image=foo$'
+stdout '^agent\.mode=devvm$'
+exec limactl list --json
+! stdout '-old"'

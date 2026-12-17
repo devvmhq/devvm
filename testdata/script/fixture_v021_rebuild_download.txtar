@@ -1,0 +1,59 @@
+# devvm 0.2.1's state (testdata/v0.2.1/GOOS: see fixture_v021.txtar)
+# with a newer published base than the one 0.2.1 downloaded (base_server,
+# from slim_archive's made-up archive): devvm rebuild base downloads it
+# rather than building one, and deletes none of the fixture's VMs; each
+# still launches on the base it had, slim, its root unchanged.
+[!darwin] [!linux] skip 'a fixture for macOS and Linux only'
+env GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+env DEVVM_LAYOUT=
+mkdir $HOME/src/db $HOME/src/app $HOME/src/web $HOME/src/scratch
+cd $HOME/src/app
+exec git init -q -b main
+exec git commit -q --allow-empty -m one
+cd $HOME/src/web
+exec git init -q -b main
+exec git commit -q --allow-empty -m one
+cd $HOME/src/scratch
+exec git init -q
+fixture v0.2.1
+vm_name APP app
+vm_name DB db
+vm_name WEB web
+vm_name SCRATCH scratch
+slim_archive $WORK/archive
+base_server
+env DEVVM_SNAPSHOT=
+
+stub_reset
+exec devvm rebuild base --force
+stdout '^==> base_downloaded tag=base-\d{14}$'
+! stdout 'building_image image=base'
+! stderr 'unreadable|corrupt|refused|failed|base_download'
+# 0.2.1's base stays, as every VM boots its root. The layer foo goes on
+# a Mac, where scratch's disk is a clone of its image's, and stays on
+# Linux, where scratch's disk is an overlay of it, as foo's is of base's.
+[darwin] stderr '^devvm: image_in_use key=[0-9a-f]{12} vms=devvm-app-[0-9a-f]{14} devvm-db-[0-9a-f]{14} devvm-scratch-[0-9a-f]{14} devvm-web-[0-9a-f]{14}$'
+[linux] stderr '^devvm: image_in_use key=[0-9a-f]{12} vms=devvm-app-[0-9a-f]{14} devvm-db-[0-9a-f]{14} devvm-img-[0-9a-f]{12} devvm-scratch-[0-9a-f]{14} devvm-web-[0-9a-f]{14}$'
+[darwin] stdout '^==> deleted_old_image image=foo key=[0-9a-f]{12}$'
+[linux] stderr '^devvm: image_in_use key=[0-9a-f]{12} vms=devvm-scratch-[0-9a-f]{14}$'
+[linux] ! stdout deleted_old_image
+stub_calls
+! stdout 'limactl (delete|disk delete).* devvm-(app|db|web|scratch)-'
+exec sh -c 'for h in $(basename "$APP_dir") $(basename "$DB_dir") $(basename "$WEB_dir") $(basename "$SCRATCH_dir"); do test -f "$VMS/$h/vm.json" || exit 1; done'
+
+# Each VM, 0.2.1's, still launches on the base it had.
+cd $HOME/src/scratch
+cp $SCRATCH_dir/vm.json $WORK/scratch-before.json
+stub_reset
+exec devvm
+stdout '^==> starting what=devvm-scratch-[0-9a-f]{14}$'
+! stderr 'unreadable|corrupt|refused|failed|slim_'
+json_superset -changes .agent.made.started $WORK/scratch-before.json $SCRATCH_dir/vm.json
+exec devvm stop
+cd $HOME/src/db
+cp $DB_dir/vm.json $WORK/db-before.json
+exec devvm
+stdout '^==> starting what=devvm-db-[0-9a-f]{14}$'
+! stderr 'unreadable|corrupt|refused|failed|slim_'
+json_superset -changes .agent.made.started $WORK/db-before.json $DB_dir/vm.json
+grep '"layout": "slim"' $DB_dir/vm.json

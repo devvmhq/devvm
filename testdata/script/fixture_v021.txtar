@@ -1,0 +1,249 @@
+# devvm 0.2.1's state (testdata/v0.2.1/GOOS, which 0.2.1 itself made:
+# see its README), read and used by this devvm: four slim VMs on the base
+# 0.2.1 downloaded from devvmhq/base, with its kernel bundle (app: node,
+# Claude Code, Codex and Cursor's CLI, allowlist with transparent mode off
+# and a rule by method, ports, .git protected, the github secret and
+# stripe, a secret of the user's own, a link to db and a group; db:
+# publishes 5432; web: --clone, go, Claude Code, opencode and pi; scratch:
+# the layer foo, no network, .git protection off, devvm's own SSH agent),
+# its defaults with every feature chosen, its agent store and every
+# agent's login. The read-only commands change no file, each --json has
+# all that 0.2.1's had, and a launch starts each VM as it is, its disks
+# made again from base's root and the bundle's modules, with no Lima
+# edit. Then today's commands work on app as 0.2.1 left it: a secret of
+# your own set again, and devvm rm.
+[!darwin] [!linux] skip 'a fixture for macOS and Linux only'
+env GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+# devvm's own layout, the slim base's, as a release has it.
+env DEVVM_LAYOUT=
+
+# The projects' folders, as the user has them, then 0.2.1's state for
+# them.
+mkdir $HOME/src/db $HOME/src/app $HOME/src/web $HOME/src/scratch
+cd $HOME/src/app
+exec git init -q -b main
+exec git commit -q --allow-empty -m one
+cd $HOME/src/web
+exec git init -q -b main
+exec git commit -q --allow-empty -m one
+cd $HOME/src/scratch
+exec git init -q
+fixture v0.2.1
+vm_name APP app
+vm_name DB db
+vm_name WEB web
+vm_name SCRATCH scratch
+exec sh -c 'mkdir "$WORK/before" && cp -R "$DATA" "$WORK/before/data" && cp -R "$CFG" "$WORK/before/config"'
+
+# Every VM is listed as 0.2.1 listed it, without a warning.
+exec devvm ls
+[darwin] stdout '^devvm-app-[0-9a-f]{14} +Stopped +base +node,claude,codex,cursor +on +allowlist +1 '
+[linux] stdout '^devvm-app-[0-9a-f]{14} +Stopped +base +node,claude,codex,cursor +off +allowlist +1 '
+stdout '^devvm-db-[0-9a-f]{14} +Stopped +base +- +off +allowlist +- '
+stdout '^devvm-scratch-[0-9a-f]{14} +Stopped +foo +claude +off +none +- '
+stdout '^devvm-web-[0-9a-f]{14} +Stopped +base +go,claude,opencode,pi +clone +open +- '
+! stderr .
+exec devvm ls --json
+cp stdout $WORK/ls.json
+json_superset $WORK/fixture/json/ls.json $WORK/ls.json
+! stderr .
+stdout -count=4 '"layout": "slim"'
+! stdout '"layout": "legacy"'
+
+# The global settings and the store, read as 0.2.1 saved them.
+exec devvm secret --json
+cp stdout $WORK/secret.json
+json_superset $WORK/fixture/json/secret.json $WORK/secret.json
+exec devvm network -g --json
+cp stdout $WORK/network-g.json
+json_superset $WORK/fixture/json/network-g.json $WORK/network-g.json
+exec devvm ports -g --json
+cp stdout $WORK/ports-g.json
+json_superset $WORK/fixture/json/ports-g.json $WORK/ports-g.json
+exec devvm retention --json
+cp stdout $WORK/retention.json
+json_superset $WORK/fixture/json/retention.json $WORK/retention.json
+# The images, tools and space: newer catalogs and keys, and the fixture
+# keeps only the head of each big file, so their shape only.
+exec devvm images --json
+cp stdout $WORK/images.json
+json_superset -shape $WORK/fixture/json/images.json $WORK/images.json
+exec devvm space --json
+cp stdout $WORK/space.json
+json_superset -shape $WORK/fixture/json/space.json $WORK/space.json
+stdout '"what": "kernels",\n\s+"count": 1,'
+! stderr .
+
+# Each VM's own settings, as 0.2.1 showed them.
+cd $HOME/src/web
+exec devvm clone --json
+cp stdout $WORK/clone.json
+json_superset $WORK/fixture/json/clone.json $WORK/clone.json
+cd $HOME/src/app
+exec devvm git-protect --json
+cp stdout $WORK/git-protect.json
+json_superset $WORK/fixture/json/git-protect.json $WORK/git-protect.json
+exec devvm network --json
+cp stdout $WORK/network.json
+json_superset $WORK/fixture/json/network.json $WORK/network.json
+stdout '"example\.com GET,HEAD"'
+exec devvm network transparent --json
+cp stdout $WORK/network-transparent.json
+json_superset $WORK/fixture/json/network-transparent.json $WORK/network-transparent.json
+exec devvm ports --json
+cp stdout $WORK/ports.json
+json_superset $WORK/fixture/json/ports.json $WORK/ports.json
+exec devvm link --json
+cp stdout $WORK/link.json
+json_superset $WORK/fixture/json/link.json $WORK/link.json
+exec devvm group --json
+cp stdout $WORK/group.json
+json_superset $WORK/fixture/json/group.json $WORK/group.json
+exec devvm size --json
+cp stdout $WORK/size.json
+json_superset $WORK/fixture/json/size.json $WORK/size.json
+exec devvm tools --json
+cp stdout $WORK/tools.json
+json_superset -shape $WORK/fixture/json/tools.json $WORK/tools.json
+exec devvm ssh-agent --json
+cp stdout $WORK/ssh-agent.json
+json_superset $WORK/fixture/json/ssh-agent.json $WORK/ssh-agent.json
+cd $HOME/src/scratch
+exec devvm git-protect
+stdout '\Aoff\n\z'
+exec devvm network
+stdout '\Anone\n'
+exec devvm ssh-agent --json
+cp stdout $WORK/ssh-agent-scratch.json
+json_superset $WORK/fixture/json/ssh-agent-scratch.json $WORK/ssh-agent-scratch.json
+# 0.2.1 gave each new VM's project folder the cache mode none on Linux;
+# macOS has no such choice.
+[linux] exec devvm mount-cache --json
+[linux] cp stdout $WORK/mount-cache-scratch.json
+[linux] json_superset $WORK/fixture/json/mount-cache-scratch.json $WORK/mount-cache-scratch.json
+[linux] ! stderr mount_cache_unchosen
+[darwin] ! exec devvm mount-cache
+[darwin] stderr '^devvm: backend_lacks backend=lima feature=mount-cache what=devvm-scratch-[0-9a-f]{14}$'
+
+# devvm doctor reads every VM's state and each of its sections as a
+# launch does, and can use all of 0.2.1's.
+exec devvm doctor
+! stderr 'vm_state_broken|vm_state_unreadable|corrupt'
+
+# None of that wrote a file: 0.2.1's layout version is today's, and
+# every state, record and pin is as 0.2.1 left it.
+exec diff -r -x logs $WORK/before/data $DATA
+exec diff -r $WORK/before/config $CFG
+grep '\A2\n\z' $DATA/version
+grep '\A2\n\z' $CFG/version
+
+# A launch: app starts as it is, its Lima config unchanged (an edit would
+# give it new host keys), its disks made again from base's root and its
+# kernel bundle's modules as at every start, its .git locked again on
+# macOS. What an upgrade says: the tools may be newer than the VM's,
+# Codex's login has a field devvm doesn't know, which the VM doesn't get,
+# and the link's target is stopped. Nothing about its layout, its kernel
+# or base's root.
+cd $HOME/src/app
+cp $APP_dir/vm.json $WORK/app-before.json
+cp $APP_dir/run/secrets.json $WORK/app-secrets.json
+stub_reset
+exec devvm
+stdout '^==> starting what=devvm-app-[0-9a-f]{14}$'
+! stdout 'slim_base_new|kernel_|image_ready|base_download'
+stderr '^devvm: login_fields_withheld agent=Codex file=auth\.json keys=extra_field$'
+stderr '^devvm: link_target_stopped target=devvm-db-[0-9a-f]{14} vm=devvm-app-[0-9a-f]{14}$'
+! stderr 'unreadable|corrupt|layout_|moved|replaced|refused|failed|kernel_|slim_|no_github_token|mount_cache_unchosen'
+# Both secrets 0.2.1 saved are found, and the bindings file it wrote is
+# written again byte for byte: the placeholders the VM has are the same.
+cmp $APP_dir/run/secrets.json $WORK/app-secrets.json
+stub_calls
+stdout '^limactl start --tty=false devvm-app-[0-9a-f]{14}$'
+! stdout 'limactl edit'
+! stdout 'limactl (create|clone|delete) '
+[darwin] stdout '^limactl disk delete --tty=false --force devvm-[0-9a-f]{14}-[0-9a-f]{8}-root devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods\nlimactl disk import --tty=false devvm-[0-9a-f]{14}-[0-9a-f]{8}-root \S+/images/[0-9a-f]{12}/root\.erofs\nlimactl disk import --tty=false devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods \S+/images/kernels/[0-9a-f]{12}/modules\.erofs\n'
+[linux] stdout '^limactl disk delete --tty=false --force devvm-[0-9a-f]{14}-[0-9a-f]{8}-root devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods\nqemu-img create -q -f qcow2 -b \S+/images/[0-9a-f]{12}/root\.erofs -F raw \S+\nlimactl disk import '
+[darwin] stdout '^chflags -R -P uchg \S*/home/src/app/\.git/config$'
+stdout '^limactl shell --start=false --workdir \S*/home/src/app devvm-app-[0-9a-f]{14}$'
+# Transparent mode stays off, as 0.2.1 set it.
+exec tar -xOf $STUB_DIR/sync.tar vm
+! stdout 'DEVVM_TRANSPARENT_ADDR=''198'
+
+# The launch kept every field 0.2.1 wrote, but the start it records, and
+# app is still slim on the kernel bundle and root it had.
+json_superset -changes .agent.made.started $WORK/app-before.json $APP_dir/vm.json
+grep '"layout": "slim"' $APP_dir/vm.json
+exec sh -c 'sed -n "/\"kernel\"/,/}/p;/\"root\"/,/}/p" "$1"' sh $WORK/app-before.json
+cp stdout $WORK/app-kernel-before
+exec sh -c 'sed -n "/\"kernel\"/,/}/p;/\"root\"/,/}/p" "$1"' sh $APP_dir/vm.json
+cmp stdout $WORK/app-kernel-before
+grep '\A2\n\z' $DATA/version
+
+# scratch, on its layer foo, and web start too, each Lima config
+# unchanged but scratch's, which gets the one edit its SSH agent's mode,
+# set after its last start, was waiting for.
+cd $HOME/src/scratch
+stub_reset
+exec devvm
+stdout '^==> starting what=devvm-scratch-[0-9a-f]{14}$'
+! stdout 'image_ready|building_image|base_download'
+! stderr 'unreadable|corrupt|layout_|moved|replaced|refused|failed|kernel_|slim_|mount_cache_unchosen'
+stub_calls
+stdout '^limactl edit --tty=false devvm-scratch-[0-9a-f]{14} --set \.ssh\.forwardAgent=true$'
+! stdout '(?s)limactl edit .*limactl edit'
+! stdout 'limactl (create|clone|delete) '
+vm_state $SCRATCH_dir/vm.json
+stdout '^agent\.mode=devvm$'
+stdout '^image=foo$'
+cd $HOME/src/web
+stub_reset
+exec devvm
+stdout '^==> starting what=devvm-web-[0-9a-f]{14}$'
+! stderr 'unreadable|corrupt|layout_|moved|replaced|refused|failed|kernel_|slim_|mount_cache_unchosen'
+stub_calls
+! stdout 'limactl (edit|create|clone|delete) '
+
+# The root section 0.2.1 wrote still guards a start: with other bytes for
+# base's root in its record, db is refused, naming it, and nothing of
+# Lima's starts; its own bytes again start it.
+cd $HOME/src/db
+exec sh -c 'f=$(grep -l "\"name\": \"base\"" "$DATA"/images/*/record.json) && cp "$f" "$WORK/base-record.json" && sed "s/\"root_sha256\": \"[0-9a-f]*\"/\"root_sha256\": \"$(printf %064d 0)\"/" "$WORK/base-record.json" > "$f"'
+stub_reset
+! exec devvm
+stderr '^devvm: slim_vm_root_changed vm=devvm-db-[0-9a-f]{14}$'
+stub_calls
+! stdout 'limactl (start|disk import)'
+exec sh -c 'cp "$WORK/base-record.json" "$(grep -l "\"name\": \"base\"" "$DATA"/images/*/record.json)"'
+exec devvm
+stdout '^==> starting what=devvm-db-[0-9a-f]{14}$'
+cd $HOME/src/web
+
+# devvm agent save reads web's agents' settings, which are 0.2.1's
+# store's.
+exec devvm agent save --no-input
+stdout '^==> agent_save_nothing vm=devvm-web-[0-9a-f]{14}$'
+! stderr .
+
+# stripe, the secret of the user's own that 0.2.1 saved, gets a new
+# value: its definition keeps its ID and app keeps using it.
+cd $HOME/src/app
+exec devvm stop
+stdin $WORK/stripe.token
+exec devvm secret set stripe --stdin
+exec devvm secret --json
+cp stdout $WORK/secret-after.json
+json_superset $WORK/fixture/json/secret.json $WORK/secret-after.json
+vm_state $APP_dir/vm.json
+stdout '^secrets\.names=github stripe$'
+stdout '^secrets\.yours\.0\.name=stripe$'
+
+# devvm rm unlocks every .git it locked and deletes the VM and its disks.
+stub_reset
+exec devvm rm --force --no-export
+! stderr git_kept_
+stub_calls
+[darwin] stdout '^chflags -R -P nouchg \S*/home/src/app/\.git/config$'
+stdout '^limactl delete -f devvm-app-[0-9a-f]{14}\nlimactl disk delete --tty=false --force devvm-[0-9a-f]{14}-[0-9a-f]{8}-root devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods$'
+
+-- stripe.token --
+sk_test_fakev021_again

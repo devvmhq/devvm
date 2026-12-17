@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/gitprotect"
+	"github.com/devvmhq/devvm/internal/kernel"
 	"github.com/devvmhq/devvm/internal/netpolicy"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/ports"
@@ -46,7 +47,9 @@ type stateFixture struct {
 
 // stateFixtures are the releases with a frozen state, oldest first: one
 // for each release that changed what devvm leaves on disk.
-func stateFixtures() []stateFixture { return []stateFixture{v010Fixture(), v020rc1Fixture()} }
+func stateFixtures() []stateFixture {
+	return []stateFixture{v010Fixture(), v020rc1Fixture(), v021Fixture()}
+}
 
 // fixtureCopy is one system's copy of a release's state, in a folder of
 // the test's own, so nothing a reader writes (the layout's lock) lands in
@@ -143,6 +146,8 @@ func fixtureSections() map[string]func(*state.VM) (any, error) {
 		mountSection:       read(readMount),
 		cloneSection:       read(func(st *state.VM) (cloneInVM, error) { return state.Section[cloneInVM](st, cloneSection) }),
 		linksSection:       read(func(st *state.VM) (linksInVM, error) { return state.Section[linksInVM](st, linksSection) }),
+		kernel.Section:     read(kernel.Of),
+		rootSection:        read(func(st *state.VM) (rootInVM, error) { return state.Section[rootInVM](st, rootSection) }),
 	}
 }
 
@@ -218,6 +223,10 @@ func checkFixtureCore(t *testing.T, f stateFixture, st *state.VM, raw map[string
 	if _, ok := raw["folder_volume"]; ok {
 		core["folder_volume"] = st.FolderVolume()
 	}
+	// A VM's layout, which 0.2.1 records for a slim VM.
+	if _, ok := raw["layout"]; ok {
+		core["layout"] = string(st.Layout)
+	}
 	for k, want := range core {
 		var got any
 		if err := json.Unmarshal(raw[k], &got); err != nil || got != want {
@@ -252,8 +261,8 @@ func TestFixtureVMStatesWrittenBack(t *testing.T) {
 	}
 }
 
-// Every image record a release wrote reads today as legacy, and is
-// written back as it was, field for field.
+// Every image record a release wrote reads today in its layout, legacy
+// when it names none, and is written back as it was, field for field.
 func TestFixtureImageRecords(t *testing.T) {
 	for _, c := range fixtureCopies(t) {
 		t.Run(c.name(), func(t *testing.T) {
@@ -297,7 +306,7 @@ func checkFixtureSections(t *testing.T, st *state.VM, raw map[string]json.RawMes
 	t.Helper()
 	readers := fixtureSections()
 	for k, b := range raw {
-		if slices.Contains([]string{"version", "id", "name", "alias", "image", "chain", "from", "dir", "folder", "folder_volume", "backend", "backend_at", "created", "made_by"}, k) {
+		if slices.Contains([]string{"version", "id", "name", "alias", "image", "chain", "from", "dir", "folder", "folder_volume", "backend", "backend_at", "created", "made_by", "layout"}, k) {
 			continue
 		}
 		of, ok := readers[k]

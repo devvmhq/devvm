@@ -1,0 +1,20 @@
+{
+  "name": "base",
+  "chain": "base=687a70de9bfd",
+  "from": "",
+  "digest": "",
+  "libc": "gnu",
+  "layout": "slim",
+  "kernel": "450319537af8",
+  "root": "87b82b13e49d",
+  "root_sha256": "ce9c86bbfbbad8dfdbeb7cfff53804e5a75eaaae9a2c0663d7d7542d6daef496",
+  "source": {
+    "download": {
+      "serial": 20261217183130,
+      "index": "f9747425581b9ec4198cf8ad192d5de399b65f4fda736b0f1bf5a288e20cdb48",
+      "tag": "base-20261217183130"
+    }
+  },
+  "built": "2026-12-17T20:29:57Z",
+  "made_by": "0.2.1"
+}
