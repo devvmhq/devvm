@@ -569,10 +569,11 @@ const dialStagger = 250 * time.Millisecond
 const raceMax = 4
 
 // race connects to the first of addrs that answers: each attempt starts dialStagger after the last,
-// or at once when the last failed, with at most raceMax under way, and once ctx has ended none
-// starts and race stops waiting for a winner. The rest are cancelled, and race waits for each, closing any that connected meanwhile,
-// so none outlives it. When none connects, the error is the first address's, as Go's dialer
-// reports, or ctx's when the first address's attempt connected after ctx ended.
+// or at once when one fails, with at most raceMax under way, and once ctx has ended none starts
+// and race stops waiting for a winner. The rest are cancelled, and race waits for each, closing
+// any that connected meanwhile, so none outlives it. When none connects, the error is the first
+// address's, as Go's dialer reports, or ctx's when the first address's attempt connected after
+// ctx ended.
 func (e *egress) race(ctx context.Context, addrs []netip.Addr, port uint16) (net.Conn, error) {
 	if len(addrs) == 0 {
 		return nil, errors.New("no address to connect to")

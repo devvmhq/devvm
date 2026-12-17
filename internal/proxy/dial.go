@@ -33,7 +33,8 @@ const dialWait = 15 * time.Second
 // lookupsMax is how many lookups the child has under way at once, and dialsMax how many
 // connections: one for each of its tunnels at once (maxConnects). A tunnel that races a host's
 // addresses (egress.race) holds up to raceMax of them, and waits for a free one before each
-// attempt, so with every one in use, a host whose first address never answers costs dialWait.
+// attempt, so with every one in use, a host whose first address never answers costs up to
+// dialWait.
 const (
 	lookupsMax = 256
 	dialsMax   = maxConnects
