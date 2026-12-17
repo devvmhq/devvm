@@ -620,7 +620,7 @@ func (e creation) plan(ctx context.Context, o Options, f project.Folder, b backe
 	if err != nil {
 		return newVM{}, err
 	}
-	if err := n.size.Check(host, backend.BaseDiskGiB, vm); err != nil {
+	if err := n.size.Check(host, backend.BaseDiskGiB, ""); err != nil { // not made yet: its image's disk
 		return newVM{}, err
 	}
 	if n.ports, n.dcPorts, err = newPorts(o.Ports, def, n.dc); err != nil {
@@ -771,8 +771,8 @@ func (e creation) customize(s summary, host Host, tierOpen bool, n *newVM) (Part
 			n.ports, n.dcPorts = chosen, nil
 		}
 	}
-	n.size = SizeChoice{Dirs: e.Dirs, Host: host, Reporter: e.Reporter}.AskVM(n.size, s.size, s.o.Size, s.vm)
-	return p, n.size.Check(host, backend.BaseDiskGiB, s.vm)
+	n.size = SizeChoice{Dirs: e.Dirs, Host: host, Reporter: e.Reporter}.AskVM(n.size, s.size, s.o.Size)
+	return p, n.size.Check(host, backend.BaseDiskGiB, "") // not made yet: its image's disk
 }
 
 // chooseTier shows the network choices in order, each with what it

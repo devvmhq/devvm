@@ -133,6 +133,7 @@ var docs = map[string]string{ //nolint:gosec // message IDs and pages, not crede
 	"project_unchecked":               "backends/lima#when-the-cache-mode-changes",
 	"mount_cache_no_choice":           "backends/lima#the-project-folders-cache",
 	"disk_shrink":                     "backends/lima#limits",
+	"disk_below_image":                "using/ports-size#size-and-ports",
 	"image_in_use":                    "using/images#deleting-images",
 	"image_building":                  "using/images#deleting-images",
 	"qemu_refused":                    "internals/lima#confinement",

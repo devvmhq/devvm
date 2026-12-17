@@ -209,7 +209,7 @@ func TestSizeChoiceAskVM(t *testing.T) {
 			name: "too small, then not a size", answers: []string{"", "", "50", "x", "120"}, terminal: true,
 			want: Size{CPUs: "4", Memory: "8", Disk: "120"},
 			shown: []string{
-				q, cpus, mem, "new_vm_disk_question", disk, "disk_shrink have=100 vm=devvm-x want=50",
+				q, cpus, mem, "new_vm_disk_question", disk, "disk_below_image min=100 want=50",
 				disk, `size_not_gib flag=--disk value="x"`, disk,
 			},
 		},
@@ -230,7 +230,7 @@ func TestSizeChoiceAskVM(t *testing.T) {
 			a := &sizeAsker{t: t, answers: tc.answers}
 			c := a.choice(d, Host{CPUs: 8, MemoryGiB: 32})
 			c.Reporter.(*msg.Fake).Terminal = tc.terminal
-			got := c.AskVM(tc.given.Or(shown), shown, tc.given, "devvm-x")
+			got := c.AskVM(tc.given.Or(shown), shown, tc.given)
 			if got != tc.want {
 				t.Errorf("AskVM = %+v, want %+v", got, tc.want)
 			}

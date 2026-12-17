@@ -215,13 +215,14 @@ func (b Builds) lookUp(ctx context.Context) error {
 			return err
 		}
 	}
-	// A base downloaded needs no build VM, so nothing of Ubuntu's cloud
-	// image is pinned for it.
-	made, err := (downloads{b}).try(ctx)
+	// A slim base downloaded, or built already, needs no build VM, so
+	// nothing of Ubuntu's cloud image is pinned for it: its key leaves
+	// the cloud image out.
+	ready, err := (downloads{b}).try(ctx)
 	if err != nil {
 		return err
 	}
-	if !made {
+	if !ready {
 		if err := b.pin(ctx, backend.PinFirst); err != nil {
 			return err
 		}

@@ -46,6 +46,9 @@ exec devvm --network open
 stdout '^==> starting what=devvm-app-'
 ! stdout 'base_download|building_image image=base'
 ! stderr 'refused|failed'
+# Nothing is built from Ubuntu's cloud image, so none is pinned.
+! stdout origin_pinned
+! exists $IMAGES/ubuntu.json
 cd $WORK
 
 # Made already: nothing is asked for.

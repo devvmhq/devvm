@@ -50,6 +50,14 @@ func TestSizeCheck(t *testing.T) {
 			t.Errorf("Check(%+v) = %v, want %s", tc.s, msg.NamesOf(err), tc.err)
 		}
 	}
+	// A VM not made yet has no disk to shrink: a disk below its image's
+	// is refused as that.
+	if err := (Size{Disk: "20"}).Check(h, 100, ""); msg.NamesOf(err) != "disk_below_image min=100 want=20" {
+		t.Errorf("Check(a new VM's disk of 20) = %v", msg.NamesOf(err))
+	}
+	if err := (Size{Disk: "100"}).Check(h, 100, ""); err != nil {
+		t.Errorf("Check(a new VM's disk of 100) = %v", msg.NamesOf(err))
+	}
 	// The memory a VM may have keeps 2 GiB for the host, or half of it on
 	// a host of 4 GiB or less.
 	for _, tc := range []struct {

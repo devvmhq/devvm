@@ -18,7 +18,7 @@ stderr '^devvm: too_many_cpus have=8 want=9999$'
 ! exec devvm --network open --memory 99999
 stderr '^devvm: too_much_memory have=16 max=14 want=99999$'
 ! exec devvm --network open --disk 50GiB
-stderr '^devvm: disk_shrink have=100 vm=devvm-sized-[0-9a-f]{14} want=50$'
+stderr '^devvm: disk_below_image min=100 want=50$'
 ! exec devvm --network open --ports 0
 stderr '^devvm: port_invalid value="0"$'
 ! exec devvm --network open --ports 8010-8000
@@ -31,6 +31,12 @@ stderr '\S*/config/devvm/config\.toml:2: size_not_gib flag=memory value="1\$\(to
 cp $WORK/bad-ports.toml $CFG/config.toml
 ! exec devvm --network open
 stderr '\S*/config/devvm/config\.toml:1: port_invalid '
+# A default disk below the image's is refused as that: the VM isn't made
+# yet, so it has no disk to shrink.
+cp $WORK/small-disk.toml $CFG/config.toml
+! exec devvm --network open
+stderr '^devvm: disk_below_image min=100 want=20$'
+! stderr disk_shrink
 rm $CFG/config.toml
 stub_calls
 ! stdout 'create|clone'
@@ -101,5 +107,8 @@ memory = 5
 -- bad-size.toml --
 [size]
 memory = "1$(touch x)"
+-- small-disk.toml --
+[size]
+disk = 20
 -- bad-ports.toml --
 ports = "80]}]|.mounts=[{\"location\":\"~\""

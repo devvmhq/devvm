@@ -159,7 +159,7 @@ base is built in the slim layout, which [building the slim base](../internals/im
 
 ### Where base comes from
 
-The first time devvm needs base on this machine, it downloads devvm's published base when it can. That's base's root and its kernel, which two builders of devvm's, GitHub's CI and a machine of the maintainer's, built from your devvm's own recipe, and which two of devvm's three base keys signed. That's about 385 MB, less than half of what a build downloads, and devvm checks every file before it uses any of it ([what a downloaded base trusts](../safety/_index.md#a-downloaded-base)). When devvm can't download it, it says why in one line and builds base on this machine instead:
+The first time devvm needs base on this machine, it downloads devvm's published base when it can. That's base's root and its kernel, which two builders of devvm's, GitHub's CI and a machine of the maintainer's, built from your devvm's own recipe, and which two of devvm's three base keys signed. That's about 390 MB on an arm64 machine and 405 MB on an x86_64 one, less than half of what a build downloads, and devvm checks every file before it uses any of it ([what a downloaded base trusts](../safety/_index.md#a-downloaded-base)). When devvm can't download it, it says why in one line and builds base on this machine instead:
 
 | devvm says | Why |
 | --- | --- |

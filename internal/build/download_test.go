@@ -149,6 +149,16 @@ func TestDownloadRefusesUnlisted(t *testing.T) {
 	}
 }
 
+// A download's size is in MB of a million bytes, as the docs give it,
+// never MiB: arm64's published base of 0.2.1 is 391 MB, not 373.
+func TestMB(t *testing.T) {
+	for n, want := range map[int64]string{0: "0", 999_999: "0", 1_000_000: "1", 1 << 20: "1", 391_766_236: "391", 406_089_242: "406"} {
+		if got := mb(n); got != want {
+			t.Errorf("mb(%d) = %s, want %s", n, got, want)
+		}
+	}
+}
+
 // readTar reads no further into a gzip's stream than its index's files
 // and their headers: a stream that unpacks past them is cut there.
 func TestReadTarCapped(t *testing.T) {
@@ -242,8 +252,14 @@ func TestDownloadBase(t *testing.T) {
 		t.Errorf("said %q", d.said.Names())
 	}
 	asked := d.srv.Requests()
+	d.b.looked = false // the next run's
 	if err := (Builds{d.b}).Build(t.Context(), image.Base); err != nil || d.srv.Requests() != asked {
 		t.Errorf("built again: %v, %d requests", err, d.srv.Requests()-asked)
+	}
+	// Neither run builds from Ubuntu's cloud image, so neither pins one
+	// (origin_pinned).
+	if slices.Contains(d.f.Methods(), "PinOrigin") {
+		t.Errorf("pinned Ubuntu's cloud image: %q", d.f.Methods())
 	}
 	// The record's snapshot files are kept in devvm's store, checked, so a
 	// build at its snapshot needs no snapshot service.

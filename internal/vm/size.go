@@ -97,8 +97,9 @@ func ThisHost(h platform.Host) (Host, error) {
 // Check refuses a parsed size the host can't give: more CPUs than it has,
 // or more memory than backend.MaxMemory allows, which keeps memory for
 // the host as base's fitting does. It also refuses a disk smaller than
-// minDisk GiB (the image's, which can't shrink; 0 for no limit). vm names
-// the VM for the disk's refusal.
+// minDisk GiB, as disks can't shrink (0 for no limit): vm's own disk,
+// which it can't shrink to (disk_shrink), or for a VM not made yet (vm
+// ""), its image's, which it can't start below (disk_below_image).
 func (s Size) Check(h Host, minDisk float64, vm vmname.VM) error {
 	b, err := s.Backend()
 	if err != nil {
@@ -111,7 +112,11 @@ func (s Size) Check(h Host, minDisk float64, vm vmname.VM) error {
 		return msg.TooMuchMemory(strconv.Itoa(h.MemoryGiB), strconv.FormatFloat(most, 'g', -1, 64), s.Memory)
 	}
 	if b.DiskGiB > 0 && b.DiskGiB < minDisk {
-		return msg.DiskShrink(strconv.FormatFloat(minDisk, 'g', -1, 64), vm, s.Disk)
+		floor := strconv.FormatFloat(minDisk, 'g', -1, 64)
+		if vm == "" {
+			return msg.DiskBelowImage(floor, s.Disk)
+		}
+		return msg.DiskShrink(floor, vm, s.Disk)
 	}
 	return nil
 }

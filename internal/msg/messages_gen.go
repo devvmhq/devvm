@@ -1798,6 +1798,11 @@ func DevvmOtherFirst(first string, self string) M {
 	return M{id: "devvm_other_first", vals: []val{{"first", first}, {"self", self}}}
 }
 
+// DiskBelowImage is [disk_below_image]: "A new VM's disk can't be smaller than its image's {{.min}} GiB, so devvm can't make this VM with {{.want}} GiB. Ask for {{.min}} GiB or more, with --disk, or with config.toml's [size] or devvm size -g, whichever sets new VMs' disk."
+func DiskBelowImage(min string, want string) M {
+	return M{id: "disk_below_image", vals: []val{{"min", min}, {"want", want}}}
+}
+
 // DiskFreeUnknown is [disk_free_unknown]: "couldn't read the free space on the disk holding {{.dir}}"
 func DiskFreeUnknown(dir string) M {
 	return M{id: "disk_free_unknown", vals: []val{{"dir", dir}}}
@@ -4088,7 +4093,7 @@ func OriginNoBoot(origin string) M {
 	return M{id: "origin_no_boot", vals: []val{{"origin", origin}}}
 }
 
-// OriginPinned is [origin_pinned]: "base starts from Ubuntu's cloud image {{.origin}}"
+// OriginPinned is [origin_pinned]: "Ubuntu's cloud image {{.origin}} is pinned for builds on this machine"
 func OriginPinned(origin string) M {
 	return M{id: "origin_pinned", vals: []val{{"origin", origin}}}
 }
@@ -6713,6 +6718,7 @@ var specs = map[string]spec{
 	"devcontainer_unreadable":         {fields: []string{"file"}},
 	"devcontainer_variable":           {fields: []string{"file", "variable"}},
 	"devvm_other_first":               {fields: []string{"first", "self"}},
+	"disk_below_image":                {fields: []string{"min", "want"}},
 	"disk_free_unknown":               {fields: []string{"dir"}},
 	"disk_low":                        {fields: []string{"dir", "free", "name", "need"}},
 	"disk_low_warning":                {fields: []string{"dir", "free", "need"}},

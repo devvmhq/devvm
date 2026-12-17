@@ -76,14 +76,15 @@ type downloads struct{ Builds }
 // another layout, and with no BaseURL, as the tests' Env has. When
 // downloading isn't possible, it says why (fallBackFrom) and returns
 // nil, and base is built on this machine; a download that stalled fails
-// with base_download_stalled, keeping what came. made is whether base was
-// made from the published base, by this devvm or one it waited for.
-func (b downloads) try(ctx context.Context) (made bool, err error) {
+// with base_download_stalled, keeping what came. ready is whether this
+// slim base needs no build: it was made from the published base, by this
+// devvm or one it waited for, or it's built at its key already.
+func (b downloads) try(ctx context.Context) (ready bool, err error) {
 	if !b.wanted() || b.Local {
 		return false, nil
 	}
 	if done, err := b.baseBuilt(ctx); err != nil || done {
-		return false, err
+		return done, err
 	}
 	p, err := b.newest(ctx)
 	if err == nil {
@@ -455,7 +456,7 @@ func (f fetched) fetchAll(ctx context.Context, files []baseindex.File) ([]string
 	if f.kernel {
 		status = msg.KernelDownloading
 	}
-	stop := f.Status(status(strconv.FormatInt(total>>20, 10), baseindex.Tag(f.p.Index.Serial)))
+	stop := f.Status(status(mb(total), baseindex.Tag(f.p.Index.Serial)))
 	done := f.logProgress(ctx, at, total)
 	errs := make([]error, len(files))
 	var wg sync.WaitGroup
@@ -551,12 +552,16 @@ func (f fetched) logProgress(ctx context.Context, paths []string, total int64) (
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				_, _ = fmt.Fprintf(f.LogWriter(), "downloaded %d of %d MB\n", progress(paths)>>20, total>>20)
+				_, _ = fmt.Fprintf(f.LogWriter(), "downloaded %s of %s MB\n", mb(progress(paths)), mb(total))
 			}
 		}
 	}()
 	return ch
 }
+
+// mb is n bytes in whole MB, a million bytes each, rounded down, as the
+// download's status line and log give it and the docs quote it.
+func mb(n int64) string { return strconv.FormatInt(n/1_000_000, 10) }
 
 // lockFiles holds the lock of each of files (paths.Dirs' DownloadLock), in
 // the order of their SHA-256s, so two devvms whose images share a file,

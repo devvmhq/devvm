@@ -8,7 +8,6 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/settings"
-	"github.com/devvmhq/devvm/internal/vmname"
 )
 
 // SizeChoice chooses the size new VMs get, which devvm size -g saves in
@@ -126,14 +125,14 @@ func typedDisk(v string) (Size, error) {
 	return Size{Disk: v}, err
 }
 
-// AskVM asks for vm's CPUs, memory and disk, once its summary showed
+// AskVM asks for a new VM's CPUs, memory and disk, once its summary showed
 // shown and the user chose to customize it, each starting from shown's
 // and skipped when given (--cpus, --memory, --disk) set it; the disk's
 // question says first that a disk grows but never shrinks. Enter keeps
 // one; a value the host can't give, or a disk below the image's
 // (backend.BaseDiskGiB), is said, and asked for again. It returns s with
 // what's typed; where it can't ask, s as it is. Nothing is saved.
-func (c SizeChoice) AskVM(s, shown, given Size, vm vmname.VM) Size {
+func (c SizeChoice) AskVM(s, shown, given Size) Size {
 	about := []msg.M{msg.NewVMSizeQuestion(strconv.Itoa(c.Host.CPUs), strconv.Itoa(c.Host.MemoryGiB))}
 	for _, q := range []struct {
 		given  string
@@ -152,7 +151,7 @@ func (c SizeChoice) AskVM(s, shown, given Size, vm vmname.VM) Size {
 		if q.about != nil {
 			about = q.about
 		}
-		v, err := c.askFor(q.prompt, about, q.parse, backend.BaseDiskGiB, vm)
+		v, err := c.askFor(q.prompt, about, q.parse, backend.BaseDiskGiB)
 		if err != nil {
 			return s
 		}
@@ -168,12 +167,12 @@ func (c SizeChoice) AskVM(s, shown, given Size, vm vmname.VM) Size {
 // empty, or parse takes it and the host can give it; it returns the
 // parsed value, "" for Enter, or the question's refusal.
 func (c SizeChoice) ask(q msg.Question, about []msg.M, parse func(string) (Size, error)) (string, error) {
-	return c.askFor(q, about, parse, 0, "")
+	return c.askFor(q, about, parse, 0)
 }
 
-// askFor is ask, with a disk typed for vm checked against minDisk too
-// (Size.Check).
-func (c SizeChoice) askFor(q msg.Question, about []msg.M, parse func(string) (Size, error), minDisk float64, vm vmname.VM) (string, error) {
+// askFor is ask, with a disk typed for a new VM checked against minDisk,
+// its image's, too (Size.Check).
+func (c SizeChoice) askFor(q msg.Question, about []msg.M, parse func(string) (Size, error), minDisk float64) (string, error) {
 	for {
 		v, err := c.Answer(q.About(about...))
 		if err != nil || v == "" {
@@ -182,7 +181,7 @@ func (c SizeChoice) askFor(q msg.Question, about []msg.M, parse func(string) (Si
 		about = nil
 		s, err := parse(v)
 		if err == nil {
-			err = s.Check(c.Host, minDisk, vm)
+			err = s.Check(c.Host, minDisk, "")
 		}
 		if err == nil {
 			return s.CPUs + s.Memory + s.Disk, nil

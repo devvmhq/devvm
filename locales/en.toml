@@ -302,6 +302,10 @@ other = "{{.vm}} isn't running. Start it first."
 description = "have and want are sizes in GiB"
 other = "{{.vm}}'s disk is {{.have}} GiB, and a disk can't shrink to {{.want}} GiB."
 
+[disk_below_image]
+description = "for a VM not made yet: min is its image's disk in GiB (100), which a disk can't shrink from, and want the disk asked for in GiB, by --disk, config.toml's [size], devvm size -g or the answer typed"
+other = "A new VM's disk can't be smaller than its image's {{.min}} GiB, so devvm can't make this VM with {{.want}} GiB. Ask for {{.min}} GiB or more, with --disk, or with config.toml's [size] or devvm size -g, whichever sets new VMs' disk."
+
 [starting]
 description = "what is a VM's name, or a build VM as its steps name it (tools_build_vm)"
 other = "starting {{.what}}"
@@ -645,8 +649,8 @@ description = "origin is what base was to start from, as the backend pinned it: 
 other = "base didn't boot from Ubuntu's cloud image {{.origin}}, so devvm tries the release before it."
 
 [origin_pinned]
-description = "origin is what base starts from, as the backend pinned it: Ubuntu's dated release (release-20260101)"
-other = "base starts from Ubuntu's cloud image {{.origin}}"
+description = "origin is what the backend pinned for the builds that boot it, a build of base on this machine or of a slim base's kernel: Ubuntu's dated release (release-20260101); it shows only when devvm pins one, never for a base downloaded or built already"
+other = "Ubuntu's cloud image {{.origin}} is pinned for builds on this machine"
 
 [base_build_time]
 other = "    This takes a few minutes, and the first time, devvm also downloads Ubuntu's cloud image."
@@ -1003,7 +1007,7 @@ description = "date is the day devvm last read Ubuntu's archive for a newer kern
 other = "Ubuntu's archive hasn't been checked for a newer kernel since {{.date}}, so VMs on the slim layout may lack a newer kernel's fixes. Check this machine's network, and the ubuntu-mirror in config.toml if you set one."
 
 [kernel_downloading]
-description = "a status step: devvm downloads a kernel from its published base; tag is its release (base-20261209031700), size its files' in MB"
+description = "a status step: devvm downloads a kernel from its published base; tag is its release (base-20261209031700), size its files' in whole MB of a million bytes, as the docs give sizes"
 other = "downloading the kernel from {{.tag}} ({{.size}} MB)"
 
 [kernel_not_published]
@@ -2118,7 +2122,7 @@ description = "a status step: devvm waits while another devvm records the newest
 other = "waiting for another devvm to finish reading the published base"
 
 [base_downloading]
-description = "a status step: devvm downloads its published base; tag is its release (base-20261209031700), size its files' in MB"
+description = "a status step: devvm downloads its published base; tag is its release (base-20261209031700), size its files' in whole MB of a million bytes, as the docs give sizes"
 other = "downloading base from {{.tag}} ({{.size}} MB)"
 
 [base_download_waiting]

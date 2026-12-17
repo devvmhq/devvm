@@ -69,7 +69,7 @@ stderr 'new_vm_cpus_prompt cpus=2'
 stderr 'new_vm_memory_prompt memory=8'
 stderr 'new_vm_disk_question'
 stderr 'new_vm_disk_prompt disk=100'
-stderr 'disk_shrink have=100 vm=devvm-custom-[0-9a-f]{14} want=50'
+stderr 'disk_below_image min=100 want=50'
 vm_name CUSTOM custom
 vm_state $CUSTOM_dir/vm.json
 stdout '^tools\.names=node$'
