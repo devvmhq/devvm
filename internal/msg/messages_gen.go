@@ -4993,11 +4993,6 @@ func RmVMNotConnected(dir string, vm vmname.VM) M {
 	return M{id: "rm_vm_not_connected", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
 }
 
-// RmVMNotFolders is [rm_vm_not_folders]: "{{.vm}}'s state names {{.dir}}, which has a VM of its own, so devvm doesn't delete it by name."
-func RmVMNotFolders(dir string, vm vmname.VM) M {
-	return M{id: "rm_vm_not_folders", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
-}
-
 // RuleAdded is [rule_added]: "devvm added {{.rule}} to {{.vm}}'s rules."
 func RuleAdded(rule string, vm vmname.VM) M {
 	return M{id: "rule_added", vals: []val{{"rule", rule}, {"vm", string(vm)}}}
@@ -5598,6 +5593,21 @@ func StopNoneRunning() M {
 	return M{id: "stop_none_running"}
 }
 
+// StopPickHelp is [stop_pick_help]: "{{.dir}} has no VM. VM to stop (up/down to choose, enter to confirm):"
+func StopPickHelp(dir string) M {
+	return M{id: "stop_pick_help", vals: []val{{"dir", dir}}}
+}
+
+// StopPickNone is [stop_pick_none]: "stop no VM"
+func StopPickNone() M {
+	return M{id: "stop_pick_none"}
+}
+
+// StopPickVM is [stop_pick_vm]: "the VM for {{.dir}}"
+func StopPickVM(dir string) M {
+	return M{id: "stop_pick_vm", vals: []val{{"dir", dir}}}
+}
+
 // StopSomeFailed is [stop_some_failed]: "{{.count}} VMs didn't stop, as said above."
 func StopSomeFailed(count int) M {
 	return M{id: "stop_some_failed", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
@@ -6193,6 +6203,11 @@ func VMFolderFlag(command string, flag string) M {
 	return M{id: "vm_folder_flag", vals: []val{{"command", command}, {"flag", flag}}}
 }
 
+// VMFolderNotThere is [vm_folder_not_there]: "{{.vm}}'s folder {{.dir}} isn't there, so {{.command}} can't open it. Connect its disk, or if you moved the folder, run the command in it."
+func VMFolderNotThere(command string, dir string, vm vmname.VM) M {
+	return M{id: "vm_folder_not_there", vals: []val{{"command", command}, {"dir", dir}, {"vm", string(vm)}}}
+}
+
 // VMFolderStateless is [vm_folder_stateless]: "A devvm that stopped while making or deleting a VM left {{.path}}, which has no vm.json, so no VM uses it. Delete the folder."
 func VMFolderStateless(path string) M {
 	return M{id: "vm_folder_stateless", vals: []val{{"path", path}}}
@@ -6236,6 +6251,11 @@ func VMNameNoRoom(backend string, max string) M {
 // VMNamed is [vm_named]: "{{.name}} is {{.vm}}, the VM for {{.dir}}"
 func VMNamed(dir string, name string, vm vmname.VM) M {
 	return M{id: "vm_named", vals: []val{{"dir", dir}, {"name", name}, {"vm", string(vm)}}}
+}
+
+// VMNotFolders is [vm_not_folders]: "{{.vm}}'s state names {{.dir}}, which has a VM of its own, so devvm doesn't act on it by name."
+func VMNotFolders(dir string, vm vmname.VM) M {
+	return M{id: "vm_not_folders", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
 }
 
 // VMNotRunning is [vm_not_running]: "{{.vm}} isn't running. Start it first."
@@ -7412,7 +7432,6 @@ var specs = map[string]spec{
 	"rm_vm_failed":                    {fields: []string{"name", "reason"}},
 	"rm_vm_folder_there":              {fields: []string{"dir", "vm"}},
 	"rm_vm_not_connected":             {fields: []string{"dir", "vm"}},
-	"rm_vm_not_folders":               {fields: []string{"dir", "vm"}},
 	"rule_added":                      {fields: []string{"rule", "vm"}},
 	"rule_added_global":               {fields: []string{"rule"}},
 	"rule_missing":                    {fields: []string{"file", "rule"}},
@@ -7533,6 +7552,9 @@ var specs = map[string]spec{
 	"stop_git_unchecked":              {fields: []string{"dir", "vm"}},
 	"stop_named_failed":               {fields: []string{"reason", "vm"}},
 	"stop_none_running":               {},
+	"stop_pick_help":                  {fields: []string{"dir"}},
+	"stop_pick_none":                  {},
+	"stop_pick_vm":                    {fields: []string{"dir"}},
 	"stop_some_failed":                {plural: true, fields: []string{"count"}},
 	"stop_vm_failed":                  {fields: []string{"reason"}},
 	"stop_vms_failed":                 {fields: []string{"reason"}},
@@ -7652,6 +7674,7 @@ var specs = map[string]spec{
 	"vm_create_failed":                {fields: []string{"vm"}},
 	"vm_current":                      {fields: []string{"image", "vm"}},
 	"vm_folder_flag":                  {fields: []string{"command", "flag"}},
+	"vm_folder_not_there":             {fields: []string{"command", "dir", "vm"}},
 	"vm_folder_stateless":             {fields: []string{"path"}},
 	"vm_folder_unreadable":            {fields: []string{"dir", "vm", "why"}},
 	"vm_has_networks":                 {fields: []string{"file", "vm"}},
@@ -7661,6 +7684,7 @@ var specs = map[string]spec{
 	"vm_moved_here":                   {fields: []string{"vm", "was"}},
 	"vm_name_no_room":                 {fields: []string{"backend", "max"}},
 	"vm_named":                        {fields: []string{"dir", "name", "vm"}},
+	"vm_not_folders":                  {fields: []string{"dir", "vm"}},
 	"vm_not_running":                  {fields: []string{"vm"}},
 	"vm_other_folder":                 {fields: []string{"vm", "was"}},
 	"vm_other_folder_adopt":           {fields: []string{"vm", "was"}},

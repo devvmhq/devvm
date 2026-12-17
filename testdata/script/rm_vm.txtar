@@ -221,7 +221,7 @@ cp $WORK/lost.json $VMS/0123456789ab03/vm.json
 json_set $VMS/0123456789ab03/vm.json name=devvm-odd-0123456789ab03 dir=$WORK/mine
 exec stub vm devvm-odd-0123456789ab03 Stopped
 ! exec devvm rm devvm-odd-0123456789ab03 --force
-stderr '^devvm: rm_vm_not_folders dir=/\S*/mine vm=devvm-odd-0123456789ab03$'
+stderr '^devvm: vm_not_folders dir=/\S*/mine vm=devvm-odd-0123456789ab03$'
 exists $VMS/0123456789ab03/vm.json
 exists $MINE_dir/vm.json
 

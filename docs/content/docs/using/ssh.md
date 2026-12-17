@@ -31,10 +31,13 @@ You can also point ssh at the file, as in `ssh -F ~/.local/share/devvm/ssh_confi
 ## devvm host, devvm code and devvm cursor
 
 ```sh
-devvm host     # get this folder's VM ready, and show the name ssh and editors reach it by
-devvm code     # the same, then open its folder in VS Code over Remote-SSH
-devvm cursor   # the same, then open its folder in Cursor over Remote-SSH
+devvm host             # get this folder's VM ready, and show the name ssh and editors reach it by
+devvm code             # the same, then open its folder in VS Code over Remote-SSH
+devvm cursor           # the same, then open its folder in Cursor over Remote-SSH
+devvm code devvm-web   # open a VM from any folder, by its ssh alias
 ```
+
+Each of the three takes a VM, by its name, its ssh alias, its folder's path or its folder's name, and then acts on that VM from any folder as it would in the VM's folder ([naming a VM](vms.md#naming-a-vm)).
 
 `devvm host` gets this folder's VM ready for ssh and editors, then shows its host name (`devvm-website`) and its folder in the VM. It does what [a launch of an existing VM](../internals/overview.md#an-existing-vm) does, without opening a shell. It checks `.git`, applies the size, ports and agent forwarding that a stopped VM's state asks for, starts the VM if it's stopped, runs the [self-check](../internals/network.md#the-self-check), sets the VM up and writes the ssh config. A VM whose tier isn't enforced is stopped, and it gets no name. The editors' commands start the same way:
 

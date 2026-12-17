@@ -2,7 +2,8 @@
 # folder's name, from any folder, saying which VM a name that isn't the
 # VM's own is; every name is resolved before any VM stops. --all stops
 # every VM that runs. A VM whose folder is gone stops too, with a warning
-# that its .git wasn't checked.
+# that its .git wasn't checked. devvm host, devvm restart and the other
+# bare verbs take a VM the same way, and refuse one whose folder is gone.
 
 project web
 exec devvm --network open --no-git-protect
@@ -51,10 +52,37 @@ stub_calls
 stdout '^limactl stop devvm-api-[0-9a-f]{14}$'
 stdout '^limactl stop devvm-web-[0-9a-f]{14}$'
 
+# The other bare verbs take a VM too, and act on it as they would in its
+# folder: devvm host starts it and shows its host name for its folder,
+# devvm restart stops and starts it.
+stub_reset
+exec devvm host web
+stdout '^==> vm_named dir=/\S*/web name=web vm=devvm-web-[0-9a-f]{14}$'
+stdout '^ssh_host_info dir=/\S*/web host=devvm-web$'
+stub_calls
+stdout '^limactl start --tty=false devvm-web-[0-9a-f]{14}$'
+stub_reset
+exec devvm restart $WEB
+! stdout vm_named
+stub_calls
+stdout '^limactl stop devvm-web-[0-9a-f]{14}\n(.*\n)*limactl start --tty=false devvm-web-[0-9a-f]{14}$'
+! exec devvm code nope
+stderr '^devvm: vm_unknown name=nope$'
+! exec devvm restart web --here
+stderr '^devvm: vm_folder_flag command=devvm restart flag=--here$'
+exec devvm stop --all
+
 # A gone folder's VM stops by its old path, with its unchecked .git said.
 exec limactl start --tty=false $API
 rm $WORK/api
 exec devvm stop $WORK/api
 stdout '^==> stopped vm=devvm-api-[0-9a-f]{14}$'
 stderr '^devvm: stop_git_unchecked dir=/\S*/api vm=devvm-api-[0-9a-f]{14}$'
+! exists $WORK/api
+# A command that opens it through its folder can't.
+stub_reset
+! exec devvm restart $API
+stderr '^devvm: vm_folder_not_there command=devvm restart dir=/\S*/api vm=devvm-api-[0-9a-f]{14}$'
+stub_calls
+! stdout 'limactl (start|stop)'
 ! exists $WORK/api

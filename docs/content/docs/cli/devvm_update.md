@@ -1,16 +1,16 @@
 ---
 title: devvm update
-explainer: "Bring this folder's VM up to date, then open a shell in it"
+explainer: "Bring this folder's VM, or the VM you name, up to date, then open a shell in it"
 ---
 
-Bring this folder's VM up to date, then open a shell in it
+Bring this folder's VM, or the VM you name, up to date, then open a shell in it
 
 ## Synopsis
 
-First, when Ubuntu has a newer kernel for the VMs on the slim layout, devvm builds it, and every such VM on this machine, in any folder, moves to it at its next start. Then devvm moves this folder's VM to the newest shared tools, as devvm tools update does. When its image or the folder's devcontainer.json changed since devvm made the VM, or the VM is on the legacy layout and wasn't made --from a container image, devvm asks to make it again on the slim layout, keeping its home folder, the project folder and its settings but nothing else on its disk, such as the packages you installed with apt, and exports the agents' history first unless you give --no-export, then opens a shell in it.
+First, when Ubuntu has a newer kernel for the VMs on the slim layout, devvm builds it, and every such VM on this machine, in any folder, moves to it at its next start. Then devvm moves this folder's VM, or the VM you name from any folder, to the newest shared tools, as devvm tools update does. When its image or the folder's devcontainer.json changed since devvm made the VM, or the VM is on the legacy layout and wasn't made --from a container image, devvm asks to make it again on the slim layout, keeping its home folder, the project folder and its settings but nothing else on its disk, such as the packages you installed with apt, and exports the agents' history first unless you give --no-export, then opens a shell in it.
 
 ```text
-devvm update [flags]
+devvm update [VM] [flags]
 ```
 
 ## Examples
@@ -19,6 +19,7 @@ devvm update [flags]
   devvm update               # move the VM to the newest tools, and to its image's new build or the slim layout after asking
   devvm update --force       # the same without asking, as a script must
   devvm update --clean-home  # start from the image's home folder too
+  devvm update devvm-web     # update a VM from any folder, by its ssh alias
 ```
 
 ## Options

@@ -1,22 +1,23 @@
 ---
 title: devvm code
-explainer: "Open this folder's VM in VS Code over Remote-SSH"
+explainer: "Open this folder's VM, or the VM you name, in VS Code over Remote-SSH"
 ---
 
-Open this folder's VM in VS Code over Remote-SSH
+Open this folder's VM, or the VM you name, in VS Code over Remote-SSH
 
 ## Synopsis
 
-Get this folder's VM ready as devvm host does, then open its folder in VS Code over Remote-SSH, with VS Code's code command.
+Get this folder's VM, or the VM you name from any folder, ready as devvm host does, then open its folder in VS Code over Remote-SSH, with VS Code's code command.
 
 ```text
-devvm code [flags]
+devvm code [VM] [flags]
 ```
 
 ## Examples
 
 ```text
   devvm code               # open this folder's VM in VS Code
+  devvm code devvm-web     # open a VM from any folder, by its ssh alias
   devvm code --ssh-config  # the same, adding devvm's Include line to ~/.ssh/config without asking
 ```
 

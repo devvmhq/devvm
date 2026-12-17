@@ -7,6 +7,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/registry"
@@ -210,6 +212,20 @@ func (a *app) builder() (*build.Env, error) {
 		}
 		return env.Builder(c.Backend, ""), nil
 	})
+}
+
+// envOn runs do as env does, on the VM that args give, from any folder,
+// as a command run in its folder would (vm.UseVM), or on this folder's
+// when they give none: a bare verb's optional VM, as devvm restart VM.
+func (a *app) envOn(cmd *cobra.Command, args []string, do func(*vm.Env) error, what func(reason string) msg.M) error {
+	return a.env(func(env *vm.Env) error {
+		if len(args) == 1 {
+			if err := vm.UseVM(cmd.Context(), env, cmd.CommandPath(), args[0]); err != nil {
+				return err
+			}
+		}
+		return do(env)
+	}, what)
 }
 
 // env runs do in this folder's environment and returns its failure

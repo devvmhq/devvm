@@ -586,6 +586,45 @@ func (e finder) targetGiven(ctx context.Context, vm vmname.VM, name string, n ne
 	return t, nil
 }
 
+// UseVM makes e act on the VM that name gives (finder.resolve), from any
+// folder, as a command run in that VM's folder does: devvm restart VM
+// and the other commands that start or open a VM through its folder find
+// it there, its own and never a parent folder's (FolderHere), with every
+// check the folder's lookup makes, so a folder made again at its path
+// (vm_other_folder) or one devvm can't read (vm_folder_unreadable) is
+// refused as it is there. A VM whose folder isn't there can't be opened
+// from it (vm_folder_not_there), and one whose state names a folder with
+// a VM of its own isn't that folder's (vm_not_folders). command is the
+// command given the VM, as devvm restart, for the refusal. It says which
+// VM name is first, when name isn't its full name (vm_named).
+func UseVM(ctx context.Context, e *Env, command, name string) error {
+	f := e.finder
+	vm, err := f.resolve(name)
+	if err != nil {
+		return err
+	}
+	st, err := state.ReadVM(e.Dirs, vm)
+	if err != nil {
+		return err
+	}
+	if name != vm.String() {
+		e.Info(msg.VMNamed(st.Dir, name, vm))
+	}
+	defer e.Status(msg.CheckingVM(vm))()
+	if e.FolderOf(ctx, st) != FolderThere {
+		return msg.VMFolderNotThere(command, st.Dir, vm)
+	}
+	own, err := f.folderVM(st.Dir)
+	switch {
+	case err != nil:
+		return err
+	case own != vm:
+		return msg.VMNotFolders(st.Dir, vm)
+	}
+	e.Dir, e.Folder = st.Dir, FolderHere
+	return nil
+}
+
 // physical is dir, an absolute path, as a physical path, as a VM's state
 // records its folder (pwd -P): its links resolved, and for a path that
 // isn't there any more, as a gone folder's, those of the nearest folder

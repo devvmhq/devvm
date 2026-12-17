@@ -1,22 +1,23 @@
 ---
 title: devvm cursor
-explainer: "Open this folder's VM in Cursor over Remote-SSH"
+explainer: "Open this folder's VM, or the VM you name, in Cursor over Remote-SSH"
 ---
 
-Open this folder's VM in Cursor over Remote-SSH
+Open this folder's VM, or the VM you name, in Cursor over Remote-SSH
 
 ## Synopsis
 
-Get this folder's VM ready as devvm host does, then open its folder in the Cursor editor over Remote-SSH, with Cursor's cursor command.
+Get this folder's VM, or the VM you name from any folder, ready as devvm host does, then open its folder in the Cursor editor over Remote-SSH, with Cursor's cursor command.
 
 ```text
-devvm cursor [flags]
+devvm cursor [VM] [flags]
 ```
 
 ## Examples
 
 ```text
   devvm cursor               # open this folder's VM in Cursor
+  devvm cursor devvm-web     # open a VM from any folder, by its ssh alias
   devvm cursor --ssh-config  # the same, adding devvm's Include line to ~/.ssh/config without asking
 ```
 

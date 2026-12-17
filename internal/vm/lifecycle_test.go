@@ -403,7 +403,7 @@ func TestRmVMFolderOfAnother(t *testing.T) {
 	}
 	e.Dir, e.Folder = web, FolderAuto
 	err = (Lifecycle{e}).RmVM(t.Context(), other.f.Name.String(), RmOptions{Force: true, NoExport: true})
-	if msg.NamesOf(err) != "rm_vm_not_folders dir="+web+" vm="+other.f.Name.String() {
+	if msg.NamesOf(err) != "vm_not_folders dir="+web+" vm="+other.f.Name.String() {
 		t.Errorf("rm VM of another folder's state: %v", msg.NamesOf(err))
 	}
 	for _, vm := range []string{own, other.f.Name.String()} {

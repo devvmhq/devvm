@@ -313,3 +313,102 @@ func TestRmVMFolderThere(t *testing.T) {
 		t.Error("not deleted on yes")
 	}
 }
+
+// UseVM points a VM environment at the folder of the VM a command line
+// names, its own VM's and never a parent's, so the commands that go
+// through the folder act on that VM from any folder; a VM whose folder
+// isn't there, or whose state names another VM's folder, is refused,
+// and e is left as it was.
+func TestUseVM(t *testing.T) {
+	e, f, _ := upEnv(t, allNative())
+	web := existingVM(t, e, Options{Network: "open"}).Name()
+	webDir := e.Dir
+	_, api := secondVM(t, e, "open")
+	elsewhere := t.TempDir()
+	e.Dir = elsewhere
+	var infos []string
+	fake(e).OnInfo = func(m msg.M) { infos = append(infos, m.Names()) }
+	if err := UseVM(t.Context(), e, "devvm restart", "web"); err != nil || e.Dir != webDir || e.Folder != FolderHere {
+		t.Fatalf("UseVM(web) = %v, Dir %s, rule %v", msg.NamesOf(err), e.Dir, e.Folder)
+	}
+	if !slices.Contains(infos, "vm_named dir="+webDir+" name=web vm="+web.String()) {
+		t.Errorf("said %q", infos)
+	}
+	if err := (Stops{e}).Stop(t.Context()); err != nil || f.Instances[web].Status != backend.StatusStopped {
+		t.Errorf("stop of the VM used: %v", msg.NamesOf(err))
+	}
+
+	// api's folder gone: refused, e as it was.
+	e.Dir, e.Folder = elsewhere, FolderAuto
+	apiDir := filepath.Join(filepath.Dir(webDir), "api")
+	if err := os.Remove(apiDir); err != nil {
+		t.Fatal(err)
+	}
+	err := UseVM(t.Context(), e, "devvm restart", api.String())
+	if msg.NamesOf(err) != "vm_folder_not_there command=devvm restart dir="+apiDir+" vm="+api.String() || e.Dir != elsewhere {
+		t.Errorf("a gone folder: %v, Dir %s", msg.NamesOf(err), e.Dir)
+	}
+
+	// A state that names web's folder, which has a VM of its own.
+	st, err := state.ReadVM(e.Dirs, api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := set(t, st, keyDir, webDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := UseVM(t.Context(), e, "devvm restart", api.String()); msg.NamesOf(err) != "vm_not_folders dir="+webDir+" vm="+api.String() || e.Dir != elsewhere {
+		t.Errorf("another VM's folder: %v, Dir %s", msg.NamesOf(err), e.Dir)
+	}
+}
+
+// devvm stop in a folder with no VM offers the VMs that run, starting on
+// stopping none, so a choice of none keeps every VM running and says
+// there's no VM here, as without the picker; where the picker can't show,
+// it reads no backend at all.
+func TestStopPick(t *testing.T) {
+	e, f, _ := upEnv(t, allNative())
+	web := existingVM(t, e, Options{Network: "open"}).Name()
+	e.Dir = t.TempDir()
+	var shown []PickRow
+	choose := 0
+	e.PickOne = func(_ msg.M, rows []PickRow) int { shown = rows; return choose }
+	// Where the picker can't show: no backend read, no picker.
+	var labels []string
+	fake(e).OnStatus = func(m msg.M) { labels = append(labels, msg.IDOf(m)) }
+	err := (Stops{e}).Stop(t.Context())
+	if msg.IDOf(err) != "no_vm" || shown != nil || slices.Contains(labels, "reading_vms") {
+		t.Errorf("no terminal: %v, rows %+v, status lines %q", msg.NamesOf(err), shown, labels)
+	}
+	fake(e).OnStatus = nil
+	fake(e).Picks = true
+	err = (Stops{e}).Stop(t.Context())
+	if msg.IDOf(err) != "no_vm" || f.Instances[web].Status != backend.StatusRunning {
+		t.Errorf("none chosen: %v", msg.NamesOf(err))
+	}
+	if len(shown) != 2 || !shown[0].On || shown[0].Name != pickNone || shown[1].Name != "devvm-web" || shown[1].On {
+		t.Errorf("rows %+v, want none, on, then devvm-web", shown)
+	}
+	choose = 1
+	if err := (Stops{e}).Stop(t.Context()); err != nil || f.Instances[web].Status != backend.StatusStopped {
+		t.Errorf("web chosen: %v", msg.NamesOf(err))
+	}
+	// None runs: no picker.
+	shown = nil
+	if err := (Stops{e}).Stop(t.Context()); msg.IDOf(err) != "no_vm" || shown != nil {
+		t.Errorf("none running: %v, rows %+v", msg.NamesOf(err), shown)
+	}
+	// --here asks for this folder's own VM alone: no picker.
+	in := f.Instances[web]
+	in.Status = backend.StatusRunning
+	f.Instances[web] = in
+	e.Folder, shown = FolderHere, nil
+	if err := (Stops{e}).Stop(t.Context()); msg.IDOf(err) != "no_vm" || shown != nil {
+		t.Errorf("--here: %v, rows %+v", msg.NamesOf(err), shown)
+	}
+	e.Folder = FolderAuto
+	e.PickOne = nil
+	if err := (Stops{e}).Stop(t.Context()); msg.IDOf(err) != "no_vm" {
+		t.Errorf("no picker: %v", msg.NamesOf(err))
+	}
+}

@@ -60,16 +60,16 @@ devvm [flags]
 - [devvm agent](devvm_agent.md): Fill devvm's store of the agents' settings and logins that every VM gets
 - [devvm build](devvm_build.md): Build an image and the images under it, unless they're built
 - [devvm clone](devvm_clone.md): Show or change whether this folder's VM has its own clone of the repo
-- [devvm code](devvm_code.md): Open this folder's VM in VS Code over Remote-SSH
+- [devvm code](devvm_code.md): Open this folder's VM, or the VM you name, in VS Code over Remote-SSH
 - [devvm completion](devvm_completion.md): Print the shell completion script for bash, zsh or fish
-- [devvm cursor](devvm_cursor.md): Open this folder's VM in Cursor over Remote-SSH
-- [devvm desktop](devvm_desktop.md): Open this folder's VM's desktop in a VNC viewer
+- [devvm cursor](devvm_cursor.md): Open this folder's VM, or the VM you name, in Cursor over Remote-SSH
+- [devvm desktop](devvm_desktop.md): Open the desktop of this folder's VM, or the VM you name, in a VNC viewer
 - [devvm doctor](devvm_doctor.md): Check what devvm needs on this machine
 - [devvm gc](devvm_gc.md): Delete stale images, unused tools, old files and the Nix cache over its cap
 - [devvm git-protect](devvm_git-protect.md): Show or change .git protection for this folder's VM
 - [devvm group](devvm_group.md): Show the group this folder's VM is in
 - [devvm history](devvm_history.md): List the saved exports of agents' history
-- [devvm host](devvm_host.md): Get this folder's VM ready for ssh and editors, and show its host name
+- [devvm host](devvm_host.md): Get this folder's VM, or the VM you name, ready for ssh and editors, and show its host name
 - [devvm images](devvm_images.md): List the images and the shared tools
 - [devvm layer](devvm_layer.md): Make image layers of your own, or change this folder's VM's layers
 - [devvm limactl](devvm_limactl.md): Run Lima's limactl for debugging, which starts VMs unconfined, whatever their tier
@@ -80,7 +80,7 @@ devvm [flags]
 - [devvm paste](devvm_paste.md): Send the clipboard's image, PDF or copied file to this folder's VM
 - [devvm ports](devvm_ports.md): Show or change which ports this folder's VM forwards
 - [devvm rebuild](devvm_rebuild.md): Build an image again, and delete the old one
-- [devvm restart](devvm_restart.md): Restart this folder's VM and open a shell in it
+- [devvm restart](devvm_restart.md): Restart this folder's VM, or the VM you name, and open a shell in it
 - [devvm retention](devvm_retention.md): Show or change what devvm deletes on its own
 - [devvm rm](devvm_rm.md): Delete this folder's VM, or the VM you name
 - [devvm secret](devvm_secret.md): List the secrets kept on this machine, for VMs to use
@@ -90,5 +90,5 @@ devvm [flags]
 - [devvm ssh-agent](devvm_ssh-agent.md): Show or change SSH agent forwarding for this folder's VM
 - [devvm stop](devvm_stop.md): Stop this folder's VM, or the VMs you name
 - [devvm tools](devvm_tools.md): Show or choose this folder's VM's shared tools
-- [devvm update](devvm_update.md): Bring this folder's VM up to date, then open a shell in it
+- [devvm update](devvm_update.md): Bring this folder's VM, or the VM you name, up to date, then open a shell in it
 - [devvm upgrade](devvm_upgrade.md): Install devvm's newest release

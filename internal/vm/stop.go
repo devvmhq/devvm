@@ -6,6 +6,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
 
@@ -18,13 +19,85 @@ type Stops struct{ *Env }
 // VM being stopped, the .git protection chosen while it ran is set, .git
 // is locked again and checked (on Linux, set-id files too) as on a
 // launch that finds it stopped (starter.hostChecks), and its ssh config
-// entry goes, all under a status line.
+// entry goes, all under a status line. In a folder with no VM, it offers
+// the VMs that run (pick).
 func (e Stops) Stop(ctx context.Context) error {
 	t, err := e.finder.target(ctx, need{has: hasMade})
+	if msg.IDOf(err) == "no_vm" {
+		return e.pick(ctx, err, e.Folder)
+	}
 	if err != nil {
 		return err
 	}
 	return e.stopTarget(ctx, t, func() error { return e.starter.hostChecks(ctx, t, false, false) })
+}
+
+// pickNone is the stop picker's first row, which stops no VM.
+const pickNone = "none"
+
+// pick offers the VMs that run, each by its alias with its folder, for
+// one to be stopped as StopVMs stops it, in a folder with no VM, whose
+// refusal is noVM (stop_pick_help). Where the picker can't show (no
+// terminal, --no-input), it reads no backend and noVM is the answer, as
+// it is without the picker, and so it is when no VM runs and when you
+// choose the first row, which stops none and starts chosen. A backend
+// that can't list its VMs fails it, saying why.
+func (e Stops) pick(ctx context.Context, noVM error, rule FolderRule) error {
+	// --here (rule) asks for this folder's own VM alone: no picker.
+	if e.PickOne == nil || !e.CanPick() || rule == FolderHere {
+		return noVM
+	}
+	vms, _, err := e.running(ctx)
+	if err != nil {
+		return err
+	}
+	if len(vms) == 0 {
+		return noVM
+	}
+	dir, err := e.finder.dir()
+	if err != nil {
+		return err
+	}
+	rows := []PickRow{{Name: pickNone, Desc: msg.StopPickNone(), On: true}}
+	for _, st := range vms {
+		name := st.Name().String()
+		if st.Alias != "" {
+			name = st.Alias
+		}
+		rows = append(rows, PickRow{Name: name, Desc: msg.StopPickVM(st.Dir)})
+	}
+	i := e.PickOne(msg.StopPickHelp(dir), rows)
+	if i <= 0 || i > len(vms) {
+		return noVM
+	}
+	vm := vms[i-1].Name()
+	return e.stopNamed(ctx, vm, vm.String())
+}
+
+// running is the states of the project VMs that run, as every backend's
+// list has them, under a status line, and the names of those of them
+// whose creation didn't finish, apart, which another devvm may still be
+// making. A backend that can't list its VMs fails it (Inventory.Err), so
+// devvm stop --all stops none rather than some, saying why.
+func (e Stops) running(ctx context.Context) (vms []*state.VM, making []vmname.VM, err error) {
+	defer e.Status(msg.ReadingVMs())()
+	inv, err := ReadInventory(ctx, e.Dirs, e.Registry, AllBackends)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := inv.Err(); err != nil {
+		return nil, nil, err
+	}
+	for _, k := range inv.VMs {
+		switch {
+		case !k.Listed || !k.Name.IsProject() || k.Instance.Status != backend.StatusRunning || k.State == nil || !k.State.Exists():
+		case !k.State.Finished():
+			making = append(making, k.Name)
+		default:
+			vms = append(vms, k.State)
+		}
+	}
+	return vms, making, nil
 }
 
 // StopVMs stops the VMs that names give (finder.resolve), from any
@@ -56,30 +129,18 @@ func (e Stops) StopVMs(ctx context.Context, names []string) error {
 // StopVMs stops one, but one still being made, which another devvm's
 // creation would lose, said and left running (stop_all_unfinished).
 func (e Stops) StopAll(ctx context.Context) error {
-	inv, err := func() (*Inventory, error) {
-		defer e.Status(msg.ReadingVMs())()
-		return ReadInventory(ctx, e.Dirs, e.Registry, AllBackends)
-	}()
+	sts, making, err := e.running(ctx)
 	if err != nil {
 		return err
 	}
-	// A backend that can't list its VMs fails it: devvm stop --all stops
-	// none rather than some, saying why.
-	if err := inv.Err(); err != nil {
-		return err
+	for _, vm := range making {
+		e.Note(msg.StopAllUnfinished(vm))
 	}
-	var vms []vmname.VM
+	vms := make([]vmname.VM, 0, len(sts))
 	given := map[vmname.VM]string{}
-	for _, k := range inv.VMs {
-		if !k.Listed || !k.Name.IsProject() || k.Instance.Status != backend.StatusRunning || k.State == nil || !k.State.Exists() {
-			continue
-		}
-		if !k.State.Finished() {
-			e.Note(msg.StopAllUnfinished(k.Name))
-			continue
-		}
-		vms = append(vms, k.Name)
-		given[k.Name] = k.Name.String()
+	for _, st := range sts {
+		vms = append(vms, st.Name())
+		given[st.Name()] = st.Name().String()
 	}
 	if len(vms) == 0 {
 		e.Info(msg.StopNoneRunning())

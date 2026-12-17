@@ -1,23 +1,24 @@
 ---
 title: devvm host
-explainer: "Get this folder's VM ready for ssh and editors, and show its host name"
+explainer: "Get this folder's VM, or the VM you name, ready for ssh and editors, and show its host name"
 ---
 
-Get this folder's VM ready for ssh and editors, and show its host name
+Get this folder's VM, or the VM you name, ready for ssh and editors, and show its host name
 
 ## Synopsis
 
-Get this folder's VM ready for ssh and editors as devvm does before it opens a shell, starting the VM if it's stopped. Then show the host name that ssh and VS Code's Remote-SSH reach it by, such as devvm-website for a folder named website.
+Get this folder's VM, or the VM you name from any folder, ready for ssh and editors as devvm does before it opens a shell, starting the VM if it's stopped. Then show the host name that ssh and VS Code's Remote-SSH reach it by, such as devvm-website for a folder named website.
 
 ```text
-devvm host [flags]
+devvm host [VM] [flags]
 ```
 
 ## Examples
 
 ```text
-  devvm host         # get the VM ready and show its host name
-  ssh devvm-website  # then connect by that name, for a folder named website
+  devvm host          # get the VM ready and show its host name
+  ssh devvm-website   # then connect by that name, for a folder named website
+  devvm host website  # the same from any folder, by the VM's folder's name
 ```
 
 ## Options

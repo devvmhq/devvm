@@ -1536,9 +1536,13 @@ other = "{{.name}} is {{.vm}}, the VM for {{.dir}}"
 description = "dir is the folder vm was made for, gone when devvm rm VM started, which came back while it asked"
 other = "{{.vm}}'s folder {{.dir}} is there again, so devvm kept the VM. Run devvm rm {{.vm}} again to delete it."
 
-[rm_vm_not_folders]
+[vm_not_folders]
 description = "dir is the folder vm's state names, which has a VM of its own, as only a state changed by hand can"
-other = "{{.vm}}'s state names {{.dir}}, which has a VM of its own, so devvm doesn't delete it by name."
+other = "{{.vm}}'s state names {{.dir}}, which has a VM of its own, so devvm doesn't act on it by name."
+
+[vm_folder_not_there]
+description = "dir is the folder vm was made for, which is gone or on a disk that isn't connected; command is the command given the VM, such as devvm restart"
+other = "{{.vm}}'s folder {{.dir}} isn't there, so {{.command}} can't open it. Connect its disk, or if you moved the folder, run the command in it."
 
 [vm_lost]
 other = "{{.vm}}'s backend no longer has it. Run devvm gc --orphans to delete what devvm keeps for it."
@@ -1754,6 +1758,17 @@ other = "no VM is running"
 
 [stop_all_unfinished]
 other = "{{.vm}} is still being made, so devvm stop --all leaves it running"
+
+[stop_pick_help]
+description = "dir is the folder devvm runs in, which has no VM; the picker lists the VMs that run"
+other = "{{.dir}} has no VM. VM to stop (up/down to choose, enter to confirm):"
+
+[stop_pick_none]
+other = "stop no VM"
+
+[stop_pick_vm]
+description = "dir is the folder the VM in the picker's row was made for"
+other = "the VM for {{.dir}}"
 
 [stop_vms_failed]
 description = "reason is an error from the system, in English"

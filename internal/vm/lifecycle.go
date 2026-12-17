@@ -208,7 +208,7 @@ func (e Lifecycle) RmVM(ctx context.Context, name string, o RmOptions) error {
 	case err != nil:
 		return err
 	case own != vm:
-		return msg.RmVMNotFolders(st.Dir, vm)
+		return msg.VMNotFolders(st.Dir, vm)
 	case t.unread != nil:
 		return folderUnreadable(st.Dir, vm, t.unread)
 	case !t.exists && !remakePending(st):

@@ -352,9 +352,10 @@ A VM keeps the image it was made from. When that image, or one it's built on, ch
 devvm update               # move the VM to the newest shared tools, and to its image's new build after asking
 devvm update --force       # the same without asking, as a script must
 devvm update --clean-home  # the same, with the new image's home folder
+devvm update devvm-web     # update a VM from any folder, by its ssh alias
 ```
 
-`devvm update` brings this folder's VM up to date in two steps:
+`devvm update` brings this folder's VM, or the VM you name from any folder ([naming a VM](vms.md#naming-a-vm)), up to date in two steps:
 
 1. It moves the VM to the newest shared tools, as `devvm tools update` does, and that needs no question, because the shared tools aren't part of the image and nothing on the VM's disk changes ([adding and removing tools](toolchains.md#adding-and-removing-tools)).
 2. When the VM is outdated, devvm makes it again from its own image as it builds now, with the same layers, in the same way that `devvm layer add` makes a VM again with more layers. devvm builds the image first, then gives the VM a new disk copied from it, and keeps its home folder, the project folder and its settings ([what a VM made again keeps](#what-a-vm-made-again-keeps)). Everything else on its disk is lost, such as the packages you installed with apt and Docker's images, so in a terminal devvm names the images that changed and asks first, with no as the default.

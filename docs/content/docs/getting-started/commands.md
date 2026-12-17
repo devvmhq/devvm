@@ -11,26 +11,26 @@ This page lists devvm's commands in the groups that `devvm --help` shows them in
 | | |
 | --- | --- |
 | `devvm` | open a shell in this folder's VM, at the same path, making the VM first with the toolchains, agents and layers you choose, or that `--tools`, `--agents` and `--layers` name ([details](../using/images.md#what-a-new-vm-gets)) |
-| `devvm restart` | stop this folder's VM, start it again and open a shell in it, for changes that apply only when it starts ([details](../using/vms.md#restarting-and-stopping)) |
+| `devvm restart [VM]` | stop this folder's VM, or the VM you name, start it again and open a shell in it, for changes that apply only when it starts ([details](../using/vms.md#restarting-and-stopping)) |
 | `devvm stop` | stop this folder's VM ([details](../using/vms.md#restarting-and-stopping)) |
 | `devvm stop VM...`, `devvm stop --all` | stop the VMs you name from any folder, by name, ssh alias, folder's path or folder's name ([naming a VM](../using/vms.md#naming-a-vm)), or every VM that runs ([details](../using/vms.md#restarting-and-stopping)) |
-| `devvm update [--force] [--no-export] [--clean-home [--no-worktree-check]]` | move this folder's VM to the newest shared tools, and when its image or its `devcontainer.json` has changed, make it again from the image's new build and the file as it is now, keeping its home folder and settings, after asking, then open a shell in it ([details](../using/images.md#outdated-vms)) |
+| `devvm update [VM] [--force] [--no-export] [--clean-home [--no-worktree-check]]` | move this folder's VM, or the VM you name, to the newest shared tools, and when its image or its `devcontainer.json` has changed, make it again from the image's new build and the file as it is now, keeping its home folder and settings, after asking, then open a shell in it ([details](../using/images.md#outdated-vms)) |
 | `devvm rm [--force] [--no-export] [--no-clone-check] [--no-worktree-check]` | delete this folder's VM after asking, exporting its agents' history first unless `--no-export` ([details](../using/vms.md#deleting-a-vm)) |
 | `devvm rm VM [--force] [--no-export] [--no-clone-check] [--no-worktree-check]` | delete the VM you name from any folder, by name, ssh alias, folder's path or folder's name ([naming a VM](../using/vms.md#naming-a-vm)), after asking with its folder named ([details](../using/vms.md#deleting-a-vm)), including one whose folder is gone ([details](../using/vms.md#a-vm-whose-folder-is-gone)), or on a disk that isn't connected, only after asking in a terminal ([details](../using/vms.md#a-folder-on-a-disk-that-isnt-connected)) |
 | `devvm adopt` | use the VM made for an earlier folder at this path here ([details](../using/vms.md#a-folder-made-again)), or the VM made for this folder before you moved or renamed it ([details](../using/vms.md#a-moved-or-renamed-folder)) |
 | `devvm adopt VM` | move a VM whose folder is gone to this folder, such as a copy of that folder on another disk, after asking ([details](../using/vms.md#a-moved-or-renamed-folder)) |
 | `devvm ls` | list the project VMs, each with its name, ssh alias and folder, which other commands take to name it ([details](../using/vms.md#listing-vms)) |
-| `devvm code` | get this folder's VM ready as `devvm host` does, then open its folder in VS Code over Remote-SSH ([VS Code and Cursor](../using/ssh.md#vs-code-and-cursor)) |
-| `devvm cursor` | get this folder's VM ready as `devvm host` does, then open its folder in Cursor over Remote-SSH ([VS Code and Cursor](../using/ssh.md#vs-code-and-cursor)) |
-| `devvm desktop [--clipboard] [--no-open]` | serve this folder's VM's desktop on `127.0.0.1` with its password until Ctrl+C, and open it in Screen Sharing on macOS ([details](../using/desktop.md)) |
-| `devvm host` | get this folder's VM ready for ssh and editors, and show the host name they reach it by, such as `devvm-website` ([details](../using/ssh.md#devvm-host-devvm-code-and-devvm-cursor)) |
+| `devvm code [VM]` | get this folder's VM, or the VM you name, ready as `devvm host` does, then open its folder in VS Code over Remote-SSH ([VS Code and Cursor](../using/ssh.md#vs-code-and-cursor)) |
+| `devvm cursor [VM]` | get this folder's VM, or the VM you name, ready as `devvm host` does, then open its folder in Cursor over Remote-SSH ([VS Code and Cursor](../using/ssh.md#vs-code-and-cursor)) |
+| `devvm desktop [VM] [--clipboard] [--no-open]` | serve the desktop of this folder's VM, or the VM you name, on `127.0.0.1` with its password until Ctrl+C, and open it in Screen Sharing on macOS ([details](../using/desktop.md)) |
+| `devvm host [VM]` | get this folder's VM, or the VM you name, ready for ssh and editors, and show the host name they reach it by, such as `devvm-website` ([details](../using/ssh.md#devvm-host-devvm-code-and-devvm-cursor)) |
 | `devvm history` | list the exports of agents' history that devvm saved in `~/.local/share/devvm/exports` ([details](../using/coding-agents.md#history)) |
 | `devvm history export [FILE]` | save the history of this folder's VM's agents to FILE, or to a new `.tar.gz` in `~/.local/share/devvm/exports` ([details](../using/coding-agents.md#history)) |
 | `devvm history import [FILE]` | put the agents' history in FILE, or in the newest export devvm saved for this folder, into this folder's VM ([details](../using/coding-agents.md#importing-history)) |
 | `devvm paste [--json] [--send-file]` | send the image, the PDF, or the one copied file, after asking about a file, on this machine's clipboard into this folder's running VM's paste folder, and copy its path there for your terminal's paste shortcut ([details](../using/coding-agents.md#pasting-images)) |
 | `devvm paste rm [--force]` | delete the files devvm paste left in this folder's running VM, after asking ([details](../using/coding-agents.md#deleting-pasted-files)) |
 
-In a folder without a VM of its own, each of these commands but `devvm adopt` uses the VM of the nearest folder with one that it's inside, and says which VM that is. `--here` and `--parent` choose which VM a command uses ([a subfolder](../using/vms.md#a-subfolder)).
+In a folder without a VM of its own, each of these commands but `devvm adopt` uses the VM of the nearest folder with one that it's inside, and says which VM that is. `--here` and `--parent` choose which VM a command uses ([a subfolder](../using/vms.md#a-subfolder)). A command given a VM, shown as `[VM]`, acts on that VM from any folder, such as `devvm restart devvm-web` ([naming a VM](../using/vms.md#naming-a-vm)).
 
 These options are for a new VM, so a VM that exists ignores them with a warning, and only `devvm` takes them ([what a new VM gets](../using/images.md#what-a-new-vm-gets)):
 

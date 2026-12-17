@@ -309,7 +309,7 @@ These changes are on `main` and go out in the next release.
 
 ### Fixed
 
-- `devvm stop` and `devvm rm` now take a VM from any folder, by its name, ssh alias, folder's path or folder's name, and `devvm stop --all` stops every running VM ([details](https://devvm.dev/docs/releases/0.2.2/#stop-and-delete-a-vm-from-any-folder)).
+- `devvm stop`, `devvm rm`, `devvm restart`, `devvm code` and the other bare verbs now take a VM from any folder, by its name, ssh alias, folder's path or folder's name, and `devvm stop --all` stops every running VM ([details](https://devvm.dev/docs/releases/0.2.2/#stop-and-delete-a-vm-from-any-folder)).
 
 <details><summary>If you use links between VMs</summary>
 

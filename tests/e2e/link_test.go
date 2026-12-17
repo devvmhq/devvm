@@ -42,8 +42,53 @@ func linkSection(s *S) {
 	linkTargets(l)
 	linkGroups(l)
 	linkPolicy(l)
+	linkAnywhere(l)
 	_, _ = s.Devvm(l.p1, "rm", "--force", "--no-export")
 	_, _ = s.Devvm(l.p2, "rm", "--force", "--no-export")
+}
+
+// linkAnywhere: the two targets stopped, opened and deleted from a folder
+// with no VM, each given another way: devvm stop --all, devvm host by
+// its folder's name, devvm stop by its ssh alias, devvm rm by its
+// folder's path.
+func linkAnywhere(l *link) {
+	s := l.s
+	other, err := s.NewProject(l.x + "none")
+	if err != nil {
+		s.Check("a folder with no VM", func() error { return err })
+		return
+	}
+	s.Check("devvm stop --all, in a folder with no VM, stops both targets", func() error {
+		r, err := s.DevvmNames(other, "stop", "--all")
+		if err != nil {
+			return errors.Join(err, errorsOf(r))
+		}
+		return not(lkRunning(s, l.v1) || lkRunning(s, l.v2), "a target still runs")
+	})
+	s.Check("devvm host given a target's folder's name, from another folder, names the VM, then starts it and shows its host name", func() error {
+		r, err := s.DevvmNames(other, "host", l.w1)
+		if err != nil {
+			return errors.Join(err, errorsOf(r))
+		}
+		return errors.Join(said(r, "==> vm_named dir="+l.p1+" name="+l.w1+" vm="+l.v1), not(!lkRunning(s, l.v1), l.v1+" isn't running"))
+	})
+	s.Check("devvm stop given its ssh alias, from another folder, stops it and takes it out of devvm's ssh config", func() error {
+		alias := s.Paths.State(l.v1)["alias"]
+		r, err := s.DevvmNames(other, "stop", alias)
+		if err != nil {
+			return errors.Join(err, errorsOf(r))
+		}
+		config, _ := os.ReadFile(filepath.Join(s.Paths.Devvm, "ssh_config"))
+		return errors.Join(said(r, "==> stopped vm="+l.v1), not(lkRunning(s, l.v1), l.v1+" still runs"),
+			not(strings.Contains(string(config), l.v1), l.v1+" is still in devvm's ssh config"))
+	})
+	s.Check("devvm rm given a target's folder's path, from another folder, deletes that VM and leaves its folder", func() error {
+		r, err := s.DevvmNames(other, "rm", l.p2, "--force", "--no-export")
+		if err != nil {
+			return errors.Join(err, errorsOf(r))
+		}
+		return errors.Join(said(r, "==> deleted vm="+l.v2), not(s.Status(l.v2) != "", l.v2+" is still in Lima"), not(!Exists(l.p2), l.p2+" is gone"))
+	})
 }
 
 // linkMake makes the three VMs and their servers.
