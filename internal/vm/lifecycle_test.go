@@ -132,7 +132,7 @@ func TestRmConfirms(t *testing.T) {
 		t.Errorf("no terminal: %v", msg.NamesOf(err))
 	}
 	asked := answers(t, e, false)
-	if err := lc.Rm(t.Context(), RmOptions{}); err != nil || !slices.Equal(*asked, []string{"rm_confirm vm=" + vm}) {
+	if err := lc.Rm(t.Context(), RmOptions{}); err != nil || !slices.Equal(*asked, []string{"rm_confirm dir=" + e.Dir + " vm=" + vm}) {
 		t.Errorf("declined: %v, asked %q", msg.NamesOf(err), *asked)
 	}
 	if _, ok := f.Instances[vmname.VM(vm)]; !ok {
@@ -383,8 +383,8 @@ func TestRmVMChecksAgain(t *testing.T) {
 }
 
 // rm VM refuses a VM whose state records a folder whose VM it isn't (a
-// state changed by hand) as one whose folder is there: the folder it
-// names, this one, keeps its own VM, which rm VM never deletes for it.
+// state changed by hand): the folder it names, this one, keeps its own
+// VM, which rm VM never deletes for it, and the VM named stays too.
 func TestRmVMFolderOfAnother(t *testing.T) {
 	e, f, _ := upEnv(t, allNative())
 	web := e.Dir
@@ -403,7 +403,7 @@ func TestRmVMFolderOfAnother(t *testing.T) {
 	}
 	e.Dir, e.Folder = web, FolderAuto
 	err = (Lifecycle{e}).RmVM(t.Context(), other.f.Name.String(), RmOptions{Force: true, NoExport: true})
-	if msg.NamesOf(err) != "rm_vm_folder_there dir="+web+" vm="+other.f.Name.String() {
+	if msg.NamesOf(err) != "rm_vm_not_folders dir="+web+" vm="+other.f.Name.String() {
 		t.Errorf("rm VM of another folder's state: %v", msg.NamesOf(err))
 	}
 	for _, vm := range []string{own, other.f.Name.String()} {
@@ -630,7 +630,7 @@ func TestSetIDOnStop(t *testing.T) {
 		t.Errorf("a launch into the running VM named the set-id files")
 	}
 	warned.Reset()
-	if err := (Lifecycle{e}).Stop(t.Context()); err != nil {
+	if err := (Stops{e}).Stop(t.Context()); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
 	if !slices.Contains(warned.Names(), want) {

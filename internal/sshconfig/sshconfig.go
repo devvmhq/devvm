@@ -44,7 +44,9 @@ func New(d paths.Dirs, reg *backend.Registry) *Config {
 
 // ChooseAlias is the name ssh and editors will reach a new VM, vm, by
 // besides its own: devvm-<folder>, as its name has the folder's name,
-// unless another VM's state records that alias; then the VM's own name.
+// unless another VM's state records that alias, or it's another VM's
+// name, as a folder named after one is (api-0123456789abcd); then the
+// VM's own name, so no word names two VMs.
 // It's chosen once, as the VM is made (state.VM.Alias), so a VM's alias
 // never changes when others come and go, inside the claim of the VM's
 // state.VM.Create, so two VMs made at once never choose one alias.
@@ -60,6 +62,9 @@ func ChooseAlias(d paths.Dirs, vm vmname.VM) (string, error) {
 	for _, n := range names {
 		if n == vm {
 			continue
+		}
+		if n.String() == short {
+			return vm.String(), nil
 		}
 		st, err := state.ReadVM(d, n)
 		if err != nil {

@@ -264,7 +264,7 @@ func TestWarnMounted(t *testing.T) {
 		}
 	}
 	up("web's own", Options{}, "")
-	if err := (Lifecycle{e}).Stop(t.Context()); err != nil {
+	if err := (Stops{e}).Stop(t.Context()); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
 	lib := subfolder(t, e, web, "src/lib")
@@ -527,7 +527,7 @@ func TestCommandsInSubfolder(t *testing.T) {
 	var infos msg.Recorder
 	fake(e).OnInfo = infos.Add
 	subfolder(t, e, web, "src")
-	if err := (Lifecycle{e}).Stop(t.Context()); err != nil {
+	if err := (Stops{e}).Stop(t.Context()); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
 	if want := []string{"using_parent_vm dir=" + web + " vm=" + vm.String(), "stopped vm=" + vm.String()}; !slices.Equal(infos.Names(), want) {
@@ -720,7 +720,7 @@ func TestSubfolderRepo(t *testing.T) {
 	if p, err := (finder{e}).parentVM(t.Context()); err != nil || p == nil || p.repo != src {
 		t.Fatalf("parentVM = %+v, %v", p, msg.NamesOf(err))
 	}
-	if err := (Lifecycle{e}).Stop(t.Context()); msg.NamesOf(err) != "no_vm dir="+src {
+	if err := (Stops{e}).Stop(t.Context()); msg.NamesOf(err) != "no_vm dir="+src {
 		t.Errorf("Stop = %v", msg.NamesOf(err))
 	}
 	if c := call(f, "Stop"); c.Method != "" {
@@ -728,7 +728,7 @@ func TestSubfolderRepo(t *testing.T) {
 	}
 	// --parent: the parent's, across the repo.
 	e.Folder = FolderParent
-	if err := (Lifecycle{e}).Stop(t.Context()); err != nil {
+	if err := (Stops{e}).Stop(t.Context()); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
 	if c := call(f, "Stop"); len(c.Args) == 0 || c.Args[0] != vm {

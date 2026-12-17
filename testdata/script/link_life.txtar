@@ -22,9 +22,9 @@ wait_until 'grep -qx "devvm links: 127\.77\.0\.1:5432: carried" "$APP_dir"/logs/
 exec sh -c 'kill -0 "$(cat "$APP_dir"/run/links.pid)"'
 exec sh -c 'ls "$RUN" | grep "^link-.*\.sock$"'
 exec devvm ls
-stdout '^NAME +STATUS +IMAGE +TOOLS +GIT +NET +LINKS +FOLDER$'
-stdout '^devvm-app-[0-9a-f]{14} +Running +base +- +off +open +1 +/'
-stdout '^devvm-db-[0-9a-f]{14} +Running +base +- +off +open +- +/'
+stdout '^NAME +ALIAS +STATUS +IMAGE +TOOLS +GIT +NET +LINKS +FOLDER$'
+stdout '^devvm-app-[0-9a-f]{14} +\S+ +Running +base +- +off +open +1 +/'
+stdout '^devvm-db-[0-9a-f]{14} +\S+ +Running +base +- +off +open +- +/'
 exec devvm ls --json
 stdout '"links": 1'
 
@@ -54,7 +54,7 @@ exec devvm
 stderr -count=1 '^devvm: link_target_stopped target=devvm-db-[0-9a-f]{14} vm=devvm-app-[0-9a-f]{14}$'
 exec sh -c 'kill -0 "$(cat "$APP_dir"/run/links.pid)"'
 exec devvm ls
-stdout '^devvm-db-[0-9a-f]{14} +Stopped '
+stdout '^devvm-db-[0-9a-f]{14} +\S+ +Stopped '
 
 # devvm network log says what it logs for an open VM.
 exec devvm network log

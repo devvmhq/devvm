@@ -186,7 +186,7 @@ stub_reset
 ! exec devvm
 stderr '^devvm: vm_other_folder vm=devvm-site-[0-9a-f]{14} was=/\S*/site$'
 ! exec devvm rm --force --no-export
-stderr '^devvm: vm_other_folder_rm vm=devvm-site-[0-9a-f]{14} was=/\S*/site$'
+stderr '^devvm: vm_other_folder_rm command=devvm rm vm=devvm-site-[0-9a-f]{14} was=/\S*/site$'
 ! exec devvm adopt
 stderr '^devvm: vm_other_folder_adopt vm=devvm-site-[0-9a-f]{14} was=/\S*/site$'
 ! exec devvm restart

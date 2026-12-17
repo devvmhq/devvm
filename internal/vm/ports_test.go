@@ -88,7 +88,7 @@ func TestStartPorts(t *testing.T) {
 				t.Errorf("warned %q, want %q", w, want)
 			}
 			// devvm stop stops it.
-			if err := (Lifecycle{e}).Stop(t.Context()); err != nil {
+			if err := (Stops{e}).Stop(t.Context()); err != nil {
 				t.Fatal(msg.NamesOf(err))
 			}
 			if forwarderRuns(e, st.Name()) {

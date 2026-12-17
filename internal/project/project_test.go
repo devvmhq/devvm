@@ -82,11 +82,11 @@ func TestNew(t *testing.T) {
 	}
 }
 
-// A link's TARGET: a VM's name or alias, a folder name (as New makes its
-// part of the VM's name, matched against the folder each VM records,
-// whatever its backend cut of it), or a path, which matches the VM made
-// for it whatever its backend left of the folder's name.
-func TestTargets(t *testing.T) {
+// A VM given on a command line: a VM's name or alias, or a folder's name,
+// byte for byte against the folder each VM records, never slugged, every
+// VM any form matches returned; or a path, which matches the VM made for
+// it whatever its backend left of the folder's name.
+func TestMatch(t *testing.T) {
 	long := "/w/a-very-long-folder-name-for-a-project"
 	longVM, _ := New(long, 0)
 	cut, _ := New(long, 30) // a backend with shorter names
@@ -113,20 +113,54 @@ func TestTargets(t *testing.T) {
 		{"devvm-my-api", []vmname.VM{api.Name}},
 		{"devvm-web-00000000000000", nil},
 		{"My_API", []vmname.VM{api.Name}},
-		{"my-api", []vmname.VM{api.Name}},
+		// Never slugged: case, punctuation and a name cut short match nothing.
+		{"my-api", nil},
+		{"MY_API", nil},
+		{"My.API", nil},
 		{"a-very-long-folder-name-for-a-project", []vmname.VM{longVM.Name, cutOther.Name}},
-		{"a-very-long-folder-n", []vmname.VM{longVM.Name, cutOther.Name}},
+		{"a-very-long-folder-n", nil},
+		{"a-very-long-folder-name-for-a-projec", nil},
 		{"img", nil},
 		{"tools", nil},
 		{"devvm-tools-build", nil},
 		{"nope", nil},
+		{"root", nil},
 	} {
 		if IsPath(tc.target) {
 			t.Errorf("IsPath(%q) = true", tc.target)
 		}
-		if got := Targets(tc.target, vms); !slices.Equal(got, tc.want) {
-			t.Errorf("Targets(%q) = %q, want %q", tc.target, got, tc.want)
+		if got := Match(tc.target, vms); !slices.Equal(got, tc.want) {
+			t.Errorf("Match(%q) = %q, want %q", tc.target, got, tc.want)
 		}
+	}
+	// A word that's one VM's alias and another's folder name matches both,
+	// so neither form wins: a folder called devvm-web beside web's VM.
+	odd, _ := New("/c/devvm-web", 0)
+	both := append(slices.Clone(vms), Recorded{odd.Name, odd.Name.String(), "/c/devvm-web"})
+	if got := Match("devvm-web", both); !slices.Equal(got, []vmname.VM{web.Name, odd.Name}) {
+		t.Errorf("Match(devvm-web) with a folder of that name = %q, want both", got)
+	}
+	// A VM whose alias is another VM's name (its folder named as that name
+	// is, past devvm-): the word matches both, whichever comes first, and
+	// Named takes it for the VM whose name it is.
+	named, _ := New("/n/api", 0)
+	short, _ := named.Name.Short()
+	impostor := Recorded{Name: vmname.VM(named.Name.String() + "-" + Hash("/m/x")), Alias: named.Name.String(), Dir: "/m/" + named.Name.String()[len(vmname.Prefix):]}
+	if !impostor.Name.IsProject() || !vmname.IsAlias(impostor.Alias, impostor.Name) {
+		t.Fatalf("%s with alias %s: not a VM that may have that alias", impostor.Name, impostor.Alias)
+	}
+	for _, order := range [][]Recorded{{{named.Name, short, "/n/api"}, impostor}, {impostor, {named.Name, short, "/n/api"}}} {
+		if got := Match(named.Name.String(), order); len(got) != 2 {
+			t.Errorf("Match(a name that's another's alias) = %q, want both", got)
+		}
+		if got := Named(named.Name.String(), order); got != named.Name {
+			t.Errorf("Named(a name that's another's alias) = %q, want %s", got, named.Name)
+		}
+	}
+	// A VM's own alias that's also its folder's name is matched once.
+	self := []Recorded{{api.Name, "My_API", "/a/My_API"}}
+	if got := Match("My_API", self); len(got) > 1 {
+		t.Errorf("Match of a VM by two forms = %q, want it once", got)
 	}
 	// Named matches a VM's name or alias exactly, never a folder's name.
 	for target, want := range map[string]vmname.VM{
@@ -143,9 +177,13 @@ func TestTargets(t *testing.T) {
 			t.Errorf("Named(%q) with web's alias %q = %q", alias, alias, got)
 		}
 	}
-	// A VM without a recorded folder is matched by its name's folder part.
-	if got := Targets("web", []Recorded{{Name: web.Name}}); !slices.Equal(got, []vmname.VM{web.Name}) {
-		t.Errorf("Targets(web) without a folder = %q", got)
+	// A VM without a recorded folder has no folder name to match, only its
+	// name and alias.
+	if got := Match("web", []Recorded{{Name: web.Name}}); got != nil {
+		t.Errorf("Match(web) without a folder = %q, want none", got)
+	}
+	if got := Match(web.Name.String(), []Recorded{{Name: web.Name}}); !slices.Equal(got, []vmname.VM{web.Name}) {
+		t.Errorf("Match(its name) without a folder = %q", got)
 	}
 	for _, p := range []string{"./web", "../web", "/a/web", "a/b", ".hidden"} {
 		if !IsPath(p) {

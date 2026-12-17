@@ -7,7 +7,7 @@ List the project VMs
 
 ## Synopsis
 
-List the project VMs, sorted by name. Each row has the VM's status, image, .git protection, network tier, links to your other VMs and folder.
+List the project VMs, sorted by name. Each row has the VM's ssh alias, status, image, .git protection, network tier, links to your other VMs and folder, and other commands take the name, the alias or the folder to name the VM.
 
 ```text
 devvm ls [flags]

@@ -20,40 +20,9 @@ import (
 	"github.com/devvmhq/devvm/internal/vmname"
 )
 
-// Lifecycle stops the folder's VM, gives it to the folder, exports its
-// agents' history, makes it again (remake.go) and deletes it.
+// Lifecycle gives the folder's VM to the folder, exports its agents'
+// history, makes it again (remake.go) and deletes it; Stops stops it.
 type Lifecycle struct{ *Env }
-
-// Stop stops the folder's VM, its proxy and its link session. Then, the
-// VM being stopped, the .git protection chosen while it ran is set, .git
-// is locked again and checked (on Linux, set-id files too) as on a
-// launch that finds it stopped (starter.hostChecks), and its ssh config
-// entry goes, all under a status line.
-func (e Lifecycle) Stop(ctx context.Context) error {
-	t, err := e.finder.target(ctx, need{has: hasMade})
-	if err != nil {
-		return err
-	}
-	vm := t.f.Name
-	defer e.Status(msg.CheckingVM(vm))()
-	if t.in.Status == backend.StatusStopped {
-		e.Info(msg.AlreadyStopped(vm))
-	} else {
-		// Pins it ran without, before they're gone with it.
-		e.starter.checkRunningPins(ctx, t)
-		if err := t.stop(ctx); err != nil {
-			return err
-		}
-		e.Info(msg.Stopped(vm))
-	}
-	e.Proxy.Stop(vm)
-	e.Forwarders.Stop(vm)
-	e.linkRuns.stop(ctx, vm)
-	if err := e.starter.hostChecks(ctx, t, false, false); err != nil {
-		return err
-	}
-	return e.writeSSHConfig(ctx)
-}
 
 // Adopt gives the folder the VM made for an earlier folder at its path,
 // after asking, or with force (--force): its files, tokens
@@ -140,6 +109,15 @@ func (e Lifecycle) Rm(ctx context.Context, o RmOptions) error {
 	if err != nil {
 		return err
 	}
+	return e.rmTarget(ctx, t, "devvm rm", o)
+}
+
+// rmTarget deletes t, a VM whose folder is there, found from that folder
+// or a folder inside it (Rm) or named (RmVM), as Rm says: what asks
+// first, the checks of its work and its export are the same whichever
+// way it was found. command is the command that deletes it again, as a
+// refusal names it: devvm rm, or devvm rm VM for a VM named.
+func (e Lifecycle) rmTarget(ctx context.Context, t *target, command string, o RmOptions) error {
 	// Never one another devvm is making.
 	release, err := holdForRm(e.Env, t)
 	if err != nil {
@@ -157,7 +135,7 @@ func (e Lifecycle) Rm(ctx context.Context, o RmOptions) error {
 	}
 	if t.other {
 		was := st.Dir
-		yes, err := e.Ask(msg.DeleteOtherFolderVM(vm, was).RefusedWith(msg.VMOtherFolderRm(vm, was)))
+		yes, err := e.Ask(msg.DeleteOtherFolderVM(vm, was).RefusedWith(msg.VMOtherFolderRm(command, vm, was)))
 		if err != nil || !yes {
 			return err
 		}
@@ -175,7 +153,7 @@ func (e Lifecycle) Rm(ctx context.Context, o RmOptions) error {
 		checkTrees = false
 	}
 	if !asked && !o.Force {
-		yes, err := e.Ask(msg.RmConfirm(vm).AnsweredBy("--force"))
+		yes, err := e.Ask(msg.RmConfirm(t.f.Dir, vm).AnsweredBy("--force"))
 		if err != nil {
 			return err
 		}
@@ -198,44 +176,45 @@ func (e Lifecycle) Rm(ctx context.Context, o RmOptions) error {
 	return e.delete(ctx, t)
 }
 
-// RmVM deletes the VM that name names, by its name or its ssh alias, when
-// it's this folder's (Rm) or its project folder is gone or not connected
-// (Env.FolderOf); a
-// VM whose folder is still there is deleted from that folder. It asks
-// first, or deletes with --force, and refuses where it can't ask, as Rm
-// does. Its agents' history is exported
-// first unless --no-export, which needs the VM running: one stopped would
-// make its folder again as it starts (its backend makes a missing mount's
-// folder), so it's refused instead, unless it's a --clone VM, which
-// mounts none. A --clone VM's work can't be fetched into a repo that's
-// gone, so it's deleted only with --no-clone-check. A VM that records
-// this folder but isn't this folder's own (a vm.json changed by hand) is
-// one whose folder is there, refused.
+// RmVM deletes the VM that name gives (finder.resolve), from any folder.
+// A VM whose project folder is there is deleted as Rm deletes it in that
+// folder (rmTarget), once it's that folder's own VM: one whose state
+// names a folder with another VM of its own (a vm.json changed by hand)
+// is refused, and so is one whose folder devvm can't read. A VM whose
+// folder is gone or not connected (Env.FolderOf) goes through rmGone. It
+// asks first, or deletes with --force, and refuses where it can't ask,
+// as Rm does, the question naming the VM and its folder; a VM given by
+// anything but its full name is named with its folder first (vm_named).
 func (e Lifecycle) RmVM(ctx context.Context, name string, o RmOptions) error {
-	t, err := e.finder.target(ctx, need{name: name})
+	t, err := e.finder.namedTarget(ctx, name, need{})
 	if err != nil {
 		return err
 	}
 	vm, st := t.f.Name, t.st
-	// This folder's own VM, when it's the VM named: never another VM
-	// that records this folder.
-	if here, err := e.finder.dir(); err == nil && st.Dir == here {
-		own, err := e.finder.folderVM(here)
-		if err != nil {
-			return err
+	// Gone or not connected first: sameFolder can't open such a folder,
+	// so t.unread and t.other are set for it too.
+	folder := func() FolderState {
+		defer e.Status(msg.CheckingVM(vm))()
+		return e.FolderOf(ctx, st)
+	}()
+	if folder != FolderThere {
+		if !t.exists {
+			return msg.VMLost(vm)
 		}
-		if own == vm {
-			return e.Rm(ctx, o)
-		}
+		return e.rmGone(ctx, t, folder, o)
 	}
-	folder := e.FolderOf(ctx, st)
-	if folder == FolderThere {
-		return msg.RmVMFolderThere(st.Dir, vm)
+	own, err := e.finder.folderVM(st.Dir)
+	switch {
+	case err != nil:
+		return err
+	case own != vm:
+		return msg.RmVMNotFolders(st.Dir, vm)
+	case t.unread != nil:
+		return folderUnreadable(st.Dir, vm, t.unread)
+	case !t.exists && !remakePending(st):
+		return msg.VMLost(vm)
 	}
-	if !t.exists {
-		return msg.RmVMLost(vm)
-	}
-	return e.rmGone(ctx, t, folder, o)
+	return e.rmTarget(ctx, t, "devvm rm "+vm.String(), o)
 }
 
 // rmGone deletes t, a VM whose folder is gone or not connected, for RmVM.
@@ -313,7 +292,9 @@ func (e Lifecycle) askRmGone(t *target, unconnected, force bool) (bool, error) {
 }
 
 // stillGone checks, for rmGone, that t's state is still the one it read
-// (its ID) and its folder still in the state it found (folder), and with
+// (its ID) and its folder still in the state it found (folder), else the
+// VM is kept and devvm rm VM is to be run again (rm_vm_folder_there),
+// which deletes it as the folder is now; and with
 // stopped, the refusal of a VM that isn't running, that the VM still
 // runs, so its export and its check don't start it.
 func (e Lifecycle) stillGone(ctx context.Context, t *target, folder FolderState, stopped error) error {

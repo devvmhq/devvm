@@ -26,7 +26,12 @@
 //     save: a VM's settings into the store after a diff, linediff.go, and
 //     a yes; agentsave_read.go, its fixed list and the checks on the VM's
 //     stream).
-//   - Lifecycle (lifecycle.go) stops, adopts, deletes and exports a VM;
+//   - Stops (stop.go) stops the folder's VM, the VMs a command line
+//     names and every VM that runs; the finder's resolve (finder.go) is
+//     the one reader of a VM given on a command line, a command's VM or
+//     a link's TARGET.
+//   - Lifecycle (lifecycle.go) adopts, deletes and exports a VM, the
+//     folder's or the one a command line names;
 //     remake.go is the one remake, a VM made again from another image, for
 //     devvm layer add, devvm layer rm, devvm update and devvm clone, and
 //     home.go its home folder's copy.

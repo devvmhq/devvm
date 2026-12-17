@@ -183,7 +183,7 @@ func (e finder) moveHere(ctx context.Context, dir string, mv moves, rec *recorde
 // so moveHere never matches it. It asks first, [y/N] (adopt_move_vm),
 // which force answers, and where it can't ask it refuses
 // (adopt_move_refused). It refuses a --clone VM (adopt_clone), one its
-// backend lost (rm_vm_lost) or whose creation didn't finish, one whose
+// backend lost (vm_lost) or whose creation didn't finish, one whose
 // folder is still there (adopt_folder_there), and a folder with a VM of
 // its own (adopt_has_vm). A VM of this path is devvm adopt's. The VM's
 // .git protection starts again (move, fresh), as its .git is another.
@@ -203,7 +203,7 @@ func (e finder) adoptVM(ctx context.Context, name string, force bool) error {
 	case isClone(st):
 		return msg.AdoptClone(st.Dir, vm)
 	case !t.exists:
-		return msg.RmVMLost(vm)
+		return msg.VMLost(vm)
 	}
 	if err := refuseUnfinished(vm, st); err != nil {
 		return err

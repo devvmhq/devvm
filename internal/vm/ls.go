@@ -15,7 +15,10 @@ import (
 // Listed is a project VM as devvm ls shows it. A field is "" when the VM's
 // state doesn't record it (its creation didn't finish).
 type Listed struct {
-	Name   vmname.VM
+	Name vmname.VM
+	// Alias is the name ssh reaches it by besides Name (state.VM.Alias),
+	// which a command takes for the VM too.
+	Alias  string
 	Status string   // as its backend reports it
 	Image  string   // its image: base, or its layers joined with +
 	Tools  []string // its shared tools: node claude
@@ -83,7 +86,7 @@ func (e *Env) listed(ctx context.Context, k Known) (Listed, error) {
 	if st == nil {
 		return l, nil
 	}
-	l.Image, l.Tools, l.Git, l.Folder = st.Image, tools.Names(st), gitprotect.Mode(st), st.Dir
+	l.Image, l.Tools, l.Git, l.Folder, l.Alias = st.Image, tools.Names(st), gitprotect.Mode(st), st.Dir, st.Alias
 	l.FolderState, l.Links = e.FolderOf(ctx, st), len(linksOf(st).Links)
 	if l.Image != "" {
 		l.From, l.Layout = st.From, st.Layout.String()

@@ -59,7 +59,7 @@ Every devvm command, with its arguments and flags. `devvm <command> --help` prin
 - [devvm rebuild](devvm_rebuild.md): Build an image again, and delete the old one
 - [devvm restart](devvm_restart.md): Restart this folder's VM and open a shell in it
 - [devvm retention](devvm_retention.md): Show or change what devvm deletes on its own
-- [devvm rm](devvm_rm.md): Delete this folder's VM, or a VM whose folder is gone
+- [devvm rm](devvm_rm.md): Delete this folder's VM, or the VM you name
 - [devvm secret](devvm_secret.md): List the secrets kept on this machine, for VMs to use
 - [devvm secret rm](devvm_secret_rm.md): Delete a saved secret
 - [devvm secret set](devvm_secret_set.md): Save a secret on this machine
@@ -71,7 +71,7 @@ Every devvm command, with its arguments and flags. `devvm <command> --help` prin
 - [devvm ssh-agent](devvm_ssh-agent.md): Show or change SSH agent forwarding for this folder's VM
 - [devvm ssh-agent add](devvm_ssh-agent_add.md): Load a key into devvm's own SSH agent
 - [devvm ssh-agent rm](devvm_ssh-agent_rm.md): Remove a key from devvm's own SSH agent
-- [devvm stop](devvm_stop.md): Stop this folder's VM
+- [devvm stop](devvm_stop.md): Stop this folder's VM, or the VMs you name
 - [devvm tools](devvm_tools.md): Show or choose this folder's VM's shared tools
 - [devvm tools add](devvm_tools_add.md): Add shared tools to this folder's VM, then open a shell in it
 - [devvm tools rm](devvm_tools_rm.md): Take shared tools out of this folder's VM, then open a shell in it

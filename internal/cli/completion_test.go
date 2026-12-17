@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/devvmhq/devvm/internal/image"
 )
@@ -49,6 +53,48 @@ func TestCompleteParts(t *testing.T) {
 	} {
 		if got, _ := completeParts(a, tc.flag)(nil, nil, tc.in); !slices.Equal(got, tc.want) {
 			t.Errorf("--%s %q = %q, want %q", tc.flag, tc.in, got, tc.want)
+		}
+	}
+}
+
+// A command's VM completes each VM's ssh alias, then its name, from their
+// states alone; devvm stop leaves out those given and goes on after the
+// first, devvm rm doesn't; a path completes folders.
+func TestCompleteVMs(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	data := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", data)
+	for hash, alias := range map[string]string{"0123456789abcd": "devvm-web", "0123456789abce": ""} {
+		name := map[string]string{"0123456789abcd": "devvm-web-", "0123456789abce": "devvm-api-"}[hash] + hash
+		dir := filepath.Join(data, "devvm", "vms", hash)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		st := `{"version": 1, "id": "0123456789abcdef0123456789abcd01", "name": "` + name + `", "alias": "` + alias + `", "image": "base", "dir": "/p/x", "backend": "lima", "created": "2026-01-01T00:00:00Z"}`
+		if err := os.WriteFile(filepath.Join(dir, "vm.json"), []byte(st), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u, _, _ := testUI()
+	a := newApp(u)
+	all := []string{"devvm-api-0123456789abce", "devvm-web", "devvm-web-0123456789abcd"}
+	for _, tc := range []struct {
+		many bool
+		args []string
+		in   string
+		want []string
+		dirs bool
+	}{
+		{true, nil, "", all, false},
+		{true, []string{"devvm-web"}, "", []string{"devvm-api-0123456789abce"}, false},
+		{false, []string{"devvm-web"}, "", nil, false},
+		{false, nil, "./", nil, true},
+		{false, nil, "~/code", nil, true},
+	} {
+		got, dir := completeVMs(a, tc.many)(nil, tc.args, tc.in)
+		slices.Sort(got)
+		if !slices.Equal(got, tc.want) || (dir == cobra.ShellCompDirectiveFilterDirs) != tc.dirs {
+			t.Errorf("many %v, %q, %q = %q, %v; want %q, folders %v", tc.many, tc.args, tc.in, got, dir, tc.want, tc.dirs)
 		}
 	}
 }

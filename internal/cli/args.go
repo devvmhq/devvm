@@ -180,6 +180,22 @@ func argsN(least, most int) cobra.PositionalArgs {
 	}
 }
 
+// vmArgs checks a command whose arguments are VMs, as devvm rm [VM] and
+// devvm stop [VM...] take: given one, the flags that choose its VM
+// another way, --here and --parent, and --all where it has it, are
+// refused (vm_folder_flag), as they'd say which VM twice.
+func vmArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	for _, name := range []string{"here", "parent", "all"} {
+		if f := cmd.Flags().Lookup(name); f != nil && f.Changed {
+			return msg.VMFolderFlag(cmd.CommandPath(), "--"+name)
+		}
+	}
+	return nil
+}
+
 // exactArgs takes n arguments; maxArgs at most n; minArgs at least n.
 func exactArgs(n int) cobra.PositionalArgs { return argsN(n, n) }
 func maxArgs(n int) cobra.PositionalArgs   { return argsN(0, n) }

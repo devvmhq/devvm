@@ -31,8 +31,10 @@ The shell, and an agent's login with `devvm agent login`, get your terminal's `C
 ## Restarting and stopping
 
 ```sh
-devvm restart   # stop this folder's VM, start it again and open a shell in it
-devvm stop      # stop it and its proxy
+devvm restart              # stop this folder's VM, start it again and open a shell in it
+devvm stop                 # stop it and its proxy
+devvm stop devvm-web api   # stop VMs from any folder, as naming a VM says
+devvm stop --all           # stop every VM that runs
 ```
 
 `devvm restart` stops this folder's VM, then starts it and opens a shell in it as devvm does. Some changes apply only when a VM starts, and a restart applies them:
@@ -53,25 +55,57 @@ If you answer yes, devvm stops the VM, starts it with the changes and opens a sh
 
 `devvm stop` stops this folder's VM and its proxy ([stopping a VM](../internals/overview.md#stopping-a-vm)). Once the VM is stopped, devvm locks its `.git` again and checks it, as a launch that finds the VM stopped does, and it takes the VM's entry out of devvm's [ssh config](ssh.md#ssh-access-by-name). devvm, `devvm restart`, and the commands that need the VM running, such as `devvm host`, start it again.
 
+`devvm stop VM...` stops each VM you name, from any folder, by its name, its ssh alias, its folder's path or its folder's name ([naming a VM](#naming-a-vm)), and `devvm stop --all` stops every VM that runs. Neither asks first, because stopping a VM loses nothing on its disk. These are the details:
+
+- **Every name first:** devvm reads every name before it stops anything, so a name that matches no VM, or more than one, stops none of them.
+- **One failure:** when one of several VMs fails to stop, devvm says why and goes on with the rest, then fails at the end, saying how many didn't stop. When a backend can't list its VMs, `devvm stop --all` stops none and says why.
+- **Any folder:** a VM whose folder is gone, on a disk that isn't connected, or made again at its path stops too. devvm checks and locks its `.git` only when the folder there is the VM's own. Otherwise it warns that it didn't check the VM's `.git`, and it checks it when the VM next starts from its own folder.
+- **A folder devvm can't read:** devvm stops the VM, then fails and tells you to make the folder readable with `chmod u+rx`, so the check runs at the VM's next start.
+- **A VM still being made:** `devvm stop --all` leaves it running and says so, and naming it refuses it, because stopping it would lose the other devvm's work.
+
 ## Deleting a VM
 
 ```sh
-devvm rm                               # delete this folder's VM, after asking
-devvm rm --force                       # the same without asking, as a script must
-devvm rm --no-export                   # without exporting its agents' history first
-devvm rm devvm-web-71a99b1076d92c      # a VM whose folder is gone, by its name from devvm ls
+devvm rm                       # delete this folder's VM, after asking
+devvm rm --force               # the same without asking, as a script must
+devvm rm --no-export           # without exporting its agents' history first
+devvm rm devvm-web             # delete a VM from any folder, by its ssh alias, after asking
+devvm rm ~/code/web --force    # by its folder's path, without asking
 ```
 
-`devvm rm` deletes this folder's VM together with what devvm keeps for it. That's the VM's state, its own allowlist, its network log, its `.git` locks or, for a `--clone` VM, the repo's `devvm` remote, and its ssh config entry ([deleting a VM](../internals/overview.md#deleting-a-vm)). It asks first in a terminal, and `--force` deletes without asking, which `devvm rm` needs when there's no terminal.
+`devvm rm` deletes this folder's VM together with what devvm keeps for it. That's the VM's state, its own allowlist, its network log, its `.git` locks or, for a `--clone` VM, the repo's `devvm` remote, and its ssh config entry ([deleting a VM](../internals/overview.md#deleting-a-vm)). It asks first in a terminal, naming the VM and its folder, and `--force` deletes without asking, which `devvm rm` needs when there's no terminal.
+
+`devvm rm VM` deletes the VM you name, from any folder, by its name, its ssh alias, its folder's path or its folder's name ([naming a VM](#naming-a-vm)):
+
+- **Which VM:** when you give anything but its full name, devvm first says which VM and folder that is. It takes one VM at a time and never deletes a VM that a name only nearly matches.
+- **A folder that's there:** the VM goes as `devvm rm` in that folder deletes it, with the same question, export and checks.
+- **A folder that's gone:** the VM goes as [a VM whose folder is gone](#a-vm-whose-folder-is-gone) says.
 
 When the VM has an agent, devvm first exports the agents' history, unless you give `--no-export`, and when the export fails, devvm keeps the VM ([history](coding-agents.md#history)). For a `--clone` VM, devvm offers to fetch the branches this repo hasn't fetched, and it deletes the VM's uncommitted changes only after you confirm. `--no-clone-check` skips that check and warns you that the clone's unfetched commits and uncommitted changes go with the VM ([deleting the VM](clone.md#deleting-the-vm)). When the VM has opencode, devvm also checks the worktrees opencode made in it, which an export leaves out, and asks before their uncommitted changes go. It starts a stopped VM for that check, even with `--no-export`, and `--no-worktree-check` skips the check, so with `--no-export` as well, devvm deletes a stopped VM without starting it ([opencode's worktrees](coding-agents.md#opencodes-worktrees)).
 
 Some VMs devvm deletes only after you confirm, and it asks these questions only in a terminal, where `--force` never answers them:
 
-- the VM made for an earlier folder at this path ([a folder made again](#a-folder-made-again))
+- the VM made for an earlier folder at its path ([a folder made again](#a-folder-made-again))
 - in a folder without a VM of its own, the VM of the nearest folder with one that this folder is inside, which `devvm rm` acts on and names ([a subfolder](#a-subfolder))
 
-To delete a VM whose folder you deleted or moved, give its name, as in `devvm rm devvm-web-71a99b1076d92c` ([a VM whose folder is gone](#a-vm-whose-folder-is-gone)).
+devvm refuses to delete a VM whose folder it can't read, until you make the folder readable with `chmod u+rx`, and a VM whose state names a folder that has a VM of its own, which only a state changed by hand can.
+
+## Naming a VM
+
+```sh
+devvm stop devvm-web-71a99b1076d92c   # its name, as devvm ls lists it
+devvm stop devvm-web                  # its ssh alias, as devvm ls lists it
+devvm stop ~/code/web                 # its folder's path, even once the folder is gone
+devvm stop web                        # its folder's name, when one VM's folder has it
+```
+
+`devvm stop VM...`, `devvm rm VM` and `devvm link add TARGET PORT` take a VM in any of these four ways, from any folder, and the shell completes the names and aliases once you load [shell completion](command-line.md#shell-completion). This is how devvm reads each one:
+
+- **A path** is anything with a `/` or starting with `.`, such as `./web` or `../api`, and it's relative to the folder you run devvm in. It names the VM whose folder is at that path, so `devvm stop .` names only this folder's own VM, never the VM of a folder it's inside. A folder you moved keeps its old path until devvm moves the VM to its new one ([a moved or renamed folder](#a-moved-or-renamed-folder)).
+- **A name, an alias or a folder's name** must match exactly, letter for letter and case for case, so `Web`, `we` and `web-app` never name the VM of a folder called `web`. Copy the path or the name from `devvm ls` when a folder's name has letters you can't type the same way. In a script that deletes with `devvm rm VM --force`, give the VM's full name or its folder's path, because a folder's name names whichever VM's folder has it when the script runs.
+- **More than one VM:** when the word you give matches more than one VM, such as two folders called `web`, or one VM's alias and another VM's folder's name, devvm refuses and lists each VM with its folder, so you can give its full name or its folder's path instead.
+
+Images, build VMs and a VM's old machine while devvm makes it again are never named this way.
 
 ## Listing VMs
 
@@ -80,13 +114,14 @@ To delete a VM whose folder you deleted or moved, give its name, as in `devvm rm
 | Column | |
 | --- | --- |
 | `NAME` | the VM's name, `devvm-<folder>-<hash>` |
+| `ALIAS` | the shorter name ssh reaches it by, such as `devvm-web`, or its name when another VM had that alias first ([ssh access by name](ssh.md#ssh-access-by-name)), which other commands take for the VM too ([naming a VM](#naming-a-vm)) |
 | `STATUS` | its state as its backend reports it, such as `Running` or `Stopped` |
 | `IMAGE` | its image, base and its layers, with a base from a container image as `base (from node:24)` ([details](from.md)) |
 | `TOOLS` | its shared tools, joined with commas, such as `node,claude`, or `-` for none |
 | `GIT` | its [`.git` protection](../safety/git-protection.md), `on` or `off`, or `clone` for a [`--clone`](clone.md) VM |
 | `NET` | its [network tier](../safety/network.md#network-tiers), `open`, `internet`, `allowlist` or `none`, or `unenforced` ([the self-check](../internals/network.md#the-self-check)), and `internet (learning)` while it [learns the hosts it needs](../safety/network.md#learning-the-hosts-a-vm-needs) |
 | `LINKS` | how many [links](links.md) it has to ports of your other VMs, or `-` for none |
-| `FOLDER` | its project folder, with `(gone)` after it when nothing is at that path, which `devvm rm VM` deals with ([a VM whose folder is gone](#a-vm-whose-folder-is-gone)), or `(not connected)` when the folder was on a disk that isn't connected ([details](#a-folder-on-a-disk-that-isnt-connected)) |
+| `FOLDER` | its project folder, with `(gone)` after it when nothing is at that path ([a VM whose folder is gone](#a-vm-whose-folder-is-gone)), or `(not connected)` when the folder was on a disk that isn't connected ([details](#a-folder-on-a-disk-that-isnt-connected)) |
 
 A value the VM's state doesn't have shows as `-`, so a VM whose creation didn't finish shows only its name and status.
 
@@ -100,6 +135,7 @@ A value the VM's state doesn't have shows as `-`, so a VM whose creation didn't 
   "vms": [
     {
       "name": "devvm-website-71a99b1076d92c",
+      "alias": "devvm-website",
       "status": "Running",
       "image": "base",
       "tools": ["node", "claude"],
@@ -157,7 +193,7 @@ Every command that acts on this folder's VM, `devvm` included, takes `--here` an
 - `--here` uses only this folder's own VM, so `devvm --here` makes one when the folder has none, and the other commands say this folder has no VM.
 - `--parent` uses the VM of the nearest folder with one that this folder is inside, even across a git repo of its own and even when this folder has a VM of its own, so `devvm --parent` in a repo of its own opens the project's VM there. When no folder that this folder is inside has a VM, a command given `--parent` fails and changes nothing.
 
-You can't give the two together, or either of them with `-g`, and `devvm --clone` doesn't take `--parent`, because a clone VM is always the folder's own. `devvm rm VM` takes neither, because it deletes the VM you name, and neither does `devvm adopt`, because it acts only on this folder's own path. With `--parent`, `devvm rm` and the commands that give the VM more access still ask before they change the parent folder's VM.
+You can't give the two together, or either of them with `-g`, and `devvm --clone` doesn't take `--parent`, because a clone VM is always the folder's own. `devvm rm VM` and `devvm stop VM...` take neither, because they act on the VMs you name, and neither does `devvm adopt`, because it acts only on this folder's own path. With `--parent`, `devvm rm` and the commands that give the VM more access still ask before they change the parent folder's VM.
 
 ## A nested project replaced
 
@@ -178,9 +214,9 @@ Each time `devvm` makes or opens the nested project's VM, it warns once and name
 
 ## A folder made again
 
-A VM belongs to the folder it was made for, which devvm knows by its path and by the folder itself ([one VM per folder](../internals/security.md#one-vm-per-folder)). When that folder was deleted and a new one made at the same path, every command that opens, stops or changes the VM refuses it, such as `devvm`, `devvm stop`, `devvm restart` and `devvm tools`. Two commands deal with a folder made again, and each acts only after you confirm in a terminal:
+A VM belongs to the folder it was made for, which devvm knows by its path and by the folder itself ([one VM per folder](../internals/security.md#one-vm-per-folder)). When that folder was deleted and a new one made at the same path, every command that opens, stops or changes the VM refuses it, such as `devvm`, `devvm stop`, `devvm restart` and `devvm tools`. `devvm stop VM`, given the VM any way it can be named ([naming a VM](#naming-a-vm)), stops it all the same, leaving the new folder's `.git` alone and warning that it checked no `.git` of the VM's. Two commands deal with a folder made again, and each acts only after you confirm in a terminal:
 
-- `devvm rm` deletes the VM and never exports its history, because its folder is gone. The VM may hold that project's work, so `--force` never answers this question.
+- `devvm rm` deletes the VM and never exports its history, because its folder is gone. The VM may hold that project's work, so `--force` never answers this question. `devvm rm VM` asks the same from any folder, and without a terminal it tells you to run `devvm rm VM` in one.
 - `devvm adopt` gives the VM to this folder, with its files, secrets and allowlist. Its `.git` protection starts again, as if `.git` had just appeared. `devvm adopt --force` gives it without asking, which `devvm adopt` needs when there's no terminal.
 
 What devvm does in the cases between:
@@ -242,19 +278,20 @@ When you delete or move a project folder, its VM stays, because the VM may hold 
 ```sh
 devvm ls                                         # the VMs, with (gone) after a folder that's gone
 devvm rm devvm-web-71a99b1076d92c                # delete one by its name, after asking
+devvm rm ~/code/web                              # or by the path its folder had
 devvm rm devvm-web-71a99b1076d92c --no-export    # a stopped one with an agent, without its history
 devvm rm devvm-web-71a99b1076d92c --no-export --no-worktree-check   # a stopped one with opencode, without checking its worktrees
 ```
 
-`devvm rm VM` deletes a VM whose folder is gone, and you can run it in any folder. VM is the VM's name, as `devvm ls` lists it, or the alias that ssh reaches it by. In a terminal, devvm names the VM and its folder and asks before deleting it, with no as the default. `--force` deletes it without asking, which `devvm rm VM` needs when there's no terminal. Like `devvm rm`, it deletes what devvm keeps for the VM, and when the VM has an agent, devvm first exports the agents' history unless you give `--no-export` ([history](coding-agents.md#history)).
+`devvm rm VM` deletes a VM whose folder is gone, and you can run it in any folder. VM is the VM's name or ssh alias, the path its folder had, or that folder's name, as [naming a VM](#naming-a-vm) says. In a terminal, devvm names the VM and its folder and asks before deleting it, with no as the default. `--force` deletes it without asking, which `devvm rm VM` needs when there's no terminal. Like `devvm rm`, it deletes what devvm keeps for the VM, and when the VM has an agent, devvm first exports the agents' history unless you give `--no-export` ([history](coding-agents.md#history)).
 
 The export reads the history from the running VM. Starting a stopped VM would make its folder again, because Lima makes a missing folder that a VM mounts, so for a stopped VM with an agent devvm refuses and tells you to run `devvm rm VM --no-export`. devvm reads opencode's worktrees from the running VM too, so for a stopped VM with opencode it tells you to run `devvm rm VM --no-export --no-worktree-check`. If you moved the folder and want the history, run `devvm history export` or `devvm rm` in the folder at its new path, which moves the VM there first ([a moved or renamed folder](#a-moved-or-renamed-folder)). A `--clone` VM mounts no project folder, so devvm starts it to export the history. Its clone's work can't be fetched into a repo that's gone, though, so devvm refuses to delete it unless you give `--no-clone-check`, which deletes the VM and that work with it.
 
-Given this folder's own VM, `devvm rm VM` does what `devvm rm` does. It refuses these:
+A VM whose folder is there goes as `devvm rm` in that folder deletes it ([deleting a VM](#deleting-a-vm)). It refuses these:
 
-- **A folder that's still there:** devvm refuses a VM whose folder is still there, including a VM made for an earlier folder at that path, and tells you to run `devvm rm` in that folder.
-- **A state changed by hand:** a VM whose state names this folder while the folder has a VM of its own, which only a state changed by hand can do, is refused as a VM whose folder is still there, so `devvm rm VM` never deletes the folder's own VM in its place.
-- **An unknown name:** devvm refuses a name that isn't one of your VMs.
+- **A folder that came back:** when the folder is there again once you answer, such as a disk plugged in again, devvm keeps the VM and tells you to run `devvm rm VM` again, which then deletes it as a VM whose folder is there.
+- **A state changed by hand:** a VM whose state names a folder that has a VM of its own, which only a state changed by hand can do, so `devvm rm VM` never deletes the folder's own VM in its place.
+- **An unknown name:** devvm refuses a name that isn't one of your VMs, and a name that matches more than one ([naming a VM](#naming-a-vm)).
 - **A VM its backend lost:** devvm refuses a VM that its backend no longer has, for which `devvm gc --orphans` deletes what devvm keeps ([leftovers of a VM deleted outside devvm](space.md#leftovers-of-a-vm-deleted-outside-devvm)).
 
 ## A folder on a disk that isn't connected

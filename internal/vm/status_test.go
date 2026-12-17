@@ -219,6 +219,7 @@ func TestCommandStatusLines(t *testing.T) {
 			{"link unpublish", func(ctx context.Context) error { return (Links{Env: e}).Publish(ctx, "3000", false) }},
 			{"group", func(ctx context.Context) error { _, err := (Groups{e}).Show(ctx); return err }},
 			{"group leave", func(ctx context.Context) error { return (Groups{e}).Leave(ctx) }},
+			{"stop api by name", func(ctx context.Context) error { return (Stops{e}).StopVMs(ctx, []string{"api"}) }},
 			{"link add, api stopped", func(ctx context.Context) error {
 				if err := f.Stop(ctx, apiVM); err != nil {
 					return err
@@ -227,15 +228,16 @@ func TestCommandStatusLines(t *testing.T) {
 				return (Links{Env: e}).Add(ctx, LinkAdd{Target: apiVM.String(), Port: 5432})
 			}},
 			{"link, api stopped", func(ctx context.Context) error { _, err := (Links{Env: e}).List(ctx); return err }},
-			{"rm api", func(ctx context.Context) error { return (Lifecycle{api}).Rm(ctx, RmOptions{Force: true}) }},
+			{"rm api by name", func(ctx context.Context) error { return (Lifecycle{e}).RmVM(ctx, "api", RmOptions{Force: true}) }},
 			{"git-protect off", func(ctx context.Context) error { return (Settings{e}).SetGitProtect(ctx, gitprotect.Off) }},
 			{"git-protect on", func(ctx context.Context) error { return (Settings{e}).SetGitProtect(ctx, gitprotect.On) }},
 			{"ssh-agent off", func(ctx context.Context) error { return (Settings{e}).SetSSHAgent(ctx, sshagent.Off) }},
 			{"history export", func(ctx context.Context) error { return (Lifecycle{e}).Export(ctx, "") }},
 			// Last but for the stops and rm, as it starts a stopped VM.
 			{"restart", func(ctx context.Context) error { return (Launch{e}).Restart(ctx, Options{}) }},
-			{"stop", func(ctx context.Context) error { return (Lifecycle{e}).Stop(ctx) }},
-			{"stop, stopped", func(ctx context.Context) error { return (Lifecycle{e}).Stop(ctx) }},
+			{"stop", func(ctx context.Context) error { return (Stops{e}).Stop(ctx) }},
+			{"stop, stopped", func(ctx context.Context) error { return (Stops{e}).Stop(ctx) }},
+			{"stop --all", func(ctx context.Context) error { return (Stops{e}).StopAll(ctx) }},
 			{"rm", func(ctx context.Context) error { return (Lifecycle{e}).Rm(ctx, RmOptions{Force: true}) }},
 		} {
 			*off, asked = nil, nil

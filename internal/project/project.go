@@ -1,5 +1,5 @@
 // Package project is a project folder as devvm sees it: its path and its
-// VM's name, the VMs a link's TARGET names, the folders a VM must never
+// VM's name, the VMs a command's VM or a link's TARGET names, the folders a VM must never
 // get read-write, and the parent folders whose VM a command may use.
 package project
 
@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -50,8 +51,8 @@ func Hash(dir string) string {
 	return hex.EncodeToString(sum[:])[:vmname.HashLen]
 }
 
-// IsPath reports whether a link's TARGET is a folder's path: it has a / or
-// starts with a dot.
+// IsPath reports whether a VM given on a command line (a command's VM, a
+// link's TARGET) is a folder's path: it has a / or starts with a dot.
 func IsPath(target string) bool {
 	return strings.Contains(target, "/") || strings.HasPrefix(target, ".")
 }
@@ -85,37 +86,43 @@ type Recorded struct {
 	Alias, Dir string
 }
 
-// Named returns the project VM among vms whose name or alias is name, as
-// given, "" when none is. An alias the VM's name can't have
-// (vmname.IsAlias) names nothing.
+// Named returns the project VM among vms whose name is name, as given,
+// else the one whose alias it is, "" when none is. An alias the VM's
+// name can't have (vmname.IsAlias) names nothing.
 func Named(name string, vms []Recorded) vmname.VM {
+	// A VM's own name first: an alias can be another VM's name (a folder
+	// named as a VM's name is, past its devvm-), and a name names only
+	// its VM.
 	for _, v := range vms {
-		if v.Name.IsProject() && (name == v.Name.String() || name == v.Alias && vmname.IsAlias(v.Alias, v.Name)) {
+		if v.Name.IsProject() && name == v.Name.String() {
+			return v.Name
+		}
+	}
+	for _, v := range vms {
+		if v.Name.IsProject() && name == v.Alias && vmname.IsAlias(v.Alias, v.Name) {
 			return v.Name
 		}
 	}
 	return ""
 }
 
-// Targets returns the project VMs among vms that a link's TARGET names
-// when it isn't a path (IsPath), in vms's order: the VM itself for a VM's
-// name or alias, else those whose folder's name has the same Slug, as New
-// makes it, whatever their backend left of it in their names.
-func Targets(target string, vms []Recorded) []vmname.VM {
-	if vm := Named(target, vms); vm != "" {
-		return []vmname.VM{vm}
-	}
-	if vmname.IsVM(target) {
-		return nil
-	}
-	want := Slug(target, slugMax)
+// Match returns the project VMs among vms that a VM given by a word, not a
+// path (IsPath), names: each VM whose name or alias it is, and each VM
+// whose recorded folder has it as its name, byte for byte, never slugged,
+// so a name that differs in case, punctuation or past the part a VM's
+// name keeps matches nothing. It returns every VM any form matches, each
+// once, so a caller refuses a word that names more than one, as one VM's
+// name that's another's alias, rather than letting one form win.
+func Match(word string, vms []Recorded) []vmname.VM {
 	var out []vmname.VM
 	for _, v := range vms {
-		slug := Folder{Name: v.Name}.Slug()
-		if v.Dir != "" {
-			slug = Slug(filepath.Base(v.Dir), slugMax)
+		if !v.Name.IsProject() || slices.Contains(out, v.Name) {
+			continue
 		}
-		if v.Name.IsProject() && slug == want {
+		name := word == v.Name.String()
+		alias := word == v.Alias && vmname.IsAlias(v.Alias, v.Name)
+		folder := v.Dir != "" && filepath.Base(v.Dir) == word
+		if name || alias || folder {
 			out = append(out, v.Name)
 		}
 	}

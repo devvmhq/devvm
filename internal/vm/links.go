@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -286,48 +285,6 @@ func (e Links) publishUnenforced(ctx context.Context, t *target, old string) err
 	return nil
 }
 
-// resolve returns the VM a link's TARGET names: a folder's path (relative
-// to the folder devvm runs in), a VM's name or alias, or a folder's name,
-// which must match one VM alone.
-func (e Links) resolve(target string) (vmname.VM, error) {
-	inv, err := ReadStates(e.Dirs)
-	if err != nil {
-		return "", err
-	}
-	all := inv.Recorded()
-	var vms []vmname.VM
-	if project.IsPath(target) {
-		dir := target
-		if !filepath.IsAbs(dir) {
-			here, err := e.finder.dir()
-			if err != nil {
-				return "", err
-			}
-			dir = filepath.Join(here, dir)
-		}
-		if dir, err = filepath.EvalSymlinks(dir); err == nil {
-			vms = project.ForDir(dir, all)
-		}
-	} else {
-		vms = project.Targets(target, all)
-	}
-	switch len(vms) {
-	case 0:
-		return "", msg.LinkUnknownTarget(target)
-	case 1:
-		return vms[0], nil
-	}
-	shown := make([]string, len(vms))
-	for i, vm := range vms {
-		dir := "-"
-		if st, err := state.ReadVM(e.Dirs, vm); err == nil && st.Dir != "" {
-			dir = st.Dir
-		}
-		shown[i] = vm.String() + " in " + dir
-	}
-	return "", msg.LinkAmbiguousTarget(target, strings.Join(shown, ", "))
-}
-
 // LinkListed is one of the folder's VM's links as devvm link lists it.
 type LinkListed struct {
 	Name   string
@@ -404,7 +361,7 @@ func (e Links) Add(ctx context.Context, a LinkAdd) error {
 		return err
 	}
 	client := t.f.Name
-	target, err := e.resolve(a.Target)
+	target, err := e.finder.resolve(a.Target)
 	if err != nil {
 		return err
 	}
@@ -531,7 +488,7 @@ func (e Links) Rm(ctx context.Context, target string, port int) error {
 		i = slices.IndexFunc(links, func(l Link) bool { return l.Port == port && l.Target.String() == target })
 	}
 	if i < 0 {
-		if vm, err := e.resolve(target); err == nil {
+		if vm, err := e.finder.resolve(target); err == nil {
 			i = slices.IndexFunc(links, func(l Link) bool { return l.Port == port && l.Target == vm })
 		}
 	}

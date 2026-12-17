@@ -90,7 +90,8 @@ description = "answer is the flag or command that answers the question, such as 
 other = "This question can't be asked without a terminal, after the input ends, or with --no-input. Use {{.answer}} to answer it instead."
 
 [rm_confirm]
-other = "Delete {{.vm}}, with everything in it?"
+description = "dir is the folder vm was made for"
+other = "Delete {{.vm}}, the VM for {{.dir}}, with everything in it?"
 
 [images_rm_confirm]
 description = "images is the images as given, space-separated"
@@ -1490,7 +1491,8 @@ other = "devvm can't read {{.dir}} ({{.why}}), so it can't tell whether {{.vm}} 
 other = "{{.vm}} was made for an earlier folder at {{.was}}, which was deleted or replaced. Run devvm rm to delete the VM, or devvm adopt to use it here."
 
 [vm_other_folder_rm]
-other = "{{.vm}} was made for an earlier folder at {{.was}}, which was deleted or replaced. To confirm that you want to delete it, run devvm rm in a terminal without --no-input."
+description = "command is the command that deletes vm, devvm rm in its folder or devvm rm VM from any folder"
+other = "{{.vm}} was made for an earlier folder at {{.was}}, which was deleted or replaced. To confirm that you want to delete it, run {{.command}} in a terminal without --no-input."
 
 [vm_other_folder_adopt]
 other = "{{.vm}} was made for an earlier folder at {{.was}}, which was deleted or replaced. To use it here, run devvm adopt in a terminal without --no-input to confirm, or devvm adopt --force."
@@ -1514,15 +1516,31 @@ other = "{{.vm}} was made for {{.dir}}, which this folder is inside. To give it 
 [delete_other_folder_vm]
 other = "{{.vm}} was made for an earlier folder at {{.was}}, which was deleted or replaced. It may hold that project's work. Delete it?"
 
-[rm_unknown_vm]
-description = "name is VM, as given to devvm rm VM"
+[adopt_unknown_vm]
+description = "name is VM, as given to devvm adopt VM"
 other = "There's no VM named {{.name}}. Give a VM's name, as devvm ls lists them, or its ssh alias."
 
-[rm_vm_folder_there]
-description = "dir is the folder vm was made for, which is still there"
-other = "{{.vm}} was made for {{.dir}}, which is still there. To delete it, run devvm rm in {{.dir}}."
+[vm_unknown]
+description = "name is VM or TARGET, as given: a VM's name or alias, a folder's name or a path"
+other = "There's no VM for {{.name}}. Give a VM's name or ssh alias, its folder's path, or its folder's name, as devvm ls lists them."
 
-[rm_vm_lost]
+[vm_ambiguous]
+description = "name is VM or TARGET, as given; vms lists each VM it matches with its folder, as devvm-web-0123456789abcd in /a/web"
+other = "{{.name}} matches more than one VM: {{.vms}}. Give the VM's name or its folder's path instead."
+
+[vm_named]
+description = "name is VM, as given, which isn't the VM's full name; dir is the folder vm was made for"
+other = "{{.name}} is {{.vm}}, the VM for {{.dir}}"
+
+[rm_vm_folder_there]
+description = "dir is the folder vm was made for, gone when devvm rm VM started, which came back while it asked"
+other = "{{.vm}}'s folder {{.dir}} is there again, so devvm kept the VM. Run devvm rm {{.vm}} again to delete it."
+
+[rm_vm_not_folders]
+description = "dir is the folder vm's state names, which has a VM of its own, as only a state changed by hand can"
+other = "{{.vm}}'s state names {{.dir}}, which has a VM of its own, so devvm doesn't delete it by name."
+
+[vm_lost]
 other = "{{.vm}}'s backend no longer has it. Run devvm gc --orphans to delete what devvm keeps for it."
 
 [rm_gone_stopped]
@@ -1615,9 +1633,9 @@ other = "There's no VM for {{.dir}}. Run devvm to make one."
 description = "dir is the folder devvm runs in, given --parent"
 other = "No folder that {{.dir}} is inside has a VM. Leave out --parent to use this folder's own."
 
-[rm_vm_folder_flag]
-description = "flag is --here or --parent, given to devvm rm with a VM's name"
-other = "devvm rm VM deletes the VM you name, so it takes no {{.flag}}."
+[vm_folder_flag]
+description = "command is the command given a VM, such as devvm rm; flag is --here, --parent or --all, given with it"
+other = "{{.command}} VM acts on the VM you name, so it takes no {{.flag}}."
 
 [using_parent_vm]
 description = "dir is the folder vm was made for, which the folder devvm runs in is inside"
@@ -1710,6 +1728,36 @@ other = "stopped {{.vm}}"
 
 [already_stopped]
 other = "{{.vm}} is already stopped"
+
+[stop_git_unchecked]
+description = "dir is the folder vm was made for, which is gone or on a disk that isn't connected"
+other = "{{.vm}}'s folder {{.dir}} isn't there, so devvm didn't check its .git. devvm checks it when the VM next starts from that folder."
+
+[stop_git_other]
+description = "dir is the path vm was made for, where another folder is now"
+other = "{{.dir}} isn't the folder {{.vm}} was made for, so devvm left its .git alone and checked no .git for the VM. devvm checks the VM's when it next starts from its own folder."
+
+[stop_folder_unreadable]
+description = "dir is the folder vm was made for, which devvm stopped but can't read; why is the reason, in English"
+other = "devvm stopped {{.vm}}, but can't read {{.dir}} to check its .git ({{.why}}). Make it readable with chmod u+rx {{.dir}}, and devvm checks it when the VM next starts."
+
+[stop_named_failed]
+description = "reason is why stopping vm failed, in English"
+other = "Stopping {{.vm}} failed: {{.reason}}."
+
+[stop_some_failed]
+one = "{{.count}} VM didn't stop, as said above."
+other = "{{.count}} VMs didn't stop, as said above."
+
+[stop_none_running]
+other = "no VM is running"
+
+[stop_all_unfinished]
+other = "{{.vm}} is still being made, so devvm stop --all leaves it running"
+
+[stop_vms_failed]
+description = "reason is an error from the system, in English"
+other = "Stopping the VMs failed: {{.reason}}."
 
 [unsafe_folder]
 other = "{{.dir}} is or holds {{.holds}}, so the VM would get read-write access to it. Use a project folder inside {{.dir}}, use --clone, or pass --unsafe-folder if you mean it."
@@ -1914,14 +1962,6 @@ other = "Showing or changing the links failed: {{.reason}}."
 [link_port_invalid]
 description = "value is quoted, as given"
 other = "{{.value}} isn't a port. Give one port from 1 to 65535, such as 5432."
-
-[link_unknown_target]
-description = "target is TARGET, as given"
-other = "There's no VM for {{.target}}. Give a folder's name or path, or a VM's name, as devvm ls lists them."
-
-[link_ambiguous_target]
-description = "target is TARGET, as given; vms lists each VM with its folder, as devvm-web-0123456789abcd in /a/web"
-other = "More than one VM has a folder called {{.target}}: {{.vms}}. Give the VM's name or its folder's path instead."
 
 [link_self]
 other = "{{.vm}} is this folder's VM, and a VM can't link to itself. Programs in it reach its own ports on localhost."

@@ -18,7 +18,7 @@ json_set $APP_dir/vm.json git.mode=strict
 exec git config --file .git/config diff.ignoreSubmodules all
 
 exec devvm ls
-stdout '^devvm-app-[0-9a-f]{14} +Stopped +base +node,claude,codex +on +allowlist '
+stdout '^devvm-app-[0-9a-f]{14} +\S+ +Stopped +base +node,claude,codex +on +allowlist '
 exec devvm git-protect --json
 stdout '\A{\n  "version": 1,\n  "mode": "on"\n}\n\z'
 

@@ -63,7 +63,7 @@ stdout '^log$'
 stderr '^devvm: no_command_part flags=--layers log word=log$'
 exec devvm layer new stop
 exec devvm stop --help
-stdout 'devvm stop \[flags\]'
+stdout 'devvm stop \[VM\.\.\.\] \[flags\]'
 rm $LAYERS/log.sh $LAYERS/log.policy $LAYERS/stop.sh $LAYERS/stop.policy
 
 # A layers folder that can't be written to fails it.

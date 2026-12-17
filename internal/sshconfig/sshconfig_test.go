@@ -119,6 +119,12 @@ func TestChooseAlias(t *testing.T) {
 	if got, err := ChooseAlias(d, web); err != nil || got != "devvm-web" {
 		t.Errorf("ChooseAlias(%s) again = %s, %v", web, got, err)
 	}
+	// A folder named as another VM's name is, past its devvm-, gets its own
+	// name: its short one is that VM's name, so one word would name two.
+	impostor := vmname.VM(api + "-ffffffffffffff")
+	if got, err := ChooseAlias(d, impostor); err != nil || got != impostor.String() {
+		t.Errorf("ChooseAlias(%s) = %s, %v; want its own name, as its short one is %s's name", impostor, got, err, api)
+	}
 	// A VM without state, or one recording none, is reached by its name.
 	if got := c.Host("devvm-none-eeeeeeeeeeeeee"); got != "devvm-none-eeeeeeeeeeeeee" {
 		t.Errorf("Host without state = %s", got)

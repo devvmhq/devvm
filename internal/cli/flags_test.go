@@ -72,6 +72,7 @@ func TestFlagNames(t *testing.T) {
 		"method":            "the methods of the requests something covers: a rule's with devvm network allow, deny and rm, a secret of your own's with devvm secret set",
 		"path":              "the path of the requests something covers: a rule's with devvm network allow, deny and rm, a secret of your own's with devvm secret set",
 		"no-worktree-check": "the same check skipped: devvm rm's always, a remake's only with --clean-home, which it goes with",
+		"all":               "every one of what the command takes, as each says: devvm network lock's every host the VM learned, without asking, devvm stop's every VM that runs",
 	}
 	u, _, _ := testUI()
 	root := NewRoot(u)
@@ -293,8 +294,8 @@ func folderCommands() []string {
 
 // Every command on this folder's VM takes --here and --parent, each run
 // with its arguments, and refuses them together, or with -g where it has
-// it, before anything runs; no other command takes them. devvm rm VM
-// takes neither. Each sets the rule its VM environment finds the VM by.
+// it, before anything runs; no other command takes them. Given a VM,
+// devvm rm and devvm stop take neither. Each sets the rule its VM environment finds the VM by.
 func TestFolderFlags(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
@@ -330,8 +331,11 @@ func TestFolderFlags(t *testing.T) {
 		}
 	}
 	s := stubbed(nil)
-	if code := s.run(t, "rm", "devvm-app-0123456789abcd", "--parent"); code != usageCode || !strings.Contains(s.errOut.String(), "rm_vm_folder_flag flag=--parent") {
-		t.Errorf("rm VM --parent: exit %d, stderr %q", code, s.errOut)
+	for _, cmd := range []string{"rm", "stop"} {
+		r := stubbed(nil)
+		if code := r.run(t, cmd, "devvm-app-0123456789abcd", "--parent"); code != usageCode || len(r.ran) > 0 || !strings.Contains(r.errOut.String(), "vm_folder_flag command=devvm "+cmd+" flag=--parent") {
+			t.Errorf("%s VM --parent: exit %d, ran %q, stderr %q", cmd, code, r.ran, r.errOut)
+		}
 	}
 	if code := s.run(t, "--clone", "--parent"); code != usageCode {
 		t.Errorf("devvm --clone --parent: exit %d", code)

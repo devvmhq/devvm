@@ -180,7 +180,7 @@ func TestOpenAgentNetworkPolicy(t *testing.T) {
 	if err := set(t, st, keyAgent, sshagent.Devvm); err != nil {
 		t.Fatal(err)
 	}
-	if err := (Lifecycle{e}).Stop(t.Context()); err != nil {
+	if err := (Stops{e}).Stop(t.Context()); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
 	before := len(f.Calls())
@@ -202,7 +202,7 @@ func TestOpenAgentNetworkPolicy(t *testing.T) {
 	if err := set(t, st, keyAgent, sshagent.Off); err != nil {
 		t.Fatal(err)
 	}
-	if err := (Lifecycle{e}).Stop(t.Context()); err != nil {
+	if err := (Stops{e}).Stop(t.Context()); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
 	if err := (Launch{e}).Up(t.Context(), Options{}); err != nil {

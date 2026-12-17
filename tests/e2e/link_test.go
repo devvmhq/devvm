@@ -894,7 +894,7 @@ func lkPolicyOn(l *link) error {
 
 func lkPolicyUnenforced(l *link) error {
 	s := l.s
-	if !lkShows(s, l.p1, `^`+regexp.QuoteMeta(l.v1)+` +Running .* unenforced `, "ls") {
+	if !lkShows(s, l.p1, `^`+regexp.QuoteMeta(l.v1)+` +\S+ +Running .* unenforced `, "ls") {
 		return errors.New("devvm ls doesn't show it unenforced")
 	}
 	if _, err := lkRoot(s, l.v1, "test -s /var/tmp/e2e-link-127.0.0.1-"+l.p(0)+".pid"); err != nil {

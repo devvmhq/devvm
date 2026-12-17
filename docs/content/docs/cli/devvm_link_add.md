@@ -7,7 +7,7 @@ Link this folder's VM to a port of another VM
 
 ## Synopsis
 
-Link this folder's VM to PORT of the VM TARGET names, a folder's name or path or a VM's name, once that VM publishes the port with devvm link publish. Programs in this VM then reach it as NAME:PORT and NAME.devvm.internal:PORT, where NAME is the target's folder name or --as NAME.
+Link this folder's VM to PORT of the VM TARGET names, by its name or ssh alias, its folder's path or its folder's name, once that VM publishes the port with devvm link publish. Programs in this VM then reach it as NAME:PORT and NAME.devvm.internal:PORT, where NAME is the target's folder name or --as NAME.
 
 ```text
 devvm link add TARGET PORT [flags]

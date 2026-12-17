@@ -94,7 +94,7 @@ A command that shows a setting when you run it bare and changes the setting when
 
 ## Shell completion
 
-`devvm completion SHELL` prints the shell completion script for `bash`, `zsh` or `fish`. The script completes commands, flags and the image names that `devvm build` and `devvm rebuild` take, including layers joined with `+` after the ones you've already typed. It also completes shared tools for `devvm tools add` and `devvm tools rm`, the lists that `--tools`, `--agents` and `--layers` take, after the names you've already typed and their commas, and `all` and `none` for `--ports` and `devvm ports`. Load it from your shell's startup file:
+`devvm completion SHELL` prints the shell completion script for `bash`, `zsh` or `fish`. The script completes commands, flags and the image names that `devvm build` and `devvm rebuild` take, including layers joined with `+` after the ones you've already typed. It also completes shared tools for `devvm tools add` and `devvm tools rm`, the lists that `--tools`, `--agents` and `--layers` take, after the names you've already typed and their commas, and `all` and `none` for `--ports` and `devvm ports`. For a command that takes a VM, such as `devvm stop`, `devvm rm` or `devvm link add`, it completes each VM's ssh alias and name, and folders once what you type is a path. Load it from your shell's startup file:
 
 | Shell | Line | In |
 | --- | --- | --- |

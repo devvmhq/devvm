@@ -1,25 +1,27 @@
-# rm VM: a VM whose project folder is gone, named by its name or ssh
-# alias, is deleted from any folder after asking, its agents' history
-# exported first; ls and space mark it. A VM whose folder is there, a name
-# that isn't a VM's, and a VM its backend lost are refused.
+# rm VM: deletes the VM it names, by its name or ssh alias, its folder's
+# path or its folder's name, from any folder. A VM whose folder is there
+# is deleted as devvm rm deletes it in that folder, after asking with the
+# VM and its folder named. A VM whose project folder is gone is deleted
+# after asking, its agents' history exported first; ls and space mark it.
+# A name that matches no VM, a near miss included, a VM whose state names
+# another VM's folder, and a VM its backend lost are refused.
 
-# A name that isn't a VM's, and a folder's name, which rm doesn't take.
+# A name that isn't a VM's.
 ! exec devvm rm devvm-nope-0123456789abcd
-stderr '^devvm: rm_unknown_vm name=devvm-nope-0123456789abcd$'
+stderr '^devvm: vm_unknown name=devvm-nope-0123456789abcd$'
 project web
 exec devvm --network open --no-git-protect --agents claude
 vm_name WEB web
 project api
 exec devvm --network open --no-git-protect
 vm_name API api
-! exec devvm rm api --force
-stderr '^devvm: rm_unknown_vm name=api$'
 
-# Folders that are there: nothing is marked, and rm VM refuses a VM whose
-# folder is there from another folder, naming that folder; named in its
-# own folder, it's rm.
+# Folders that are there: nothing is marked. From another folder, rm VM
+# says which VM a folder's name is, then asks as devvm rm does in that
+# folder, naming the VM and its folder; without a terminal it refuses
+# unless --force.
 exec devvm ls
-stdout '^devvm-api-[0-9a-f]{14} +Running +base +- +off +open +- +/\S*/api\n'
+stdout '^devvm-api-[0-9a-f]{14} +devvm-api +Running +base +- +off +open +- +/\S*/api\n'
 ! stdout gone
 exec devvm ls --json
 stdout '"folder_state": "there"'
@@ -28,23 +30,50 @@ exec devvm space --json
 ! stdout folder_gone
 cd $WORK/web
 stub_reset
-! exec devvm rm $API --force
-stderr '^devvm: rm_vm_folder_there dir=/\S*/api vm=devvm-api-[0-9a-f]{14}$'
+! exec devvm rm api
+stdout '^==> vm_named dir=/\S*/api name=api vm=devvm-api-[0-9a-f]{14}$'
+stderr '^rm_confirm dir=/\S*/api vm=devvm-api-[0-9a-f]{14}\ndevvm: no_input answer=--force$'
+ttyin -stdin $WORK/no.txt
+exec devvm rm api
+stderr '^rm_confirm dir=/\S*/api vm=devvm-api-[0-9a-f]{14} \[y/N\] '
+stdout '==> kept vm=devvm-api-[0-9a-f]{14}$'
 stub_calls
 ! stdout 'limactl delete'
 exists $API_dir/vm.json
+# A near miss names no VM, even with --force.
+! exec devvm rm API --force
+stderr '^devvm: vm_unknown name=API$'
+! exec devvm rm ap --force
+stderr '^devvm: vm_unknown name=ap$'
+! exec devvm rm ./api --force
+stderr '^devvm: vm_unknown name=./api$'
+exists $API_dir/vm.json
+# By its folder's path, with --force: deleted, its folder left as it is.
+project tmp
+exec devvm --network open --no-git-protect
+vm_name TMP tmp
+cd $WORK/web
+stub_reset
+exec devvm rm ../tmp --force
+stdout '^==> vm_named dir=/\S*/tmp name=../tmp vm=devvm-tmp-[0-9a-f]{14}$'
+stdout '^==> deleted vm=devvm-tmp-[0-9a-f]{14}$'
+stub_calls
+stdout '^limactl delete -f devvm-tmp-[0-9a-f]{14}$'
+! exists $TMP_dir
+exists $WORK/tmp
+# Named in its own folder, it's devvm rm.
 cd $WORK/api
 ttyin -stdin $WORK/no.txt
 exec devvm rm $API
-stderr '^rm_confirm vm=devvm-api-[0-9a-f]{14} \[y/N\] '
+stderr '^rm_confirm dir=/\S*/api vm=devvm-api-[0-9a-f]{14} \[y/N\] '
 exists $API_dir/vm.json
 
 # api's folder goes: ls marks it, in text and --json, and space names it.
 cd $WORK/web
 rm $WORK/api
 exec devvm ls
-stdout '^devvm-api-[0-9a-f]{14} +Running +base +- +off +open +- +/\S*/api \(gone\)\n'
-stdout '^devvm-web-[0-9a-f]{14} +Running +.* +/\S*/web\n'
+stdout '^devvm-api-[0-9a-f]{14} +\S+ +Running +base +- +off +open +- +/\S*/api \(gone\)\n'
+stdout '^devvm-web-[0-9a-f]{14} +\S+ +Running +.* +/\S*/web\n'
 exec devvm ls --json
 stdout '"folder": "/\S*/api",\n      "folder_state": "gone",\n'
 stdout '"folder": "/\S*/web",\n      "folder_state": "there",\n'
@@ -151,7 +180,7 @@ cd $WORK
 rm $WORK/usb
 json_set $USB_dir/vm.json folder=999999999:1
 exec devvm ls
-stdout '^devvm-usb-[0-9a-f]{14} +Running +.* +/\S*/usb \(not connected\)\n'
+stdout '^devvm-usb-[0-9a-f]{14} +\S+ +Running +.* +/\S*/usb \(not connected\)\n'
 exec devvm ls --json
 stdout '"folder": "/\S*/usb",\n      "folder_state": "not_connected",\n'
 exec devvm space
@@ -178,12 +207,12 @@ stdout '^==> deleted vm=devvm-usb-[0-9a-f]{14}$'
 mkdir $VMS/be79df76493187
 cp $WORK/lost.json $VMS/be79df76493187/vm.json
 ! exec devvm rm devvm-lost-be79df76493187 --force
-stderr '^devvm: rm_vm_lost vm=devvm-lost-be79df76493187$'
+stderr '^devvm: vm_lost vm=devvm-lost-be79df76493187$'
 exists $VMS/be79df76493187/vm.json
 
 # A VM whose state records a folder with a VM of its own (a vm.json
-# changed by hand), named in that folder: refused as one whose folder is
-# there, and the folder's own VM stays.
+# changed by hand), named in that folder: refused, and the folder's own VM
+# stays.
 project mine
 exec devvm --network open
 vm_name MINE mine
@@ -192,7 +221,7 @@ cp $WORK/lost.json $VMS/0123456789ab03/vm.json
 json_set $VMS/0123456789ab03/vm.json name=devvm-odd-0123456789ab03 dir=$WORK/mine
 exec stub vm devvm-odd-0123456789ab03 Stopped
 ! exec devvm rm devvm-odd-0123456789ab03 --force
-stderr '^devvm: rm_vm_folder_there dir=/\S*/mine vm=devvm-odd-0123456789ab03$'
+stderr '^devvm: rm_vm_not_folders dir=/\S*/mine vm=devvm-odd-0123456789ab03$'
 exists $VMS/0123456789ab03/vm.json
 exists $MINE_dir/vm.json
 

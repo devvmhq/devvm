@@ -82,13 +82,13 @@ devvm [flags]
 - [devvm rebuild](devvm_rebuild.md): Build an image again, and delete the old one
 - [devvm restart](devvm_restart.md): Restart this folder's VM and open a shell in it
 - [devvm retention](devvm_retention.md): Show or change what devvm deletes on its own
-- [devvm rm](devvm_rm.md): Delete this folder's VM, or a VM whose folder is gone
+- [devvm rm](devvm_rm.md): Delete this folder's VM, or the VM you name
 - [devvm secret](devvm_secret.md): List the secrets kept on this machine, for VMs to use
 - [devvm setup](devvm_setup.md): Choose your VMs' features, and new VMs' size, network tier, coding agents and layers
 - [devvm size](devvm_size.md): Show or change this folder's VM's size
 - [devvm space](devvm_space.md): Show what devvm keeps on this machine and the space it takes
 - [devvm ssh-agent](devvm_ssh-agent.md): Show or change SSH agent forwarding for this folder's VM
-- [devvm stop](devvm_stop.md): Stop this folder's VM
+- [devvm stop](devvm_stop.md): Stop this folder's VM, or the VMs you name
 - [devvm tools](devvm_tools.md): Show or choose this folder's VM's shared tools
 - [devvm update](devvm_update.md): Bring this folder's VM up to date, then open a shell in it
 - [devvm upgrade](devvm_upgrade.md): Install devvm's newest release

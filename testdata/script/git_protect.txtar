@@ -112,7 +112,7 @@ stdout '\Aon\n\z'
 exec devvm git-protect --json
 stdout '"mode": "on"'
 exec devvm ls
-stdout '^devvm-web-[0-9a-f]{14} +Running +base +- +on '
+stdout '^devvm-web-[0-9a-f]{14} +\S+ +Running +base +- +on '
 exec devvm
 ! stderr git_strict
 vm_state $WEB_dir/vm.json

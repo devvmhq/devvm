@@ -81,11 +81,14 @@ stderr '^devvm: link_self vm=devvm-app-[0-9a-f]{14}$'
 ! exec devvm link add . 5432
 stderr '^devvm: link_self vm=devvm-app-[0-9a-f]{14}$'
 ! exec devvm link add nope 5432
-stderr '^devvm: link_unknown_target target=nope$'
+stderr '^devvm: vm_unknown name=nope$'
 ! exec devvm link add ../nope 5432
-stderr '^devvm: link_unknown_target target=../nope$'
+stderr '^devvm: vm_unknown name=../nope$'
+# A folder's name is matched as it is: never another case or a slug.
+! exec devvm link add DB 5432
+stderr '^devvm: vm_unknown name=DB$'
 ! exec devvm link add api 5432
-stderr '^devvm: link_ambiguous_target target=api vms=devvm-api-[0-9a-f]{14} in \S*/api, devvm-api-[0-9a-f]{14} in \S*/api$'
+stderr '^devvm: vm_ambiguous name=api vms=devvm-api-[0-9a-f]{14} in "\S*/api", devvm-api-[0-9a-f]{14} in "\S*/api"$'
 vm_state $APP_dir/vm.json
 ! stdout '^links\.links'
 

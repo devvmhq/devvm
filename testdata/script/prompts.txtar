@@ -10,13 +10,13 @@ vm_name WEB web
 # Without a terminal: refused, and nothing is read.
 stdin $WORK/yes.txt
 ! exec devvm rm
-stderr '^rm_confirm vm=devvm-web-[0-9a-f]{14}\ndevvm: no_input answer=--force$'
+stderr '^rm_confirm dir=\S*/web vm=devvm-web-[0-9a-f]{14}\ndevvm: no_input answer=--force$'
 exists $WEB_dir/vm.json
 
 # With --no-input in a terminal: refused before it's asked.
 ttyin -stdin $WORK/yes.txt
 ! exec devvm --no-input rm
-stderr '^rm_confirm vm=devvm-web-[0-9a-f]{14}\ndevvm: no_input answer=--force$'
+stderr '^rm_confirm dir=\S*/web vm=devvm-web-[0-9a-f]{14}\ndevvm: no_input answer=--force$'
 ! stderr '\[y/N\]'
 exists $WEB_dir/vm.json
 
@@ -38,7 +38,7 @@ stdout '^==> kept vm=devvm-web-[0-9a-f]{14}$'
 ! stderr .
 stdin $WORK/empty.txt
 ! exec devvm rm
-stderr '^rm_confirm vm=devvm-web-[0-9a-f]{14}\ndevvm: no_input answer=--force$'
+stderr '^rm_confirm dir=\S*/web vm=devvm-web-[0-9a-f]{14}\ndevvm: no_input answer=--force$'
 exists $WEB_dir/vm.json
 stdin $WORK/yes.txt
 exec devvm rm

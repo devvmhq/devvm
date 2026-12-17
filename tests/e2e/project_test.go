@@ -133,7 +133,7 @@ func projectBase(s *S) *webVM {
 		if err != nil {
 			return err
 		}
-		if !Matches(r.Out, `^`+regexp.QuoteMeta(vm)+` +Running +base +- +(on|off) +open +- +`+regexp.QuoteMeta(p)+`$`) || Matches(r.Out, `^devvm-img-`) {
+		if !Matches(r.Out, `^`+regexp.QuoteMeta(vm)+` +\S+ +Running +base +- +(on|off) +open +- +`+regexp.QuoteMeta(p)+`$`) || Matches(r.Out, `^devvm-img-`) {
 			return errors.New("devvm ls:\n" + r.Out)
 		}
 		return nil

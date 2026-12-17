@@ -2934,7 +2934,7 @@ func limaBypass(dir string) error {
 func netUnenforced(n *netRun) {
 	s, vm := n.s, n.vm
 	lsRe := func(status, policy string) string {
-		return `^` + regexp.QuoteMeta(vm) + ` +` + status + ` +base +[a-z,]*claude[a-z,]* +off +` + policy + ` +- +/`
+		return `^` + regexp.QuoteMeta(vm) + ` +\S+ +` + status + ` +base +[a-z,]*claude[a-z,]* +off +` + policy + ` +- +/`
 	}
 	ls := func() string { r, _ := s.Devvm("", "ls"); return r.Stdout }
 	_, _ = n.dv("", n.home(), "stop")

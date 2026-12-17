@@ -305,5 +305,20 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 
 - A launch on a base devvm downloaded no longer pins Ubuntu's cloud image or says that base starts from it ([details](https://devvm.dev/docs/releases/0.2.2/#ubuntus-cloud-image-on-a-downloaded-base)).
 - The published base's and a kernel's downloads now give their size in MB of a million bytes, as the docs do, where they gave MiB labelled MB ([details](https://devvm.dev/docs/releases/0.2.2/#the-downloads-size-in-mb)).
+These changes are on `main` and go out in the next release.
+
+### Fixed
+
+- `devvm stop` and `devvm rm` now take a VM from any folder, by its name, ssh alias, folder's path or folder's name, and `devvm stop --all` stops every running VM ([details](https://devvm.dev/docs/releases/0.2.2/#stop-and-delete-a-vm-from-any-folder)).
+
+<details><summary>If you use links between VMs</summary>
+
+- A link's TARGET that's a folder's name must now match the folder's name exactly, so a name in another case or cut short names no VM ([details](https://devvm.dev/docs/releases/0.2.2/#a-links-target-matched-exactly)).
+
+</details>
+
+<details><summary>If you use devvm's --json output in scripts</summary>
+
+- `devvm ls --json` gives each VM's ssh alias as `alias`, and `devvm ls` shows it in an `ALIAS` column after `NAME` ([details](https://devvm.dev/docs/releases/0.2.2/#stop-and-delete-a-vm-from-any-folder)).
 
 </details>

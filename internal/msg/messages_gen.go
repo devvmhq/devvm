@@ -43,6 +43,11 @@ func AdoptMoveVM(vm vmname.VM, was string) M {
 	return M{id: "adopt_move_vm", vals: []val{{"vm", string(vm)}, {"was", was}}}
 }
 
+// AdoptUnknownVM is [adopt_unknown_vm]: "There's no VM named {{.name}}. Give a VM's name, as devvm ls lists them, or its ssh alias."
+func AdoptUnknownVM(name string) M {
+	return M{id: "adopt_unknown_vm", vals: []val{{"name", name}}}
+}
+
 // AdoptVM is [adopt_vm]: "This folder's VM, {{.vm}}, was made for an earlier folder at {{.was}}, which was deleted or replaced.\nUse that VM here, with its files, secrets and allowlist?"
 func AdoptVM(vm vmname.VM, was string) M {
 	return M{id: "adopt_vm", vals: []val{{"vm", string(vm)}, {"was", was}}}
@@ -3153,11 +3158,6 @@ func LinkAdded(name string, port string, target string, vm vmname.VM) M {
 	return M{id: "link_added", vals: []val{{"name", name}, {"port", port}, {"target", target}, {"vm", string(vm)}}}
 }
 
-// LinkAmbiguousTarget is [link_ambiguous_target]: "More than one VM has a folder called {{.target}}: {{.vms}}. Give the VM's name or its folder's path instead."
-func LinkAmbiguousTarget(target string, vms string) M {
-	return M{id: "link_ambiguous_target", vals: []val{{"target", target}, {"vms", vms}}}
-}
-
 // LinkExists is [link_exists]: "{{.vm}} reaches {{.name}}:{{.port}} already."
 func LinkExists(name string, port string, vm vmname.VM) M {
 	return M{id: "link_exists", vals: []val{{"name", name}, {"port", port}, {"vm", string(vm)}}}
@@ -3256,11 +3256,6 @@ func LinkTierMismatch(target string, targetTier string, tier string, vm vmname.V
 // LinkTrust is [link_trust]: "A link joins the two VMs' trust. Code in {{.vm}} can often run code in {{.target}} through the service it reaches, and then has whatever {{.target}} has."
 func LinkTrust(target string, vm vmname.VM) M {
 	return M{id: "link_trust", vals: []val{{"target", target}, {"vm", string(vm)}}}
-}
-
-// LinkUnknownTarget is [link_unknown_target]: "There's no VM for {{.target}}. Give a folder's name or path, or a VM's name, as devvm ls lists them."
-func LinkUnknownTarget(target string) M {
-	return M{id: "link_unknown_target", vals: []val{{"target", target}}}
 }
 
 // LinksApplying is [links_applying]: "giving {{.vm}} its links"
@@ -4953,9 +4948,9 @@ func RetentionUnreadable() M {
 	return M{id: "retention_unreadable"}
 }
 
-// RmConfirm is [rm_confirm]: "Delete {{.vm}}, with everything in it?"
-func RmConfirm(vm vmname.VM) M {
-	return M{id: "rm_confirm", vals: []val{{"vm", string(vm)}}}
+// RmConfirm is [rm_confirm]: "Delete {{.vm}}, the VM for {{.dir}}, with everything in it?"
+func RmConfirm(dir string, vm vmname.VM) M {
+	return M{id: "rm_confirm", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
 }
 
 // RmFailed is [rm_failed]: "Deleting this folder's VM failed: {{.reason}}."
@@ -4983,34 +4978,24 @@ func RmParentVM(dir string, vm vmname.VM) M {
 	return M{id: "rm_parent_vm", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
 }
 
-// RmUnknownVM is [rm_unknown_vm]: "There's no VM named {{.name}}. Give a VM's name, as devvm ls lists them, or its ssh alias."
-func RmUnknownVM(name string) M {
-	return M{id: "rm_unknown_vm", vals: []val{{"name", name}}}
-}
-
 // RmVMFailed is [rm_vm_failed]: "Deleting {{.name}} failed: {{.reason}}."
 func RmVMFailed(name string, reason string) M {
 	return M{id: "rm_vm_failed", vals: []val{{"name", name}, {"reason", reason}}}
 }
 
-// RmVMFolderFlag is [rm_vm_folder_flag]: "devvm rm VM deletes the VM you name, so it takes no {{.flag}}."
-func RmVMFolderFlag(flag string) M {
-	return M{id: "rm_vm_folder_flag", vals: []val{{"flag", flag}}}
-}
-
-// RmVMFolderThere is [rm_vm_folder_there]: "{{.vm}} was made for {{.dir}}, which is still there. To delete it, run devvm rm in {{.dir}}."
+// RmVMFolderThere is [rm_vm_folder_there]: "{{.vm}}'s folder {{.dir}} is there again, so devvm kept the VM. Run devvm rm {{.vm}} again to delete it."
 func RmVMFolderThere(dir string, vm vmname.VM) M {
 	return M{id: "rm_vm_folder_there", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
-}
-
-// RmVMLost is [rm_vm_lost]: "{{.vm}}'s backend no longer has it. Run devvm gc --orphans to delete what devvm keeps for it."
-func RmVMLost(vm vmname.VM) M {
-	return M{id: "rm_vm_lost", vals: []val{{"vm", string(vm)}}}
 }
 
 // RmVMNotConnected is [rm_vm_not_connected]: "{{.vm}} was made for {{.dir}}, which is on a disk that isn't connected. Connect the disk, or to delete the VM anyway, run devvm rm {{.vm}} in a terminal without --no-input."
 func RmVMNotConnected(dir string, vm vmname.VM) M {
 	return M{id: "rm_vm_not_connected", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
+}
+
+// RmVMNotFolders is [rm_vm_not_folders]: "{{.vm}}'s state names {{.dir}}, which has a VM of its own, so devvm doesn't delete it by name."
+func RmVMNotFolders(dir string, vm vmname.VM) M {
+	return M{id: "rm_vm_not_folders", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
 }
 
 // RuleAdded is [rule_added]: "devvm added {{.rule}} to {{.vm}}'s rules."
@@ -5578,14 +5563,54 @@ func StartingDkms(what string) M {
 	return M{id: "starting_dkms", vals: []val{{"what", what}}}
 }
 
+// StopAllUnfinished is [stop_all_unfinished]: "{{.vm}} is still being made, so devvm stop --all leaves it running"
+func StopAllUnfinished(vm vmname.VM) M {
+	return M{id: "stop_all_unfinished", vals: []val{{"vm", string(vm)}}}
+}
+
 // StopFailed is [stop_failed]: "{{.vm}} didn't stop."
 func StopFailed(vm vmname.VM) M {
 	return M{id: "stop_failed", vals: []val{{"vm", string(vm)}}}
 }
 
+// StopFolderUnreadable is [stop_folder_unreadable]: "devvm stopped {{.vm}}, but can't read {{.dir}} to check its .git ({{.why}}). Make it readable with chmod u+rx {{.dir}}, and devvm checks it when the VM next starts."
+func StopFolderUnreadable(dir string, vm vmname.VM, why string) M {
+	return M{id: "stop_folder_unreadable", vals: []val{{"dir", dir}, {"vm", string(vm)}, {"why", why}}}
+}
+
+// StopGitOther is [stop_git_other]: "{{.dir}} isn't the folder {{.vm}} was made for, so devvm left its .git alone and checked no .git for the VM. devvm checks the VM's when it next starts from its own folder."
+func StopGitOther(dir string, vm vmname.VM) M {
+	return M{id: "stop_git_other", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
+}
+
+// StopGitUnchecked is [stop_git_unchecked]: "{{.vm}}'s folder {{.dir}} isn't there, so devvm didn't check its .git. devvm checks it when the VM next starts from that folder."
+func StopGitUnchecked(dir string, vm vmname.VM) M {
+	return M{id: "stop_git_unchecked", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
+}
+
+// StopNamedFailed is [stop_named_failed]: "Stopping {{.vm}} failed: {{.reason}}."
+func StopNamedFailed(reason string, vm vmname.VM) M {
+	return M{id: "stop_named_failed", vals: []val{{"reason", reason}, {"vm", string(vm)}}}
+}
+
+// StopNoneRunning is [stop_none_running]: "no VM is running"
+func StopNoneRunning() M {
+	return M{id: "stop_none_running"}
+}
+
+// StopSomeFailed is [stop_some_failed]: "{{.count}} VMs didn't stop, as said above."
+func StopSomeFailed(count int) M {
+	return M{id: "stop_some_failed", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
+}
+
 // StopVMFailed is [stop_vm_failed]: "Stopping this folder's VM failed: {{.reason}}."
 func StopVMFailed(reason string) M {
 	return M{id: "stop_vm_failed", vals: []val{{"reason", reason}}}
+}
+
+// StopVMsFailed is [stop_vms_failed]: "Stopping the VMs failed: {{.reason}}."
+func StopVMsFailed(reason string) M {
+	return M{id: "stop_vms_failed", vals: []val{{"reason", reason}}}
 }
 
 // Stopped is [stopped]: "stopped {{.vm}}"
@@ -6143,6 +6168,11 @@ func VMAlreadyHere(vm vmname.VM) M {
 	return M{id: "vm_already_here", vals: []val{{"vm", string(vm)}}}
 }
 
+// VMAmbiguous is [vm_ambiguous]: "{{.name}} matches more than one VM: {{.vms}}. Give the VM's name or its folder's path instead."
+func VMAmbiguous(name string, vms string) M {
+	return M{id: "vm_ambiguous", vals: []val{{"name", name}, {"vms", vms}}}
+}
+
 // VMChanged is [vm_changed]: "{{.changed}} changed since {{.vm}} was made"
 func VMChanged(changed string, vm vmname.VM) M {
 	return M{id: "vm_changed", vals: []val{{"changed", changed}, {"vm", string(vm)}}}
@@ -6156,6 +6186,11 @@ func VMCreateFailed(vm vmname.VM) M {
 // VMCurrent is [vm_current]: "{{.vm}} is current, because nothing in {{.image}} changed since devvm made it"
 func VMCurrent(image string, vm vmname.VM) M {
 	return M{id: "vm_current", vals: []val{{"image", image}, {"vm", string(vm)}}}
+}
+
+// VMFolderFlag is [vm_folder_flag]: "{{.command}} VM acts on the VM you name, so it takes no {{.flag}}."
+func VMFolderFlag(command string, flag string) M {
+	return M{id: "vm_folder_flag", vals: []val{{"command", command}, {"flag", flag}}}
 }
 
 // VMFolderStateless is [vm_folder_stateless]: "A devvm that stopped while making or deleting a VM left {{.path}}, which has no vm.json, so no VM uses it. Delete the folder."
@@ -6178,6 +6213,11 @@ func VMLacks(has string, tool string, vm vmname.VM) M {
 	return M{id: "vm_lacks", vals: []val{{"has", has}, {"tool", tool}, {"vm", string(vm)}}}
 }
 
+// VMLost is [vm_lost]: "{{.vm}}'s backend no longer has it. Run devvm gc --orphans to delete what devvm keeps for it."
+func VMLost(vm vmname.VM) M {
+	return M{id: "vm_lost", vals: []val{{"vm", string(vm)}}}
+}
+
 // VMMountCache is [vm_mount_cache]: "{{.vm}} caches its project folder with {{.mode}}."
 func VMMountCache(mode string, vm vmname.VM) M {
 	return M{id: "vm_mount_cache", vals: []val{{"mode", mode}, {"vm", string(vm)}}}
@@ -6191,6 +6231,11 @@ func VMMovedHere(vm vmname.VM, was string) M {
 // VMNameNoRoom is [vm_name_no_room]: "The {{.backend}} backend's VM names have at most {{.max}} characters, which leaves no room for the folder's name."
 func VMNameNoRoom(backend string, max string) M {
 	return M{id: "vm_name_no_room", vals: []val{{"backend", backend}, {"max", max}}}
+}
+
+// VMNamed is [vm_named]: "{{.name}} is {{.vm}}, the VM for {{.dir}}"
+func VMNamed(dir string, name string, vm vmname.VM) M {
+	return M{id: "vm_named", vals: []val{{"dir", dir}, {"name", name}, {"vm", string(vm)}}}
 }
 
 // VMNotRunning is [vm_not_running]: "{{.vm}} isn't running. Start it first."
@@ -6208,9 +6253,9 @@ func VMOtherFolderAdopt(vm vmname.VM, was string) M {
 	return M{id: "vm_other_folder_adopt", vals: []val{{"vm", string(vm)}, {"was", was}}}
 }
 
-// VMOtherFolderRm is [vm_other_folder_rm]: "{{.vm}} was made for an earlier folder at {{.was}}, which was deleted or replaced. To confirm that you want to delete it, run devvm rm in a terminal without --no-input."
-func VMOtherFolderRm(vm vmname.VM, was string) M {
-	return M{id: "vm_other_folder_rm", vals: []val{{"vm", string(vm)}, {"was", was}}}
+// VMOtherFolderRm is [vm_other_folder_rm]: "{{.vm}} was made for an earlier folder at {{.was}}, which was deleted or replaced. To confirm that you want to delete it, run {{.command}} in a terminal without --no-input."
+func VMOtherFolderRm(command string, vm vmname.VM, was string) M {
+	return M{id: "vm_other_folder_rm", vals: []val{{"command", command}, {"vm", string(vm)}, {"was", was}}}
 }
 
 // VMOutdated is [vm_outdated]: "{{.changed}} changed since this VM was made, and the VM keeps the image it has. Run devvm update to make it again from the new image, keeping its home folder and settings."
@@ -6246,6 +6291,11 @@ func VMToolsNow(tools string, vm vmname.VM) M {
 // VMUnfinished is [vm_unfinished]: "Creating {{.vm}} didn't finish, so nothing of yours is in it. Run devvm rm to delete it, then devvm to make it again."
 func VMUnfinished(vm vmname.VM) M {
 	return M{id: "vm_unfinished", vals: []val{{"vm", string(vm)}}}
+}
+
+// VMUnknown is [vm_unknown]: "There's no VM for {{.name}}. Give a VM's name or ssh alias, its folder's path, or its folder's name, as devvm ls lists them."
+func VMUnknown(name string) M {
+	return M{id: "vm_unknown", vals: []val{{"name", name}}}
 }
 
 // VMsMovedHere is [vms_moved_here]: "These VMs were each made for this folder at another path, so devvm moves none of them here: {{.vms}}. To move one here, run devvm adopt VM."
@@ -6372,6 +6422,7 @@ var specs = map[string]spec{
 	"adopt_has_vm":                    {fields: []string{"vm"}},
 	"adopt_move_refused":              {fields: []string{"vm"}},
 	"adopt_move_vm":                   {fields: []string{"vm", "was"}},
+	"adopt_unknown_vm":                {fields: []string{"name"}},
 	"adopt_vm":                        {fields: []string{"vm", "was"}},
 	"agent_confirm_needs_askpass":     {},
 	"agent_devvm_risk":                {fields: []string{"vm"}},
@@ -6994,7 +7045,6 @@ var specs = map[string]spec{
 	"lima_log_unredacted":             {fields: []string{"file", "reason"}},
 	"limactl_failed":                  {fields: []string{"reason"}},
 	"link_added":                      {fields: []string{"name", "port", "target", "vm"}},
-	"link_ambiguous_target":           {fields: []string{"target", "vms"}},
 	"link_exists":                     {fields: []string{"name", "port", "vm"}},
 	"link_failed":                     {fields: []string{"reason"}},
 	"link_from_group":                 {fields: []string{"group", "name", "port", "vm"}},
@@ -7015,7 +7065,6 @@ var specs = map[string]spec{
 	"link_target_unusable":            {fields: []string{"target", "vm"}},
 	"link_tier_mismatch":              {fields: []string{"target", "target_tier", "tier", "vm"}},
 	"link_trust":                      {fields: []string{"target", "vm"}},
-	"link_unknown_target":             {fields: []string{"target"}},
 	"links_applying":                  {fields: []string{"vm"}},
 	"links_target_gone":               {plural: true, fields: []string{"count", "vm", "vms"}},
 	"links_update_failed":             {fields: []string{"vm"}},
@@ -7354,18 +7403,16 @@ var specs = map[string]spec{
 	"retention_saved":                 {fields: []string{"file"}},
 	"retention_settings_failed":       {fields: []string{"reason"}},
 	"retention_unreadable":            {},
-	"rm_confirm":                      {fields: []string{"vm"}},
+	"rm_confirm":                      {fields: []string{"dir", "vm"}},
 	"rm_failed":                       {fields: []string{"reason"}},
 	"rm_gone_clone":                   {fields: []string{"dir", "vm"}},
 	"rm_gone_stopped":                 {fields: []string{"dir", "vm"}},
 	"rm_gone_stopped_trees":           {fields: []string{"dir", "vm"}},
 	"rm_parent_vm":                    {fields: []string{"dir", "vm"}},
-	"rm_unknown_vm":                   {fields: []string{"name"}},
 	"rm_vm_failed":                    {fields: []string{"name", "reason"}},
-	"rm_vm_folder_flag":               {fields: []string{"flag"}},
 	"rm_vm_folder_there":              {fields: []string{"dir", "vm"}},
-	"rm_vm_lost":                      {fields: []string{"vm"}},
 	"rm_vm_not_connected":             {fields: []string{"dir", "vm"}},
+	"rm_vm_not_folders":               {fields: []string{"dir", "vm"}},
 	"rule_added":                      {fields: []string{"rule", "vm"}},
 	"rule_added_global":               {fields: []string{"rule"}},
 	"rule_missing":                    {fields: []string{"file", "rule"}},
@@ -7479,8 +7526,16 @@ var specs = map[string]spec{
 	"started_with_warnings":           {fields: []string{"vm"}},
 	"starting":                        {fields: []string{"what"}},
 	"starting_dkms":                   {fields: []string{"what"}},
+	"stop_all_unfinished":             {fields: []string{"vm"}},
 	"stop_failed":                     {fields: []string{"vm"}},
+	"stop_folder_unreadable":          {fields: []string{"dir", "vm", "why"}},
+	"stop_git_other":                  {fields: []string{"dir", "vm"}},
+	"stop_git_unchecked":              {fields: []string{"dir", "vm"}},
+	"stop_named_failed":               {fields: []string{"reason", "vm"}},
+	"stop_none_running":               {},
+	"stop_some_failed":                {plural: true, fields: []string{"count"}},
 	"stop_vm_failed":                  {fields: []string{"reason"}},
+	"stop_vms_failed":                 {fields: []string{"reason"}},
 	"stopped":                         {fields: []string{"vm"}},
 	"stopping":                        {fields: []string{"vm"}},
 	"sync_failed":                     {fields: []string{"vm"}},
@@ -7592,20 +7647,24 @@ var specs = map[string]spec{
 	"using_parent_vm":                 {fields: []string{"dir", "vm"}},
 	"vm_adopted":                      {fields: []string{"dir", "vm"}},
 	"vm_already_here":                 {fields: []string{"vm"}},
+	"vm_ambiguous":                    {fields: []string{"name", "vms"}},
 	"vm_changed":                      {fields: []string{"changed", "vm"}},
 	"vm_create_failed":                {fields: []string{"vm"}},
 	"vm_current":                      {fields: []string{"image", "vm"}},
+	"vm_folder_flag":                  {fields: []string{"command", "flag"}},
 	"vm_folder_stateless":             {fields: []string{"path"}},
 	"vm_folder_unreadable":            {fields: []string{"dir", "vm", "why"}},
 	"vm_has_networks":                 {fields: []string{"file", "vm"}},
 	"vm_lacks":                        {fields: []string{"has", "tool", "vm"}},
+	"vm_lost":                         {fields: []string{"vm"}},
 	"vm_mount_cache":                  {fields: []string{"mode", "vm"}},
 	"vm_moved_here":                   {fields: []string{"vm", "was"}},
 	"vm_name_no_room":                 {fields: []string{"backend", "max"}},
+	"vm_named":                        {fields: []string{"dir", "name", "vm"}},
 	"vm_not_running":                  {fields: []string{"vm"}},
 	"vm_other_folder":                 {fields: []string{"vm", "was"}},
 	"vm_other_folder_adopt":           {fields: []string{"vm", "was"}},
-	"vm_other_folder_rm":              {fields: []string{"vm", "was"}},
+	"vm_other_folder_rm":              {fields: []string{"command", "vm", "was"}},
 	"vm_outdated":                     {fields: []string{"changed"}},
 	"vm_size":                         {fields: []string{"size", "vm"}},
 	"vm_state_broken":                 {fields: []string{"name", "why"}},
@@ -7613,6 +7672,7 @@ var specs = map[string]spec{
 	"vm_state_waiting":                {fields: []string{"vm"}},
 	"vm_tools_now":                    {fields: []string{"tools", "vm"}},
 	"vm_unfinished":                   {fields: []string{"vm"}},
+	"vm_unknown":                      {fields: []string{"name"}},
 	"vms_moved_here":                  {fields: []string{"vms"}},
 	"vms_stray":                       {fields: []string{"path", "vms"}},
 	"vms_unreadable":                  {fields: []string{"path"}},

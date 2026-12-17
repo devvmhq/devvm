@@ -9,7 +9,9 @@ import (
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/build"
 	"github.com/devvmhq/devvm/internal/image"
+	folders "github.com/devvmhq/devvm/internal/project" // the scripts have their own project
 	"github.com/devvmhq/devvm/internal/ui"
+	"github.com/devvmhq/devvm/internal/vm"
 )
 
 // shells are the shells devvm completion writes a script for.
@@ -24,7 +26,7 @@ func newCompletionCmd(u *ui.UI) *cobra.Command {
 			noJSON: "it prints a shell script",
 		}.annotations(),
 		Short: "Print the shell completion script for bash, zsh or fish",
-		Long: "Print the script that completes devvm's commands, flags, image names and shared tools in SHELL, which is bash, zsh or fish. " +
+		Long: "Print the script that completes devvm's commands, flags, image names, shared tools and VMs in SHELL, which is bash, zsh or fish. " +
 			"Load it from your shell's startup file.",
 		Example: examples(
 			"source <(devvm completion bash)", "in ~/.bashrc, with the bash-completion package installed",
@@ -58,6 +60,42 @@ func addCompletions(root *cobra.Command, a *app) {
 		_ = root.RegisterFlagCompletionFunc(flag, completeParts(a, flag))
 	}
 	_ = root.RegisterFlagCompletionFunc("ports", cobra.FixedCompletions([]string{"all", "none"}, cobra.ShellCompDirectiveNoFileComp))
+}
+
+// completeVMs returns what completes a command's VM, as devvm rm VM and
+// devvm stop VM... take it: each project VM's ssh alias, then its name,
+// read from their states alone, without asking a backend, so it's
+// quick; a word that's a path (folders.IsPath, or a ~ the shell expands)
+// completes folders instead. With many, as devvm stop takes, it completes
+// each VM after the first, but those given; else only the first.
+func completeVMs(a *app, many bool) cobra.CompletionFunc {
+	return func(_ *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		if len(args) > 0 && !many {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		if folders.IsPath(toComplete) || strings.HasPrefix(toComplete, "~") {
+			return nil, cobra.ShellCompDirectiveFilterDirs
+		}
+		d, err := a.dirs()
+		if err != nil {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		inv, err := vm.ReadStates(d)
+		if err != nil {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		var out []cobra.Completion
+		for _, r := range inv.Recorded() {
+			if !r.Name.IsProject() || slices.Contains(args, r.Name.String()) || slices.Contains(args, r.Alias) {
+				continue
+			}
+			if r.Alias != "" && r.Alias != r.Name.String() {
+				out = append(out, r.Alias)
+			}
+			out = append(out, r.Name.String())
+		}
+		return out, cobra.ShellCompDirectiveNoFileComp
+	}
 }
 
 // completeImage returns what completes IMAGE: base and the layers, after

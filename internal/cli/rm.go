@@ -17,19 +17,21 @@ func newRmCmd(a *app) *cobra.Command {
 			docs: "using/vms#deleting-a-vm", group: groupVM,
 			noJSON: "it deletes",
 		}.annotations(),
-		Short: "Delete this folder's VM, or a VM whose folder is gone",
-		Long: "Delete this folder's VM and what devvm keeps for it, or the VM you name when its folder is gone, after asking in a terminal without --no-input, which --force never answers when its folder is on a disk that isn't connected. " +
+		Short: "Delete this folder's VM, or the VM you name",
+		Long: "Delete this folder's VM and what devvm keeps for it, or the VM you name from any folder, by its name or ssh alias, its folder's path or its folder's name, after asking in a terminal without --no-input, which --force never answers when its folder is on a disk that isn't connected. " +
 			"When its image has an agent, devvm first exports the agents' history, unless you give --no-export. " +
 			"A --clone VM's work that this repo hasn't fetched is offered for fetching first, unless you give --no-clone-check, and devvm shows the uncommitted changes in the agents' worktrees and asks before they go, unless you give --no-worktree-check.",
 		Example: examples(
 			"devvm rm", "delete this folder's VM, after asking",
 			"devvm rm --force", "delete it without asking, as a script must",
+			"devvm rm devvm-web", "delete a VM from any folder, by its ssh alias, after asking",
+			"devvm rm ~/code/web --force", "delete a VM by its folder's path, without asking",
 			"devvm rm --no-export", "delete it without exporting the agents' history",
 			"devvm rm --no-clone-check", "delete a --clone VM without checking its clone, losing its unfetched work",
 			"devvm rm --no-worktree-check", "delete it without checking the agents' worktrees, losing their uncommitted changes",
-			"devvm rm devvm-web-71a99b1076d92c", "delete a VM whose folder is gone, by its name as devvm ls lists it",
 		),
-		Args: cobra.MatchAll(maxArgs(1), noFolderFlagsWithVM),
+		Args:              cobra.MatchAll(maxArgs(1), vmArgs),
+		ValidArgsFunction: completeVMs(a, false),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 {
 				name := args[0]
@@ -45,18 +47,4 @@ func newRmCmd(a *app) *cobra.Command {
 	addNoWorktreeCheckFlag(cmd.Flags(), &o.NoWorktreeCheck)
 	addFolderFlags(cmd, a)
 	return cmd
-}
-
-// noFolderFlagsWithVM refuses --here and --parent with a VM's name: they
-// choose this folder's VM, and devvm rm VM deletes the one it names.
-func noFolderFlagsWithVM(cmd *cobra.Command, args []string) error {
-	if len(args) == 0 {
-		return nil
-	}
-	for _, name := range []string{"here", "parent"} {
-		if cmd.Flags().Changed(name) {
-			return msg.RmVMFolderFlag("--" + name)
-		}
-	}
-	return nil
 }

@@ -82,7 +82,13 @@ stderr '^devvm: flags_exclusive flag=--here other=--parent$'
 ! exec devvm --clone --parent
 stderr '^devvm: flags_exclusive flag=--clone other=--parent$'
 ! exec devvm rm devvm-bin-0123456789abcd --here
-stderr '^devvm: rm_vm_folder_flag flag=--here$'
+stderr '^devvm: vm_folder_flag command=devvm rm flag=--here$'
+! exec devvm stop devvm-bin-0123456789abcd --parent
+stderr '^devvm: vm_folder_flag command=devvm stop flag=--parent$'
+! exec devvm stop devvm-bin-0123456789abcd --all
+stderr '^devvm: vm_folder_flag command=devvm stop flag=--all$'
+! exec devvm stop --all --here
+stderr '^devvm: flags_exclusive flag=--all other=--here$'
 exec devvm rm --force --no-export
 
 # --parent where no folder above has a VM.

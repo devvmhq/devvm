@@ -154,11 +154,11 @@ func TestJSONShapes(t *testing.T) {
 	cases := []shapeCase{
 		{
 			"ls", lsJSON([]vm.Listed{{
-				Name: "devvm-a", Status: "Running", Image: "base", Tools: []string{"node"}, From: "node:24", Layout: "legacy", Git: "on", Net: "internet", Learning: at,
+				Name: "devvm-a", Alias: "devvm-a", Status: "Running", Image: "base", Tools: []string{"node"}, From: "node:24", Layout: "legacy", Git: "on", Net: "internet", Learning: at,
 				Backend: "lima", Folder: "/a",
 			}}),
 			[]string{
-				"vms[].backend: string", "vms[].folder: string", "vms[].folder_state: string", "vms[].from: string", "vms[].git: string", "vms[].image: string",
+				"vms[].alias: string", "vms[].backend: string", "vms[].folder: string", "vms[].folder_state: string", "vms[].from: string", "vms[].git: string", "vms[].image: string",
 				"vms[].layout: string", "vms[].links: number",
 				"vms[].learning_since: string", "vms[].name: string", "vms[].net: string", "vms[].status: string", "vms[].tools[]: string",
 			},

@@ -55,7 +55,7 @@ stub_calls
 ! stdout 'limactl (stop|start)'
 exec sh -c 'test "$(cat "$CORP_dir/run/proxy.pid")" = "$(cat "$WORK/corp.pid")" && kill -0 "$(cat "$WORK/corp.pid")"'
 exec devvm ls
-stdout '^devvm-corp-[0-9a-f]{14} +Running '
+stdout '^devvm-corp-[0-9a-f]{14} +\S+ +Running '
 stdin $WORK/proxy.password
 exec devvm secret set proxy --stdin
 

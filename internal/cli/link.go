@@ -104,7 +104,7 @@ func newLinkAddCmd(a *app) *cobra.Command {
 		Use:         "add TARGET PORT",
 		Annotations: about{docs: "using/links#adding-a-link", noJSON: "it changes a setting"}.annotations(),
 		Short:       "Link this folder's VM to a port of another VM",
-		Long: "Link this folder's VM to PORT of the VM TARGET names, a folder's name or path or a VM's name, " +
+		Long: "Link this folder's VM to PORT of the VM TARGET names, by its name or ssh alias, its folder's path or its folder's name, " +
 			"once that VM publishes the port with devvm link publish. " +
 			"Programs in this VM then reach it as NAME:PORT and NAME.devvm.internal:PORT, where NAME is the target's folder name or --as NAME.",
 		Example: examples(
@@ -112,7 +112,8 @@ func newLinkAddCmd(a *app) *cobra.Command {
 			"devvm link add db 5432 --as pg", "reach it as pg:5432 instead",
 			"devvm link add ../api 8080", "name the target by its folder's path",
 		),
-		Args: cobra.MatchAll(exactArgs(2), linkPortArg),
+		Args:              cobra.MatchAll(exactArgs(2), linkPortArg),
+		ValidArgsFunction: completeVMs(a, false),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			port, _ := vm.ParseLinkPort(args[1])
 			return a.env(func(env *vm.Env) error {

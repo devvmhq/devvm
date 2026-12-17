@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/kernel"
@@ -504,10 +505,112 @@ func (e finder) warnMounted(t *target, clone bool) {
 	}
 }
 
+// resolve returns the project VM that given names, as a command's VM or
+// a link's TARGET gives it: a folder's path, with a / or starting with a
+// dot (project.IsPath), relative to the folder devvm runs in, whose
+// folder needn't be there any more; otherwise a VM's name or ssh alias,
+// or its folder's name, byte for byte (project.Match). Every form is
+// matched at once, so given names a VM only when no form names another,
+// and a given that names more than one is refused with each VM and its
+// folder (vm_ambiguous): no near miss and no form shadowing another
+// picks a VM. It's the one reader of what a VM given on a command line
+// names; named finds a VM by the name it returns.
+func (e finder) resolve(given string) (vmname.VM, error) {
+	inv, err := ReadStates(e.Dirs)
+	if err != nil {
+		return "", err
+	}
+	all := inv.Recorded()
+	var vms []vmname.VM
+	if project.IsPath(given) {
+		dir := given
+		if !filepath.IsAbs(dir) {
+			here, err := e.dir()
+			if err != nil {
+				return "", err
+			}
+			dir = filepath.Join(here, dir)
+		}
+		vms = project.ForDir(physical(dir), all)
+	} else {
+		vms = project.Match(given, all)
+	}
+	switch len(vms) {
+	case 0:
+		return "", msg.VMUnknown(given)
+	case 1:
+		return vms[0], nil
+	}
+	shown := make([]string, len(vms))
+	for i, vm := range vms {
+		dir := "-"
+		for _, r := range all {
+			if r.Name == vm && r.Dir != "" {
+				dir = r.Dir
+			}
+		}
+		shown[i] = vm.String() + " in " + strconv.Quote(dir) // quoted, so a folder's name can't read as more of the list
+	}
+	return "", msg.VMAmbiguous(given, strings.Join(shown, ", "))
+}
+
+// namedTarget finds the VM that name gives on a command line (resolve)
+// as n asks, and says which VM and folder that is when name isn't the
+// VM's full name (vm_named), so a VM given by its alias, its folder's
+// name or a path is shown before anything is done to it.
+func (e finder) namedTarget(ctx context.Context, name string, n need) (*target, error) {
+	vm, err := e.resolve(name)
+	if err != nil {
+		return nil, err
+	}
+	return e.targetGiven(ctx, vm, name, n)
+}
+
+// targetGiven finds vm, which resolve found for name, as n asks, by vm's
+// own name, so it's that VM whatever another devvm changed since, and
+// says which VM and folder name is when it isn't vm's full name
+// (vm_named). A VM whose state went since resolve read it names nothing
+// now, as name names nothing (vm_unknown).
+func (e finder) targetGiven(ctx context.Context, vm vmname.VM, name string, n need) (*target, error) {
+	n.name = vm.String()
+	t, err := e.target(ctx, n)
+	if msg.IDOf(err) == "adopt_unknown_vm" {
+		return nil, msg.VMUnknown(name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if name != vm.String() {
+		e.Info(msg.VMNamed(t.st.Dir, name, vm))
+	}
+	return t, nil
+}
+
+// physical is dir, an absolute path, as a physical path, as a VM's state
+// records its folder (pwd -P): its links resolved, and for a path that
+// isn't there any more, as a gone folder's, those of the nearest folder
+// above it that is, the rest joined on as given, so /tmp/gone is
+// /private/tmp/gone on macOS.
+func physical(dir string) string {
+	dir = filepath.Clean(dir)
+	rest := ""
+	for p := dir; ; p = filepath.Dir(p) {
+		if resolved, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(resolved, rest)
+		}
+		if p == filepath.Dir(p) {
+			return dir
+		}
+		rest = filepath.Join(filepath.Base(p), rest)
+	}
+}
+
 // named finds the project VM name names, by its name or its ssh alias,
 // in the folder its state records, which may be another path than the
 // one its name was made for, once its folder moved. Whether it is that
-// folder's VM is sameFolder's: its path and the folder itself.
+// folder's VM is sameFolder's: its path and the folder itself. A command
+// whose VM may be given any way resolves it first (resolve), and passes
+// the name it returns; devvm adopt VM takes only a name or an alias.
 func (e finder) named(ctx context.Context, name string) (*target, error) {
 	inv, err := ReadStates(e.Dirs)
 	if err != nil {
@@ -515,7 +618,7 @@ func (e finder) named(ctx context.Context, name string) (*target, error) {
 	}
 	vm := project.Named(name, inv.Recorded())
 	if vm == "" {
-		return nil, msg.RmUnknownVM(name)
+		return nil, msg.AdoptUnknownVM(name)
 	}
 	st, err := state.ReadVM(e.Dirs, vm)
 	if err != nil {
@@ -589,15 +692,20 @@ func (e finder) inspect(ctx context.Context, f project.Folder, st *state.VM) (*t
 }
 
 // folderUnreadable is vm_folder_unreadable for the folder dir of the VM
-// vm, which err says devvm can't open or read: its why is err's reason
-// alone when err is about dir itself, as an open's is, since the message
-// names dir already.
+// vm, which err says devvm can't open or read, with its why
+// (unreadableWhy).
 func folderUnreadable(dir string, vm vmname.VM, err error) error {
-	why := err.Error()
+	return msg.VMFolderUnreadable(dir, vm, unreadableWhy(dir, err)).Because(err)
+}
+
+// unreadableWhy is why err says devvm can't read the folder dir, for a
+// message that names dir already: err's reason alone when err is about
+// dir itself, as an open's is.
+func unreadableWhy(dir string, err error) string {
 	if pe, ok := errors.AsType[*fs.PathError](err); ok && filepath.Clean(pe.Path) == filepath.Clean(dir) {
-		why = pe.Err.Error()
+		return pe.Err.Error()
 	}
-	return msg.VMFolderUnreadable(dir, vm, why).Because(err)
+	return err.Error()
 }
 
 // sameFolder reports whether the VM was made for this folder (madeFor),

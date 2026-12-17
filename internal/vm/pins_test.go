@@ -42,7 +42,7 @@ func TestStartPins(t *testing.T) {
 	if len(got) == 0 || got[0].Pins.Root != want.Root || !slices.Equal(got[0].Pins.Fixed, want.Fixed) || !slices.Equal(got[0].Pins.ReadOnly, want.ReadOnly) {
 		t.Errorf("started with %+v, want %+v", got, want)
 	}
-	if err := (Lifecycle{e}).Stop(t.Context()); err != nil {
+	if err := (Stops{e}).Stop(t.Context()); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
 	f.Capabilities[backend.FeatureReadOnlyPaths] = backend.None

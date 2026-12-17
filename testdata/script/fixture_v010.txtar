@@ -9,7 +9,8 @@
 # --json has all that 0.1.0's had, and a launch starts the VM as it is,
 # with only the notes an upgrade brings. Then today's commands work on
 # app as 0.1.0 left it: a repo nested in its folder, .git pins on a Linux
-# host that has them, a secret of your own, and devvm rm.
+# host that has them, a secret of your own, devvm stop and devvm rm on a
+# VM named from another folder, and devvm rm.
 [!darwin] [!linux] skip 'a fixture for macOS and Linux only'
 env GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 
@@ -33,11 +34,11 @@ exec sh -c 'mkdir "$WORK/before" && cp -R "$DATA" "$WORK/before/data" && cp -R "
 
 # Every VM is listed as 0.1.0 listed it, without a warning.
 exec devvm ls
-[darwin] stdout '^devvm-app-[0-9a-f]{14} +Stopped +base +node,claude,codex +on +allowlist +1 '
-[linux] stdout '^devvm-app-[0-9a-f]{14} +Stopped +base +node,claude,codex +off +allowlist +1 '
-stdout '^devvm-db-[0-9a-f]{14} +Stopped +base +- +off +allowlist +- '
-stdout '^devvm-scratch-[0-9a-f]{14} +Stopped +base +claude +off +none +- '
-stdout '^devvm-web-[0-9a-f]{14} +Stopped +base +go,claude +clone +open +- '
+[darwin] stdout '^devvm-app-[0-9a-f]{14} +\S+ +Stopped +base +node,claude,codex +on +allowlist +1 '
+[linux] stdout '^devvm-app-[0-9a-f]{14} +\S+ +Stopped +base +node,claude,codex +off +allowlist +1 '
+stdout '^devvm-db-[0-9a-f]{14} +\S+ +Stopped +base +- +off +allowlist +- '
+stdout '^devvm-scratch-[0-9a-f]{14} +\S+ +Stopped +base +claude +off +none +- '
+stdout '^devvm-web-[0-9a-f]{14} +\S+ +Stopped +base +go,claude +clone +open +- '
 ! stderr .
 exec devvm ls --json
 cp stdout $WORK/ls.json
@@ -295,6 +296,23 @@ stdout '^secrets\.yours\.0\.name=stripe$'
 grep '^\{"version":1,' $APP_dir/run/secrets.json
 grep '"name":"stripe","kind":"secret"' $APP_dir/run/secrets.json
 exec sh -c 'grep -o "{\"name\":\"github\"[^}]*}" "$WORK/app-secrets.json" >"$WORK/github.binding" && test -s "$WORK/github.binding" && grep -qF -f "$WORK/github.binding" "$APP_dir/run/secrets.json"'
+
+# From another folder, devvm stop and devvm rm name 0.1.0's VMs by their
+# ssh alias, their folder's name or its path, and devvm stop --all stops
+# those that run.
+cd $HOME
+exec devvm stop --all
+! stdout vm_named
+exec devvm stop devvm-db scratch
+stdout '^==> vm_named dir=\S*/home/src/db name=devvm-db vm=devvm-db-[0-9a-f]{14}$'
+stdout '^==> vm_named dir=\S*/home/src/scratch name=scratch vm=devvm-scratch-[0-9a-f]{14}$'
+stub_reset
+exec devvm rm src/db --force --no-export
+stdout '^==> deleted vm=devvm-db-[0-9a-f]{14}$'
+stub_calls
+stdout '^limactl delete -f devvm-db-[0-9a-f]{14}$'
+exists $HOME/src/db
+cd $HOME/src/app
 
 # devvm rm unlocks every .git it locked, nested ones too, keeps none for
 # another VM, and deletes the VM.

@@ -1,0 +1,60 @@
+# stop VM...: stops the VMs it names, by name, ssh alias, folder's path or
+# folder's name, from any folder, saying which VM a name that isn't the
+# VM's own is; every name is resolved before any VM stops. --all stops
+# every VM that runs. A VM whose folder is gone stops too, with a warning
+# that its .git wasn't checked.
+
+project web
+exec devvm --network open --no-git-protect
+vm_name WEB web
+project api
+exec devvm --network open --no-git-protect
+vm_name API api
+mkdir $WORK/else
+cd $WORK/else
+
+# A name that names no VM, or a near miss, stops none.
+stub_reset
+! exec devvm stop web nope
+stderr '^devvm: vm_unknown name=nope$'
+! exec devvm stop Web
+stderr '^devvm: vm_unknown name=Web$'
+stub_calls
+! stdout 'limactl stop'
+
+# By its alias and by its folder's path; the same VM twice stops once.
+stub_reset
+exec devvm stop devvm-web ../api web
+stdout '^==> vm_named dir=/\S*/web name=devvm-web vm=devvm-web-[0-9a-f]{14}$'
+stdout '^==> vm_named dir=/\S*/api name=../api vm=devvm-api-[0-9a-f]{14}$'
+stdout -count=1 '^==> stopped vm=devvm-web-[0-9a-f]{14}$'
+stdout '^==> stopped vm=devvm-api-[0-9a-f]{14}$'
+stub_calls
+stdout -count=1 '^limactl stop devvm-web-[0-9a-f]{14}$'
+stdout '^limactl stop devvm-api-[0-9a-f]{14}$'
+
+# Stopped already: said, and by its full name, not named again.
+exec devvm stop $WEB
+stdout '^==> already_stopped vm=devvm-web-[0-9a-f]{14}$'
+! stdout vm_named
+
+# --all with none running says so; with both, stops each.
+exec devvm stop --all
+stdout '^==> stop_none_running$'
+exec limactl start --tty=false $WEB
+exec limactl start --tty=false $API
+stub_reset
+exec devvm stop --all
+stdout '^==> stopped vm=devvm-api-[0-9a-f]{14}$'
+stdout '^==> stopped vm=devvm-web-[0-9a-f]{14}$'
+stub_calls
+stdout '^limactl stop devvm-api-[0-9a-f]{14}$'
+stdout '^limactl stop devvm-web-[0-9a-f]{14}$'
+
+# A gone folder's VM stops by its old path, with its unchecked .git said.
+exec limactl start --tty=false $API
+rm $WORK/api
+exec devvm stop $WORK/api
+stdout '^==> stopped vm=devvm-api-[0-9a-f]{14}$'
+stderr '^devvm: stop_git_unchecked dir=/\S*/api vm=devvm-api-[0-9a-f]{14}$'
+! exists $WORK/api
