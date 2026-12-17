@@ -16,6 +16,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/build"
 )
 
 // oldRelease is a release whose VMs the upgrade section makes: its
@@ -23,16 +25,21 @@ import (
 // lists them, by OS and architecture, and whether today's devvm moves its
 // VMs' ssh port, the one Lima edit an upgrade from it makes, and whether
 // its VMs need a layer that installs jq, as its base built from today's
-// Ubuntu lacks the jq its setup runs, which its VMs made back then had.
+// Ubuntu lacks the jq its setup runs, which its VMs made back then had,
+// and whether its VMs are on the slim layout, on the base it downloads
+// from devvm's published base (upgradeFromSlim).
 type oldRelease struct {
 	version string
 	sums    map[string]string
 	sshMove bool
 	jqLayer bool
+	slim    bool
 }
 
-// upgradeFrom are the releases users upgrade from: 0.1.0, the last
-// release, and 0.2.0-rc.1, the release candidate before the slim base.
+// upgradeFrom are the releases users upgrade from: 0.1.0, the first
+// release, 0.2.0-rc.1, the release candidate before the slim base, and
+// 0.2.1, the first release on the slim layout. 0.2.1's sums are those of
+// its SHA256SUMS, which two of its three release keys signed.
 func upgradeFrom() []oldRelease {
 	return []oldRelease{
 		{version: "0.1.0", sshMove: true, jqLayer: true, sums: map[string]string{
@@ -47,14 +54,25 @@ func upgradeFrom() []oldRelease {
 			"linux-amd64":  "431d7d6fb90e89468ab7ad73f28afdc75aa9ca5223d9ac2688a038b9338ec2d8",
 			"linux-arm64":  "e6bd26e17f4acad7d02e5bfce531156e61fd8719d9926b76c6aa8afcd8f65cfe",
 		}},
+		{version: "0.2.1", slim: true, sums: map[string]string{
+			"darwin-amd64": "d69dd7f55b899d9a384d77614a4b04fe5313be97939f0b8b8f865339f167b957",
+			"darwin-arm64": "187813d68499ffc8fd52744eb360c960fccfdae9d804588db491c2030db5b9eb",
+			"linux-amd64":  "f97497a089ffae9a19a1e8e3a5c25292fa46d45f3cdef14b03638f3cdcb389f2",
+			"linux-arm64":  "add79f76485f990f5a03060dde8c41357aa148a7dd346170555d62da14dc6d88",
+		}},
 	}
 }
 
 // upgradeSection: an upgrade from each release users have (upgradeFrom),
-// one after the other (upgradeFromRelease).
+// one after the other: from a legacy release's VMs (upgradeFromRelease),
+// or a slim one's (upgradeFromSlim).
 func upgradeSection(s *S) {
 	s.Section("upgrade")
 	for _, r := range upgradeFrom() {
+		if r.slim {
+			upgradeFromSlim(s, r)
+			continue
+		}
 		upgradeFromRelease(s, r)
 	}
 }
@@ -71,13 +89,7 @@ func upgradeSection(s *S) {
 // r's folders.
 func upgradeFromRelease(s *S, r oldRelease) {
 	from := r.version
-	tag := strings.ReplaceAll(from, ".", "")
-	u := &upgrader{s: s, rel: r, root: filepath.Join(s.sb.work, "upgrade-"+tag), lima: s.sb.lima + "-up" + tag}
-	u.env = []string{
-		"XDG_DATA_HOME=" + filepath.Join(u.root, "data"), "XDG_CONFIG_HOME=" + filepath.Join(u.root, "config"),
-		"DEVVM_LIMA_HOME=" + u.lima, "LIMA_HOME=" + u.lima, "DEVVM_SECRET_SERVICE=" + s.sb.service + "-up",
-		"DEVVM_MESSAGES=names",
-	}
+	u, tag := newUpgrader(s, r)
 	defer u.cleanup()
 	// config is a VM's Lima config, its ssh port left out where r's moves:
 	// r chose it from the whole range, and today's devvm moves it onto the
@@ -225,6 +237,30 @@ type upgrader struct {
 	env        []string
 }
 
+// newUpgrader is the upgrade from r, in folders of r's own, and r's
+// version without its dots, which names them. A slim release's devvm
+// runs in a home folder of its own, as its VMs get a coding agent, whose
+// settings it reads from there, and today's devvm, a test build, looks
+// for devvm's published base where a release does.
+func newUpgrader(s *S, r oldRelease) (*upgrader, string) {
+	tag := strings.ReplaceAll(r.version, ".", "")
+	u := &upgrader{s: s, rel: r, root: filepath.Join(s.sb.work, "upgrade-"+tag), lima: s.sb.lima + "-up" + tag}
+	u.env = []string{
+		"XDG_DATA_HOME=" + filepath.Join(u.root, "data"), "XDG_CONFIG_HOME=" + filepath.Join(u.root, "config"),
+		"DEVVM_LIMA_HOME=" + u.lima, "LIMA_HOME=" + u.lima, "DEVVM_SECRET_SERVICE=" + s.sb.service + "-up",
+		"DEVVM_MESSAGES=names",
+	}
+	if r.slim {
+		// Checked with packaging/keys' base keys, as a test build's are
+		// when DEVVM_BASE_KEYS names none.
+		u.env = append(u.env, "HOME="+u.home(), "DEVVM_BASE_URL="+build.PublishedURL)
+	}
+	return u, tag
+}
+
+// home is the home folder a slim release's devvm runs in.
+func (u *upgrader) home() string { return filepath.Join(u.root, "home") }
+
 // run runs the devvm at bin with args in dir, with input (none when
 // empty), in the section's folders.
 func (u *upgrader) run(bin, dir, input string, args ...string) (Res, error) {
@@ -260,15 +296,22 @@ func (u *upgrader) vmOf(name string) string {
 	return ""
 }
 
+// paths are the section's data folder, its images and its layers.
+func (u *upgrader) paths() Paths {
+	d := filepath.Join(u.root, "data", "devvm")
+	return Paths{Devvm: d, Images: filepath.Join(d, "images"), Layers: filepath.Join(u.root, "config", "devvm", "layers")}
+}
+
 // state is a VM's vm.json in the section's data folder.
 func (u *upgrader) state(vm string) string {
-	hash := vm[strings.LastIndex(vm, "-")+1:]
-	return readText(filepath.Join(u.root, "data", "devvm", "vms", hash, "vm.json"))
+	return readText(filepath.Join(u.paths().VMDir(vm), "vm.json"))
 }
 
 // fresh empties the section's folders, deleting what an earlier run's
 // VMs left in its Lima home, chooses base's features so nothing asks, and
-// writes the jq layer where the release needs it.
+// writes the jq layer where the release needs it. A slim release gets
+// every feature, the features of the base it downloads, and its home
+// folder (slimHome).
 func (u *upgrader) fresh() error {
 	u.cleanup()
 	cfg := filepath.Join(u.root, "config", "devvm")
@@ -283,7 +326,14 @@ func (u *upgrader) fresh() error {
 			return err
 		}
 	}
-	return os.WriteFile(filepath.Join(cfg, "config.toml"), []byte("features = []\n"), 0o600)
+	features := "features = []\n"
+	if u.rel.slim {
+		features = everyFeature
+		if err := u.slimHome(); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(filepath.Join(cfg, "config.toml"), []byte(features), 0o600)
 }
 
 // cleanup deletes every VM in the section's Lima home and its folders,
@@ -302,6 +352,13 @@ func (u *upgrader) cleanup() {
 	}
 	_ = os.RemoveAll(u.lima)
 	_ = os.RemoveAll(u.root)
+	_ = os.RemoveAll(u.outside())
+}
+
+// outside is the section's folder outside /tmp, for project folders a
+// VM's restart mustn't empty, by the sandbox's slot.
+func (u *upgrader) outside() string {
+	return fmt.Sprintf("/var/tmp/devvm-e2e%d-up%s", u.s.sb.o.slot, strings.ReplaceAll(u.rel.version, ".", ""))
 }
 
 // release is the path of rel's devvm for this machine, from its release

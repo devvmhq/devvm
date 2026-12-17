@@ -640,7 +640,7 @@ The `slim` section boots slim VMs on both hosts and checks the guarantees above:
 - WireGuard, tun, `/dev/vhost-net`, a FUSE mount, nftables' tproxy, BTF with `bpftrace`, Landlock, bubblewrap and Docker's `check-config.sh`;
 - a published port reached from the host on both hosts, and the guest's time to ssh as a soft check.
 
-Every other section runs on slim VMs too, `--legacy` runs those that hold for either layout on legacy VMs, and the `gc` section makes a legacy VM beside slim ones. The `upgrade` section makes legacy VMs with devvm 0.2.0-rc.1's own release, in folders of its own, and checks that today's devvm starts them without a Lima edit, that 0.2.0-rc.1 then refuses the folders, and that `devvm update` moves one to the slim base with its home folder kept and what's outside it gone, while the other still launches legacy ([end-to-end tests](tests.md#end-to-end-tests)).
+Every other section runs on slim VMs too, `--legacy` runs those that hold for either layout on legacy VMs, and the `gc` section makes a legacy VM beside slim ones. The `upgrade` section makes legacy VMs with devvm 0.2.0-rc.1's own release, in folders of its own, and checks that today's devvm starts them without a Lima edit, that 0.2.0-rc.1 then refuses the folders, and that `devvm update` moves one to the slim base with its home folder kept and what's outside it gone, while the other still launches legacy. It also makes slim VMs with devvm 0.2.1's own release, on the base 0.2.1 downloads, and checks that today's devvm starts them without a Lima edit, refuses one whose base's root changed, moves one, and the one on a changed layer, with `devvm update`, and refuses the `--clone` one ([end-to-end tests](tests.md#end-to-end-tests)).
 
 ## Shared tools
 

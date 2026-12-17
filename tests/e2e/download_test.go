@@ -69,6 +69,10 @@ type pubBase struct {
 	firstDir string
 }
 
+// everyFeature is config.toml's line choosing every feature of base, the
+// features of the base devvm publishes.
+const everyFeature = `features = ["cli-tools", "fzf", "omb"]` + "\n"
+
 // downloadTools is what the section runs on this machine: Docker on
 // macOS, podman on Linux, for devvm-basebuild's container.
 func downloadTools() []tool {
