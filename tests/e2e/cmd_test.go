@@ -42,8 +42,12 @@ func (r Res) Has(line string) bool { return HasLine(r.Out, line) }
 // (the heartbeat's and a failure's lines). It runs in a process group of
 // its own, which gets TERM when the window runs out, then KILL 30 s later.
 // Its error is the command and its exit status, and for git, the end of
-// what it wrote on stderr (gitSaid).
+// what it wrote on stderr (gitSaid). A limactl command that would name
+// no VM (limaNamesNone) fails with errNo and never runs.
 func (s *S) Run(c Cmd) (Res, error) {
+	if c.Args[0] == "limactl" && limaNamesNone(c.Args[1:]) {
+		return Res{}, fmt.Errorf("%s: %w", strings.Join(c.Args, " "), errNo)
+	}
 	w := s.r.window()
 	cmd := exec.CommandContext(w.ctx, c.Args[0], c.Args[1:]...)
 	cmd.Env = append(slices.Clone(s.sb.env), c.Env...)
@@ -212,3 +216,23 @@ func AppendFile(f, text string) error {
 
 // errNo is a check's failure for a value a step before it didn't get.
 var errNo = errors.New("a step before this check failed: a value it needs is empty")
+
+// limaNamesNone is whether limactl's arguments args have an empty one, as
+// a VM's name that a step before didn't get, or are a start or create
+// that names no VM. Lima reads either start as one of the VM "default",
+// which it makes from its own template, downloading its Ubuntu image, and
+// leaves running in the sandbox's Lima home.
+func limaNamesNone(args []string) bool {
+	if slices.Contains(args, "") {
+		return true
+	}
+	if len(args) == 0 || (args[0] != "start" && args[0] != "create") {
+		return false
+	}
+	for _, a := range args[1:] {
+		if !strings.HasPrefix(a, "-") || a == "-" || strings.HasPrefix(a, "--name=") {
+			return false
+		}
+	}
+	return true
+}

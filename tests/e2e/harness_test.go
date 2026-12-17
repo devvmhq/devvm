@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"errors"
 	"flag"
 	"maps"
 	"os"
@@ -72,6 +73,54 @@ func TestHarnessGitSaid(t *testing.T) {
 		if got := gitSaid(c.prog, c.stderr); got != c.want {
 			t.Errorf("gitSaid(%q, %q) = %q", c.prog, c.stderr, got)
 		}
+	}
+}
+
+// A limactl command with an empty argument, or a start or create that
+// names no VM, fails with errNo and never runs, so no check makes Lima's
+// VM "default"; one that names its VM runs.
+func TestHarnessLimaNamesNone(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		none bool
+	}{
+		{[]string{"start", "--tty=false", ""}, true},
+		{[]string{"start", "--tty=false"}, true},
+		{[]string{"start"}, true},
+		{[]string{"create", "--tty=false", "--mount-none"}, true},
+		{[]string{"stop", ""}, true},
+		{[]string{"shell", "--workdir", "/", "", "bash", "-lc", "true"}, true},
+		{[]string{"start", "--tty=false", "devvm-web-0123456789abcd"}, false},
+		{[]string{"create", "--tty=false", "--mount-none", "--name=devvm-img-0123456789ab", "-"}, false},
+		{[]string{"clone", "--tty=false", "--mount-none", "devvm-img-0123456789ab", "check"}, false},
+		{[]string{"list", "-q"}, false},
+		{nil, false},
+	} {
+		if got := limaNamesNone(c.args); got != c.none {
+			t.Errorf("limaNamesNone(%q) = %v, want %v", c.args, got, c.none)
+		}
+	}
+	s := harnessS(t)
+	bin := t.TempDir()
+	ran := filepath.Join(bin, "ran")
+	if err := os.WriteFile(filepath.Join(bin, "limactl"), []byte("#!/bin/sh\necho \"$@\" >> "+ran+"\n"), 0o700); err != nil { //nolint:gosec // G306: the stand-in runs
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, err := s.Limactl("start", "--tty=false", ""); !errors.Is(err, errNo) {
+		t.Errorf("limactl start with an empty name: got %v, want errNo", err)
+	}
+	if _, err := s.Run(Cmd{Args: []string{"limactl", "start", "--tty=false"}}); !errors.Is(err, errNo) {
+		t.Errorf("limactl start with no name: got %v, want errNo", err)
+	}
+	if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("limactl ran for a command that names no VM: %v", err)
+	}
+	if _, err := s.Limactl("start", "--tty=false", "devvm-web-0123456789abcd"); err != nil {
+		t.Fatalf("limactl start with a name: %v", err)
+	}
+	if b, _ := os.ReadFile(ran); string(b) != "start --tty=false devvm-web-0123456789abcd\n" {
+		t.Errorf("limactl ran with %q", b)
 	}
 }
 

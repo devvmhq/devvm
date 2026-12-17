@@ -157,7 +157,7 @@ There's no target percentage: a package is judged by what's untested in it, not 
 
 | | |
 | --- | --- |
-| Lima home | `~/.lt-e2e-go` (or `$DEVVM_E2E_LIMA_HOME`); it refuses `~/.lima` and devvm's own |
+| Lima home | `~/.lt-e2e-go` (or `$DEVVM_E2E_LIMA_HOME`); it refuses `~/.lima` and devvm's own. A check's `limactl` command with an empty argument, such as a VM's name that a step before it didn't get, or a `start` or `create` naming no VM, fails without running, because Lima would make and start its own VM `default` |
 | State | `/tmp/devvm-go-e2e` (`XDG_DATA_HOME`, `XDG_CONFIG_HOME`) |
 | Keychain | service `devvm-go-e2e` (`DEVVM_SECRET_SERVICE`), fake tokens only, deleted at the end |
 | Lock | `/tmp/devvm-go-e2e.lock`, a symlink to the pid of the run that holds it, so only one run uses the sandbox at a time |
