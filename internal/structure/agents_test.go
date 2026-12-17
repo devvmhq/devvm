@@ -8,7 +8,9 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 )
 
 // A switchOwner is the package that alone compares with, chooses by or keys
@@ -116,7 +118,8 @@ func checkSwitches(m *module, r rules) []violation {
 
 // checkEvery: tests included, outside every's owner, no literal list (a
 // slice's, an array's or a call's arguments) holds every one of its names,
-// as literals or constants: that's a copy of the owner's list, which a new
+// as literals or constants, and no string literal joins them all, as a flag's
+// value does (joinsEvery): that's a copy of the owner's list, which a new
 // name leaves stale.
 func checkEvery(m *module, r rules) []violation {
 	if len(r.every.names) == 0 {
@@ -145,11 +148,32 @@ func checkEvery(m *module, r rules) []violation {
 				check(x, x.Elts)
 			case *ast.CallExpr:
 				check(x, x.Args)
+			case *ast.BasicLit:
+				if joinsEvery(x, r.every.names) {
+					vs = append(vs, violation{ruleOwners, m.pos(x), "joins every one of " + strings.Join(r.every.names, ", ") + " in one string: a copy of " + r.every.dir + "'s list, so join " + r.every.use})
+				}
 			}
 			return true
 		})
 	}
 	return vs
+}
+
+// joinsEvery reports whether lit is a string literal whose words, split at
+// anything but a letter, a digit, - or _, hold every one of names, such as
+// "claude,codex,opencode,pi,cursor" for --agents.
+func joinsEvery(lit *ast.BasicLit, names []string) bool {
+	if lit.Kind != token.STRING {
+		return false
+	}
+	s, err := strconv.Unquote(lit.Value)
+	if err != nil {
+		return false
+	}
+	words := strings.FieldsFunc(s, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_'
+	})
+	return !slices.ContainsFunc(names, func(n string) bool { return !slices.Contains(words, n) })
 }
 
 // scriptLists are the lines of a CLI test script, name, that list two or

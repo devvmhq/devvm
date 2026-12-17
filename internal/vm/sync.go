@@ -3,6 +3,7 @@ package vm
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -289,6 +290,7 @@ func (e syncer) stage(ctx context.Context, st *state.VM, in setupInputs) (*stage
 	}
 	s.put("tool-alias.toml", 0o644, aliases)
 	s.put("agent-env", 0o644, agentEnv())
+	s.put("forces", 0o644, agentForces(names))
 	s.put("toolchain-env", 0o644, toolchainEnv())
 	s.put("version-files.toml", 0o644, versionFiles())
 	// The features on in VMs, a line of their names, which guest/sync.sh
@@ -424,6 +426,26 @@ func agentEnv() []byte {
 	var b bytes.Buffer
 	for _, v := range agents.GuestEnv() {
 		b.WriteString("export " + v.Name + "=" + homeValue(v.Value, v.Home) + "\n")
+	}
+	return b.Bytes()
+}
+
+// agentForces is the setup's forces file: a line for each of the forced
+// settings (agents.Def's Forces) of the agents among the VM's shared
+// tools, names, in their order, which guest/sync.sh's force_settings
+// writes into the VM's own copies of their settings files. Its fields are
+// tab-separated: the file, its format, the key's table (- for none), the
+// key, its value, when it's written, and what goes on in the VM when it
+// can't be (its Why), last, as it has spaces.
+func agentForces(names []string) []byte {
+	var b bytes.Buffer
+	for _, a := range image.AgentsOf(names) {
+		for _, f := range agents.Of(a).Forces {
+			// Always one of the agent's JSON or TOML Files: TestForces.
+			format, _ := agents.SettingsFormat(f.File)
+			table := cmp.Or(f.Table, "-")
+			b.WriteString(strings.Join([]string{f.File, string(format), table, f.Key, f.Value, string(f.When), f.Why}, "\t") + "\n")
+		}
 	}
 	return b.Bytes()
 }

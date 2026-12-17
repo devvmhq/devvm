@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/agents"
 	"github.com/devvmhq/devvm/internal/proxy"
 	"github.com/devvmhq/devvm/internal/redact"
 	"github.com/devvmhq/devvm/internal/shell"
@@ -340,7 +341,7 @@ func netLaunch(n *netRun) {
 	n.n, _ = s.NewProject("net")
 	w, werr := WatchProcs(s)
 	var lr Res
-	n.vm, lr, _ = launchWith(s, n.n, n.home(fakeToken, "DEVVM_MESSAGES=names"), "--network", "allowlist", "--no-git-protect", "--agents", "claude,codex,opencode,pi,cursor")
+	n.vm, lr, _ = launchWith(s, n.n, n.home(fakeToken, "DEVVM_MESSAGES=names"), "--network", "allowlist", "--no-git-protect", "--agents", strings.Join(agents.Names(), ","))
 	if werr == nil {
 		w.Stop()
 	}
@@ -1865,6 +1866,16 @@ func netCursor(n *netRun) {
 	s.Check("Cursor's CLI is on its static channel, which it never updates on", func() error {
 		if got := vmOut(s, vm, "jq -r .channel ~/.cursor/cli-config.json"); got != "static" {
 			return errors.New("its channel is " + got)
+		}
+		return nil
+	})
+	s.Check("Codex's config keeps its login in its file, with its analytics and metrics off", func() error {
+		got := vmOut(s, vm, "cat ~/.codex/config.toml")
+		switch {
+		case !strings.HasPrefix(got, `cli_auth_credentials_store = "file"`+"\n"):
+			return errors.New("its login's store isn't first:\n" + got)
+		case !strings.Contains(got, "[analytics]\nenabled = false") || !strings.Contains(got, "[otel]\nmetrics_exporter = \"none\""):
+			return errors.New("its analytics or metrics are on:\n" + got)
 		}
 		return nil
 	})

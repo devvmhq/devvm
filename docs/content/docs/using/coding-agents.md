@@ -95,12 +95,17 @@ flowchart TD
 
 Each row lists the agent's paths in the VM's home, and the store keeps each one at the same path below the agent's settings or logins folder:
 
+<!-- the store's paths, generated from internal/agents by mise run cli-docs -->
+
 | | Mounted read-only, linked into `~` | Copied in on every launch |
 | --- | --- | --- |
-| claude | `~/.claude/{skills,agents,commands,output-styles}`, and the store's `~/.claude/plugins` at `~/.claude/plugins-seed` ([Claude Code's plugins](#claude-codes-plugins)) | `~/.claude/settings.json`, `~/.claude/CLAUDE.md`, and from the logins `~/.claude.json` ([merged](#copies), only its settings, account state and MCP servers) |
+| claude | `~/.claude/{skills,agents,commands,output-styles}` and the store's `~/.claude/plugins` at `~/.claude/plugins-seed` ([Claude Code's plugins](#claude-codes-plugins)) | `~/.claude/{settings.json,CLAUDE.md}`, and from the logins `~/.claude.json` ([merged](#copies), only its settings, account state and MCP servers) |
 | codex | `~/.codex/{prompts,skills}` | `~/.codex/{config.toml,AGENTS.md}`, and from the logins `~/.codex/auth.json` |
 | opencode | the subfolders of `~/.config/opencode` (not `node_modules`) | the files in `~/.config/opencode` (not lock files, `.gitignore`, `.DS_Store` or [its service's settings](#opencodes-service)), and from the logins `~/.local/share/opencode/auth.json` |
 | pi | `~/.pi/agent/{extensions,skills,prompts,themes}` | `~/.pi/agent/{settings.json,keybindings.json,models.json,mcp.json,AGENTS.md,SYSTEM.md,APPEND_SYSTEM.md}`, and from the logins `~/.pi/agent/auth.json` |
+| cursor | `~/.cursor/{rules,commands}` | `~/.cursor/{cli-config.json,mcp.json}`, and from the logins `~/.config/cursor/auth.json` |
+
+<!-- end of the store's paths -->
 
 ### Importing from this machine
 

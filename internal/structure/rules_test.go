@@ -722,6 +722,17 @@ func switchCases() []ruleCase {
 			r:     every,
 		},
 		{
+			name:  "a string joining every agent",
+			files: vm("a_test.go", "func f(args ...string) {}\n\nfunc g() { f(\"--agents\", \"claude,codex,opencode,pi\") }\n"),
+			want:  &want{ruleOwners, "joins every one of claude, codex, opencode, pi in one string"},
+			r:     every,
+		},
+		{
+			name:  "a string joining some agents",
+			files: vm("a_test.go", "func f(args ...string) {}\n\nfunc g() { f(\"--agents\", \"claude,codex\") }\n"),
+			r:     every,
+		},
+		{
 			name:  "a list of some agents",
 			files: vm("a_test.go", "func some() []string { return []string{agents.Claude, agents.Codex} }\n"),
 			r:     every,

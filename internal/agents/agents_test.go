@@ -2,6 +2,7 @@ package agents
 
 import (
 	"cmp"
+	"encoding/json"
 	"os"
 	"path"
 	"path/filepath"
@@ -42,6 +43,50 @@ func TestDefsComplete(t *testing.T) {
 			t.Errorf("%s: shared-tools/mise.toml's [tool_alias] has no line for it", d.Name)
 		}
 	}
+}
+
+// Each forced setting is one that the VM's setup can write (guest/sync.sh's force_settings): in
+// one of the agent's Files of JSON or TOML, with a key and a table that need no quoting (a TOML
+// one without a dot, which grep would read as any character), a value of its format, a TOML key in
+// a table only when unset and one at the top always, none in a JSON table, a JSON one's warning
+// (Why) unless it's only Made, and no field with a tab or a newline, which part its lines.
+func TestForces(t *testing.T) {
+	plain := regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+	for _, d := range Defs {
+		for _, f := range d.Forces {
+			file, ok := d.file(f.File)
+			why := ""
+			switch {
+			case !ok || file.Format == AsIs:
+				why = "isn't one of its JSON or TOML Files"
+			case !plain.MatchString(f.Key) || f.Table != "" && !plain.MatchString(f.Table):
+				why = "has a key or a table that isn't plain"
+			case strings.ContainsAny(f.Value, "\t\n") || !slices.Contains([]When{Always, Unset, Made}, f.When):
+				why = "has a value with a tab or a newline, or no When"
+			case strings.ContainsAny(f.Why, "\t\n"):
+				why = "has a Why with a tab or a newline"
+			case file.Format == JSON && (f.Table != "" || !validJSON(f.Value) || f.When != Made && f.Why == ""):
+				why = "is JSON with a table, a value that isn't JSON, or no Why for its warning"
+			case file.Format == TOML && (f.Table != "" && f.When != Unset || f.Table == "" && f.When != Always || !validTOML(f.Value) ||
+				strings.Contains(f.Key+f.Table, ".")):
+				why = "is TOML that force_settings can't write: a dot in a key or a table would be a pattern's, and another table's"
+			}
+			if why != "" {
+				t.Errorf("%s: %+v %s", d.Name, f, why)
+			}
+		}
+	}
+}
+
+func validJSON(v string) bool {
+	var x any
+	return json.Unmarshal([]byte(v), &x) == nil
+}
+
+func validTOML(v string) bool {
+	var x map[string]any
+	_, err := toml.Decode("k = "+v, &x)
+	return err == nil
 }
 
 // pageTable is the rows of the table in coding-agents.md's section of

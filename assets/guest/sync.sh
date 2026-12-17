@@ -34,6 +34,8 @@
 #                tool's image was built from, which mise's registry might not give its name
 #   agent-env    export lines of every coding agent's guest environment (its self-update, version
 #                check and telemetry off), installed as /etc/devvm/agents.sh, which devvm-tools.sh reads
+#   forces       the settings written into the VM's own copies of its agents' settings files, a
+#                tab-separated line each (force_settings)
 #   toolchain-env  export lines of every toolchain's guest environment (its telemetry off, its global
 #                installs into ~), then devvm_path, their folders of ~ for the PATH, each followed by a
 #                colon; installed as /etc/devvm/toolchains.sh, which devvm-tools.sh reads
@@ -393,30 +395,45 @@ for es in ~/.vscode-server/data/Machine/settings.json ~/.cursor-server/data/Mach
     echo "devvm: $es can't be written, so the editor's port forwarding and git sign-in stay as they are there" >&2
 done
 
-# Cursor's CLI has no variable that turns its updates off: on its static channel, which its config
-# (host-copied, or its own) keeps through its own writes, it skips them.
-if [[ -n $cursor ]]; then
-  c=~/.cursor/cli-config.json
-  mkdir -p ~/.cursor
-  if [[ ! -s $c ]]; then
-    echo '{"version":1,"channel":"static"}' > "$c"
-  elif jq -e 'type == "object" and .channel != "static"' "$c" >/dev/null 2>&1; then
-    jq '.channel = "static"' "$c" > "$c.devvm" && mv "$c.devvm" "$c"
-  elif ! jq -e 'type == "object"' "$c" >/dev/null 2>&1; then
-    echo "devvm: $c isn't plain JSON, so Cursor's CLI could update itself in this VM" >&2
-  fi
-fi
-
-# Codex has no env-var opt-out: append the off switches unless the (host-copied) config sets them.
-if command -v codex >/dev/null; then
-  mkdir -p ~/.codex && touch ~/.codex/config.toml
-  grep -q '^\[analytics\]' ~/.codex/config.toml || printf '\n[analytics]\nenabled = false\n' >> ~/.codex/config.toml
-  grep -q '^\[otel\]' ~/.codex/config.toml || printf '\n[otel]\nmetrics_exporter = "none"\n' >> ~/.codex/config.toml
-  # Its login stays in ~/.codex/auth.json, which holds placeholders, never in a keyring: a top-level
-  # key, so it goes first, in place of any other choice.
-  { echo 'cli_auth_credentials_store = "file"'; grep -v '^cli_auth_credentials_store[[:space:]]*=' ~/.codex/config.toml || true; } > ~/.codex/config.toml.devvm &&
-    mv ~/.codex/config.toml.devvm ~/.codex/config.toml
-fi
+# force_settings LIST: the settings that the VM's agents have no variable for, such as Cursor's
+# CLI's static channel, which its updates skip, or Codex's analytics off, written into the VM's own
+# copies of their settings files (host-copied, or their own), a line of LIST each, tab-separated:
+# the file relative to ~, its format (json or toml), the key's TOML table (- for none), the key, its
+# value as the format writes it, when it's written (always; unset, unless the file sets the key, or
+# for a key in a TOML table, unless the file has the table; made, only into a file made here), and
+# what goes on in the VM when it can't be written. A file that isn't there, or is empty, is made. A
+# JSON file that isn't one object is left as it is, and said. A TOML key at the top goes first, in
+# place of any line of the file's for it.
+force_settings() {
+  local rel format table key value when why f made=
+  [[ -f $1 ]] || return 0
+  while IFS=$'\t' read -r rel format table key value when why; do
+    [[ -n $rel ]] || continue
+    f=~/$rel
+    if [[ ! -s $f ]]; then
+      mkdir -p "$(dirname "$f")"
+      if [[ $format == json ]]; then echo '{}' > "$f"; else : > "$f"; fi
+      made=$made$'\n'$f
+    fi
+    if [[ $when == made ]]; then
+      case $made$'\n' in *$'\n'"$f"$'\n'*) ;; *) continue ;; esac
+    fi
+    if [[ $format == json ]]; then
+      if ! jq -e 'type == "object"' "$f" >/dev/null 2>&1; then
+        echo "devvm: $f isn't plain JSON, so $why in this VM" >&2
+        continue
+      fi
+      jq -e --arg k "$key" --argjson v "$value" --arg w "$when" \
+        'if $w == "always" then .[$k] == $v else has($k) end' "$f" >/dev/null && continue
+      jq --arg k "$key" --argjson v "$value" '.[$k] = $v' "$f" > "$f.devvm" && mv "$f.devvm" "$f"
+    elif [[ $table != - ]]; then
+      grep -q "^\\[$table\\]" "$f" || printf '\n[%s]\n%s = %s\n' "$table" "$key" "$value" >> "$f"
+    else
+      { echo "$key = $value"; grep -v "^${key}[[:space:]]*=" "$f" || true; } > "$f.devvm" && mv "$f.devvm" "$f"
+    fi
+  done < "$1"
+}
+force_settings "$s/forces"
 
 # opencode 2's database gets the store's opencode logins that changed (opencode.sh); none in the store
 # is an empty list, so devvm's entries go. A failed import is tried again at the next launch.

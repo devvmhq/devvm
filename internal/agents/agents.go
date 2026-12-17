@@ -74,6 +74,47 @@ type File struct {
 	Format Format
 }
 
+// Force is a setting that a VM's setup writes into the VM's own copy of one of an agent's
+// settings files at every launch, after the store's copy is in place, for what the agent has no
+// variable for: Cursor CLI's static channel, which its self-update skips, or Codex's analytics
+// off. The setup makes the file when the VM has none, or an empty one, and leaves a JSON file
+// that isn't one object as it is, and says so (guest/sync.sh's force_settings).
+type Force struct {
+	// File is the settings file, relative to the home folder: one of the agent's Files, of JSON
+	// or TOML.
+	File string
+	// Table is the table of a TOML file that the key is in, none for a key at the top, which
+	// goes first in the file. A key in a table is set only When Unset, and one at the top only
+	// Always.
+	Table string
+	// Key is the key as the file names it: in a JSON file, one of its object's keys, dots and
+	// all.
+	Key string
+	// Value is the value as the file's format writes it: false, or "static" with its quotes.
+	Value string
+	// When is when the file's own setting gives way to Value.
+	When When
+	// Why is what goes on in the VM when the setup can't write a JSON file's setting, as its
+	// warning says: Cursor's CLI could update itself. A setting that's only Made needs none.
+	Why string
+}
+
+// When is when a forced setting is written.
+type When string
+
+// The times a forced setting is written.
+const (
+	// Always: Value replaces the file's own setting, and a TOML file's line for the key is
+	// taken out wherever it is.
+	Always When = "always"
+	// Unset: only when the file doesn't set the key, or for a key in a TOML table, when the file
+	// has no such table.
+	Unset When = "unset"
+	// Made: only in a file the setup makes, as a file the VM has is the agent's own, such as
+	// Cursor CLI's version.
+	Made When = "made"
+)
+
 // Login is one of an agent's login files: its kind (agentlogin.File's Kind, its bindings'
 // Agent, whose format agentlogin has), and its path relative to the home folder, where the
 // agent keeps it and devvm's store of the agent's logins keeps it too.
@@ -302,6 +343,10 @@ type Def struct {
 	Seeds []Seed
 	// Files are its settings files, copied in on every launch.
 	Files []File
+	// Forces are the settings that every launch writes into the VM's own copies of its Files,
+	// in this order: its self-update and telemetry off, where no variable of its Env turns them
+	// off, and what keeps its login in its login file.
+	Forces []Force
 	// Names are the tables of its settings files whose keys are names you choose, such as its
 	// MCP servers' or its plugins' marketplaces', each a path of keys joined by dots, * standing
 	// for any one key. A table under one of those names isn't judged by its name as the VM's copy
@@ -370,6 +415,11 @@ type Docs struct {
 	Adds string
 	// Reaches is what its allowlist's hosts are for, which the table lists after it.
 	Reaches string
+	// Mounted, Copied and Logins are notes, in parentheses, after its folders, its files and its
+	// login in the docs' table of the store's paths, which mise run cli-docs writes from its
+	// Dirs, Seeds, Files, Logins and Folder: what of them a VM doesn't get, or where the docs
+	// say more.
+	Mounted, Copied, Logins string
 }
 
 // Defs are the agents, in the order every list of them has.
@@ -411,12 +461,22 @@ var Defs = []Def{
 		Docs: Docs{
 			Adds:    "the newest release, with its auto-update off, since the shared copy is read-only, and its telemetry off",
 			Reaches: "Anthropic's API, Claude's login, Claude Code's downloads and claude.ai's connectors",
+			Mounted: "[Claude Code's plugins](#claude-codes-plugins)",
+			Logins:  "[merged](#copies), only its settings, account state and MCP servers",
 		},
 	},
 	{
 		Name: Codex, Display: "Codex", Folder: ".codex",
 		Dirs:  []string{".codex/prompts", ".codex/skills"},
 		Files: []File{{".codex/config.toml", TOML}, {".codex/AGENTS.md", AsIs}},
+		// It has no variable that turns off its analytics or its metrics: they go off unless your
+		// config sets their tables. Its login stays in its auth.json, which holds placeholders,
+		// never in a keyring, in place of any other choice: a key at the top, so it goes first.
+		Forces: []Force{
+			{File: ".codex/config.toml", Table: "analytics", Key: "enabled", Value: "false", When: Unset},
+			{File: ".codex/config.toml", Table: "otel", Key: "metrics_exporter", Value: `"none"`, When: Unset},
+			{File: ".codex/config.toml", Key: "cli_auth_credentials_store", Value: `"file"`, When: Always},
+		},
 		// From its configuration reference (2026-11), and hooks.state, where it records which
 		// hooks you trusted, by the hook's plugin and event.
 		Names: []string{
@@ -508,6 +568,8 @@ var Defs = []Def{
 		Docs: Docs{
 			Adds:    "the newest 2.x release, because opencode marks its 1.x releases as its latest on GitHub",
 			Reaches: "opencode's own service and its model catalog",
+			Mounted: "not `node_modules`",
+			Copied:  "not lock files, `.gitignore`, `.DS_Store` or [its service's settings](#opencodes-service)",
 		},
 	},
 	{
@@ -541,11 +603,15 @@ var Defs = []Def{
 	// browser on any machine and polls for the login (NO_OPEN_BROWSER=1 prints it rather than
 	// opening one), so nothing comes back to the VM. It has no variable that turns off its
 	// self-update or its telemetry: a VM's setup sets its channel to static in cli-config.json,
-	// which its updates skip.
+	// which its updates skip and its own writes keep, with version 1 in a file the setup makes.
 	{
 		Name: Cursor, Display: "Cursor CLI", Command: "cursor-agent", Folder: ".cursor",
-		Dirs:      []string{".cursor/rules", ".cursor/commands"},
-		Files:     []File{{".cursor/cli-config.json", JSON}, {".cursor/mcp.json", JSON}},
+		Dirs:  []string{".cursor/rules", ".cursor/commands"},
+		Files: []File{{".cursor/cli-config.json", JSON}, {".cursor/mcp.json", JSON}},
+		Forces: []Force{
+			{File: ".cursor/cli-config.json", Key: "version", Value: "1", When: Made},
+			{File: ".cursor/cli-config.json", Key: "channel", Value: `"static"`, When: Always, Why: "Cursor's CLI could update itself"},
+		},
 		Names:     []string{"mcpServers"},
 		Logins:    []Login{{Cursor, ".config/cursor/auth.json"}},
 		History:   []string{".cursor/chats"},
