@@ -59,6 +59,28 @@ func TestPodmanUnitSplitsCgroups(t *testing.T) {
 	}
 }
 
+// The podman service stops when the run that needed it ends, and podman
+// sometimes exits 143 on that SIGTERM rather than dying of it, so 143 is
+// a clean stop: without it, such a stop would tell the maintainer the
+// service failed. Only 143 is added, so a crash, a SIGKILL or any other
+// status still fails the service and tells them. The other units and
+// drop-ins add none: the runs and the alert are oneshots that exit, and
+// the firewall has no process, so none stops by a signal on a clean run.
+func TestPodmanUnitStopsClean(t *testing.T) {
+	const unit = "devvm-cosign-podman.service"
+	if got, want := unitValues(t, unit, "Service", "SuccessExitStatus"), []string{"143"}; !slices.Equal(got, want) {
+		t.Errorf("the podman unit's SuccessExitStatus is %q, want %q", got, want)
+	}
+	if got, want := unitValues(t, unit, "Unit", "OnFailure"), []string{"devvm-cosign-failed.service"}; !slices.Equal(got, want) {
+		t.Errorf("the podman unit's OnFailure is %q, want %q", got, want)
+	}
+	for _, file := range []string{"devvm-cosign@.service", "devvm-cosign-failed.service", "devvm-cosign-egress.service", "devvm-cosign-base.conf", "devvm-cosign-egress.conf"} {
+		if got := unitValues(t, file, "Service", "SuccessExitStatus"); got != nil {
+			t.Errorf("%s's SuccessExitStatus is %q: its failures must tell the maintainer", file, got)
+		}
+	}
+}
+
 // The runs, their base builds' QEMU and the podman service's containers
 // share one memory limit, devvm-cosign.slice's 94% with no swap, the one
 // a machine that isn't the co-signer's alone lowers (the base drop-in

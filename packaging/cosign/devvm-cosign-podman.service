@@ -57,6 +57,10 @@ ExecStartPre=/usr/bin/find /var/lib/devvm-cosign-build -mindepth 1 -delete
 ExecStartPre=/usr/bin/mkdir -p /var/lib/devvm-cosign-build/work /var/lib/devvm-cosign-build/.config /var/lib/devvm-cosign-build/.local/share/containers
 ExecStart=/usr/bin/podman --cgroup-manager=cgroupfs system service --time=0 unix:///run/devvm-cosign/podman.sock
 KillMode=mixed
+# Stopped once the run ends, podman sometimes exits 143 on systemd's SIGTERM rather than dying of it,
+# which systemd would count as a failure and tell the maintainer about. 143 is the one exit status
+# added: a crash, a SIGKILL or any other status still fails the service.
+SuccessExitStatus=143
 ProtectHome=yes
 ProtectSystem=strict
 PrivateTmp=yes
