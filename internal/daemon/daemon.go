@@ -31,6 +31,8 @@ type Cmd struct {
 	Status string
 	// Err is the file its error output goes to, when it isn't Out's.
 	Err *os.File
+	// Dir, when set, is its working folder; devvm's own otherwise.
+	Dir string
 	// Files are descriptors it inherits besides its input and output,
 	// its 3 and on, in order: a proxy's child gets its socket to its
 	// broker and its listener.
@@ -74,6 +76,7 @@ func Spawn(c Cmd) (*Handle, error) {
 		cmd.Stderr = c.Err
 	}
 	cmd.ExtraFiles = c.Files
+	cmd.Dir = c.Dir
 	// A session of its own also keeps a proxy's child, under Seatbelt, from every other process's
 	// arguments: macOS answers kern.procargs2 to a sandboxed process within its own process group
 	// alone, so the child's confinement of process info relies on this.

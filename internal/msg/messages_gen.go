@@ -4443,6 +4443,11 @@ func PortsFailed(reason string) M {
 	return M{id: "ports_failed", vals: []val{{"reason", reason}}}
 }
 
+// PortsForwardError is [ports_forward_error]: "Forwarding {{.vm}}'s ports didn't start: {{.reason}}."
+func PortsForwardError(reason string, vm vmname.VM) M {
+	return M{id: "ports_forward_error", vals: []val{{"reason", reason}, {"vm", string(vm)}}}
+}
+
 // PortsForwardFailed is [ports_forward_failed]: "Forwarding {{.vm}}'s ports didn't start. Check {{.log}} for the reason."
 func PortsForwardFailed(log string, vm vmname.VM) M {
 	return M{id: "ports_forward_failed", vals: []val{{"log", log}, {"vm", string(vm)}}}
@@ -7247,6 +7252,7 @@ var specs = map[string]spec{
 	"ports_all_already":               {},
 	"ports_default":                   {fields: []string{"ports"}},
 	"ports_failed":                    {fields: []string{"reason"}},
+	"ports_forward_error":             {fields: []string{"reason", "vm"}},
 	"ports_forward_failed":            {fields: []string{"log", "vm"}},
 	"ports_forwarding":                {fields: []string{"ports", "vm"}},
 	"ports_held":                      {plural: true, fields: []string{"count", "other", "ports", "vm"}},

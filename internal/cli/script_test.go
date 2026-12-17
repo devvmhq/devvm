@@ -221,8 +221,8 @@ func sandbox(env *testscript.Env, bin, stubs string) error {
 		// And VMs' port forwarders.
 		_ = exec.CommandContext(context.Background(), "pkill", "-f", "_ports -vm .* -lifeline "+root+"/").Run() //nolint:gosec,forbidigo // the test's own folder; a cleanup, after the scripts' contexts end
 		// And client VMs' link sessions, named only by their VM: by their
-		// pid files, then the stub ssh's masters they and the forwarders
-		// leave, which outlive them as ssh's do.
+		// pid files, then the stub ssh's masters they leave, which outlive
+		// them as ssh's do (a forwarder's ends with the stubs' folder).
 		stopLinkSessions(root)
 		_ = exec.CommandContext(context.Background(), "pkill", "-f", "[-]M -S "+root+"/").Run() //nolint:gosec,forbidigo // the test's own folder; a cleanup, after the scripts' contexts end
 		_ = os.RemoveAll(root)

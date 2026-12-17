@@ -150,7 +150,7 @@ func TestForwardsStart(t *testing.T) {
 	}
 	want := []string{
 		"/devvm", "_ports", "-vm", vm, "-lifeline", "/lima/ha.pid", "-port", "60022", "-user", "u", "-key", "/k",
-		"-known-hosts", f.Dirs.VM(vm).KnownHosts(), "-control", f.Control(vm), "-reserve", "60022,30001",
+		"-known-hosts", f.Dirs.VM(vm).KnownHosts(), "-control", filepath.Base(f.Control(vm)), "-reserve", "60022,30001",
 	}
 	if len(*starts) != 1 || !slices.Equal((*starts)[0], want) || len(warned.Names()) != 0 {
 		t.Fatalf("every port:\n%q\nwant\n%q\nwarned %q", *starts, want, warned.Names())
@@ -192,14 +192,24 @@ func TestForwardsStart(t *testing.T) {
 	}
 	warned.Reset()
 
-	// What it can't start with is warned about, naming its log: a state it
-	// can't read, an ssh target FromTarget refuses (another address, a
-	// name, no user, no key, a relative key), a host key it can't read, a
-	// VM its backend can't reach. None of them starts a forwarder.
-	failed := []string{"ports_forward_failed log=" + f.Log(vm) + " vm=" + vm}
+	// What it can't start with is warned about, naming the reason, never
+	// a log no forwarder wrote: a state it can't read, an ssh target
+	// FromTarget refuses (another address, a name, no user, no key, a
+	// relative key), a host key it can't read, a VM its backend can't
+	// reach. None of them starts a forwarder.
+	failed := func(n int) bool {
+		t.Helper()
+		ms := warned.Messages()
+		for _, m := range ms {
+			if m.ID() != "ports_forward_error" || m.Value("vm") != vm || m.Value("reason") == "" || strings.HasPrefix(m.Value("reason"), vm+": ") {
+				return false
+			}
+		}
+		return len(ms) == n
+	}
 	forward("x")
 	f.Start(ctx, b, st)
-	if w := warned.Names(); !slices.Equal(w, failed) || len(*starts) != 2 {
+	if w := warned.Names(); !failed(1) || len(*starts) != 2 {
 		t.Errorf("a state it can't read: started %q, warned %q", *starts, w)
 	}
 	warned.Reset()
@@ -216,7 +226,7 @@ func TestForwardsStart(t *testing.T) {
 	} {
 		b.Target = bad
 		f.Start(ctx, b, st)
-		if w := warned.Names(); !slices.Equal(w, failed) || len(*starts) != 2 || f.proc(vm).Running() {
+		if w := warned.Names(); !failed(1) || len(*starts) != 2 || f.proc(vm).Running() {
 			t.Errorf("%+v: started %q, warned %q", bad, *starts, w)
 		}
 		warned.Reset()
@@ -230,8 +240,79 @@ func TestForwardsStart(t *testing.T) {
 	key = "ssh-ed25519 " + keyED
 	b.Instances[vm] = backend.Instance{Name: vm, Status: backend.StatusStopped}
 	f.Start(ctx, b, st)
-	if w := warned.Names(); len(*starts) != 2 || !slices.Equal(w, slices.Concat(failed, failed)) {
+	if w := warned.Names(); len(*starts) != 2 || !failed(2) {
 		t.Errorf("started %q, warned %q", *starts, w)
+	}
+}
+
+// A data folder whose run folder is too long for a socket's path still
+// gets a forwarder: it runs in the run folder, which holds its control
+// socket, and ssh is given the socket's name alone, whose length is the
+// one ssh's limit applies to.
+func TestForwardsLongDataFolder(t *testing.T) {
+	f, starts, warned := testForwards(t)
+	f.Dirs.Data = filepath.Join(f.Dirs.Data, strings.Repeat("d", paths.SocketMax), "devvm")
+	const vm = "devvm-p-0123456789abcd"
+	var dirs []string
+	detach := f.Detach
+	f.Detach = func(c daemon.Cmd) (int, error) {
+		dirs = append(dirs, c.Dir)
+		return detach(c)
+	}
+	ctl := f.Control(vm)
+	if len(ctl) <= ControlMax {
+		t.Fatalf("%s: not too long", ctl)
+	}
+	if err := f.run(vm, spec{Lifeline: "/lima/ha.pid"}); err != nil {
+		t.Fatalf("run: %v, warned %q", err, warned.Names())
+	}
+	args := (*starts)[0]
+	i := slices.Index(args, "-control")
+	if i < 0 || args[i+1] != filepath.Base(ctl) || len(args[i+1]) > ControlMax || !slices.Equal(dirs, []string{f.Dirs.Run()}) {
+		t.Errorf("started %q in %q, want -control %s in %s", args, dirs, filepath.Base(ctl), f.Dirs.Run())
+	}
+	if fi, err := os.Stat(f.Dirs.Run()); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("run folder: %v, %v", fi, err)
+	}
+}
+
+// A forwarder that started and doesn't say it forwards is warned about
+// naming its log, which it writes, and the VM runs on; one devvm couldn't
+// start is warned about with the reason, never pointed at its log.
+func TestForwardsStartWarnings(t *testing.T) {
+	f, _, warned := testForwards(t)
+	const vm = "devvm-p-0123456789abcd"
+	key := "ssh-ed25519 " + keyED
+	b, _ := hostKeysFake(t, vm, &key)
+	b.Target = backend.SSHTarget{Host: Loopback, Port: 60022, User: "u", Key: "/k"}
+	b.LifelineFile = "/lima/ha.pid"
+	st, err := state.New(f.Dirs, vm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ports.Set(st, ports.Ports{Host: ports.Host{SSH: 60022, Proxy: 30001}}); err != nil {
+		t.Fatal(err)
+	}
+	// Started, never ready: it says nothing in the status file devvm
+	// watches.
+	detach := f.Detach
+	f.Detach = func(c daemon.Cmd) (int, error) {
+		c.Status = filepath.Join(t.TempDir(), "elsewhere")
+		return detach(c)
+	}
+	f.Start(t.Context(), b, st)
+	if w := warned.Names(); !slices.Equal(w, []string{"ports_forward_failed log=" + f.Log(vm) + " vm=" + vm}) {
+		t.Errorf("not ready: warned %q", w)
+	}
+	if _, err := os.Stat(f.Log(vm)); err != nil {
+		t.Errorf("the log it names: %v", err)
+	}
+	warned.Reset()
+	// Not started at all.
+	f.Detach = func(daemon.Cmd) (int, error) { return 0, errors.New("exec: no such file") }
+	f.Start(t.Context(), b, st)
+	if ms := warned.Messages(); len(ms) != 1 || ms[0].ID() != "ports_forward_error" || ms[0].Value("reason") != "exec: no such file" || ms[0].Value("vm") != vm {
+		t.Errorf("not started: warned %q", warned.Names())
 	}
 }
 

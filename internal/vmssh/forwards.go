@@ -1,7 +1,6 @@
 package vmssh
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -37,15 +36,13 @@ const Cmd = "_ports"
 // backend's (its ssh as FromTarget checks it, its Lifeline). Its lock, its files and its
 // process are its own: the pid, status and lock in the VM's run folder
 // (paths.VM.Forwarder), its log in its logs folder, and its master's
-// control socket in devvm's run folder, named by a hash. The host keys it
-// checks are the VM's one record for its start (PinHostKeys).
+// control socket in devvm's run folder, named by a hash, which it runs in
+// (Control). The host keys it checks are the VM's one record for its
+// start (PinHostKeys).
 type Forwards struct {
 	Dirs paths.Dirs
 	// Review is what a VM's ssh is checked against (Checked).
 	Review backend.Review
-	// Run is where the control sockets go instead, when set: tests' run
-	// folders can be too long for a socket.
-	Run string
 	// Self is devvm's binary, which runs the forwarder (Cmd).
 	Self string
 	// Detach starts a process that outlives devvm (daemon.Detach).
@@ -84,11 +81,13 @@ type spec struct {
 func (f Forwards) Log(vm vmname.VM) string { return f.Dirs.VM(vm).ForwarderLog() }
 
 // Control is the master's control socket: in the run folder, named by a
-// hash, as a socket's path has fewer than paths.SocketMax characters and
-// ssh adds 17 while it makes it.
+// hash, outside the VM's folder. A socket's path has fewer than
+// paths.SocketMax characters and ssh adds 17 while it makes it, so the
+// forwarder runs in the run folder and gives ssh the socket's name alone
+// (run), which fits whatever the data folder's path.
 func (f Forwards) Control(vm vmname.VM) string {
 	sum := sha256.Sum256([]byte(vm))
-	return filepath.Join(cmp.Or(f.Run, f.Dirs.Run()), "port-"+hex.EncodeToString(sum[:])[:16]+".ctl")
+	return filepath.Join(f.Dirs.Run(), "port-"+hex.EncodeToString(sum[:])[:16]+".ctl")
 }
 
 // ControlGlob matches every forwarder's control socket (Control) in the
@@ -107,14 +106,26 @@ const ControlMax = paths.SocketMax - 1 - 17
 // and a key on a host loopback port), with the host keys devvm pins for
 // its start (PinHostKeys), never on its ssh's or its proxy's port, following b's
 // lifeline for it. A VM that forwards none, or whose listed ports are all
-// a program's, is left without one. One that can't start is warned about
-// (ports_forward_failed), naming its log, and the VM runs on. Connections
-// open through its old forwarder end.
+// a program's, is left without one. One that started and doesn't forward
+// is warned about naming its log, where it says why (ports_forward_failed);
+// one devvm couldn't start is warned about with the reason
+// (ports_forward_error), as it wrote no log. Either way the VM runs on.
+// Connections open through its old forwarder end.
 func (f Forwards) Start(ctx context.Context, b backend.Backend, st *state.VM) {
-	if err := f.start(ctx, b, st); err != nil {
+	switch err := f.start(ctx, b, st); {
+	case err == nil:
+	case errors.Is(err, errNotForwarding):
 		f.Warn(msg.PortsForwardFailed(f.Log(st.Name()), st.Name()))
+	default:
+		// The message names the VM: a reason that starts with it doesn't
+		// again.
+		f.Warn(msg.PortsForwardError(strings.TrimPrefix(err.Error(), st.Name().String()+": "), st.Name()))
 	}
 }
+
+// errNotForwarding is a forwarder that started and didn't say it
+// forwards: its log says why.
+var errNotForwarding = errors.New("its forwarder isn't forwarding")
 
 func (f Forwards) start(ctx context.Context, b backend.Backend, st *state.VM) error {
 	vm := st.Name()
@@ -364,12 +375,10 @@ func splitPorts(rs []backend.PortRange, inUse func(int) bool) (free, taken []bac
 
 // run starts the VM's forwarder and waits for it to say it forwards, in
 // its status file, while it runs. One that doesn't is left to keep
-// trying.
+// trying (errNotForwarding). It runs in the folder of its control socket
+// (Control), which it's given by name.
 func (f Forwards) run(vm vmname.VM, s spec) error {
 	ctl := f.Control(vm)
-	if len(ctl) > ControlMax {
-		return fmt.Errorf("%s: its path is too long for a socket", ctl)
-	}
 	if err := os.MkdirAll(filepath.Dir(ctl), 0o700); err != nil {
 		return err
 	}
@@ -398,20 +407,20 @@ func (f Forwards) run(vm vmname.VM, s spec) error {
 	}
 	args := []string{
 		Cmd, "-vm", vm.String(), "-lifeline", s.Lifeline, "-port", strconv.Itoa(s.Port),
-		"-user", s.User, "-key", s.Key, "-known-hosts", s.KnownHosts, "-control", ctl, "-reserve", strings.Join(reserve, ","),
+		"-user", s.User, "-key", s.Key, "-known-hosts", s.KnownHosts, "-control", filepath.Base(ctl), "-reserve", strings.Join(reserve, ","),
 	}
 	if s.Only != nil {
 		args = append(args, "-only", backend.FormatPortRanges(s.Only))
 	}
 	status := f.Dirs.VM(vm).Forwarder(".status")
-	pid, err := f.proc(vm).Start(f.Detach, daemon.Cmd{Path: f.Self, Args: args, Out: out, Status: status})
+	pid, err := f.proc(vm).Start(f.Detach, daemon.Cmd{Path: f.Self, Args: args, Out: out, Status: status, Dir: filepath.Dir(ctl)})
 	if err != nil {
 		return err
 	}
 	if _, ok := daemon.WaitReady(status, pid, func() bool { return daemon.Alive(pid) }, f.Tick, 20); ok {
 		return nil
 	}
-	return fmt.Errorf("%s: its forwarder isn't forwarding", vm)
+	return fmt.Errorf("%s: %w", vm, errNotForwarding)
 }
 
 // proc is the VM's forwarder as a background process: its pid file in the

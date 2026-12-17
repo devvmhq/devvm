@@ -716,7 +716,7 @@ func (f *Flags) Register(fs *flag.FlagSet) {
 	fs.StringVar(&f.User, "user", "", "the VM's user")
 	fs.StringVar(&f.Key, "key", "", "the VM's own key")
 	fs.StringVar(&f.KnownHosts, "known-hosts", "", "the VM's host keys for its start, a known hosts file, under the VM's name")
-	fs.StringVar(&f.Control, "control", "", "the master's control socket")
+	fs.StringVar(&f.Control, "control", "", "the master's control socket, by its name in the working folder (Forwards.Control) or its path")
 	fs.StringVar(&f.reserve, "reserve", "", "host ports never forwarded, comma-separated")
 	fs.StringVar(&f.only, "only", "", "the ports forwarded, as devvm ports lists them (5173,8000-8010); every one from 1024 up without it")
 }

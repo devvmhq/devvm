@@ -1025,7 +1025,7 @@ func TestForwardsRun(t *testing.T) {
 	running = false
 	want := []string{
 		"/devvm", "_ports", "-vm", "v", "-lifeline", "/ha.pid", "-port", "2222", "-user", "u", "-key", "/k", "-known-hosts", "/kh",
-		"-control", f.Control("v"), "-reserve", "22", "-only", "80-81",
+		"-control", filepath.Base(f.Control("v")), "-reserve", "22", "-only", "80-81",
 	}
 	if !slices.Equal(args, want) || !strings.HasPrefix(f.Control("v"), filepath.Join(short, "run", "port-")) {
 		t.Errorf("forwarder:\n%q\nwant\n%q", args, want)

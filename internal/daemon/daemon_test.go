@@ -78,8 +78,8 @@ func TestDetach(t *testing.T) {
 	}
 }
 
-// A process its caller chooses everything of, as a proxy's broker starts its child: its error
-// output apart from its output, the descriptors it inherits from 3 on, and an environment of
+// A process its caller chooses everything of, as a proxy's broker starts its child: its working
+// folder, its error output apart from its output, the descriptors it inherits from 3 on, and an environment of
 // the caller's alone, its status file's added. Kill ends it, and Exit says how; WritePID writes
 // its pid as Start would.
 func TestSpawnChosen(t *testing.T) {
@@ -104,16 +104,20 @@ func TestSpawnChosen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
-	script := `echo "env=$(env | sort | tr '\n' ' ')"; echo oops >&2; cat <&3; echo; exec sleep 30`
+	script := `echo "pwd=$(pwd -P)"; echo "env=$(env | sort | tr '\n' ' ')"; echo oops >&2; cat <&3; echo; exec sleep 30`
 	h, err := Spawn(Cmd{
 		Path: "/bin/sh", Args: []string{"-c", script}, Out: out, Err: errOut, Files: []*os.File{f},
-		Env: []string{"A=1"}, Status: "/s", DieWithThread: true,
+		Env: []string{"A=1"}, Status: "/s", DieWithThread: true, Dir: dir,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	wd, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	got := output(t, out.Name(), "third")
-	if !strings.Contains(got, "A=1") || strings.Contains(got, "DEVVM_E2E_LEAK") || !strings.Contains(got, StatusEnv+"=/s") || !strings.Contains(got, "third") {
+	if !strings.Contains(got, "pwd="+wd+"\n") || !strings.Contains(got, "A=1") || strings.Contains(got, "DEVVM_E2E_LEAK") || !strings.Contains(got, StatusEnv+"=/s") || !strings.Contains(got, "third") {
 		t.Errorf("output %q", got)
 	}
 	if e := output(t, errOut.Name(), "oops"); e != "oops\n" {

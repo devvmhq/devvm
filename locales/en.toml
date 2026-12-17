@@ -270,6 +270,10 @@ other = "Lima can't mount {{.path}} because its path has a comma."
 [ports_forward_failed]
 other = "Forwarding {{.vm}}'s ports didn't start. Check {{.log}} for the reason."
 
+[ports_forward_error]
+description = "reason is an error from the system, the backend or ssh, in English"
+other = "Forwarding {{.vm}}'s ports didn't start: {{.reason}}."
+
 [net_tier_backend]
 description = "backend is a backend's name (lima)"
 other = "The {{.backend}} backend can't confine {{.vm}} to its proxy here, so the VM can only be open. Make it with --network open."

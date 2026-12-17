@@ -88,6 +88,7 @@ var docs = map[string]string{ //nolint:gosec // message IDs and pages, not crede
 	"build_snapshot_unreachable":      "using/troubleshooting#ubuntus-snapshot-service-doesnt-answer",
 	"backend_unknown_vm":              "backends#a-vms-backend",
 	"ports_forward_failed":            "using/ports-size#ports",
+	"ports_forward_error":             "using/ports-size#ports",
 	"net_tier_backend":                "backends#when-a-backend-lacks-something",
 	"disk_low":                        "using/troubleshooting#not-enough-free-space",
 	"disk_low_warning":                "using/ports-size#free-space",

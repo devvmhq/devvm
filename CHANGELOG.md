@@ -298,3 +298,6 @@ These changes are on `main` and go out in the next release.
 - A new VM's disk below 100 GiB, such as `disk = 20` in `config.toml`, is now refused as smaller than its image's, with no VM named that doesn't exist yet ([details](https://next.devvm.dev/docs/releases/0.2.2/#a-new-vms-disk-below-its-images)).
 - A launch on a base devvm downloaded no longer says that base starts from Ubuntu's cloud image, and pins none ([details](https://next.devvm.dev/docs/releases/0.2.2/#ubuntus-cloud-image-on-a-downloaded-base)).
 - The published base's download gives its size in MB of a million bytes, as the docs do, where it gave MiB as MB ([details](https://next.devvm.dev/docs/releases/0.2.2/#the-downloads-size-in-mb)).
+### Fixed
+
+- A VM's ports are now forwarded when the path to devvm's data folder is long, and a forwarder that can't start is warned about with its reason, not a log that doesn't exist ([details](https://next.devvm.dev/docs/releases/0.2.2/#forwarded-ports-with-a-long-data-folder)).

@@ -1,0 +1,19 @@
+# A data folder whose path is too long for a socket's still forwards a
+# running VM's ports: the forwarder runs in devvm's run folder and gives
+# ssh its control socket by name alone, so nothing warns.
+env LONG=$WORK/data-folder-whose-path-is-longer-than-any-socket-path-may-be-on-macos-or-linux-0123456789
+mkdir $LONG
+exec mv $DATA $LONG/devvm
+env XDG_DATA_HOME=$LONG
+env DATA=$LONG/devvm
+env VMS=$DATA/vms
+env RUN=$DATA/run
+project web
+exec sh -c 'echo $PPID > "$STUB_DIR/hostagent"'
+exec devvm --network open --no-git-protect
+! stderr 'ports_forward'
+vm_name WEB web
+exec sh -c 'ps -axww -o command= | grep -- "[_]ports -vm $WEB "'
+stdout ' -control port-[0-9a-f]{16}\.ctl '
+exec devvm stop
+wait_until '! ps -axww -o command= | grep -q -- "[_]ports -vm $WEB "'

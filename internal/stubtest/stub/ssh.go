@@ -40,9 +40,9 @@ func listenOnce(path string) (int, error) {
 // work, but for a forward whose ADDRESS:PORT is a line of
 // $STUB_DIR/link-taken, which the VM refuses. Either master outlives the
 // process that started it, as ssh's does, for 5 minutes (TestScript
-// stops its sandbox's). Host git fetching from a --clone VM, or a test's
-// own git push to it, runs its git-upload-pack or git-receive-pack on the
-// guest's files.
+// stops its sandbox's; a forwarder's ends once $STUB_DIR is gone). Host
+// git fetching from a --clone VM, or a test's own git push to it, runs
+// its git-upload-pack or git-receive-pack on the guest's files.
 // With $STUB_DIR/ssh-fails, or for anything else, it fails as ssh does
 // (255).
 func ssh(c *call) int {

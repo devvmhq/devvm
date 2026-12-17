@@ -277,20 +277,15 @@ func testProxy(t *testing.T, d paths.Dirs) *netpolicy.Proxy {
 }
 
 // testForwarders runs e's VMs' port forwarders as sleeps that say they
-// forward, their control sockets in a short folder, and returns each
-// start's arguments. Their host keys are the fake's: one each.
+// forward, and returns each start's arguments. Their host keys are the
+// fake's: one each.
 func testForwarders(t *testing.T, e *Env, f *backendtest.Fake) *[][]string {
 	t.Helper()
-	short, err := os.MkdirTemp("/tmp", "dv")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(short) })
 	var mu sync.Mutex
 	starts := &[][]string{}
 	args := map[int][]string{}
 	fw := vmssh.NewForwards(e.Dirs, e.Registry.Review, "/devvm")
-	fw.Run, fw.Tick = short, time.Millisecond
+	fw.Tick = time.Millisecond
 	fw.Detach = func(c daemon.Cmd) (int, error) {
 		pid, _, err := sleeper(t)
 		if err != nil {

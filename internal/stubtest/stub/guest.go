@@ -419,13 +419,18 @@ func hostKey(vm string) string {
 // ports answers a port forwarder's master connection: it reads the
 // script it's fed, answers with what listens in the VM and ".", then
 // waits to be stopped, answering again each time what listens changes,
-// as ports.sh does, looking every second.
+// as ports.sh does, looking every second, until its stubs' folder is gone.
 func (g *guest) ports() int {
 	g.drain()
 	last := string(g.raw("guest-ports", ""))
 	g.print(last + ".\n")
 	for range int(masterLife / time.Second) {
 		g.sleep(time.Second)
+		// Its sandbox gone: the forwarder gives ssh its control socket by
+		// name alone, so no pattern of the sandbox's finds it to stop it.
+		if !exists(g.dir()) {
+			return 0
+		}
 		if now := string(g.raw("guest-ports", "")); now != last {
 			g.print(now + ".\n")
 			last = now

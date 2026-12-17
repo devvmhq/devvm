@@ -643,6 +643,23 @@ func TestSSH(t *testing.T) {
 	if out := s.ok("the script", "ssh", "-F", "none", "-M", "-S", ctl, "-T", "vm"); out != "0100007F:1F90\n.\n" {
 		t.Errorf("ports %q", out)
 	}
+	// Its stubs' folder gone, as its sandbox's, the master ends.
+	before := len(s.slept)
+	s.onSleep = func() {
+		if len(s.slept)-before == 3 {
+			if err := os.Rename(s.dir, s.dir+".gone"); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	s.ok("the script", "ssh", "-F", "none", "-M", "-S", "port-0123456789abcdef.ctl", "-T", "vm")
+	s.onSleep = nil
+	if err := os.Rename(s.dir+".gone", s.dir); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(s.slept) - before; n != 3 {
+		t.Errorf("the master slept %d times once its folder was gone, want 3", n)
+	}
 	s.ok("", "ssh", "vm", "git-receive-pack '/w'")
 	// Without GIT_PROTOCOL, as a VM gets none: git's protocol v0.
 	if got := s.replaced[0]; !slices.Equal(got, []string{"env", "-u", "GIT_PROTOCOL", "git", "receive-pack", filepath.Join(s.dir, "vmfs/w")}) {

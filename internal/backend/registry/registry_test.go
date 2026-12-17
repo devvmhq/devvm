@@ -3,6 +3,7 @@ package registry
 import (
 	"crypto/x509"
 	"net/netip"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -149,9 +150,10 @@ func TestLimaIsTheDefault(t *testing.T) {
 const homeMax = 37
 
 // Every socket devvm makes for a VM, the longest VM name's included, fits
-// a socket's path under the longest home: devvm's agent, the port
-// forwarders' control sockets (ssh adds 17 to those), and a link session's
-// sockets and control sockets.
+// a socket's path under the longest home: devvm's agent, and a link
+// session's sockets and control sockets (ssh adds 17 to those). A port
+// forwarder's control socket fits under any home, as ssh is given its name
+// alone, in the run folder.
 func TestSocketsFit(t *testing.T) {
 	home := "/" + strings.Repeat("h", homeMax-1)
 	t.Setenv("HOME", home)
@@ -169,14 +171,14 @@ func TestSocketsFit(t *testing.T) {
 	target := vmname.VM("devvm-" + strings.Repeat("b", 20) + "-0123456789abce")
 	fw := vmssh.NewForwards(d, backend.Review{}, "")
 	links := vmssh.Links{VM: vm, Dir: d.Run()}
-	ctls := []string{
-		fw.Control(vm),
-		links.Control("", ""), links.Control(target, "12345 2026-11-03T00:00:00.000000000Z"),
-	}
-	for _, p := range ctls {
+	ctls := []string{links.Control("", ""), links.Control(target, "12345 2026-11-03T00:00:00.000000000Z")}
+	for _, p := range append(slices.Clone(ctls), filepath.Base(fw.Control(vm))) {
 		if len(p) > vmssh.ControlMax {
 			t.Errorf("%s: %d characters, over %d", p, len(p), vmssh.ControlMax)
 		}
+	}
+	if filepath.Dir(fw.Control(vm)) != d.Run() {
+		t.Errorf("%s: outside the run folder", fw.Control(vm))
 	}
 	socks := []string{d.AgentSock(), links.Socket(vmssh.Link{Addr: netip.MustParseAddr("127.77.255.255"), Port: 65535})}
 	for _, p := range socks {
@@ -186,7 +188,7 @@ func TestSocketsFit(t *testing.T) {
 	}
 	// None of them is in the VM's folder, and none's length is the VM
 	// name's: the same for the shortest name.
-	for _, p := range slices.Concat(ctls, socks) {
+	for _, p := range slices.Concat(ctls, socks, []string{fw.Control(vm)}) {
 		if strings.HasPrefix(p, d.VMs()) || strings.Contains(p, vm.String()) {
 			t.Errorf("%s: in a VM's folder, or named by the VM", p)
 		}
@@ -196,7 +198,7 @@ func TestSocketsFit(t *testing.T) {
 		t.Error("a control socket's length depends on the VM's name")
 	}
 	// One more character of home and a control socket is too long.
-	if over := len(fw.Control(vm)) + 1; over <= vmssh.ControlMax && len(links.Control(target, "x"))+1 <= vmssh.ControlMax {
+	if len(links.Control(target, "x"))+1 <= vmssh.ControlMax {
 		t.Errorf("homeMax %d isn't the longest: raise it", homeMax)
 	}
 }
