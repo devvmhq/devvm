@@ -1798,3 +1798,56 @@ html.dark .hextra-page-context-menu-dropdown {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* A release page's changes: each is a <details id> written in the page's Markdown, whose <summary> holds
+   one line between blank lines, so it renders as a paragraph. Hextra styles such a summary's chevron only
+   as an image with its size, so here the chevron is generated, sits beside the line and turns while the
+   change is open. A link to a change's id lands on its summary, below the navbar, and the border marks
+   the change it led to. Only a <details> with an id is a release page's change. */
+article details[id] {
+  margin-top: 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  background-color: var(--devvm-surface);
+  padding: 0.25rem 0.75rem;
+  scroll-margin-top: calc(var(--hextra-navbar-height) + 1rem);
+}
+
+article details[id]:target {
+  border-color: var(--devvm-accent);
+}
+
+article details[id] > summary {
+  display: flex;
+  align-items: flex-start;
+  cursor: pointer;
+  list-style: none;
+}
+
+article details[id] > summary::before {
+  content: "";
+  flex-shrink: 0;
+  margin-top: 0.3rem;
+  padding: 0;
+  margin-right: 0.4rem;
+  background-size: contain;
+  transition: transform 0.15s;
+}
+
+html.dark article details[id] > summary::before {
+  filter: invert(1);
+}
+
+article details[id][open] > summary::before {
+  transform: rotate(90deg);
+}
+
+article details[id] > summary > p {
+  margin: 0.25rem 0;
+}
+
+article details[id][open] > summary {
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--devvm-border);
+  padding-bottom: 0.25rem;
+}
