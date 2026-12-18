@@ -11,12 +11,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash"
 	"io"
 	"io/fs"
 	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -79,6 +81,14 @@ func staleRecord(ctx context.Context, f *ubuntu.Finder, record, archive string) 
 	if err != nil {
 		return "its record can't be read: " + err.Error(), nil //nolint:nilerr // a broken cache: build again
 	}
+	return goneLive(ctx, f, set, changing, archive)
+}
+
+// goneLive says which package of set that changing, the SHA-256s of the
+// packages a snapshot's lists of -updates and -security name, holds the
+// live archive at archive, as f reads it, no longer lists, so that apt
+// could get it only from the snapshot service; "" when it lists them all.
+func goneLive(ctx context.Context, f *ubuntu.Finder, set []state.Package, changing map[string]bool, archive string) (string, error) {
 	live, err := liveLists(ctx, f, archive)
 	if err != nil {
 		return "", err
@@ -87,6 +97,98 @@ func staleRecord(ctx context.Context, f *ubuntu.Finder, record, archive string) 
 		return "Ubuntu's archive no longer lists " + p.Name + " " + p.Version + " (" + p.Arch + ")", nil
 	}
 	return "", nil
+}
+
+// staleSnapshot says why set, packages a build at the snapshot at
+// recorded, can't all come from the live archive at archive, as f reads
+// it: Ubuntu's archive no longer lists one that the snapshot's -updates
+// or -security listed, by devvm's own copies of its files in images
+// (storedLists). "" when it lists them all.
+func staleSnapshot(ctx context.Context, f *ubuntu.Finder, images, at string, set []state.Package, archive string) (string, error) {
+	releases, lists, err := storedLists(f, images, at)
+	if err != nil {
+		return "", fmt.Errorf("devvm's copies of the snapshot %s: %w", at, err)
+	}
+	changed, err := changing(state.PackageSet{Packages: set}, releases, lists)
+	if err != nil {
+		return "", err
+	}
+	return goneLive(ctx, f, set, changed, archive)
+}
+
+// storedLists reads devvm's own copies of the files of the snapshot at,
+// kept in the snapshots folder of images: the InRelease files of every
+// pocket its record (at.json) names, each by its SHA-256 and signed by
+// Ubuntu's archive key (f's assets) at f's now, and the package lists of
+// f's architecture that those of -updates and -security name, each by its
+// SHA-256 and size. devvm keeps each one in gzip under the SHA-256 of the
+// file unpacked.
+func storedLists(f *ubuntu.Finder, images, at string) ([]ubuntu.Release, []pkgList, error) {
+	dir := filepath.Join(images, "snapshots")
+	b, err := os.ReadFile(filepath.Join(dir, at+".json"))
+	if err != nil {
+		return nil, nil, err
+	}
+	var pin state.SnapshotPin
+	if err := json.Unmarshal(b, &pin); err != nil {
+		return nil, nil, err
+	}
+	open := func(sum string) (*gzip.Reader, func(), error) {
+		file, err := os.Open(filepath.Join(dir, sum+".gz"))
+		if err != nil {
+			return nil, nil, err
+		}
+		zr, err := gzip.NewReader(file)
+		if err != nil {
+			_ = file.Close()
+			return nil, nil, err
+		}
+		return zr, func() { _ = file.Close() }, nil
+	}
+	var releases []ubuntu.Release
+	var lists []pkgList
+	for _, suite := range slices.Sorted(maps.Keys(pin.InRelease)) {
+		sum := pin.InRelease[suite]
+		zr, done, err := open(sum)
+		if err != nil {
+			return nil, nil, err
+		}
+		b, err := fetch.ReadCapped(zr, inReleaseMax)
+		done()
+		if err != nil {
+			return nil, nil, err
+		}
+		if h := sha256.Sum256(b); hex.EncodeToString(h[:]) != sum {
+			return nil, nil, errors.New("the copy of " + suite + "'s InRelease isn't the file of its SHA-256")
+		}
+		r, err := ubuntu.VerifyRelease(f.Assets, b, f.Now())
+		if err != nil {
+			return nil, nil, err
+		}
+		releases = append(releases, r)
+		if !slices.Contains(ubuntu.RequiredSuites(), suite) {
+			continue
+		}
+		for _, want := range r.ListsFor(f.Arch) {
+			if want.Size == 0 {
+				continue
+			}
+			zr, done, err := open(want.SHA256)
+			if err != nil {
+				return nil, nil, err
+			}
+			l, err := readList(zr)
+			done()
+			if err != nil {
+				return nil, nil, err
+			}
+			if l.sum != want.SHA256 || l.size != want.Size {
+				return nil, nil, errors.New("the copy of " + suite + "/" + want.Path + " isn't the list its InRelease names")
+			}
+			lists = append(lists, l)
+		}
+	}
+	return releases, lists, nil
 }
 
 // pkgList is a package list read: its SHA-256 and size, and the SHA-256

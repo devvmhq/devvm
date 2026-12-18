@@ -9,8 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
+
+	"github.com/devvmhq/devvm/assets"
+	"github.com/devvmhq/devvm/internal/state"
+	"github.com/devvmhq/devvm/internal/ubuntu"
 )
 
 // The slim section's checks of design.md's "Kernel updates" and "The
@@ -463,10 +468,23 @@ func (sv kernelRun) fallBack(bigDir, big string) {
 // the modules image, from Ubuntu's archive, asking the snapshot service
 // nothing, as the VM boots, and installs the DKMS module again, whose
 // records DKMS keeps for the release across a switch of set, so it loads.
-// Then vm switches back to its subset.
+// Then vm switches back to its subset. The build gets each package from
+// Ubuntu's archive, so it's skipped when the archive no longer lists one
+// it needs at the snapshot's version (snapshotGone): only the snapshot
+// service has that one then, and the build fails, as it should.
 func (sv kernelRun) snapshotDown(dir, vm string) {
 	s := sv.s
-	s.Check("slim: with Ubuntu's snapshot service unreachable, a VM with a DKMS module switches to its kernel's full set, built from devvm's copies of the snapshot's files, and devvm-kmod installs its kernel's headers by the modules image's lists and its DKMS module again", func() error {
+	const title = "slim: with Ubuntu's snapshot service unreachable, a VM with a DKMS module switches to its kernel's full set, built from devvm's copies of the snapshot's files, and devvm-kmod installs its kernel's headers by the modules image's lists and its DKMS module again"
+	if vm != "" && sv.bundle != "" {
+		switch why, err := sv.snapshotGone(); {
+		case err != nil:
+			s.Note("slim: whether Ubuntu's archive still lists the full set's packages: " + err.Error())
+		case why != "":
+			s.Skip(title, why)
+			return
+		}
+	}
+	s.Check(title, func() error {
 		if vm == "" || sv.bundle == "" {
 			return errNo
 		}
@@ -503,7 +521,7 @@ func (sv kernelRun) snapshotDown(dir, vm string) {
 			return fmt.Errorf("%w\n%s", err, lastLines(res.Out, 20))
 		}
 		if !Exists(full) {
-			return errors.New("the full set wasn't built")
+			return errors.New("the full set wasn't built:\n" + lastLines(res.Out, 20))
 		}
 		journal := func() string {
 			r, _ := s.InVM(vm, "sudo journalctl -b -u devvm-kmod --no-pager -o cat")
@@ -542,6 +560,48 @@ func (sv kernelRun) snapshotDown(dir, vm string) {
 		}
 		return nil
 	}, Builds())
+}
+
+// snapshotGone says why a build of sv.bundle's full set with the snapshot
+// service unreachable can't get every package it needs: Ubuntu's archive
+// no longer lists one that the bundle's snapshot's -updates or -security
+// listed, which apt could then get only from the service. The packages
+// are those an earlier build of the bundle recorded with the service
+// reachable (bundleSet): the snapshot decides every version, so the build
+// at another address needs the same ones. "" when the archive lists them
+// all, or no build has recorded them.
+func (sv kernelRun) snapshotGone() (string, error) {
+	s := sv.s
+	at := CaptureLine(readText(filepath.Join(s.Paths.Images, "kernels", sv.bundle, "bundle.txt")), `^snapshot (\S+)$`)
+	set, err := sv.bundleSet()
+	if at == "" || len(set) == 0 || err != nil {
+		return "", err
+	}
+	why, err := staleSnapshot(s.r.ctx, ubuntu.New(assets.FS, ""), s.Paths.Images, at, set, ubuntu.ArchiveURL(runtime.GOARCH))
+	if why != "" {
+		why += ", which the snapshot " + at + " has and only the snapshot service still gives"
+	}
+	return why, err
+}
+
+// bundleSet is the packages that a build of sv.bundle recorded in devvm's
+// package cache, its set naming the bundle; nil when none has.
+func (sv kernelRun) bundleSet() ([]state.Package, error) {
+	dir := filepath.Join(sv.s.Paths.Devvm, "packages", "sets")
+	names, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		var set state.PackageSet
+		if err := json.Unmarshal([]byte(readText(name)), &set); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if set.Kernel == sv.bundle {
+			return set.Packages, nil
+		}
+	}
+	return nil, nil
 }
 
 // fullSet: kernel-modules = "full" in config.toml, with the full set gone,

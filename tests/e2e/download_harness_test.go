@@ -5,6 +5,7 @@ package e2e
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -251,6 +252,116 @@ func TestHarnessDownloadStaleRecord(t *testing.T) {
 			case err != nil:
 				t.Fatal(err)
 			case tc.want == "" && got != "", tc.want != "" && !strings.HasPrefix(got, tc.want):
+				t.Fatalf("stale = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A build at a snapshot with the snapshot service unreachable can't get
+// its packages exactly when the live archive's -updates or -security no
+// longer lists one of them that the snapshot's lists of those pockets
+// named, read from devvm's own copies of the snapshot's files; a package
+// of the release pocket stays. Copies that aren't what the snapshot's
+// record names fail the check.
+func TestHarnessStaleSnapshot(t *testing.T) {
+	const list = "main/binary-arm64/Packages"
+	const at = "20261216T200000Z"
+	key := ubuntutest.NewKey()
+	assets := fstest.MapFS{ubuntu.ArchiveKeyring: {Data: key.Keyring}}
+	now := time.Now().UTC()
+	release, updates, security := ubuntu.Series, ubuntu.Series+"-updates", ubuntu.Series+"-security"
+	bash, apt := stalePkg("bash", "5.3-1"), stalePkg("apt", "3.2.2")
+	perl, perlNew := stalePkg("perl-base", "5.40.1-7ubuntu0.6"), stalePkg("perl-base", "5.40.1-7ubuntu0.7")
+	snap := map[string][]byte{release: staleList(bash), updates: staleList(apt, perl), security: staleList(perl)}
+	set := []state.Package{bash, apt, perl}
+	sumOf := func(b []byte) string {
+		s := sha256.Sum256(b)
+		return hex.EncodeToString(s[:])
+	}
+	// copies writes devvm's copies of the snapshot in a new images folder:
+	// its record and each file in gzip under the SHA-256 of the file, as
+	// edit leaves them.
+	copies := func(edit func(pin *state.SnapshotPin, files map[string][]byte)) string {
+		images := t.TempDir()
+		dir := filepath.Join(images, "snapshots")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		pin := state.SnapshotPin{Time: at, InRelease: map[string]string{}}
+		files := map[string][]byte{}
+		for suite, l := range snap {
+			rel := key.InRelease(suite, now.Add(-48*time.Hour), map[string][]byte{list: l})
+			pin.InRelease[suite] = sumOf(rel)
+			files[sumOf(rel)], files[sumOf(l)] = rel, l
+		}
+		if edit != nil {
+			edit(&pin, files)
+		}
+		for sum, b := range files {
+			if err := os.WriteFile(filepath.Join(dir, sum+".gz"), gzipped(t, b), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b, err := json.Marshal(pin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, at+".json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return images
+	}
+	moved, sec := []state.Package{apt, perl}, []state.Package{perl}
+
+	for _, tc := range []struct {
+		name              string
+		updates, security []state.Package
+		edit              func(pin *state.SnapshotPin, files map[string][]byte)
+		at                string
+		want, wantErr     string
+	}{
+		{name: "nothing has moved", updates: moved, security: sec},
+		{name: "a newer version beside the old", updates: []state.Package{apt, perl, perlNew}, security: sec},
+		{name: "replaced in one pocket, listed in the other", updates: []state.Package{apt, perlNew}, security: sec},
+		{
+			name: "replaced in both pockets", updates: []state.Package{apt, perlNew}, security: []state.Package{perlNew},
+			want: "Ubuntu's archive no longer lists perl-base 5.40.1-7ubuntu0.6 (arm64)",
+		},
+		{name: "no copies of the snapshot", updates: moved, security: sec, at: "20261101T000000Z", wantErr: "devvm's copies of the snapshot 20261101T000000Z: open "},
+		{
+			name: "a copy that isn't its InRelease", updates: moved, security: sec, wantErr: "the copy of " + updates + "'s InRelease isn't the file of its SHA-256",
+			edit: func(pin *state.SnapshotPin, files map[string][]byte) {
+				files[pin.InRelease[updates]] = []byte("another file")
+			},
+		},
+		{
+			name: "a copy that isn't its list", updates: moved, security: sec, wantErr: "the copy of " + security + "/" + list + " isn't the list its InRelease names",
+			edit: func(_ *state.SnapshotPin, files map[string][]byte) { files[sumOf(snap[security])] = staleList(apt) },
+		},
+		{
+			name: "a record without security's InRelease", updates: moved, security: sec, wantErr: "the record has no InRelease of " + security,
+			edit: func(pin *state.SnapshotPin, _ map[string][]byte) { delete(pin.InRelease, security) },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			served := map[string][]byte{}
+			for suite, pkgs := range map[string][]state.Package{updates: tc.updates, security: tc.security} {
+				l := staleList(pkgs...)
+				gz := gzipped(t, l)
+				served["/dists/"+suite+"/InRelease"] = key.InRelease(suite, now.Add(-time.Hour), map[string][]byte{list: l, list + ".gz": gz})
+				served["/dists/"+suite+"/"+list+".gz"] = gz
+			}
+			f := &ubuntu.Finder{Arch: "arm64", Assets: assets, Client: ubuntu.NewClient(), Now: func() time.Time { return now }}
+			got, err := staleSnapshot(t.Context(), f, copies(tc.edit), cmp.Or(tc.at, at), set, serveFiles(t, served))
+			switch {
+			case tc.wantErr != "":
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want one with %q", err, tc.wantErr)
+				}
+			case err != nil:
+				t.Fatal(err)
+			case got != tc.want:
 				t.Fatalf("stale = %q, want %q", got, tc.want)
 			}
 		})
