@@ -181,10 +181,12 @@ func (e workCheck) stillOurs(ctx context.Context, t *target, r cloneRepo) (mount
 // what kept it from starting, said, then the way out, the command with
 // --no-clone-check, or with --no-worktree-check when only the agents'
 // worktrees were to be checked (trees), carrying err. An interrupt, or
-// an error that isn't a message, is err as it is.
+// an error that isn't a message, is err as it is, and so is a clone
+// that couldn't be mounted at the folder's path (keepClone): the VM did
+// start, and skipping the check would delete a clone nobody checked.
 func (e workCheck) notStarted(ctx context.Context, vm vmname.VM, trees bool, err error) error {
 	m, ok := errors.AsType[msg.M](err)
-	if ctx.Err() != nil || !ok {
+	if ctx.Err() != nil || !ok || m.ID() == "clone_hidden" || m.ID() == "clone_keep_failed" {
 		return err
 	}
 	e.Warn(m)

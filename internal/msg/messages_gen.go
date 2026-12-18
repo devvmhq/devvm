@@ -1073,7 +1073,7 @@ func CloneGrafts(path string) M {
 	return M{id: "clone_grafts", vals: []val{{"path", path}}}
 }
 
-// CloneHidden is [clone_hidden]: "{{.vm}} keeps its clone in {{.store}} and mounts it at {{.dir}}, but {{.dir}} holds other files, which the mount would hide, so devvm stopped. Connect with ssh {{.vm}}, move those files out of {{.dir}}, then run devvm again."
+// CloneHidden is [clone_hidden]: "{{.dir}} in {{.vm}} holds files that the VM's clone, mounted from {{.store}}, would hide. Move them out over ssh {{.vm}}, then try again."
 func CloneHidden(dir string, store string, vm vmname.VM) M {
 	return M{id: "clone_hidden", vals: []val{{"dir", dir}, {"store", store}, {"vm", string(vm)}}}
 }

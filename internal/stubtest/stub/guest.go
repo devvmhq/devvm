@@ -63,6 +63,8 @@ import (
 //	clone-kept          a --clone VM's folder path holds the clone an older devvm made there, which
 //	                    the mount of the clone kept on the VM's disk leaves (devvm-clone-kept); else
 //	                    that mount succeeds
+//	clone-hidden        that path holds files the mount would hide while the VM's disk holds the
+//	                    clone (devvm-clone-hidden), over clone-kept
 type guest struct {
 	*call
 	vm     string // the VM's name, "" over ssh
@@ -355,6 +357,9 @@ func (g *guest) answer() int {
 		return 0
 	case g.on("shell-fails"), g.mentions("shell-fails-on"):
 		return 1
+	case strings.Contains(all, "/var/lib/devvm/clone") && g.on("clone-hidden"):
+		g.print("devvm-clone-hidden\n")
+		return 0
 	case strings.Contains(all, "/var/lib/devvm/clone") && g.on("clone-kept"):
 		g.print("devvm-clone-kept\n")
 		return 0

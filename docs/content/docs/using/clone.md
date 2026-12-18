@@ -168,7 +168,7 @@ Running devvm in the folder again is also how a VM that an older devvm made, who
 
 ### A folder in /tmp
 
-On a Linux machine, the VM deletes files in `/tmp` and `/var/tmp`, so for a folder there, such as `/tmp/my-repo`, the VM keeps its clone on its disk and devvm mounts it at the folder's path each time it starts the VM, and you work at the same path ([how it's kept](../internals/overview.md#an-existing-vm)). A Mac never needs this, as a folder in `/tmp` there is in `/private/tmp`, which the VM keeps. A VM that an older devvm made keeps its clone at that path itself, and devvm warns each time it starts it, so fetch the VM's work and make the VM again:
+On a Linux machine, the VM deletes files in `/tmp` and `/var/tmp`. So for a folder there, such as `/tmp/my-repo`, the VM keeps its clone on its disk, and devvm mounts it at the folder's path each time it starts the VM, where you work as usual ([how it's kept](../internals/overview.md#an-existing-vm)). A Mac never needs this, as a folder in `/tmp` there is in `/private/tmp`, which the VM keeps. A VM that an older devvm made keeps its clone at that path itself, and devvm warns each time it starts it, so fetch the VM's work and make the VM again:
 
 ```sh
 devvm clone fetch   # bring the VM's work to this machine
@@ -176,7 +176,7 @@ devvm rm            # checks the clone for anything not fetched, then deletes th
 devvm --clone       # a new VM, whose clone is kept on its disk
 ```
 
-When files are at the folder's path in the VM while its clone is kept on its disk, for example ones written after a restart from inside the VM, devvm stops rather than hide them under the clone. Move them out of that path over [SSH by name](ssh.md#ssh-access-by-name), then start the VM again:
+After a restart from inside the VM, the folder's path there is empty until you next run devvm, which mounts the clone again. Files written at that path meanwhile would be hidden under the clone, so devvm's start fails, naming the path, and so does `devvm rm`'s check, until you move them out over [SSH by name](ssh.md#ssh-access-by-name) and run the command again:
 
 ```sh
 ssh devvm-my-repo   # the VM's alias, which devvm ls lists; move the files out there
@@ -363,7 +363,7 @@ Once the checks pass, devvm deletes the VM. If the remote still points at the VM
 | `--no-export` | the export of the agents' history, and it leaves both checks as they are |
 | `--no-clone-check` | both checks, so the VM goes with the commits this repo hasn't fetched and the uncommitted changes, and devvm warns you of that first |
 
-Use `--no-clone-check` when a check can't read the clone, such as when git in the VM is broken or the VM doesn't answer within 2 minutes, and devvm refuses and keeps the VM. Use it too when the VM doesn't start for the check, such as when its tier isn't enforced, because devvm then says what kept it from starting and keeps the VM. devvm still asks whether to delete the VM unless you also give `--force`, and it still keeps the `devvm/*` branches you fetched as `saved/devvm/` branches.
+Use `--no-clone-check` when a check can't read the clone, such as when git in the VM is broken or the VM doesn't answer within 2 minutes, and devvm refuses and keeps the VM. Use it too when the VM doesn't start for the check, such as when its tier isn't enforced, because devvm then says what kept it from starting and keeps the VM. The exception is a clone that devvm can't mount at the folder's path in the VM ([a folder in /tmp](#a-folder-in-tmp)): the check fails as the start does, and devvm doesn't suggest `--no-clone-check`, because the clone it couldn't mount was never checked, so move the files out first, as that section shows. devvm still asks whether to delete the VM unless you also give `--force`, and it still keeps the `devvm/*` branches you fetched as `saved/devvm/` branches.
 
 ## Switching a VM that exists
 

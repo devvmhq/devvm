@@ -512,6 +512,10 @@ func TestShell(t *testing.T) {
 	if out := s.ok("", "limactl", keep...); out != "devvm-clone-kept\n" {
 		t.Errorf("keep with clone-kept %q", out)
 	}
+	s.touch("clone-hidden")
+	if out := s.ok("", "limactl", keep...); out != "devvm-clone-hidden\n" {
+		t.Errorf("keep with clone-hidden %q", out)
+	}
 	s.touch("hostkeys-fails")
 	s.fails(1, "limactl", sh("cat /etc/ssh/ssh_host_*_key.pub")...)
 	s.fails(7, "limactl", sh("cd '/' && exec 'curl' '--noproxy' '*'")...)

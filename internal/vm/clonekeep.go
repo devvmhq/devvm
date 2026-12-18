@@ -38,18 +38,25 @@ const hiddenMark = "devvm-clone-hidden"
 // its device and inode. When the path holds files, which the mount would
 // hide, it prints keptMark, or hiddenMark when the store holds files too;
 // otherwise it makes both folders, gives the store to the user, and binds
-// it there. A path it can't list counts as holding files, so the mount
-// never hides what it couldn't see. stat -c and mount -o bind are
-// BusyBox's too.
+// it there. Its checks run as root, as the mount does, so a folder the
+// user can't search hides nothing from them, and a path or a store it
+// can't list prints hiddenMark, so the mount never hides what it couldn't
+// see and devvm never calls it an older devvm's clone. sudo never asks
+// for a password (-n): a VM without passwordless sudo fails the mount.
+// The checks follow a link at the path, as the mount does. Files written
+// between the check and the mount are hidden, not lost. stat -L -c and
+// mount -o bind are BusyBox's too.
 const keepScript = `ws=$1 s=` + cloneStore + `
-at() { stat -c %d:%i -- "$1" 2>/dev/null; }
-full() { [ -e "$1" ] || return 1; o=$(ls -A -- "$1" 2>/dev/null) || return 0; [ -n "$o" ]; }
+at() { sudo -n stat -L -c %d:%i -- "$1" 2>/dev/null; }
+full() { sudo -n test -e "$1" || return 1; o=$(sudo -n ls -A -- "$1" 2>/dev/null) || return 2; [ -n "$o" ]; }
 if [ -n "$(at "$s")" ] && [ "$(at "$ws")" = "$(at "$s")" ]; then exit 0; fi
-if full "$ws"; then
-  if full "$s"; then echo ` + hiddenMark + `; else echo ` + keptMark + `; fi
+full "$ws"; f=$?
+if [ "$f" != 1 ]; then
+  full "$s"; g=$?
+  if [ "$f" = 2 ] || [ "$g" != 1 ]; then echo ` + hiddenMark + `; else echo ` + keptMark + `; fi
   exit 0
 fi
-sudo mkdir -p -- "$s" "$ws" && sudo chown -- "$(id -u):$(id -g)" "$s" && sudo mount -o bind -- "$s" "$ws"`
+sudo -n mkdir -p -- "$s" "$ws" && sudo -n chown -- "$(id -u):$(id -g)" "$s" && sudo -n mount -o bind -- "$s" "$ws"`
 
 // keepOutMax is the most of keepScript's answer read: one word.
 const keepOutMax = 256
@@ -93,7 +100,13 @@ func (e clones) keepClone(ctx context.Context, t *target) error {
 	case keptMark:
 		e.Warn(msg.CloneInEmptied(dir, in, t.f.Name))
 	case hiddenMark:
-		return msg.CloneHidden(dir, cloneStore, t.f.Name)
+		// The way out is ssh by the VM's name, whose entry a start
+		// writes only after this: written now, for a VM that runs.
+		hidden := msg.CloneHidden(dir, cloneStore, t.f.Name)
+		if err := e.writeSSHConfig(ctx); err != nil {
+			return hidden.Because(err)
+		}
+		return hidden
 	}
 	return nil
 }

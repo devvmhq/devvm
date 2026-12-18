@@ -3353,7 +3353,7 @@ other = "{{.vm}} keeps its clone on its disk and mounts it at {{.dir}}, and that
 
 [clone_hidden]
 description = "store is where the VM keeps the clone on its disk; dir is the project folder's path, which holds other files"
-other = "{{.vm}} keeps its clone in {{.store}} and mounts it at {{.dir}}, but {{.dir}} holds other files, which the mount would hide, so devvm stopped. Connect with ssh {{.vm}}, move those files out of {{.dir}}, then run devvm again."
+other = "{{.dir}} in {{.vm}} holds files that the VM's clone, mounted from {{.store}}, would hide. Move them out over ssh {{.vm}}, then try again."
 
 [clone_in_emptied]
 description = "emptied is the VM's folder that dir is in, such as /tmp"

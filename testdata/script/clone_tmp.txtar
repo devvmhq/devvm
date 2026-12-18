@@ -3,9 +3,10 @@
 # mounted at the folder's path at each start before the clone is made or
 # read. On macOS the folder's physical path is in /private/tmp, which the
 # VM keeps, so nothing is mounted. A clone an older devvm made at the path
-# itself is left there with a warning, and a mount that fails stops the
-# start. The folder is under /tmp itself, apart from $WORK, and removed at
-# the end, so a script that fails leaves /tmp/devvm-clonetmp behind.
+# itself is left there with a warning, files there over the kept clone
+# stop the start and rm, and a mount that fails stops the start. The
+# folder is under /tmp itself, apart from $WORK, and removed at the end,
+# so a script that fails leaves /tmp/devvm-clonetmp behind.
 # (The stubs keep the VM's files in $STUB_DIR/vmfs.)
 [!darwin] [!linux] skip 'a folder in /tmp is tested on macOS and Linux'
 env GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
@@ -37,6 +38,19 @@ stub_calls
 [linux] exec devvm
 [linux] stderr '^devvm: clone_in_emptied dir=/tmp/devvm-clonetmp/\S+/web emptied=/tmp vm=devvm-web-[0-9a-f]{14}$'
 [linux] rm $STUB_DIR/clone-kept
+
+# Files at the path over the kept clone: the start fails, naming them,
+# with the VM's ssh config entry written for the way out, ssh by its
+# name; rm's check fails the same, never offering to skip it.
+[linux] exec touch $STUB_DIR/clone-hidden
+[linux] rm $DATA/ssh_config
+[linux] ! exec devvm
+[linux] stderr '^devvm: clone_hidden dir=/tmp/devvm-clonetmp/\S+/web store=/var/lib/devvm/clone vm=devvm-web-[0-9a-f]{14}$'
+[linux] grep 'devvm-web-[0-9a-f]{14}' $DATA/ssh_config
+[linux] ! exec devvm rm --force
+[linux] stderr '^devvm: clone_hidden dir=/tmp/devvm-clonetmp/\S+/web store=/var/lib/devvm/clone vm=devvm-web-[0-9a-f]{14}$'
+[linux] ! stderr 'clone_check_not_started'
+[linux] rm $STUB_DIR/clone-hidden
 
 # A mount that fails stops the start.
 [linux] exec sh -c 'echo /var/lib/devvm/clone > "$STUB_DIR/shell-fails-on"'
