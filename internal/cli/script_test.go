@@ -374,6 +374,7 @@ func stubbedEnv(env *testscript.Env, root, bin, stubs string) error {
 	if err := stubtest.Refusers(stubs, refuse); err != nil {
 		return err
 	}
+	env.Setenv("STUB_REFUSE", refuse) // for scripts that set their own PATH
 	path := strings.Join([]string{bin, stubs, refuse, env.Getenv("PATH")}, string(os.PathListSeparator))
 	if err := stubtest.CheckPath(path, stubs); err != nil {
 		return err
