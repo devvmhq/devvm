@@ -606,12 +606,11 @@ func (sv kernelRun) snapshotGone(out string) (string, error) {
 	if at == "" || len(set) == 0 || err != nil {
 		return "", err
 	}
-	f := ubuntu.New(assets.FS, "")
-	why, err := droppedFrom(out, set, func(p state.Package) (string, error) {
-		return staleSnapshot(s.r.ctx, f, s.Paths.Images, at, []state.Package{p}, ubuntu.ArchiveURL(runtime.GOARCH))
+	why, err := droppedFrom(out, set, func(failed []state.Package) ([]state.Package, error) {
+		return snapshotDropped(s.r.ctx, ubuntu.New(assets.FS, ""), s.Paths.Images, at, failed, ubuntu.ArchiveURL(runtime.GOARCH))
 	})
 	if why != "" {
-		why += ", which the snapshot " + at + " lists, so apt can get it only from the snapshot service"
+		why += ", at the snapshot " + at + "'s versions, so apt can get them only from the snapshot service"
 	}
 	return why, err
 }

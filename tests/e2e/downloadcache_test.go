@@ -72,51 +72,55 @@ func snapshotFetches(text string) string {
 	return strings.Join(re.FindAllString(text, -1), "\n")
 }
 
-// failedDebs is each package whose download from the snapshot service
-// failed in text (snapshotFetches), once, by its file's name in the pool,
-// <name>_<version>_<arch>.deb, the version's escapes undone.
-func failedDebs(text string) []state.Package {
-	re := regexp.MustCompile(`/pool/\S*/([^/_\s]+)_([^/_\s]+)_([^/_\s]+)\.deb\b`)
-	var ps []state.Package
-	for _, line := range strings.Split(snapshotFetches(text), "\n") {
-		m := re.FindStringSubmatch(line)
-		if m == nil {
-			continue
+// failedPool is the packages of set whose download from the snapshot
+// service at the address atRecord gives it, where nothing answers, failed
+// in text, each once, by its pool file: the path apt asked for after
+// pool/, its escapes undone, is the Filename its entry names, which
+// leaves out an epoch. ok is false when any download from that address
+// failed (E: or W:) for a file that isn't a package of set, such as a
+// list, which a build reads from devvm's copies, never the service.
+func failedPool(text string, set []state.Package) (failed []state.Package, ok bool) {
+	re := regexp.MustCompile(`Failed to fetch http://127\.0\.0\.1:9/(\S*)`)
+	for _, m := range re.FindAllStringSubmatch(text, -1) {
+		_, file, found := strings.Cut(m[1], "/pool/")
+		if !found {
+			return nil, false
 		}
-		v, err := url.PathUnescape(m[2])
-		if err != nil {
-			v = m[2]
+		if u, err := url.PathUnescape(file); err == nil {
+			file = u
 		}
-		p := state.Package{Name: m[1], Version: v, Arch: m[3]}
-		if !slices.ContainsFunc(ps, func(q state.Package) bool { return q.Name == p.Name && q.Version == p.Version && q.Arch == p.Arch }) {
-			ps = append(ps, p)
+		i := slices.IndexFunc(set, func(p state.Package) bool { return HasLine(p.Entry, "Filename: pool/"+file) })
+		if i < 0 {
+			return nil, false
+		}
+		if !slices.Contains(failed, set[i]) {
+			failed = append(failed, set[i])
 		}
 	}
-	return ps
+	return failed, true
 }
 
 // droppedFrom says why a build whose output is text failed for packages
 // only the snapshot service gives: some download from the unreachable
-// service failed (failedDebs), and each such package is in set, the
-// packages a build of the same snapshot recorded, at its version, and
-// gone(p) says why apt can't get it from Ubuntu's archive. "" when no
-// download failed, or one did for a package that isn't in set or that
-// gone doesn't explain: then the build failed for another reason.
-func droppedFrom(text string, set []state.Package, gone func(state.Package) (string, error)) (string, error) {
-	failed := failedDebs(text)
-	var whys []string
-	for _, f := range failed {
-		i := slices.IndexFunc(set, func(p state.Package) bool { return p.Name == f.Name && p.Version == f.Version })
-		if i < 0 {
-			return "", nil
-		}
-		why, err := gone(set[i])
-		if why == "" || err != nil {
-			return "", err
-		}
-		whys = append(whys, why)
+// service failed, every one for a package of set, the packages a build
+// of the same snapshot recorded (failedPool), and gone, given them, says
+// each is one apt can't get from Ubuntu's archive. "" when none failed,
+// or one failed that isn't such a package: then the build failed for
+// another reason.
+func droppedFrom(text string, set []state.Package, gone func([]state.Package) ([]state.Package, error)) (string, error) {
+	failed, ok := failedPool(text, set)
+	if !ok || len(failed) == 0 {
+		return "", nil
 	}
-	return strings.Join(whys, "; "), nil
+	dropped, err := gone(failed)
+	if err != nil || len(dropped) != len(failed) {
+		return "", err
+	}
+	names := make([]string, 0, len(dropped))
+	for _, p := range dropped {
+		names = append(names, p.Name+" "+p.Version+" ("+p.Arch+")")
+	}
+	return "Ubuntu's archive no longer lists " + strings.Join(names, ", "), nil
 }
 
 // staleRecord says why the cached base whose record is at record is
@@ -153,15 +157,38 @@ func goneLive(ctx context.Context, f *ubuntu.Finder, set []state.Package, changi
 // or -security listed, by devvm's own copies of its files in images
 // (storedLists). "" when it lists them all.
 func staleSnapshot(ctx context.Context, f *ubuntu.Finder, images, at string, set []state.Package, archive string) (string, error) {
+	gone, err := snapshotDropped(ctx, f, images, at, set, archive)
+	if len(gone) == 0 || err != nil {
+		return "", err
+	}
+	p := gone[0]
+	return "Ubuntu's archive no longer lists " + p.Name + " " + p.Version + " (" + p.Arch + ")", nil
+}
+
+// snapshotDropped is every package of set, packages a build at the
+// snapshot at recorded, that the snapshot's -updates or -security listed,
+// by devvm's own copies of its files in images (storedLists), and the
+// live archive at archive, as f reads it once, no longer lists.
+func snapshotDropped(ctx context.Context, f *ubuntu.Finder, images, at string, set []state.Package, archive string) ([]state.Package, error) {
 	releases, lists, err := storedLists(f, images, at)
 	if err != nil {
-		return "", fmt.Errorf("devvm's copies of the snapshot %s: %w", at, err)
+		return nil, fmt.Errorf("devvm's copies of the snapshot %s: %w", at, err)
 	}
 	changed, err := changing(state.PackageSet{Packages: set}, releases, lists)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return goneLive(ctx, f, set, changed, archive)
+	live, err := liveLists(ctx, f, archive)
+	if err != nil {
+		return nil, err
+	}
+	var gone []state.Package
+	for _, p := range set {
+		if changed[p.SHA256] && !live[p.SHA256] {
+			gone = append(gone, p)
+		}
+	}
+	return gone, nil
 }
 
 // storedLists reads devvm's own copies of the files of the snapshot at,

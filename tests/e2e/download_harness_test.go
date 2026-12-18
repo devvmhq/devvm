@@ -372,32 +372,49 @@ func TestHarnessStaleSnapshot(t *testing.T) {
 // only when every package whose download from it failed is one the
 // recorded set holds at that version and the archive no longer lists.
 func TestHarnessDroppedFrom(t *testing.T) {
-	fetch := func(file string) string {
-		return "E: Failed to fetch http://127.0.0.1:9/20261217T160000Z/pool/main/p/perl/" + file + "  Unable to connect to 127.0.0.1:9:"
+	// fetch is apt's line for a download from the unreachable snapshot
+	// service: the pool path its lists' Filename names.
+	fetch := func(path string) string {
+		return "E: Failed to fetch http://127.0.0.1:9/20261217T160000Z/" + path + "  Unable to connect to 127.0.0.1:9:"
 	}
-	perl, libperl := stalePkg("perl-base", "5.40.1-7ubuntu0.6"), stalePkg("libperl5.40", "5.40.1-7ubuntu0.6")
-	set := []state.Package{perl, libperl, stalePkg("busybox-static", "1:1.37.0-7ubuntu1")}
-	goneAll := func(p state.Package) (string, error) { return p.Name + " is gone", nil }
-	goneBut := func(name string) func(state.Package) (string, error) {
-		return func(p state.Package) (string, error) {
-			if p.Name == name {
-				return "", nil
+	pkg := func(name, version, filename string) state.Package {
+		p := stalePkg(name, version)
+		p.Entry += "Filename: " + filename + "\n"
+		return p
+	}
+	perl := pkg("perl-base", "5.40.1-7ubuntu0.6", "pool/main/p/perl/perl-base_5.40.1-7ubuntu0.6_arm64.deb")
+	libperl := pkg("libperl5.40", "5.40.1-7ubuntu0.6", "pool/main/p/perl/libperl5.40_5.40.1-7ubuntu0.6_arm64.deb")
+	// An epoch is in the version, never in the pool's file name.
+	passwd := pkg("passwd", "1:4.17.4-2ubuntu3.2", "pool/main/s/shadow/passwd_4.17.4-2ubuntu3.2_arm64.deb")
+	libstdcxx := pkg("libstdc++6", "15.2.0-4ubuntu1", "pool/main/g/gcc-15/libstdc++6_15.2.0-4ubuntu1_arm64.deb")
+	set := []state.Package{perl, libperl, passwd, libstdcxx}
+	goneAll := func(failed []state.Package) ([]state.Package, error) { return failed, nil }
+	goneBut := func(name string) func([]state.Package) ([]state.Package, error) {
+		return func(failed []state.Package) ([]state.Package, error) {
+			var gone []state.Package
+			for _, p := range failed {
+				if p.Name != name {
+					gone = append(gone, p)
+				}
 			}
-			return p.Name + " is gone", nil
+			return gone, nil
 		}
 	}
-	both := fetch("perl-base_5.40.1-7ubuntu0.6_arm64.deb") + "\n" + fetch("libperl5.40_5.40.1-7ubuntu0.6_arm64.deb")
+	both := fetch("pool/main/p/perl/perl-base_5.40.1-7ubuntu0.6_arm64.deb") + "\n" + fetch("pool/main/p/perl/libperl5.40_5.40.1-7ubuntu0.6_arm64.deb")
+	list := "W: Failed to fetch http://127.0.0.1:9/20261217T160000Z/dists/resolute-updates/InRelease  Unable to connect to 127.0.0.1:9:"
 	for _, tc := range []struct {
 		name, text string
-		gone       func(state.Package) (string, error)
+		gone       func([]state.Package) ([]state.Package, error)
 		want       string
 	}{
 		{name: "no failed download", text: "E: Unable to locate package nope", gone: goneAll},
-		{name: "every failed one gone", gone: goneAll, want: "perl-base is gone; libperl5.40 is gone", text: both + "\n" + fetch("perl-base_5.40.1-7ubuntu0.6_arm64.deb")},
-		{name: "an epoch, escaped", gone: goneAll, want: "busybox-static is gone", text: fetch("busybox-static_1%3a1.37.0-7ubuntu1_arm64.deb")},
+		{name: "every failed one gone", gone: goneAll, text: both + "\n" + both, want: "Ubuntu's archive no longer lists perl-base 5.40.1-7ubuntu0.6 (arm64), libperl5.40 5.40.1-7ubuntu0.6 (arm64)"},
+		{name: "an epoch", gone: goneAll, text: fetch("pool/main/s/shadow/passwd_4.17.4-2ubuntu3.2_arm64.deb"), want: "Ubuntu's archive no longer lists passwd 1:4.17.4-2ubuntu3.2 (arm64)"},
+		{name: "a name apt escapes", gone: goneAll, text: fetch("pool/main/g/gcc-15/libstdc%2b%2b6_15.2.0-4ubuntu1_arm64.deb"), want: "Ubuntu's archive no longer lists libstdc++6 15.2.0-4ubuntu1 (arm64)"},
 		{name: "one the archive still lists", gone: goneBut("libperl5.40"), text: both},
-		{name: "one the set doesn't hold", gone: goneAll, text: fetch("perl-base_5.40.1-7ubuntu0.7_arm64.deb")},
-		{name: "a list, not a package", gone: goneAll, text: "E: Failed to fetch http://127.0.0.1:9/20261217T160000Z/dists/resolute/InRelease  Unable to connect"},
+		{name: "one the set doesn't hold", gone: goneAll, text: fetch("pool/main/p/perl/perl-base_5.40.1-7ubuntu0.7_arm64.deb")},
+		{name: "a list alone", gone: goneAll, text: list},
+		{name: "a list beside a dropped package", gone: goneAll, text: both + "\n" + list},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := droppedFrom(tc.text, set, tc.gone)
