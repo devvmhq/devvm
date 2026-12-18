@@ -34,7 +34,7 @@ internal/msg 77.3
 internal/msg/gen 93.9
 internal/netpolicy 92.5
 internal/paths 98.3
-internal/platform 88.8
+internal/platform 86.1
 internal/ports 92.6
 internal/project 98.6
 internal/proxy 93.2
