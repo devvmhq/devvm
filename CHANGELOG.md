@@ -305,7 +305,7 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 
 <details><summary>If you use devvm's --json output in scripts</summary>
 
-- `devvm ls --json` gives each VM's ssh alias as `alias`, and `devvm ls` shows it in an `ALIAS` column after `NAME` ([details](https://devvm.dev/docs/releases/0.2.2/#stop-and-delete-a-vm-from-any-folder)).
+- `devvm ls --json` now gives each VM's ssh alias as `alias`, and `devvm ls` shows it in a new `ALIAS` column after `NAME`, so a script that reads the table's columns by position needs updating ([details](https://devvm.dev/docs/releases/0.2.2/#stop-and-delete-a-vm-from-any-folder)).
 
 </details>
 

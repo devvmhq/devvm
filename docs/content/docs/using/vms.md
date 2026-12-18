@@ -58,7 +58,7 @@ If you answer yes, devvm stops the VM, starts it with the changes and opens a sh
 
 `devvm stop VM...` stops each VM you name, from any folder, by its name, its ssh alias, its folder's path or its folder's name ([naming a VM](#naming-a-vm)), and `devvm stop --all` stops every VM that runs. Neither asks first, because stopping a VM loses nothing on its disk. These are the details:
 
-- **A folder with no VM:** in a terminal and without `--here`, `devvm stop` lists the VMs that run, with stopping none chosen first, so you can pick one to stop. Without a terminal, or when you choose none, it says this folder has no VM, as it does when no VM runs.
+- **A folder with no VM:** in a terminal and without `--here`, `devvm stop` lists the VMs that run, with a first row that stops none already chosen, so you can pick one to stop. Without a terminal, or when you choose none, it says this folder has no VM, as it does when no VM runs.
 - **Every name first:** devvm reads every name before it stops anything, so a name that matches no VM, or more than one, stops none of them.
 - **One failure:** when one of several VMs fails to stop, devvm says why and goes on with the rest, then fails at the end, saying how many didn't stop. When a backend can't list its VMs, `devvm stop --all` stops none and says why.
 - **Any folder:** a VM whose folder is gone, on a disk that isn't connected, or made again at its path stops too. devvm checks and locks its `.git` only when the folder there is the VM's own. Otherwise it warns that it didn't check the VM's `.git`, and it checks it when the VM next starts from its own folder.
@@ -106,8 +106,7 @@ devvm stop web                        # its folder's name, when one VM's folder 
 - **A path** is anything with a `/` or starting with `.`, such as `./web` or `../api`, and it's relative to the folder you run devvm in. It names the VM whose folder is at that path, so `devvm stop .` names only this folder's own VM, never the VM of a folder it's inside. A folder you moved keeps its old path until devvm moves the VM to its new one ([a moved or renamed folder](#a-moved-or-renamed-folder)).
 - **A name, an alias or a folder's name** must match exactly, letter for letter and case for case, so `Web`, `we` and `web-app` never name the VM of a folder called `web`. Copy the path or the name from `devvm ls` when a folder's name has letters you can't type the same way. In a script that deletes with `devvm rm VM --force`, give the VM's full name or its folder's path, because a folder's name names whichever VM's folder has it when the script runs.
 - **More than one VM:** when the word you give matches more than one VM, such as two folders called `web`, or one VM's alias and another VM's folder's name, devvm refuses and lists each VM with its folder, so you can give its full name or its folder's path instead.
-
-Images, build VMs and a VM's old machine while devvm makes it again are never named this way.
+- **Only project VMs:** devvm never names an image, a build VM, or a VM's old machine while it makes the VM again.
 
 `devvm restart VM`, `devvm update VM`, `devvm code VM`, `devvm cursor VM`, `devvm host VM` and `devvm desktop VM` act on the VM as they would in its folder, so the shell, the editor or the desktop opens at the VM's folder, and they refuse what they'd refuse there, such as a VM made for an earlier folder at its path. They also refuse a VM whose folder is gone or on a disk that isn't connected, because the VM can't start without it, and a VM whose state names a folder that has a VM of its own.
 
