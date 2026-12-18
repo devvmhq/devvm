@@ -64,6 +64,10 @@ func cloneEnv(t *testing.T) (e *Env, f *backendtest.Fake, vmfs string) {
 		case len(argv) == 3 && strings.Contains(argv[2], "ssh_host_") && o.Stdout != nil:
 			_, err := io.WriteString(o.Stdout, testHostKey+"\n")
 			return err
+		case len(argv) == 5 && argv[2] == keepScript:
+			// The mount of a clone kept on the VM's disk (keepClone), for a
+			// folder in /tmp, as on Linux: vmfs is never a mount.
+			return nil
 		case len(argv) > 3 && argv[0] == "git" && argv[1] == "-C":
 			cmd = stubtest.Git(t.Context(), append([]string{"-C", vmfs + argv[2]}, argv[3:]...)...)
 		case len(argv) >= 5 && argv[0] == "sh" && argv[1] == "-c":

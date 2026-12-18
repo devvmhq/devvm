@@ -166,6 +166,23 @@ The VM's repo counts as copied only once the whole copy is done, so a copy that 
 
 Running devvm in the folder again is also how a VM that an older devvm made, whose copy failed, gets its clone. An older devvm made every VM's repo with SHA-1 object names. When such a VM's copy failed and your repo uses SHA-256, its empty repo can't take your commits, so devvm asks before it deletes that empty repo's `.git` and makes it again. Only the repo is made again, never the VM. Without a terminal devvm leaves it and says what to run, which is devvm in a terminal, or devvm rm, then `devvm --clone`.
 
+### A folder in /tmp
+
+On a Linux machine, the VM deletes files in `/tmp` and `/var/tmp`, so for a folder there, such as `/tmp/my-repo`, the VM keeps its clone on its disk and devvm mounts it at the folder's path each time it starts the VM, and you work at the same path ([how it's kept](../internals/overview.md#an-existing-vm)). A Mac never needs this, as a folder in `/tmp` there is in `/private/tmp`, which the VM keeps. A VM that an older devvm made keeps its clone at that path itself, and devvm warns each time it starts it, so fetch the VM's work and make the VM again:
+
+```sh
+devvm clone fetch   # bring the VM's work to this machine
+devvm rm            # checks the clone for anything not fetched, then deletes the VM
+devvm --clone       # a new VM, whose clone is kept on its disk
+```
+
+When files are at the folder's path in the VM while its clone is kept on its disk, for example ones written after a restart from inside the VM, devvm stops rather than hide them under the clone. Move them out of that path over [SSH by name](ssh.md#ssh-access-by-name), then start the VM again:
+
+```sh
+ssh devvm-my-repo   # the VM's alias, which devvm ls lists; move the files out there
+devvm               # mounts the clone at the folder's path again
+```
+
 ## The remote
 
 devvm adds a git remote for the VM to your repo. It's named `devvm`, or `devvm-<folder>` if `devvm` is already taken, or the VM's full name if both are. The remote's URL is the VM's full name followed by the clone's path, so git connects through devvm's ssh config, and fetching needs two things:

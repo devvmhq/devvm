@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"github.com/devvmhq/devvm/internal/image"
@@ -53,7 +54,7 @@ func upgradeFromSlim(s *S, r oldRelease) {
 		}
 		return v.make(old)
 	}, Builds(), Tail(20))
-	s.Check("today's devvm starts each "+from+" VM without a Lima edit, still slim", v.start, Tail(20))
+	s.Check("today's devvm starts each "+from+" VM without a Lima edit, still slim, warning on Linux of web's clone left in /var/tmp", v.start, Tail(20))
 	s.Check("today's devvm refuses to start a "+from+" VM while base's root isn't the one the VM names, then starts it", v.rootChanged, Tail(20))
 	s.Check("devvm update leaves a "+from+" VM on today's base, keeping its home folder, its agent's files and its settings", v.update, Builds(), Tail(20))
 	s.Check("devvm update refuses a "+from+" --clone VM, whose clone's work stays", v.clone, Tail(20))
@@ -179,10 +180,12 @@ func (v *slimUpgrade) make(old string) error {
 
 // repo makes the project folder name in the section's folder outside
 // /tmp (outside), a git repo with one commit, with git's settings from
-// the section's home folder alone, and is its physical path. A --clone
-// VM keeps its clone at the folder's path, and Ubuntu empties /tmp at
-// each boot, so a folder under a Linux host's /tmp loses its clone at the
-// VM's next start, whatever devvm made it.
+// the section's home folder alone, and is its physical path. r's --clone
+// VM keeps its clone at the folder's path itself, and Ubuntu empties /tmp
+// at each boot, so a folder in a Linux host's /tmp loses r's clone at the
+// VM's next start, which today's devvm can't bring back; in /var/tmp it
+// lasts until it goes unused for 30 days, and today's devvm warns that it
+// can be lost (clone_in_emptied).
 func (u *upgrader) repo(name string) (string, error) {
 	dir := filepath.Join(u.outside(), name)
 	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // a project folder, as a user's mkdir makes it
@@ -199,7 +202,9 @@ func (u *upgrader) repo(name string) (string, error) {
 
 // start starts each VM with today's devvm and stops it: its Lima config
 // stays as the release left it, nothing says new VMs get the slim layout,
-// and its state stays slim.
+// and its state stays slim. On Linux, web's clone, which r made at its
+// folder's path in /var/tmp, is left there with a warning
+// (clone_in_emptied).
 func (v *slimUpgrade) start() error {
 	u := v.u
 	if v.scratch.vm == "" {
@@ -214,6 +219,8 @@ func (v *slimUpgrade) start() error {
 			return fmt.Errorf("%s: %w\n%s", m.vm, err, lastLines(r.Out, 20))
 		case strings.Contains(r.Out, "slim_base_new"):
 			return fmt.Errorf("%s: slim_base_new said:\n%s", m.vm, lastLines(r.Out, 20))
+		case runtime.GOOS == "linux" && m.vm == v.web.vm && !strings.Contains(r.Out, "clone_in_emptied "):
+			return fmt.Errorf("%s: its clone in /var/tmp wasn't warned of:\n%s", m.vm, lastLines(r.Out, 20))
 		case before == "" || readText(config) != before:
 			return fmt.Errorf("%s's Lima config changed", m.vm)
 		case u.paths().State(m.vm)["layout"] != "slim":

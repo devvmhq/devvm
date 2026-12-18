@@ -280,10 +280,12 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 2. Run `devvm update` in each VM's folder when you're ready, because every VM is outdated on 0.2.2's new base, and once it's moved it follows your choice of features. If you changed oh-my-bash's theme in `~/.bashrc`, set it again in `~/.bashrc.omb` afterwards ([choosing features](https://devvm.dev/docs/using/customizing/#choosing-features), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
 3. Give the next use of each `--from` base a few minutes, because it builds again once, with the images on it, as the scripts that make it changed ([details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base), [details](https://devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has)).
 4. If a script runs `devvm link add` with a folder's name as its TARGET, give the name exactly as the folder has it, because a name in another case or cut short now names no VM ([adding a link](https://devvm.dev/docs/using/links/#adding-a-link), [details](https://devvm.dev/docs/releases/0.2.2/#a-links-target-matched-exactly)).
+5. On a Linux host, for each `--clone` VM whose folder is in `/tmp` or `/var/tmp`, fetch its work, then run `devvm rm` and `devvm --clone` in its folder, because its clone stays at the folder's path in the VM, where a restart or weeks unused deletes it, and each start warns until you do ([a folder in /tmp](https://devvm.dev/docs/using/clone/#a-folder-in-tmp), [details](https://devvm.dev/docs/releases/0.2.2/#a-clone-of-a-folder-in-tmp)).
 
 ### Fixed
 
 - A new VM's disk below 100 GiB, such as `disk = 20` in `config.toml`, is now refused as smaller than its image's, instead of naming a VM that doesn't exist yet ([details](https://devvm.dev/docs/releases/0.2.2/#a-new-vms-disk-below-its-images)).
+- On a Linux host, a new `--clone` VM of a folder in `/tmp` keeps its clone, and the work in it, when it restarts, where it used to lose them ([a folder in /tmp](https://devvm.dev/docs/using/clone/#a-folder-in-tmp), [details](https://devvm.dev/docs/releases/0.2.2/#a-clone-of-a-folder-in-tmp)).
 
 <details><summary>If you use a base built on this machine</summary>
 

@@ -123,6 +123,11 @@ func (s starter) bringUp(ctx context.Context, t *target, o upOpts) (backend.Conf
 	s.remindLearning(st, o.made)
 	// devvm's connections to it carry the agent it runs with.
 	t.agent = conf.AgentSocket
+	// A clone in a folder the VM empties is kept on its disk, mounted
+	// before anything reads or makes it.
+	if err := clones(s).keepClone(ctx, t); err != nil {
+		return conf, err
+	}
 	return conf, nil
 }
 

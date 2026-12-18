@@ -502,6 +502,16 @@ func TestShell(t *testing.T) {
 	if s.read("shell-agent") != "unset\n" {
 		t.Errorf("shell-agent %q", s.read("shell-agent"))
 	}
+	// The mount of a clone kept on the VM's disk: done, or, with
+	// clone-kept, a clone left at the path.
+	keep := sh("sh", "-c", "ws=$1 s=/var/lib/devvm/clone", "sh", "/tmp/web")
+	if out := s.ok("", "limactl", keep...); out != "" {
+		t.Errorf("keep %q", out)
+	}
+	s.touch("clone-kept")
+	if out := s.ok("", "limactl", keep...); out != "devvm-clone-kept\n" {
+		t.Errorf("keep with clone-kept %q", out)
+	}
 	s.touch("hostkeys-fails")
 	s.fails(1, "limactl", sh("cat /etc/ssh/ssh_host_*_key.pub")...)
 	s.fails(7, "limactl", sh("cd '/' && exec 'curl' '--noproxy' '*'")...)

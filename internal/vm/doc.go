@@ -49,7 +49,9 @@
 //     and secrets.
 //   - Links (links.go): links between VMs and published ports; Groups
 //     (groups.go): the links a group makes.
-//   - --clone (clone.go): the clone, its seed (cloneseed.go's seeder: the
+//   - --clone (clone.go): the clone, kept on the VM's disk and mounted at
+//     the folder's path at each start when that path is in a folder the
+//     VM empties (clonekeep.go), its seed (cloneseed.go's seeder: the
 //     repos made in one command, then each repo's refs and pack sent
 //     through the backend's Exec, never git push; its uncommitted changes
 //     are cloneworktree.go's seedTree: the index normalised, each working

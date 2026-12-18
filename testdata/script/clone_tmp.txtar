@@ -1,0 +1,48 @@
+# A --clone VM of a folder in /tmp: on Linux the folder's path in the VM
+# is in /tmp, which the VM empties, so the clone is kept on the VM's disk,
+# mounted at the folder's path at each start before the clone is made or
+# read. On macOS the folder's physical path is in /private/tmp, which the
+# VM keeps, so nothing is mounted. A clone an older devvm made at the path
+# itself is left there with a warning, and a mount that fails stops the
+# start. The folder is under /tmp itself, apart from $WORK, and removed at
+# the end, so a script that fails leaves /tmp/devvm-clonetmp behind.
+# (The stubs keep the VM's files in $STUB_DIR/vmfs.)
+[!darwin] [!linux] skip 'a folder in /tmp is tested on macOS and Linux'
+env GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+env P=/tmp/devvm-clonetmp$WORK/web
+mkdir $P
+cd $P
+exec git init -q -b main
+exec git commit -q --allow-empty -m one
+
+exec devvm --clone --network open
+stdout '^==> clone_ready branch=main remote=devvm$'
+! stderr 'clone_in_emptied|clone_keep_failed'
+stub_calls
+[linux] stdout '^limactl shell --start=false --workdir / devvm-web-[0-9a-f]{14} sh -c .*/var/lib/devvm/clone'
+[darwin] ! stdout '/var/lib/devvm/clone'
+# The mount comes before the clone is made.
+[linux] stdout '/var/lib/devvm/clone(.*\n)*.*receive\.denyCurrentBranch'
+
+# Each start mounts it again: a restart empties /tmp.
+exec devvm stop
+stub_reset
+exec devvm
+stub_calls
+[linux] stdout '/var/lib/devvm/clone'
+[darwin] ! stdout '/var/lib/devvm/clone'
+
+# A clone an older devvm made at the path itself: left, with a warning.
+[linux] exec touch $STUB_DIR/clone-kept
+[linux] exec devvm
+[linux] stderr '^devvm: clone_in_emptied dir=/tmp/devvm-clonetmp/\S+/web emptied=/tmp vm=devvm-web-[0-9a-f]{14}$'
+[linux] rm $STUB_DIR/clone-kept
+
+# A mount that fails stops the start.
+[linux] exec sh -c 'echo /var/lib/devvm/clone > "$STUB_DIR/shell-fails-on"'
+[linux] ! exec devvm
+[linux] stderr '^devvm: clone_keep_failed dir=/tmp/devvm-clonetmp/\S+/web vm=devvm-web-[0-9a-f]{14}$'
+[linux] rm $STUB_DIR/shell-fails-on
+
+cd $WORK
+exec sh -c 'rm -rf "$1"; d=${1%/*}; while [ "$d" != /tmp ] && rmdir "$d" 2>/dev/null; do d=${d%/*}; done' sh /tmp/devvm-clonetmp$WORK

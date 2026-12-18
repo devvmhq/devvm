@@ -60,6 +60,9 @@ import (
 //	                    it asks, this file, what devvm-kmod wrote of the ones it didn't build
 //	paste-count         what paste.sh count and rm print, the number of pasted files (else 0)
 //	paste-in            where paste.sh put's stdin goes, with its folder and name in paste-put
+//	clone-kept          a --clone VM's folder path holds the clone an older devvm made there, which
+//	                    the mount of the clone kept on the VM's disk leaves (devvm-clone-kept); else
+//	                    that mount succeeds
 type guest struct {
 	*call
 	vm     string // the VM's name, "" over ssh
@@ -352,6 +355,9 @@ func (g *guest) answer() int {
 		return 0
 	case g.on("shell-fails"), g.mentions("shell-fails-on"):
 		return 1
+	case strings.Contains(all, "/var/lib/devvm/clone") && g.on("clone-kept"):
+		g.print("devvm-clone-kept\n")
+		return 0
 	case g.on("shell-hangs"):
 		return g.hang()
 	}

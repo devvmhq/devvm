@@ -1073,6 +1073,11 @@ func CloneGrafts(path string) M {
 	return M{id: "clone_grafts", vals: []val{{"path", path}}}
 }
 
+// CloneHidden is [clone_hidden]: "{{.vm}} keeps its clone in {{.store}} and mounts it at {{.dir}}, but {{.dir}} holds other files, which the mount would hide, so devvm stopped. Connect with ssh {{.vm}}, move those files out of {{.dir}}, then run devvm again."
+func CloneHidden(dir string, store string, vm vmname.VM) M {
+	return M{id: "clone_hidden", vals: []val{{"dir", dir}, {"store", store}, {"vm", string(vm)}}}
+}
+
 // CloneHooksDirKept is [clone_hooks_dir_kept]: "No hook of {{.dir}} goes to its clone in the VM, because its hooks folder, {{.path}}, is missing, a link or unreadable."
 func CloneHooksDirKept(dir string, path string) M {
 	return M{id: "clone_hooks_dir_kept", vals: []val{{"dir", dir}, {"path", path}}}
@@ -1086,6 +1091,16 @@ func CloneHooksKept(count int, dir string, hooks string) M {
 // CloneHooksPathKept is [clone_hooks_path_kept]: "The hooks in {{.path}}, which {{.dir}} runs through core.hooksPath, stay on this machine, because that folder isn't inside the repo, or a file the repo's config includes sets it."
 func CloneHooksPathKept(dir string, path string) M {
 	return M{id: "clone_hooks_path_kept", vals: []val{{"dir", dir}, {"path", path}}}
+}
+
+// CloneInEmptied is [clone_in_emptied]: "{{.vm}}'s clone is at {{.dir}} itself, and the VM deletes files in {{.emptied}} when it restarts or once they've gone unused for days, so the clone's work can be lost. Fetch its work, then run devvm rm and devvm --clone to make a clone that the VM keeps on its disk."
+func CloneInEmptied(dir string, emptied string, vm vmname.VM) M {
+	return M{id: "clone_in_emptied", vals: []val{{"dir", dir}, {"emptied", emptied}, {"vm", string(vm)}}}
+}
+
+// CloneKeepFailed is [clone_keep_failed]: "{{.vm}} keeps its clone on its disk and mounts it at {{.dir}}, and that mount failed, so devvm stopped before using the clone. Run devvm again to retry."
+func CloneKeepFailed(dir string, vm vmname.VM) M {
+	return M{id: "clone_keep_failed", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
 }
 
 // CloneKeptBranches is [clone_kept_branches]: "The VM has commits of its own on {{.count}} branches in {{.dir}}, such as {{.branches}}, so devvm left them as they are instead of moving them to this machine's."
@@ -6648,9 +6663,12 @@ var specs = map[string]spec{
 	"clone_folder_mounted":            {fields: []string{"dir", "vm"}},
 	"clone_git_elsewhere":             {fields: []string{"path"}},
 	"clone_grafts":                    {fields: []string{"path"}},
+	"clone_hidden":                    {fields: []string{"dir", "store", "vm"}},
 	"clone_hooks_dir_kept":            {fields: []string{"dir", "path"}},
 	"clone_hooks_kept":                {plural: true, fields: []string{"count", "dir", "hooks"}},
 	"clone_hooks_path_kept":           {fields: []string{"dir", "path"}},
+	"clone_in_emptied":                {fields: []string{"dir", "emptied", "vm"}},
+	"clone_keep_failed":               {fields: []string{"dir", "vm"}},
 	"clone_kept_branches":             {plural: true, fields: []string{"branches", "count", "dir"}},
 	"clone_kept_files":                {plural: true, fields: []string{"count", "dir", "files"}},
 	"clone_kept_head":                 {fields: []string{"dir"}},

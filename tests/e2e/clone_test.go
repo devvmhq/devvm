@@ -71,6 +71,7 @@ func cloneSection(s *S) {
 		}
 		return nil
 	})
+	cloneRestart(s, g, vm, c)
 	cloneRm(s, g, vm, c)
 	cloneWorktree(s, g, c)
 	cloneSwitch(s, g)
@@ -199,6 +200,42 @@ func (g cloneGit) listed(vm string) bool {
 // said is whether out has the first line of the message.
 func (g cloneGit) said(out Res, name string, kv ...string) bool {
 	return strings.Contains(out.Out, FirstLine(g.s.Msg(name, kv...)))
+}
+
+// cloneRestart: the clone, and a file the VM wrote in it, last through a
+// stop and a start. The section's folders are in /tmp (workBase), which
+// on Linux is /tmp in the VM too, which Ubuntu empties at each boot: the
+// VM keeps the clone on its disk, mounted at the folder's path. On macOS
+// the folder's physical path is in /private/tmp, which the VM keeps. The
+// file is removed after, as rm's checks count what's in the clone.
+func cloneRestart(s *S, g cloneGit, vm, c string) {
+	in := func(cmd string) (Res, error) { return s.InVM(vm, "cd "+shell.Quote(c)+" && "+cmd) }
+	_, _ = in("echo kept > kept.txt")
+	s.Check("the clone and the VM's uncommitted file last through a restart, on Linux kept on the VM's disk though the folder is in /tmp", func() error {
+		if r, err := g.devvm(c, "", "stop"); err != nil {
+			return errors.New(lastLines(r.Out, 10))
+		}
+		if r, err := g.devvm(c, "exit\n"); err != nil {
+			return errors.New(lastLines(r.Out, 10))
+		}
+		r, err := in("cat kept.txt")
+		switch {
+		case err != nil || strings.TrimSpace(r.Stdout) != "kept":
+			return errors.New("the VM's file in the clone is gone")
+		case !g.inVMHas(vm, c, "one"):
+			return errors.New("the VM's clone is gone")
+		case runtime.GOOS != "linux":
+			return nil
+		case !strings.HasPrefix(c, "/tmp/"):
+			return errors.New(c + " isn't in /tmp, which this check is about")
+		}
+		r, err = s.InVM(vm, "stat -c %d:%i "+shell.Quote(c)+" /var/lib/devvm/clone")
+		if f := strings.Fields(r.Stdout); err != nil || len(f) != 2 || f[0] != f[1] {
+			return errors.New("the folder's path in the VM isn't the clone kept on its disk:\n" + r.Out)
+		}
+		return nil
+	})
+	_, _ = in("rm -f kept.txt")
 }
 
 // cloneRm: rm refuses a clone's unfetched commits and uncommitted
