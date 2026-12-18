@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -515,6 +516,7 @@ func (sv kernelRun) snapshotDown(dir, vm string) {
 			return err
 		}
 		env := append(append([]string{}, sv.env...), "DEVVM_SNAPSHOT_URL=http://127.0.0.1:9")
+		before := s.Paths.RunLogs()
 		res, err := TTYRun(s, dir, "y\nexit", append([]string{"env"}, append(env, s.sb.devvm)...)...)
 		if err != nil || !strings.Contains(res.Out, "kernel_modules_moving") {
 			return fmt.Errorf("%w\n%s", err, lastLines(res.Out, 20))
@@ -523,7 +525,15 @@ func (sv kernelRun) snapshotDown(dir, vm string) {
 			switched = true
 			return nil
 		}
-		why, err := sv.snapshotGone()
+		// What the launch and its build printed: apt's lines are in the
+		// build's run log.
+		out := res.Out
+		for _, f := range s.Paths.RunLogs() {
+			if !slices.Contains(before, f) {
+				out += "\n" + readText(f)
+			}
+		}
+		why, err := sv.snapshotGone(out)
 		switch {
 		case err != nil:
 			return fmt.Errorf("the full set wasn't built, and whether Ubuntu's archive still lists its packages: %w\n%s", err, lastLines(res.Out, 20))
@@ -533,7 +543,7 @@ func (sv kernelRun) snapshotDown(dir, vm string) {
 		// The VM's own check needs it on the full set: built with the
 		// snapshot service reachable to devvm, still denied to the VM.
 		if res, err = sv.yes(dir); err != nil || !strings.Contains(res.Out, "kernel_modules_moving") || !Exists(full) {
-			return fmt.Errorf("%s, and with the snapshot service reachable the full set wasn't built either: %w\n%s", why, err, lastLines(res.Out, 20))
+			return fmt.Errorf("%w\n%s", errors.Join(errors.New(why+", and with the snapshot service reachable the full set wasn't built either"), err), lastLines(res.Out, 20))
 		}
 		switched = true
 		return Skipped(why)
@@ -582,32 +592,33 @@ func (sv kernelRun) snapshotDown(dir, vm string) {
 }
 
 // snapshotGone says why a build of sv.bundle's full set with the snapshot
-// service unreachable can't get every package it needs: Ubuntu's archive
-// no longer lists one that the bundle's snapshot's -updates or -security
-// listed, which apt can then get only from the snapshot service, as the
-// archive's lists no longer name it. The packages are those the newest
-// build of the bundle recorded with the service reachable (bundleSet):
-// the snapshot decides every version, so the build at another address
-// needs the same ones. "" when the archive lists them all, or no build
-// has recorded them, which leaves a failed build unexplained.
-func (sv kernelRun) snapshotGone() (string, error) {
+// service unreachable, which printed out, failed for packages it couldn't
+// get: every package whose download from the unreachable service failed
+// is one the newest recorded build of the bundle holds (bundleSet), at
+// the version the bundle's snapshot lists in -updates or -security, and
+// Ubuntu's archive's lists no longer name it, so apt can get it only from
+// the snapshot service (droppedFrom). "" when the build failed otherwise,
+// or no build of the bundle has recorded its packages.
+func (sv kernelRun) snapshotGone(out string) (string, error) {
 	s := sv.s
 	at := CaptureLine(readText(filepath.Join(s.Paths.Images, "kernels", sv.bundle, "bundle.txt")), `^snapshot (\S+)$`)
 	set, err := sv.bundleSet()
 	if at == "" || len(set) == 0 || err != nil {
 		return "", err
 	}
-	why, err := staleSnapshot(s.r.ctx, ubuntu.New(assets.FS, ""), s.Paths.Images, at, set, ubuntu.ArchiveURL(runtime.GOARCH))
+	f := ubuntu.New(assets.FS, "")
+	why, err := droppedFrom(out, set, func(p state.Package) (string, error) {
+		return staleSnapshot(s.r.ctx, f, s.Paths.Images, at, []state.Package{p}, ubuntu.ArchiveURL(runtime.GOARCH))
+	})
 	if why != "" {
 		why += ", which the snapshot " + at + " lists, so apt can get it only from the snapshot service"
 	}
 	return why, err
 }
 
-// bundleSet is the packages that the newest build of sv.bundle recorded
-// in devvm's package cache, the set naming the bundle with the latest
-// time recorded: each recipe of the build records a set of its own, and
-// the newest is today's recipe's. nil when none has.
+// bundleSet is the packages that the newest recorded build of sv.bundle
+// holds in devvm's package cache: of the sets naming the bundle, one for
+// each key a build of it had, the one recorded last. nil when none has.
 func (sv kernelRun) bundleSet() ([]state.Package, error) {
 	dir := filepath.Join(sv.s.Paths.Devvm, "packages", "sets")
 	names, err := filepath.Glob(filepath.Join(dir, "*.json"))

@@ -89,7 +89,7 @@ func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 	again := ""
 	if late, ok := timedOut(r.window()); ok {
 		err = fmt.Errorf("%s", late)
-	} else if log, err = r.attempt(lim, fn); err != nil && c.flaky != "" {
+	} else if log, err = r.attempt(lim, fn); err != nil && c.flaky != "" && !errors.As(err, new(skipped)) {
 		again = "retried"
 		r.retried = append(r.retried, title)
 		r.out.line("  RETRY [%d/%s] %s: its first run failed", r.n+1, r.total, title)
@@ -98,40 +98,49 @@ func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 	}
 	r.open(limitBuild, "setup")
 	if sk := (skipped{}); errors.As(err, &sk) {
-		s.Skip(title, sk.why)
+		r.result(title, "SKIP", again, sk.why)
 		return
 	}
-	r.result(title, err == nil, again)
+	word := "PASS"
+	if err != nil {
+		word = "FAIL"
+	}
+	r.result(title, word, again, "")
 	if err != nil {
 		r.tail(err, log, c.tail)
 	}
 }
 
-// attempt runs fn in a window of lim; past it, fn fails, the reason last.
-// It's fn's error and what its commands printed.
+// attempt runs fn in a window of lim; past it, fn fails, the reason last,
+// even when it skipped. It's fn's error and what its commands printed.
 func (r *runner) attempt(lim time.Duration, fn func() error) (string, error) {
 	w := r.open(lim, "check")
 	r.began = time.Now()
 	err := fn()
 	log, _ := os.ReadFile(r.sb.logFile())
 	if why, ok := timedOut(w); ok {
-		if err == nil {
+		switch {
+		case err == nil:
 			return string(log), fmt.Errorf("%s", why)
+		case errors.As(err, new(skipped)):
+			return string(log), fmt.Errorf("%v\n%s", err, why) //nolint:errorlint // a skip past its limit fails: not wrapped, so Check doesn't skip it
 		}
 		return string(log), fmt.Errorf("%w\n%s", err, why)
 	}
 	return string(log), err
 }
 
-// result counts a check and prints its line: [n/N], its time since the
-// previous check (so the steps before it count), the run's time and the
-// time left.
-func (r *runner) result(title string, pass bool, again string) {
-	word := "PASS"
-	if pass {
+// result counts a check that ran and prints its line: [n/N], its word
+// (PASS, FAIL, or SKIP with why, for a check that skipped itself once it
+// ran), its time since the previous check (so the steps before it
+// count), the run's time and the time left.
+func (r *runner) result(title, word, again, why string) {
+	switch word {
+	case "PASS":
 		r.pass++
-	} else {
-		word = "FAIL"
+	case "SKIP":
+		r.skipped++
+	default:
 		r.fail++
 		r.failed = append(r.failed, title)
 	}
@@ -155,6 +164,9 @@ func (r *runner) result(title string, pass bool, again string) {
 	}
 	if again != "" {
 		extra += "; retried once"
+	}
+	if why != "" {
+		extra += "; " + why
 	}
 	r.out.line("  %s  [%d/%s] %s (%s; %s in%s)", word, r.n, r.total, title, mins(dur), mins(now.Sub(r.started)), extra)
 }

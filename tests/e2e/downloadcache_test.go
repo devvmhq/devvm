@@ -16,6 +16,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -69,6 +70,53 @@ func goneFrom(set []state.Package, changing, live map[string]bool) (state.Packag
 func snapshotFetches(text string) string {
 	re := regexp.MustCompile(`(?m)^.*Failed to fetch http://127\.0\.0\.1:9/\S*/pool/.*$`)
 	return strings.Join(re.FindAllString(text, -1), "\n")
+}
+
+// failedDebs is each package whose download from the snapshot service
+// failed in text (snapshotFetches), once, by its file's name in the pool,
+// <name>_<version>_<arch>.deb, the version's escapes undone.
+func failedDebs(text string) []state.Package {
+	re := regexp.MustCompile(`/pool/\S*/([^/_\s]+)_([^/_\s]+)_([^/_\s]+)\.deb\b`)
+	var ps []state.Package
+	for _, line := range strings.Split(snapshotFetches(text), "\n") {
+		m := re.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		v, err := url.PathUnescape(m[2])
+		if err != nil {
+			v = m[2]
+		}
+		p := state.Package{Name: m[1], Version: v, Arch: m[3]}
+		if !slices.ContainsFunc(ps, func(q state.Package) bool { return q.Name == p.Name && q.Version == p.Version && q.Arch == p.Arch }) {
+			ps = append(ps, p)
+		}
+	}
+	return ps
+}
+
+// droppedFrom says why a build whose output is text failed for packages
+// only the snapshot service gives: some download from the unreachable
+// service failed (failedDebs), and each such package is in set, the
+// packages a build of the same snapshot recorded, at its version, and
+// gone(p) says why apt can't get it from Ubuntu's archive. "" when no
+// download failed, or one did for a package that isn't in set or that
+// gone doesn't explain: then the build failed for another reason.
+func droppedFrom(text string, set []state.Package, gone func(state.Package) (string, error)) (string, error) {
+	failed := failedDebs(text)
+	var whys []string
+	for _, f := range failed {
+		i := slices.IndexFunc(set, func(p state.Package) bool { return p.Name == f.Name && p.Version == f.Version })
+		if i < 0 {
+			return "", nil
+		}
+		why, err := gone(set[i])
+		if why == "" || err != nil {
+			return "", err
+		}
+		whys = append(whys, why)
+	}
+	return strings.Join(whys, "; "), nil
 }
 
 // staleRecord says why the cached base whose record is at record is
