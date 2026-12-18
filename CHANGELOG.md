@@ -315,5 +315,6 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 
 - A launch on a base devvm downloaded no longer pins Ubuntu's cloud image or says that base starts from it ([details](https://devvm.dev/docs/releases/0.2.2/#ubuntus-cloud-image-on-a-downloaded-base)).
 - The published base's and a kernel's downloads now give their size in MB of a million bytes, as the docs do, where they gave MiB labelled MB ([details](https://devvm.dev/docs/releases/0.2.2/#the-downloads-size-in-mb)).
+- devvm's mise is 2026.12.11, in base and on this machine, so each shared tool that mise installs builds again once, at its next use ([details](https://devvm.dev/docs/releases/0.2.2/#pins)).
 
 </details>

@@ -52,7 +52,7 @@ jobs:
           "$HOME/.local/bin/limactl" --version
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.10
+          version: 2026.12.11
       # devvm's image keys are computed while it builds, so the cache key
       # hashes what goes into them that this checkout fixes: assets/, the
       # pinned tool lock, e2e's Ubuntu release and Lima's version. A stale

@@ -70,7 +70,7 @@ jobs:
       # Only Go, cached apart from the other workflows' tools.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.10
+          version: 2026.12.11
           install_args: go
           cache_key_prefix: mise-v1-fuzz
       # go test keeps a target's corpus in GOCACHE's fuzz folder, under the

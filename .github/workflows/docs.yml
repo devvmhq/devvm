@@ -59,7 +59,7 @@ jobs:
           fetch-depth: 0
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.10
+          version: 2026.12.11
           install_args: go hugo node markdownlint-cli2 vale lychee
           # The workflow publishes, so no job in it reads a cache another run could have written.
           cache: false
@@ -91,7 +91,7 @@ jobs:
           fetch-depth: 0
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.10
+          version: 2026.12.11
           install_args: go hugo node
           # What's published is built from no cache.
           cache: false
@@ -163,7 +163,7 @@ jobs:
           fetch-depth: 0
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.10
+          version: 2026.12.11
           # The next step installs only what the build needs.
           install: false
           # What's published is built from no cache.
