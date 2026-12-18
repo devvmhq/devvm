@@ -340,23 +340,45 @@ func sandbox(env *testscript.Env, bin, stubs string) error {
 	env.Setenv("AGENT_CHOICES", strings.Join(agents.Names(), ", "))
 	env.Setenv("LOGIN_AGENTS", strings.Join(agents.LoginAgents(), ", "))
 	env.Setenv("KEY_AGENTS", strings.Join(agents.Select(func(d agents.Def) bool { return d.Keys == agents.ProviderKeys }), ", "))
-	env.Setenv("DEVVM_HOST_MISE", filepath.Join(stubs, "mise"))
-	// devvm paste's clipboard tools: the stubs, in place of the system's
-	// (macOS's /usr/bin/osascript), so no script reaches the real clipboard.
-	env.Setenv("DEVVM_CLIP_TOOLS", stubs)
 	env.Setenv("MISE_STUB_LOCK", filepath.Join(repo, "testdata", "mise.lock"))
-	env.Setenv("DEVVM_BIN", bin) // for scripts that set their own PATH
 	if err := scriptCoverDir(env); err != nil {
 		return err
 	}
 	env.Setenv("DEVVM_REPO", repo) // for the repo's own scripts (scripts/, assets/)
-	env.Setenv("PATH", strings.Join([]string{bin, stubs, env.Getenv("PATH")}, string(os.PathListSeparator)))
+	if err := stubbedEnv(env, root, bin, stubs); err != nil {
+		return err
+	}
 	// testscript starts from an environment of its own, but a script's git
 	// never gets git's variables that pick a repo, whatever ran the tests.
 	env.Vars = stubtest.GitEnv(env.Vars)
 	// Nor the machine's system config, which differs between machines:
 	// Apple's sets init.defaultBranch=main, CI runners' none.
 	env.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	return nil
+}
+
+// stubbedEnv points a script at the stubs: its PATH is devvm, the stubs,
+// then a refusing shim for each stubbed command in root, so one whose
+// stub is gone, as when the stubs' folder is pruned mid-run, fails loudly
+// rather than run the host's own (security writing to the real Keychain,
+// chflags locking real files), then the host's. Each stubbed command must
+// resolve to its stub. devvm's host mise and clipboard tools are the
+// stubs too.
+func stubbedEnv(env *testscript.Env, root, bin, stubs string) error {
+	env.Setenv("DEVVM_HOST_MISE", filepath.Join(stubs, "mise"))
+	// devvm paste's clipboard tools: the stubs, in place of the system's
+	// (macOS's /usr/bin/osascript), so no script reaches the real clipboard.
+	env.Setenv("DEVVM_CLIP_TOOLS", stubs)
+	env.Setenv("DEVVM_BIN", bin) // for scripts that set their own PATH
+	refuse := filepath.Join(root, "refuse")
+	if err := stubtest.Refusers(stubs, refuse); err != nil {
+		return err
+	}
+	path := strings.Join([]string{bin, stubs, refuse, env.Getenv("PATH")}, string(os.PathListSeparator))
+	if err := stubtest.CheckPath(path, stubs); err != nil {
+		return err
+	}
+	env.Setenv("PATH", path)
 	return nil
 }
 

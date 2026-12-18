@@ -1,6 +1,7 @@
 package stubtest
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -334,6 +335,62 @@ func TestOnly(t *testing.T) {
 	}
 	if got, _ := exec.LookPath("uname"); got != host {
 		t.Errorf("uname = %q, want the host's %q", got, host)
+	}
+}
+
+// A stubbed command whose stub is gone never reaches the host's own: its
+// refusing shim fails loudly and runs nothing, and CheckPath names it.
+// Stand-in stubs, in a folder of the test's own, so the shared one stays.
+func TestRefusers(t *testing.T) {
+	dir := t.TempDir()
+	stubs, refuse, host := filepath.Join(dir, "stubs"), filepath.Join(dir, "refuse"), filepath.Join(dir, "host")
+	for _, d := range []string{stubs, host} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ran := filepath.Join(dir, "host-ran")
+	for _, n := range []string{"security", "chflags"} {
+		// The host's own: it leaves a mark when it runs.
+		if err := os.WriteFile(filepath.Join(host, n), []byte("#!/bin/sh\necho "+n+" >> "+ran+"\n"), 0o700); err != nil { //nolint:gosec // G306: it runs
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(stubs, n), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil { //nolint:gosec // G306: it runs
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(stubs, "stub"), nil, 0o700); err != nil { //nolint:gosec // G306: the binary's place
+		t.Fatal(err)
+	}
+	if err := Refusers(stubs, refuse); err != nil {
+		t.Fatal(err)
+	}
+	path := strings.Join([]string{stubs, refuse, host}, string(os.PathListSeparator))
+	if err := CheckPath(path, stubs); err != nil {
+		t.Errorf("every stub there: %v", err)
+	}
+	if err := CheckPath(strings.Join([]string{host, stubs}, string(os.PathListSeparator)), stubs); err == nil || !strings.Contains(err.Error(), "resolves to") {
+		t.Errorf("the host's first: got %v, want an error naming where it resolves", err)
+	}
+	if err := os.Remove(filepath.Join(stubs, "security")); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckPath(path, stubs); err != nil {
+		// security is no longer a stub, so it's no longer checked; chflags still is.
+		t.Errorf("a stub removed: %v", err)
+	}
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", "security add-generic-password -s custom.stripe")
+	cmd.Env = append(os.Environ(), "PATH="+path+string(os.PathListSeparator)+"/bin:/usr/bin")
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 127 || !strings.Contains(string(out), "the stub for security is missing") {
+		t.Errorf("security with its stub gone: %v, %q; want exit 127 naming the missing stub", err, out)
+	}
+	if b, _ := os.ReadFile(ran); len(b) > 0 { //nolint:gosec // G304: the test's own temporary folder
+		t.Errorf("the host's own ran: %q", b)
+	}
+	if err := Refusers(filepath.Join(dir, "none"), refuse); err == nil {
+		t.Error("a stubs' folder that's gone: want an error")
 	}
 }
 

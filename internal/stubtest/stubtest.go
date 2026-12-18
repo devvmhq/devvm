@@ -10,6 +10,7 @@ package stubtest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,10 +55,14 @@ func New(t testing.TB, only ...string) *Stubs {
 			}
 		}
 	}
+	refuse := filepath.Join(dir, "refuse")
+	if err := Refusers(bin, refuse); err != nil {
+		t.Fatal(err)
+	}
 	s := &Stubs{Dir: dir}
 	t.Setenv("STUB_DIR", dir)
 	t.Setenv("STUB_LOG", s.Log())
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", strings.Join([]string{bin, refuse, os.Getenv("PATH")}, string(os.PathListSeparator)))
 	return s
 }
 
@@ -80,6 +85,77 @@ func Command(t testing.TB, name string) string {
 		t.Fatalf("no stub %s: %v", name, err)
 	}
 	return p
+}
+
+// Names are the commands the stubs in the folder stubs stand in for:
+// every entry but the binary itself.
+func Names(stubs string) ([]string, error) {
+	entries, err := os.ReadDir(stubs)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.Name() != "stub" {
+			names = append(names, e.Name())
+		}
+	}
+	return names, nil
+}
+
+// refuseShim is the stand-in Refusers writes for a stubbed command: it
+// never runs the host's own, as a stub folder that's gone, or a stub
+// missing from it, would let PATH reach it (/usr/bin/security writing to
+// the real Keychain, chflags locking real files).
+const refuseShim = "#!/bin/sh\n" +
+	"echo \"stubtest: the stub for ${0##*/} is missing from the stubs' folder; refusing to run this machine's own ${0##*/}\" >&2\n" +
+	"exit 127\n"
+
+// Refusers writes into dir, which it makes, a shim for each command that
+// a stub in stubs stands in for, which fails loudly and runs nothing.
+// Put dir on PATH right after stubs, and before the host's folders, so a
+// stubbed command never resolves to the host's own.
+func Refusers(stubs, dir string) error {
+	names, err := Names(stubs)
+	if err != nil {
+		return err
+	}
+	if len(names) == 0 {
+		return fmt.Errorf("no stubs in %s", stubs)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte(refuseShim), 0o700); err != nil { //nolint:gosec // G306: the shim runs
+			return err
+		}
+	}
+	return nil
+}
+
+// CheckPath fails, naming the command and where it resolves, unless each
+// command that a stub in stubs stands in for resolves into stubs on the
+// list of folders path, as a shell finds it.
+func CheckPath(path, stubs string) error {
+	names, err := Names(stubs)
+	if err != nil {
+		return err
+	}
+	for _, n := range names {
+		got := ""
+		for _, d := range filepath.SplitList(path) {
+			p := filepath.Join(d, n)
+			if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+				got = p
+				break
+			}
+		}
+		if filepath.Dir(got) != filepath.Clean(stubs) {
+			return fmt.Errorf("the stubbed command %s resolves to %q on PATH, not the stubs' folder %s", n, got, stubs)
+		}
+	}
+	return nil
 }
 
 // Path returns the path of the file name in the stubs' folder.
