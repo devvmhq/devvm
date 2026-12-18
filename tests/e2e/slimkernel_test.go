@@ -472,11 +472,13 @@ func (sv kernelRun) fallBack(bigDir, big string) {
 // Then vm switches back to its subset. The build at the unreachable
 // address is a recording of its own unless one was kept, as the address is
 // part of its key, and a recording gets each package from Ubuntu's archive
-// by the archive's lists: when the archive no longer lists one it needs at
-// the snapshot's version (snapshotGone), apt can get that one only from
-// the snapshot service, and the build fails, as it should. Then that first
-// check is skipped, naming the package, and the full set is built with the
-// service reachable, so the VM's own check still runs.
+// by the archive's lists: when neither the archive's lists nor devvm's
+// own package cache has one it needs at the snapshot's version
+// (snapshotGone), only the snapshot service has it, and the build fails,
+// as it should. Then that first check is skipped, naming the package, and
+// the full set is built with the service reachable, so the VM's own check
+// still runs. One devvm's cache holds fails the check: a build could take
+// it from there.
 func (sv kernelRun) snapshotDown(dir, vm string) {
 	s := sv.s
 	config := filepath.Join(filepath.Dir(s.Paths.Layers), "config.toml")
@@ -536,7 +538,7 @@ func (sv kernelRun) snapshotDown(dir, vm string) {
 		why, err := sv.snapshotGone(out)
 		switch {
 		case err != nil:
-			return fmt.Errorf("the full set wasn't built, and whether Ubuntu's archive still lists its packages: %w\n%s", err, lastLines(res.Out, 20))
+			return fmt.Errorf("the full set wasn't built: %w\n%s", err, lastLines(res.Out, 20))
 		case why == "":
 			return errors.New("the full set wasn't built:\n" + lastLines(res.Out, 20))
 		}
@@ -596,9 +598,10 @@ func (sv kernelRun) snapshotDown(dir, vm string) {
 // get: every package whose download from the unreachable service failed
 // is one the newest recorded build of the bundle holds (bundleSet), at
 // the version the bundle's snapshot lists in -updates or -security, and
-// Ubuntu's archive's lists no longer name it, so apt can get it only from
-// the snapshot service (droppedFrom). "" when the build failed otherwise,
-// or no build of the bundle has recorded its packages.
+// neither Ubuntu's archive's lists nor devvm's own package cache has it,
+// so only the snapshot service does (droppedFrom). "" when the build
+// failed otherwise, or no build of the bundle has recorded its packages;
+// an error when devvm's cache holds one, which the build could have used.
 func (sv kernelRun) snapshotGone(out string) (string, error) {
 	s := sv.s
 	at := CaptureLine(readText(filepath.Join(s.Paths.Images, "kernels", sv.bundle, "bundle.txt")), `^snapshot (\S+)$`)
@@ -608,9 +611,11 @@ func (sv kernelRun) snapshotGone(out string) (string, error) {
 	}
 	why, err := droppedFrom(out, set, func(failed []state.Package) ([]state.Package, error) {
 		return snapshotDropped(s.r.ctx, ubuntu.New(assets.FS, ""), s.Paths.Images, at, failed, ubuntu.ArchiveURL(runtime.GOARCH))
+	}, func(p state.Package) bool {
+		return Exists(filepath.Join(s.Paths.Devvm, "packages", p.SHA256+".deb"))
 	})
 	if why != "" {
-		why += ", at the snapshot " + at + "'s versions, so apt can get them only from the snapshot service"
+		why = "the build with the snapshot service unreachable isn't checked: " + why + ", at the snapshot " + at + "'s versions, so only the snapshot service has them"
 	}
 	return why, err
 }

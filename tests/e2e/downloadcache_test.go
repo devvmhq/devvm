@@ -104,10 +104,12 @@ func failedPool(text string, set []state.Package) (failed []state.Package, ok bo
 // only the snapshot service gives: some download from the unreachable
 // service failed, every one for a package of set, the packages a build
 // of the same snapshot recorded (failedPool), and gone, given them, says
-// each is one apt can't get from Ubuntu's archive. "" when none failed,
-// or one failed that isn't such a package: then the build failed for
-// another reason.
-func droppedFrom(text string, set []state.Package, gone func([]state.Package) ([]state.Package, error)) (string, error) {
+// each is one apt can't get from Ubuntu's archive, and cached says none
+// is in devvm's own package cache either. "" when none failed, or one
+// failed that isn't such a package: then the build failed for another
+// reason. One devvm's cache holds is an error: a build could have taken
+// it from there, by its SHA-256, so nothing excuses the failure.
+func droppedFrom(text string, set []state.Package, gone func([]state.Package) ([]state.Package, error), cached func(state.Package) bool) (string, error) {
 	failed, ok := failedPool(text, set)
 	if !ok || len(failed) == 0 {
 		return "", nil
@@ -117,10 +119,18 @@ func droppedFrom(text string, set []state.Package, gone func([]state.Package) ([
 		return "", err
 	}
 	names := make([]string, 0, len(dropped))
+	var held []string
 	for _, p := range dropped {
-		names = append(names, p.Name+" "+p.Version+" ("+p.Arch+")")
+		name := p.Name + " " + p.Version + " (" + p.Arch + ")"
+		names = append(names, name)
+		if cached(p) {
+			held = append(held, name)
+		}
 	}
-	return "Ubuntu's archive no longer lists " + strings.Join(names, ", "), nil
+	if len(held) > 0 {
+		return "", errors.New("Ubuntu's archive no longer lists " + strings.Join(held, ", ") + ", which devvm's package cache holds, and the build didn't take it from there")
+	}
+	return "Ubuntu's archive no longer lists " + strings.Join(names, ", ") + ", and devvm's package cache doesn't hold it", nil
 }
 
 // staleRecord says why the cached base whose record is at record is

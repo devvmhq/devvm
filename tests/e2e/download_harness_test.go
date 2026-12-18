@@ -370,7 +370,8 @@ func TestHarnessStaleSnapshot(t *testing.T) {
 
 // A build at the unreachable snapshot service is blamed on the archive
 // only when every package whose download from it failed is one the
-// recorded set holds at that version and the archive no longer lists.
+// recorded set holds at that version and the archive no longer lists,
+// and none is in devvm's package cache, which fails it.
 func TestHarnessDroppedFrom(t *testing.T) {
 	// fetch is apt's line for a download from the unreachable snapshot
 	// service: the pool path its lists' Filename names.
@@ -402,23 +403,35 @@ func TestHarnessDroppedFrom(t *testing.T) {
 	}
 	both := fetch("pool/main/p/perl/perl-base_5.40.1-7ubuntu0.6_arm64.deb") + "\n" + fetch("pool/main/p/perl/libperl5.40_5.40.1-7ubuntu0.6_arm64.deb")
 	list := "W: Failed to fetch http://127.0.0.1:9/20261217T160000Z/dists/resolute-updates/InRelease  Unable to connect to 127.0.0.1:9:"
+	const cacheless = ", and devvm's package cache doesn't hold it"
 	for _, tc := range []struct {
 		name, text string
 		gone       func([]state.Package) ([]state.Package, error)
+		cached     string
 		want       string
+		wantErr    string
 	}{
 		{name: "no failed download", text: "E: Unable to locate package nope", gone: goneAll},
-		{name: "every failed one gone", gone: goneAll, text: both + "\n" + both, want: "Ubuntu's archive no longer lists perl-base 5.40.1-7ubuntu0.6 (arm64), libperl5.40 5.40.1-7ubuntu0.6 (arm64)"},
-		{name: "an epoch", gone: goneAll, text: fetch("pool/main/s/shadow/passwd_4.17.4-2ubuntu3.2_arm64.deb"), want: "Ubuntu's archive no longer lists passwd 1:4.17.4-2ubuntu3.2 (arm64)"},
-		{name: "a name apt escapes", gone: goneAll, text: fetch("pool/main/g/gcc-15/libstdc%2b%2b6_15.2.0-4ubuntu1_arm64.deb"), want: "Ubuntu's archive no longer lists libstdc++6 15.2.0-4ubuntu1 (arm64)"},
+		{name: "every failed one gone", gone: goneAll, text: both + "\n" + both, want: "Ubuntu's archive no longer lists perl-base 5.40.1-7ubuntu0.6 (arm64), libperl5.40 5.40.1-7ubuntu0.6 (arm64)" + cacheless},
+		{name: "an epoch", gone: goneAll, text: fetch("pool/main/s/shadow/passwd_4.17.4-2ubuntu3.2_arm64.deb"), want: "Ubuntu's archive no longer lists passwd 1:4.17.4-2ubuntu3.2 (arm64)" + cacheless},
+		{name: "a name apt escapes", gone: goneAll, text: fetch("pool/main/g/gcc-15/libstdc%2b%2b6_15.2.0-4ubuntu1_arm64.deb"), want: "Ubuntu's archive no longer lists libstdc++6 15.2.0-4ubuntu1 (arm64)" + cacheless},
+		{
+			name: "one devvm's cache holds", gone: goneAll, text: both, cached: "libperl5.40",
+			wantErr: "Ubuntu's archive no longer lists libperl5.40 5.40.1-7ubuntu0.6 (arm64), which devvm's package cache holds, and the build didn't take it from there",
+		},
 		{name: "one the archive still lists", gone: goneBut("libperl5.40"), text: both},
 		{name: "one the set doesn't hold", gone: goneAll, text: fetch("pool/main/p/perl/perl-base_5.40.1-7ubuntu0.7_arm64.deb")},
 		{name: "a list alone", gone: goneAll, text: list},
 		{name: "a list beside a dropped package", gone: goneAll, text: both + "\n" + list},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := droppedFrom(tc.text, set, tc.gone)
-			if err != nil || got != tc.want {
+			got, err := droppedFrom(tc.text, set, tc.gone, func(p state.Package) bool { return p.Name == tc.cached })
+			switch {
+			case tc.wantErr != "":
+				if err == nil || err.Error() != tc.wantErr || got != "" {
+					t.Errorf("droppedFrom = %q, %v; want the error %q", got, err, tc.wantErr)
+				}
+			case err != nil || got != tc.want:
 				t.Errorf("droppedFrom = %q, %v; want %q", got, err, tc.want)
 			}
 		})
