@@ -85,14 +85,18 @@ func ociTempsGone() error {
 	return nil
 }
 
-// fromRecord is the key of a base built from that --from.
+// fromRecord is the key of the newest base built from that --from: a run
+// that keeps the images of an earlier one can hold another base of the
+// same --from, built when its key was another.
 func fromRecord(p Paths, ref string) string {
+	key, newest := "", ""
 	for _, k := range p.KeysOf("base") {
-		if p.Record(k, "from") == ref {
-			return k
+		// RFC 3339 times in UTC, which sort as they read.
+		if b := p.Record(k, "built"); p.Record(k, "from") == ref && b >= newest {
+			key, newest = k, b
 		}
 	}
-	return ""
+	return key
 }
 
 // toolField is a string field of a tool image's record (base: the base
