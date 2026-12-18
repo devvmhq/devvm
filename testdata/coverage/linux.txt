@@ -35,7 +35,7 @@ internal/msg/gen 93.9
 internal/netpolicy 92.5
 internal/paths 98.3
 internal/platform 88.8
-internal/ports 91.9
+internal/ports 92.6
 internal/project 98.6
 internal/proxy 93.2
 internal/redact 99.1
@@ -45,9 +45,9 @@ internal/secrets 93.4
 internal/settings 96.6
 internal/shell 100.0
 internal/sshagent 85.0
-internal/sshconfig 94.9
+internal/sshconfig 95.0
 internal/state 94.9
-internal/stubtest 85.1
+internal/stubtest 85.2
 internal/stubtest/stub 93.1
 internal/stubtest/stubstate 93.8
 internal/testbuild 100.0
