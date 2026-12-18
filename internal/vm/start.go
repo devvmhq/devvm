@@ -715,10 +715,11 @@ func (s starter) start(ctx context.Context, t *target, conf backend.Confinement)
 			why = m
 		}
 		// A VM that said its disk was full didn't fail for its kernel: the
-		// fallback blames none, so its next start moves without asking.
+		// fallback says the disk is full and blames no kernel, so its next
+		// start moves without asking.
 		nb, _ := errors.AsType[*backend.NoBootError](err)
 		blame := nb == nil || !nb.DiskFull
-		failed, again, ferr := kernels(s).fallBack(ctx, t, why)
+		failed, again, ferr := kernels(s).fallBack(ctx, t, why, !blame)
 		if ferr != nil {
 			return got, ferr
 		}

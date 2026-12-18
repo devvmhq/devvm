@@ -647,7 +647,10 @@ func TestKernelFallBackDiskFull(t *testing.T) {
 	if err := (Launch{e}).Up(t.Context(), slimOpts()); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	if !slices.Contains(said.IDs(), "kernel_fell_back") {
+	// It says the disk is full, and neither that the VM didn't boot nor
+	// that its next start asks.
+	ids := said.IDs()
+	if !slices.Contains(said.Names(), "kernel_move_disk_full disk=20 grow=40 version=7.0.0-45.45 vm="+vm.String()) || slices.Contains(ids, "kernel_fell_back") || slices.Contains(ids, "slim_boot_failed") {
 		t.Errorf("said %q", said.Names())
 	}
 	if k := kernelOf(t, e, vm); k.Boot.Bundle != first || !k.Failed.IsZero() {

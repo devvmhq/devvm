@@ -3008,6 +3008,16 @@ func KernelMove(from string, version string, vm vmname.VM) M {
 	return M{id: "kernel_move", vals: []val{{"from", from}, {"version", version}, {"vm", string(vm)}}}
 }
 
+// KernelMoveDiskFull is [kernel_move_disk_full]: "{{.vm}} stays on the kernel it had, because its {{.disk}} GiB disk is too full for kernel {{.version}}. Grow the disk with devvm size --disk {{.grow}} and restart the VM, which moves it to {{.version}}."
+func KernelMoveDiskFull(disk string, grow string, version string, vm vmname.VM) M {
+	return M{id: "kernel_move_disk_full", vals: []val{{"disk", disk}, {"grow", grow}, {"version", version}, {"vm", string(vm)}}}
+}
+
+// KernelMoveDiskFullUnsized is [kernel_move_disk_full_unsized]: "{{.vm}} stays on the kernel it had, because its disk is too full for kernel {{.version}}. Grow the disk with devvm size --disk and restart the VM, which moves it to {{.version}}."
+func KernelMoveDiskFullUnsized(version string, vm vmname.VM) M {
+	return M{id: "kernel_move_disk_full_unsized", vals: []val{{"version", version}, {"vm", string(vm)}}}
+}
+
 // KernelMoveRefused is [kernel_move_refused]: "{{.vm}} stays on its kernel, because devvm asks before it moves it to kernel {{.version}}, and asks only in a terminal. Run devvm in one."
 func KernelMoveRefused(version string, vm vmname.VM) M {
 	return M{id: "kernel_move_refused", vals: []val{{"version", version}, {"vm", string(vm)}}}
@@ -7100,6 +7110,8 @@ var specs = map[string]spec{
 	"kernel_modules_moving":           {fields: []string{"version", "vm"}},
 	"kernel_modules_retry":            {fields: []string{"version", "vm"}},
 	"kernel_move":                     {fields: []string{"from", "version", "vm"}},
+	"kernel_move_disk_full":           {fields: []string{"disk", "grow", "version", "vm"}},
+	"kernel_move_disk_full_unsized":   {fields: []string{"version", "vm"}},
 	"kernel_move_refused":             {fields: []string{"version", "vm"}},
 	"kernel_moving":                   {fields: []string{"version", "vm"}},
 	"kernel_newer":                    {fields: []string{"version"}},

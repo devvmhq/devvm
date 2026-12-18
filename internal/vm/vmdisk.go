@@ -168,6 +168,19 @@ func fullMsg(d diskSpace, disk float64, vm vmname.VM) msg.M {
 	return msg.VMDiskFilesFull(gibNumber(disk), growTo(disk), vm)
 }
 
+// moveDiskFullMsg is kernel_move_disk_full for vm, whose disk had no room
+// for kernel version's modules folder, as its own console said: the
+// disk's size and the size to grow it to are b's, and without them it's
+// kernel_move_disk_full_unsized, as devvm never takes the VM's own
+// numbers for its size.
+func moveDiskFullMsg(ctx context.Context, b backend.Backend, vm vmname.VM, version string) msg.M {
+	disk, ok := diskGiB(ctx, b, vm)
+	if !ok {
+		return msg.KernelMoveDiskFullUnsized(version, vm)
+	}
+	return msg.KernelMoveDiskFull(gibNumber(disk), growTo(disk), version, vm)
+}
+
 // diskFull is a failure in vm told as what it likely was: logged, as
 // vm_disk_full or vm_disk_files_full, when vm's own disk is full, read
 // once the failure happened, its connection carrying agent; else failed

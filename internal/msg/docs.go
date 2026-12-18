@@ -722,6 +722,8 @@ var docs = map[string]string{ //nolint:gosec // message IDs and pages, not crede
 	"vm_disk_files_full":              "using/ports-size#a-full-disk",
 	"vm_disk_files_low":               "using/ports-size#a-full-disk",
 	"clone_disk_small":                "using/ports-size#a-full-disk",
+	"kernel_move_disk_full":           "using/ports-size#a-full-disk",
+	"kernel_move_disk_full_unsized":   "using/ports-size#a-full-disk",
 	"link_setup_invalid":              "using/troubleshooting#a-command-fails",
 	"tools_unmounted":                 "using/troubleshooting#a-shared-tool-doesnt-mount",
 	"size_pending":                    "using/ports-size#size",

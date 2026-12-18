@@ -963,6 +963,14 @@ other = "{{.vm}} stays on kernel {{.from}}, without the fixes in kernel {{.versi
 description = "from and version are the kernels' package versions, or their bundles' keys"
 other = "{{.vm}} didn't start on kernel {{.version}}, so devvm starts it on kernel {{.from}} again. Its next start asks before it tries {{.version}} again."
 
+[kernel_move_disk_full]
+description = "the VM's disk had no room for a new kernel's modules folder, as its console said, so devvm starts it on the kernel it had and blames no kernel; version is that kernel's package version, or its bundle's key; disk is the disk in GiB; grow is a size in GiB to grow it to, about twice it"
+other = "{{.vm}} stays on the kernel it had, because its {{.disk}} GiB disk is too full for kernel {{.version}}. Grow the disk with devvm size --disk {{.grow}} and restart the VM, which moves it to {{.version}}."
+
+[kernel_move_disk_full_unsized]
+description = "kernel_move_disk_full when devvm can't tell the disk's size; version is the kernel's package version, or its bundle's key"
+other = "{{.vm}} stays on the kernel it had, because its disk is too full for kernel {{.version}}. Grow the disk with devvm size --disk and restart the VM, which moves it to {{.version}}."
+
 [kernel_modules_retry]
 description = "version is the kernel's package version, or its bundle's key"
 other = "{{.vm}} didn't start with another set of kernel {{.version}}'s modules at an earlier start, so it kept the set it had. Try the other set again?"

@@ -382,8 +382,10 @@ func (s kernels) checksFailedOn(ctx context.Context, t *target, err error) error
 // failed, which failedOn records once the VM started on the one it had. A
 // kernel it had whose full set is gone has it built again first, or,
 // when that fails, falls back to its subset (fallBackReady). ok reports
-// whether to start again.
-func (s kernels) fallBack(ctx context.Context, t *target, why msg.M) (failed kernel.Boot, ok bool, err error) {
+// whether to start again. full says the VM wrote that its disk was full
+// (backend.NoBootError.DiskFull): the kernel isn't at fault, so devvm
+// says that instead (kernel_move_disk_full), and the caller blames none.
+func (s kernels) fallBack(ctx context.Context, t *target, why msg.M, full bool) (failed kernel.Boot, ok bool, err error) {
 	back, ok := t.kernel.FallBack()
 	if !ok {
 		return kernel.Boot{}, false, nil
@@ -395,13 +397,19 @@ func (s kernels) fallBack(ctx context.Context, t *target, why msg.M) (failed ker
 		return kernel.Boot{}, false, err
 	}
 	failed = t.kernel.Boot
+	version := kernel.Version(s.Dirs, failed.Bundle)
+	if full {
+		s.Warn(moveDiskFullMsg(ctx, t.b, t.f.Name, version))
+		t.kernel = back
+		return failed, true, nil
+	}
 	if why.ID() != "" {
 		s.Warn(why)
 	}
 	if back.Boot.Bundle == failed.Bundle {
-		s.Warn(msg.KernelModulesFellBack(kernel.Version(s.Dirs, failed.Bundle), t.f.Name))
+		s.Warn(msg.KernelModulesFellBack(version, t.f.Name))
 	} else {
-		s.Warn(msg.KernelFellBack(kernel.Version(s.Dirs, back.Boot.Bundle), kernel.Version(s.Dirs, failed.Bundle), t.f.Name))
+		s.Warn(msg.KernelFellBack(kernel.Version(s.Dirs, back.Boot.Bundle), version, t.f.Name))
 	}
 	t.kernel = back
 	return failed, true, nil

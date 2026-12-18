@@ -338,3 +338,60 @@ func TestSeedRoomWorktree(t *testing.T) {
 		t.Errorf("no size: %v", err)
 	}
 }
+
+// A kernel move whose VM said its disk was full names the disk's size as
+// the backend has it, and none when the backend can't say.
+func TestMoveDiskFullMsg(t *testing.T) {
+	vm := vmname.VM("devvm-a-0123456789abcd")
+	df := ""
+	for disk, want := range map[float64]string{
+		4: "kernel_move_disk_full disk=4 grow=8 version=7.0 vm=" + vm.String(),
+		0: "kernel_move_disk_full_unsized version=7.0 vm=" + vm.String(),
+	} {
+		if got := moveDiskFullMsg(t.Context(), diskVM(vm, &df, disk), vm, "7.0").Names(); got != want {
+			t.Errorf("%v GiB: %s, want %s", disk, got, want)
+		}
+	}
+}
+
+// A --clone seed whose disk had room before it started but whose copy
+// failed on a disk then full says the disk is full (vm_disk_full), and a
+// copy that fails on a disk with room keeps its own error.
+func TestSeedDiskFull(t *testing.T) {
+	gitEnv(t)
+	repo := filepath.Join(t.TempDir(), "repo")
+	gitIn(t, filepath.Dir(repo), "init", "-q", "-b", "main", repo)
+	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "one")
+	s, err := planSeed(t.Context(), ".", repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm := vmname.VM("devvm-repo-0123456789abcd")
+	room := dfHead + "/dev/vda 4046848 0 2000000 0% /home\n"
+	full := dfHead + "/dev/vda 4046848 4046848 0 100% /home\n"
+	for name, tc := range map[string]struct{ after, want string }{
+		"full after": {full, "vm_disk_full disk=4 grow=8 vm=" + vm.String()},
+		"room after": {room, "clone_seed_failed vm=" + vm.String()},
+	} {
+		df := room
+		f := diskVM(vm, &df, 4)
+		dfOf := f.ExecFunc
+		sends := 0
+		f.ExecFunc = func(v vmname.VM, argv []string, o backend.ExecOpts) error {
+			if isDiskSpace(argv) {
+				return dfOf(v, argv, o)
+			}
+			// The copy fails, as it would on a disk that filled up as it wrote.
+			sends++
+			_, _ = io.Copy(io.Discard, o.Stdin)
+			df = tc.after
+			return errors.New("no space left on device")
+		}
+		e := seeder{clones{&Env{Reporter: &msg.Fake{}}}}
+		tg := &target{b: f, f: project.Folder{Dir: repo, Name: vm}}
+		err := e.seed(t.Context(), tg, s, msg.CopyingBranches())
+		if got := msg.NamesOf(err); got != tc.want || sends != 1 {
+			t.Errorf("%s: %s after %d sends, want %s", name, got, sends, tc.want)
+		}
+	}
+}
