@@ -1,0 +1,28 @@
+# A first run that downloads devvm's published base, then builds a layer
+# of the user's on it in the same run: the layer builds in a clone of
+# base's image, so nothing of Ubuntu's cloud image is pinned for it, and
+# its build never asks for a pin (a build from Ubuntu's image would fail
+# without one).
+[!darwin] [!linux] skip 'the slim layout on macOS and Linux only'
+env IMAGES=$XDG_DATA_HOME/devvm/images
+slim_archive $WORK/archive
+base_server
+env DEVVM_LAYOUT=
+mkdir $XDG_CONFIG_HOME/devvm/layers
+cp $WORK/foo.sh $XDG_CONFIG_HOME/devvm/layers/foo.sh
+
+exec devvm build foo
+stdout '^==> base_downloaded tag=base-\d{14}$'
+stdout '^==> image_ready image=base$'
+stdout '^==> image_ready image=foo$'
+! stdout 'building_image image=base|origin_pinned'
+! stderr .
+! exists $IMAGES/ubuntu.json
+stub_calls
+stdout '^limactl clone --tty=false --mount-none devvm-img-[0-9a-f]{12} devvm-img-[0-9a-f]{12} '
+exec sh -c 'grep -l "\"name\": \"foo\"" "$1"/*/record.json | xargs cat' sh $IMAGES
+stdout '"layout": "slim"'
+
+-- foo.sh --
+#!/bin/bash
+echo foo
