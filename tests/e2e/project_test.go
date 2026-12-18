@@ -121,9 +121,9 @@ func projectBase(s *S) *webVM {
 		_, err := s.InVM(vm, `[[ $(nproc) == 2 ]] && (( $(awk "/^MemTotal:/ { print int(\$2 / 1048576 + 0.5) }" /proc/meminfo) == 3 )) && (( $(df -BG --output=size / | tail -1 | tr -dc 0-9) >= 115 ))`)
 		return err
 	})
-	s.Check("devvm size shows it", func() error {
+	s.Check("devvm size shows it, with what its disk has free", func() error {
 		r, _ := s.Devvm(p, "size")
-		if Trim(r.Out) != "cpus=2 memory=3GiB disk=120GiB" {
+		if !Matches(Trim(r.Out), `\Acpus=2 memory=3GiB disk=120GiB free=1[01][0-9](\.[0-9])?GiB\z`) {
 			return errors.New("devvm size: " + r.Out)
 		}
 		return nil
@@ -816,7 +816,7 @@ func projectPorts(s *S, w *webVM) {
 		ports, _ := s.Devvm(p, "ports")
 		n, _ := s.Limactl("shell", "--workdir", "/", vm, "nproc")
 		size, _ := s.Devvm(p, "size")
-		if Trim(ports.Out) != rng || Trim(n.Stdout) != "3" || Trim(size.Out) != "cpus=3 memory=3GiB disk=120GiB" {
+		if Trim(ports.Out) != rng || Trim(n.Stdout) != "3" || !Matches(Trim(size.Out), `\Acpus=3 memory=3GiB disk=120GiB free=[0-9.]+GiB\z`) {
 			return fmt.Errorf("ports %q, nproc %q, size %q", ports.Out, n.Stdout, size.Out)
 		}
 		return nil
