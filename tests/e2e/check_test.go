@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -63,9 +64,9 @@ func Needs(fs ...backend.Feature) CheckOpt {
 }
 
 // Check runs one check, title its label, fn what it checks: it passes when
-// fn returns nil. Its title is its key in the timings, so a changed title
-// starts its times again. A check that fails prints fn's error, then
-// the last lines its commands printed.
+// fn returns nil, and is skipped when fn returns Skipped. Its title is its
+// key in the timings, so a changed title starts its times again. A check
+// that fails prints fn's error, then the last lines its commands printed.
 func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 	c := checkOpts{needs: slices.Clip(s.needs)}
 	for _, o := range opts {
@@ -96,6 +97,10 @@ func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 		log, err = r.attempt(lim, fn)
 	}
 	r.open(limitBuild, "setup")
+	if sk := (skipped{}); errors.As(err, &sk) {
+		s.Skip(title, sk.why)
+		return
+	}
 	r.result(title, err == nil, again)
 	if err != nil {
 		r.tail(err, log, c.tail)
@@ -213,6 +218,16 @@ func keepProxyLogs(sb *sandbox, out *output, dir string, since time.Time) {
 		out.line("        the proxy logs are kept in %s", dir)
 	}
 }
+
+// skipped is a check's error that skips it: what it checks turned out,
+// once it ran, to be something this run can't prove, such as a package
+// Ubuntu's archive no longer lists.
+type skipped struct{ why string }
+
+func (e skipped) Error() string { return "skipped: " + e.why }
+
+// Skipped is fn's error for a check that skips itself, why saying so.
+func Skipped(why string) error { return skipped{why: why} }
 
 // Skip counts a check this run has nothing for, why saying so, so runs
 // compare their counts.

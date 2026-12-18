@@ -5,6 +5,7 @@ package e2e
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -310,6 +311,32 @@ func TestHarnessNeeds(t *testing.T) {
 	}
 	if ran != 1 || r.skipped != 2 || r.pass != 1 {
 		t.Errorf("ran %d, skipped %d, passed %d: want 1, 2, 1", ran, r.skipped, r.pass)
+	}
+}
+
+// A check whose function returns Skipped, wrapped or not, is skipped,
+// titled and counted with its reason, neither passed nor failed; any
+// other error fails it.
+func TestHarnessSkipped(t *testing.T) {
+	sb := &sandbox{work: t.TempDir(), env: os.Environ()}
+	var b strings.Builder
+	r := &runner{ctx: t.Context(), out: newOutput(&b), sb: sb, mark: time.Now(), total: "?"}
+	r.open(time.Hour, "setup")
+	s := &S{r: r, sb: sb}
+	s.Check("a build that needs a dropped package", func() error { return Skipped("perl-base is gone") })
+	s.Check("a wrapped skip", func() error { return fmt.Errorf("built again: %w", Skipped("apt is gone")) })
+	s.Check("a failure", func() error { return errors.New("skipped: no") })
+	for _, want := range []string{
+		"SKIP  [1/?] a build that needs a dropped package (perl-base is gone)",
+		"SKIP  [2/?] a wrapped skip (apt is gone)",
+		"FAIL  [3/?] a failure",
+	} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("output: want %q in\n%s", want, b.String())
+		}
+	}
+	if r.skipped != 2 || r.pass != 0 || r.fail != 1 {
+		t.Errorf("skipped %d, passed %d, failed %d: want 2, 0, 1", r.skipped, r.pass, r.fail)
 	}
 }
 
