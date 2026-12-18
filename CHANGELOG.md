@@ -2,6 +2,67 @@
 
 What's changed on `main` since the latest release is in [Unreleased](#unreleased), at the bottom of this page.
 
+## 0.2.2
+
+Released 2026-12-18.
+
+0.2.2 downloads devvm's published base whichever features you choose, and lets `devvm stop`, `devvm rm` and the other commands that act on a VM take one from any folder. The rest are fixes. Install it with `brew upgrade devvm`, or with `devvm upgrade` or the install script. If you installed a release candidate with Homebrew, run `brew upgrade devvm-rc` instead.
+
+Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/releases/0.2.2/), which has its full story.
+
+### Highlights
+
+- Any choice of features now downloads devvm's published base instead of building base on this machine, and a changed choice reaches each updated VM at its next launch, with no rebuild ([choosing features](https://devvm.dev/docs/using/customizing/#choosing-features), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base), [b048b22](https://github.com/devvmhq/devvm/commit/b048b22a9ea580b89eef49f2e6b09081063ac738)).
+- On macOS, a VM's connections through its proxy no longer end the moment they open, which happened to as many as one in ten on a busy Mac ([details](https://devvm.dev/docs/releases/0.2.2/#connections-that-ended-at-once-on-macos), [62760b9](https://github.com/devvmhq/devvm/commit/62760b972de7a45b20576684aab79ee18f6d55ba)).
+- A connection to a host whose first address never answers, such as over a broken IPv6 route, now waits 250 milliseconds for the next address instead of 15 seconds. Thanks to @0xD1M4 for the fix ([details](https://devvm.dev/docs/releases/0.2.2/#an-address-that-never-answers), [#89](https://github.com/devvmhq/devvm/pull/89), [accb65a](https://github.com/devvmhq/devvm/commit/accb65aa7cab93f1b6bacd7135663942a9357268)).
+- `devvm build --from` now converts a large image that only Docker has, such as one with Flutter or a JDK, where the build VM ran out of space. Thanks to @johnnyggalt for the report ([details](https://devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has), [#91](https://github.com/devvmhq/devvm/issues/91), [281099c](https://github.com/devvmhq/devvm/commit/281099ccc4fb1c1096d457fc97c7c83af239d200)).
+- `devvm stop`, `devvm rm`, `devvm restart`, `devvm code` and other commands that act on a VM now take one from any folder, by name, ssh alias, folder's path or folder's name, and `devvm stop --all` stops every running VM ([naming a VM](https://devvm.dev/docs/using/vms/#naming-a-vm), [details](https://devvm.dev/docs/releases/0.2.2/#stop-and-delete-a-vm-from-any-folder), [7016624](https://github.com/devvmhq/devvm/commit/7016624e4cdb48481ad828ac3e2c9187926016ab), [c12bd08](https://github.com/devvmhq/devvm/commit/c12bd08bde24ee891e7eda0106918fd13fed7ffa)).
+
+### What to do
+
+1. On macOS, run `devvm restart VM` for each VM that was running when you upgraded, from any folder, so its proxy gets the fix for connections that ended the moment they opened ([details](https://devvm.dev/docs/releases/0.2.2/#connections-that-ended-at-once-on-macos), [62760b9](https://github.com/devvmhq/devvm/commit/62760b972de7a45b20576684aab79ee18f6d55ba)).
+2. When you're ready, run `devvm update` in each VM's folder, or `devvm update VM` from any folder, because 0.2.2 has a new base and every VM shows as outdated until it moves to it. Once moved, a VM follows your choice of features. If you changed oh-my-bash's theme in `~/.bashrc`, set it again in `~/.bashrc.omb` afterwards ([choosing features](https://devvm.dev/docs/using/customizing/#choosing-features), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base), [b048b22](https://github.com/devvmhq/devvm/commit/b048b22a9ea580b89eef49f2e6b09081063ac738)).
+3. Expect the next use of each `--from` base to take a few minutes, because devvm builds it again once, together with the images built on it ([details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base), [details](https://devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has), [b048b22](https://github.com/devvmhq/devvm/commit/b048b22a9ea580b89eef49f2e6b09081063ac738), [281099c](https://github.com/devvmhq/devvm/commit/281099ccc4fb1c1096d457fc97c7c83af239d200)).
+4. If a script runs `devvm link add` with a folder's name as its TARGET, give the name exactly as the folder has it, because a name in another case or cut short now names no VM ([adding a link](https://devvm.dev/docs/using/links/#adding-a-link), [details](https://devvm.dev/docs/releases/0.2.2/#a-links-target-matched-exactly), [7016624](https://github.com/devvmhq/devvm/commit/7016624e4cdb48481ad828ac3e2c9187926016ab)).
+5. On a Linux host, for each `--clone` VM whose folder is in `/tmp` or `/var/tmp`, fetch its work, then run `devvm rm` and `devvm --clone` in its folder, because its clone stays at the folder's path in the VM, where a restart or weeks unused deletes it, and each start warns until you do ([a folder in /tmp](https://devvm.dev/docs/using/clone/#a-folder-in-tmp), [details](https://devvm.dev/docs/releases/0.2.2/#a-clone-of-a-folder-in-tmp), [5d64221](https://github.com/devvmhq/devvm/commit/5d64221d152f3380a1c562111d8c8e8413926841)).
+
+### Fixed
+
+- A new VM's disk below 100 GiB, such as `disk = 20` in `config.toml`, is now refused as smaller than its image's 100 GiB, where the message named a VM that didn't exist yet ([details](https://devvm.dev/docs/releases/0.2.2/#a-new-vms-disk-below-its-images), [29d63aa](https://github.com/devvmhq/devvm/commit/29d63aacfb713c5d8a5c973a0461f691b10bd1d4)).
+- On a Linux host, a new `--clone` VM of a folder in `/tmp` keeps its clone, and the work in it, when it restarts, where it used to lose them ([details](https://devvm.dev/docs/releases/0.2.2/#a-clone-of-a-folder-in-tmp), [5d64221](https://github.com/devvmhq/devvm/commit/5d64221d152f3380a1c562111d8c8e8413926841), [48e0a24](https://github.com/devvmhq/devvm/commit/48e0a243ab5ae6105de7e0a643987be956aef92d)).
+
+<details><summary>If you use a base built on this machine</summary>
+
+- A base you build on this machine, with `base-download = false` or `devvm rebuild base --local`, now fetches oh-my-bash, eza, tealdeer and tldr's pages from GitHub whichever features you chose, so let it reach GitHub ([where base comes from](https://devvm.dev/docs/using/images/#where-base-comes-from), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base), [b048b22](https://github.com/devvmhq/devvm/commit/b048b22a9ea580b89eef49f2e6b09081063ac738)).
+
+</details>
+
+<details><summary>If you use a data folder of your own</summary>
+
+- With a long path to devvm's data folder, such as a custom `XDG_DATA_HOME`, a VM now forwards its ports, and a forwarder that can't start says why in its warning ([details](https://devvm.dev/docs/releases/0.2.2/#forwarded-ports-with-a-long-data-folder), [f8bd338](https://github.com/devvmhq/devvm/commit/f8bd3387b207489a938d0df551333a81a34f57a8)).
+
+</details>
+
+<details><summary>If you use release candidates</summary>
+
+- A devvm from Homebrew's `devvm-rc` no longer offers a release before it's published, and `devvm upgrade --to` says when a version has no published release, before it asks ([details](https://devvm.dev/docs/releases/0.2.2/#a-release-that-isnt-published-yet), [c6a8184](https://github.com/devvmhq/devvm/commit/c6a8184abb642a1e3a91b50443474cafc7730ab1)).
+
+</details>
+
+<details><summary>If you use devvm ls in scripts</summary>
+
+- `devvm ls --json` now gives each VM's ssh alias as `alias`, and `devvm ls` shows it in a new `ALIAS` column after `NAME`, so a script that reads the table's columns by position needs updating ([details](https://devvm.dev/docs/releases/0.2.2/#stop-and-delete-a-vm-from-any-folder), [7016624](https://github.com/devvmhq/devvm/commit/7016624e4cdb48481ad828ac3e2c9187926016ab)).
+
+</details>
+
+<details><summary>Internal changes</summary>
+
+- A launch on a base devvm downloaded no longer pins Ubuntu's cloud image or says that base starts from it ([details](https://devvm.dev/docs/releases/0.2.2/#ubuntus-cloud-image-on-a-downloaded-base), [29d63aa](https://github.com/devvmhq/devvm/commit/29d63aacfb713c5d8a5c973a0461f691b10bd1d4)).
+- The published base's and a kernel's downloads now give their size in MB of a million bytes, as the docs do, where they gave MiB labelled MB ([details](https://devvm.dev/docs/releases/0.2.2/#the-downloads-size-in-mb), [29d63aa](https://github.com/devvmhq/devvm/commit/29d63aacfb713c5d8a5c973a0461f691b10bd1d4)).
+- devvm now uses mise 2026.12.11, in base and on this machine, so each shared tool that mise installs builds again once, at its next use ([details](https://devvm.dev/docs/releases/0.2.2/#pins), [ecfbc3e](https://github.com/devvmhq/devvm/commit/ecfbc3e11953fb615368c1bd0bf9beb94fdbcc2b)).
+
+</details>
+
 ## 0.2.1
 
 Released 2026-12-17.
@@ -262,59 +323,4 @@ The first release of devvm, which gives each project folder an isolated VM of it
 
 ## Unreleased
 
-These changes are on `main` and go out in 0.2.2, in which any choice of features downloads devvm's published base, `devvm stop`, `devvm rm` and the other bare verbs take a VM from any folder, and the rest are fixes. Install it with `brew upgrade devvm`, or with `devvm upgrade` or the install script. If you installed a release candidate with Homebrew, run `brew upgrade devvm-rc` instead.
-
-Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/releases/0.2.2/), which has its full story.
-
-### Highlights
-
-- Any choice of features now downloads devvm's published base instead of building base on this machine, as the choice enables or disables each feature in your VMs, from their next launch, with no rebuild ([choosing features](https://devvm.dev/docs/using/customizing/#choosing-features), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
-- On macOS, a VM's connections through its proxy no longer end the moment they open, which happened to as many as one in ten on a busy Mac ([details](https://devvm.dev/docs/releases/0.2.2/#connections-that-ended-at-once-on-macos)).
-- A connection to a host whose first address never answers, such as over a broken IPv6 route, now waits 250 milliseconds for the next address instead of 15 seconds. Thanks to @0xD1M4 for the fix ([details](https://devvm.dev/docs/releases/0.2.2/#an-address-that-never-answers), [#89](https://github.com/devvmhq/devvm/pull/89)).
-- `devvm build --from` now converts a large image that only Docker has, such as one with Flutter or a JDK, where the build VM ran out of space. Thanks to @johnnyggalt for the report ([details](https://devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has), [#91](https://github.com/devvmhq/devvm/issues/91)).
-- `devvm stop`, `devvm rm`, `devvm restart`, `devvm code` and the other bare verbs now take a VM from any folder, by its name, ssh alias, folder's path or folder's name, and `devvm stop --all` stops every running VM ([naming a VM](https://devvm.dev/docs/using/vms/#naming-a-vm), [details](https://devvm.dev/docs/releases/0.2.2/#stop-and-delete-a-vm-from-any-folder)).
-
-### What to do
-
-1. On macOS, run `devvm restart` in the folder of each VM that was running when you upgraded, so its proxy gets the fix for connections that ended the moment they opened ([details](https://devvm.dev/docs/releases/0.2.2/#connections-that-ended-at-once-on-macos)).
-2. Run `devvm update` in each VM's folder when you're ready, because every VM is outdated on 0.2.2's new base, and once it's moved it follows your choice of features. If you changed oh-my-bash's theme in `~/.bashrc`, set it again in `~/.bashrc.omb` afterwards ([choosing features](https://devvm.dev/docs/using/customizing/#choosing-features), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
-3. Give the next use of each `--from` base a few minutes, because it builds again once, with the images on it, as the scripts that make it changed ([details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base), [details](https://devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has)).
-4. If a script runs `devvm link add` with a folder's name as its TARGET, give the name exactly as the folder has it, because a name in another case or cut short now names no VM ([adding a link](https://devvm.dev/docs/using/links/#adding-a-link), [details](https://devvm.dev/docs/releases/0.2.2/#a-links-target-matched-exactly)).
-5. On a Linux host, for each `--clone` VM whose folder is in `/tmp` or `/var/tmp`, fetch its work, then run `devvm rm` and `devvm --clone` in its folder, because its clone stays at the folder's path in the VM, where a restart or weeks unused deletes it, and each start warns until you do ([a folder in /tmp](https://devvm.dev/docs/using/clone/#a-folder-in-tmp), [details](https://devvm.dev/docs/releases/0.2.2/#a-clone-of-a-folder-in-tmp)).
-
-### Fixed
-
-- A new VM's disk below 100 GiB, such as `disk = 20` in `config.toml`, is now refused as smaller than its image's, instead of naming a VM that doesn't exist yet ([details](https://devvm.dev/docs/releases/0.2.2/#a-new-vms-disk-below-its-images)).
-- On a Linux host, a new `--clone` VM of a folder in `/tmp` keeps its clone, and the work in it, when it restarts, where it used to lose them ([a folder in /tmp](https://devvm.dev/docs/using/clone/#a-folder-in-tmp), [details](https://devvm.dev/docs/releases/0.2.2/#a-clone-of-a-folder-in-tmp)).
-
-<details><summary>If you use a base built on this machine</summary>
-
-- A base you build on this machine, with `base-download = false` or `devvm rebuild base --local`, now fetches oh-my-bash, eza, tealdeer and tldr's pages from GitHub whichever features you chose, so let it reach GitHub ([where base comes from](https://devvm.dev/docs/using/images/#where-base-comes-from), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base)).
-
-</details>
-
-<details><summary>If you use a data folder of your own</summary>
-
-- With a long path to devvm's data folder, such as a custom `XDG_DATA_HOME`, a VM now forwards its ports, and a forwarder that can't start says why in its warning ([details](https://devvm.dev/docs/releases/0.2.2/#forwarded-ports-with-a-long-data-folder)).
-
-</details>
-
-<details><summary>If you use release candidates</summary>
-
-- A devvm from Homebrew's `devvm-rc` no longer offers a release before it's published, and `devvm upgrade --to` says when a version has no published release, before it asks ([upgrading](https://devvm.dev/docs/using/upgrading/#upgrading), [details](https://devvm.dev/docs/releases/0.2.2/#a-release-that-isnt-published-yet)).
-
-</details>
-
-<details><summary>If you use devvm's --json output in scripts</summary>
-
-- `devvm ls --json` now gives each VM's ssh alias as `alias`, and `devvm ls` shows it in a new `ALIAS` column after `NAME`, so a script that reads the table's columns by position needs updating ([details](https://devvm.dev/docs/releases/0.2.2/#stop-and-delete-a-vm-from-any-folder)).
-
-</details>
-
-<details><summary>Internal changes</summary>
-
-- A launch on a base devvm downloaded no longer pins Ubuntu's cloud image or says that base starts from it ([details](https://devvm.dev/docs/releases/0.2.2/#ubuntus-cloud-image-on-a-downloaded-base)).
-- The published base's and a kernel's downloads now give their size in MB of a million bytes, as the docs do, where they gave MiB labelled MB ([details](https://devvm.dev/docs/releases/0.2.2/#the-downloads-size-in-mb)).
-- devvm's mise is 2026.12.11, in base and on this machine, so each shared tool that mise installs builds again once, at its next use ([details](https://devvm.dev/docs/releases/0.2.2/#pins)).
-
-</details>
+These changes are on `main` and go out in the next release.
