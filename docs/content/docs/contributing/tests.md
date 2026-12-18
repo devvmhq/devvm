@@ -180,7 +180,7 @@ A run makes its bases, layers, tool images' build VMs and VMs in the [slim layou
 
 [End-to-end tests in Go](testing.md#end-to-end-tests-in-go) says how to run `go test` yourself, write a check and add a section.
 
-A change that touches VMs passes the sections for what it changed, with `--only`, and a run with `--only` that names `from` turns every feature on, as `--from` does. A slim base has every feature whichever are on, while a `--from` base has only those on. Before you merge a change to `assets/` or to `--from`, run `--from`, because only it runs every section with every feature on, and builds `--from` bases with every feature. GitHub's hosted runners can't run the end-to-end tests on macOS, so a Mac of your own runs them there.
+A change that touches VMs passes the sections for what it changed, with `--only`, and when branches stack, they run once, on the top branch. A run with `--only` that names `from` turns every feature on, as `--from` does. A slim base has every feature whichever are on, while a `--from` base has only those on. Before you merge a change to `assets/` or to `--from`, run `--from`, because only it runs every section with every feature on, and builds `--from` bases with every feature. Each release also gets one full `--from` run, on the release commit, before its tag. GitHub's hosted runners can't run the end-to-end tests on macOS, so a Mac of your own runs them there.
 
 `--newest-base` builds base as a user's first build does, in place of the pinned release that the other runs use, and [Maintaining](maintaining.md#checking-base-against-ubuntus-newest) says when to run it and what to do when it fails. `--golden` writes the [golden fixtures](testing.md#golden-fixtures) of this system into the checkout, for you to commit.
 
