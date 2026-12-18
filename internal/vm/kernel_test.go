@@ -667,6 +667,41 @@ func TestKernelFallBackDiskFull(t *testing.T) {
 	if starts := kernelStarts(f, n); len(starts) != 1 || starts[0].Bundle != next || len(*asked) != 0 {
 		t.Errorf("started on %+v, asked %q", starts, *asked)
 	}
+
+	// A switch to the full set of the kernel it's on needs a folder of
+	// its own too: it keeps its set, and the message says so rather than
+	// that it moves to the kernel it's already on.
+	f.StartErr = func(_ vmname.VM, w backend.Want) error {
+		if w.Kernel.Full {
+			return &backend.NoBootError{Err: backend.Logged(msg.SlimBootFailed("/console", vm)), DiskFull: true}
+		}
+		return nil
+	}
+	if err := os.WriteFile(e.Dirs.KernelFile(next, paths.KernelFullFile), make([]byte, 8192), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(e.Dirs.Config, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.Dirs.ConfigFile(), []byte("kernel-modules = \"full\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stopVM(t, f, stateOf(t, e, vm))
+	said.Reset()
+	n = len(f.Calls())
+	if err := (Launch{e}).Up(t.Context(), slimOpts()); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if got, want := kernelStarts(f, n), []backend.Kernel{{Bundle: next, Full: true}, {Bundle: next}}; !slices.Equal(got, want) {
+		t.Errorf("a set switch: starts %+v, want %+v", got, want)
+	}
+	ids = said.IDs()
+	if !slices.Contains(said.Names(), "kernel_modules_disk_full disk=20 grow=40 version=7.0.0-45.45 vm="+vm.String()) || slices.Contains(ids, "kernel_move_disk_full") || slices.Contains(ids, "kernel_modules_fell_back") || slices.Contains(ids, "slim_boot_failed") {
+		t.Errorf("a set switch: said %q", said.Names())
+	}
+	if k := kernelOf(t, e, vm); k.Boot != (kernel.Boot{Bundle: next}) || !k.Failed.IsZero() {
+		t.Errorf("a set switch: its state %+v", k)
+	}
 }
 
 // A fallback start that booted the kernel the VM had but couldn't mount

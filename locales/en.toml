@@ -969,7 +969,15 @@ other = "{{.vm}} stays on the kernel it had, because its {{.disk}} GiB disk is t
 
 [kernel_move_disk_full_unsized]
 description = "kernel_move_disk_full when devvm can't tell the disk's size; version is the kernel's package version, or its bundle's key"
-other = "{{.vm}} stays on the kernel it had, because its disk is too full for kernel {{.version}}. Grow the disk with devvm size --disk and restart the VM, which moves it to {{.version}}."
+other = "{{.vm}} stays on the kernel it had, because its disk is too full for kernel {{.version}}. Grow the disk with devvm size --disk and a larger size in GiB, then restart the VM, which moves it to {{.version}}."
+
+[kernel_modules_disk_full]
+description = "the VM's disk had no room for the modules folder of another set of the kernel it's on, as its console said, so devvm starts it with the set it had and blames neither; version is that kernel's package version, or its bundle's key; disk is the disk in GiB; grow is a size in GiB to grow it to, about twice it"
+other = "{{.vm}} keeps its set of kernel {{.version}}'s modules, because its {{.disk}} GiB disk is too full for the other set. Grow the disk with devvm size --disk {{.grow}} and restart the VM, which moves it to the other set."
+
+[kernel_modules_disk_full_unsized]
+description = "kernel_modules_disk_full when devvm can't tell the disk's size; version is the kernel's package version, or its bundle's key"
+other = "{{.vm}} keeps its set of kernel {{.version}}'s modules, because its disk is too full for the other set. Grow the disk with devvm size --disk and a larger size in GiB, then restart the VM, which moves it to the other set."
 
 [kernel_modules_retry]
 description = "version is the kernel's package version, or its bundle's key"

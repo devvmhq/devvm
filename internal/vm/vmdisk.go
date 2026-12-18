@@ -169,13 +169,19 @@ func fullMsg(d diskSpace, disk float64, vm vmname.VM) msg.M {
 }
 
 // moveDiskFullMsg is kernel_move_disk_full for vm, whose disk had no room
-// for kernel version's modules folder, as its own console said: the
-// disk's size and the size to grow it to are b's, and without them it's
-// kernel_move_disk_full_unsized, as devvm never takes the VM's own
-// numbers for its size.
-func moveDiskFullMsg(ctx context.Context, b backend.Backend, vm vmname.VM, version string) msg.M {
+// for kernel version's modules folder, as its own console said, or
+// kernel_modules_disk_full when sameKernel, a move to the other set of
+// the kernel it's on, whose folder is the set's own: the disk's size and
+// the size to grow it to are b's, and without them it's the _unsized
+// one, as devvm never takes the VM's own numbers for its size.
+func moveDiskFullMsg(ctx context.Context, b backend.Backend, vm vmname.VM, version string, sameKernel bool) msg.M {
 	disk, ok := diskGiB(ctx, b, vm)
-	if !ok {
+	switch {
+	case sameKernel && !ok:
+		return msg.KernelModulesDiskFullUnsized(version, vm)
+	case sameKernel:
+		return msg.KernelModulesDiskFull(gibNumber(disk), growTo(disk), version, vm)
+	case !ok:
 		return msg.KernelMoveDiskFullUnsized(version, vm)
 	}
 	return msg.KernelMoveDiskFull(gibNumber(disk), growTo(disk), version, vm)

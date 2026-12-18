@@ -340,16 +340,24 @@ func TestSeedRoomWorktree(t *testing.T) {
 }
 
 // A kernel move whose VM said its disk was full names the disk's size as
-// the backend has it, and none when the backend can't say.
+// the backend has it, and none when the backend can't say; a move between
+// module sets of the kernel it's on says so, rather than name that kernel
+// as the one it moves to.
 func TestMoveDiskFullMsg(t *testing.T) {
 	vm := vmname.VM("devvm-a-0123456789abcd")
 	df := ""
-	for disk, want := range map[float64]string{
-		4: "kernel_move_disk_full disk=4 grow=8 version=7.0 vm=" + vm.String(),
-		0: "kernel_move_disk_full_unsized version=7.0 vm=" + vm.String(),
+	for _, c := range []struct {
+		disk       float64
+		sameKernel bool
+		want       string
+	}{
+		{4, false, "kernel_move_disk_full disk=4 grow=8 version=7.0 vm=" + vm.String()},
+		{0, false, "kernel_move_disk_full_unsized version=7.0 vm=" + vm.String()},
+		{4, true, "kernel_modules_disk_full disk=4 grow=8 version=7.0 vm=" + vm.String()},
+		{0, true, "kernel_modules_disk_full_unsized version=7.0 vm=" + vm.String()},
 	} {
-		if got := moveDiskFullMsg(t.Context(), diskVM(vm, &df, disk), vm, "7.0").Names(); got != want {
-			t.Errorf("%v GiB: %s, want %s", disk, got, want)
+		if got := moveDiskFullMsg(t.Context(), diskVM(vm, &df, c.disk), vm, "7.0", c.sameKernel).Names(); got != c.want {
+			t.Errorf("%v GiB, same kernel %v: %s, want %s", c.disk, c.sameKernel, got, c.want)
 		}
 	}
 }
