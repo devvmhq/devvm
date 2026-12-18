@@ -301,8 +301,10 @@ func checkFlagValue(name, value string) error {
 	switch name {
 	case "cpus":
 		_, err = settings.ParseCPUs("--cpus", value)
-	case "memory", "disk":
-		_, err = settings.ParseGiB("--"+name, value)
+	case "memory":
+		_, err = settings.ParseGiB("--memory", value)
+	case "disk":
+		_, err = settings.ParseDisk("--disk", value)
 	case "ports":
 		_, err = settings.ParsePorts(value)
 	case "network":

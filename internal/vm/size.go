@@ -44,7 +44,7 @@ func (s Size) Parse() (Size, error) {
 		}
 	}
 	if s.Disk != "" {
-		if s.Disk, err = settings.ParseGiB("--disk", s.Disk); err != nil {
+		if s.Disk, err = settings.ParseDisk("--disk", s.Disk); err != nil {
 			return Size{}, err
 		}
 	}

@@ -178,7 +178,12 @@ type newVM struct {
 	img   image.Name // its image: base and its layers
 	tools []string   // its shared tools
 	size  Size
-	ports string
+	// diskGiven is whether its disk was given, with --disk or typed, which
+	// a smaller image's disk refuses rather than raises (fitImageDisk);
+	// defaultDisk is its default disk once fitDisk raised it.
+	diskGiven   bool
+	defaultDisk string
+	ports       string
 	// cache is its project folder mount's cache mode, none, where its
 	// backend has the choice (newCache); "" where it has none.
 	cache string
@@ -457,7 +462,7 @@ func (e creation) create(ctx context.Context, o Options, f project.Folder, b bac
 	if n.learn {
 		e.markLearning(vm)
 	}
-	if err := e.makeMachine(ctx, b, st, chain.Key(), n.spec); err != nil {
+	if err := e.makeMachine(ctx, b, st, n.img.String(), chain.Key(), n.spec, diskFit{given: n.diskGiven}); err != nil {
 		return err
 	}
 	// Made: another devvm in the folder opens it from now on, and its
@@ -515,11 +520,15 @@ func (e creation) machineSpec(b backend.Backend, f project.Folder, names []strin
 }
 
 // makeMachine has b make st's VM's machine as spec says, from the image
-// whose build chain's key is key: its ssh port first, as its starts have
-// it (none of its listed ports, recorded), then the machine, then that
-// it was made recorded (created).
-func (e creation) makeMachine(ctx context.Context, b backend.Backend, st *state.VM, key string, spec backend.VMSpec) error {
+// img whose build chain's key is key: its disk fitted to the image's as
+// fit says (fitImageDisk), its ssh port
+// first, as its starts have it (none of its listed ports, recorded),
+// then the machine, then that it was made recorded (created).
+func (e creation) makeMachine(ctx context.Context, b backend.Backend, st *state.VM, img, key string, spec backend.VMSpec, fit diskFit) error {
 	defer e.Status(msg.Creating(st.Name()))()
+	if err := fitImageDisk(ctx, e.Reporter, b, st, img, key, &spec, fit); err != nil {
+		return err
+	}
 	var err error
 	if spec.SSHPort, err = e.Proxy.Ports().SSH(ctx, st, false); err != nil {
 		return err
@@ -615,12 +624,13 @@ func (e creation) plan(ctx context.Context, o Options, f project.Folder, b backe
 	if err != nil {
 		return newVM{}, err
 	}
-	n.size = size.Or(defaultSize(def))
+	n.size, n.diskGiven = size.Or(defaultSize(def)), size.Disk != ""
 	host, err := e.Host()
 	if err != nil {
 		return newVM{}, err
 	}
-	if err := n.size.Check(host, backend.BaseDiskGiB, ""); err != nil { // not made yet: its image's disk
+	// Its disk once its layers are chosen (fitDisk).
+	if err := n.size.Check(host, 0, ""); err != nil {
 		return newVM{}, err
 	}
 	if n.ports, n.dcPorts, err = newPorts(o.Ports, def, n.dc); err != nil {
@@ -712,6 +722,10 @@ func (e creation) choose(o Options, f project.Folder, b backend.Backend, def set
 	if err != nil {
 		return Parts{}, err
 	}
+	// Its disk, as the summary shows it.
+	if _, err := fitDisk(e.Reporter, vm, p, n, false); err != nil {
+		return Parts{}, err
+	}
 	if n.net, err = e.chooseNet(o, b, vm, def.Network.Value); err != nil {
 		return Parts{}, err
 	}
@@ -771,8 +785,19 @@ func (e creation) customize(s summary, host Host, tierOpen bool, n *newVM) (Part
 			n.ports, n.dcPorts = chosen, nil
 		}
 	}
-	n.size = SizeChoice{Dirs: e.Dirs, Host: host, Reporter: e.Reporter}.AskVM(n.size, s.size, s.o.Size)
-	return p, n.size.Check(host, backend.BaseDiskGiB, "") // not made yet: its image's disk
+	// Its disk fitted again to the parts chosen, which the question
+	// starts from (its prompt shows a raised one), and below which a disk
+	// typed is asked again.
+	minDisk, err := fitDisk(e.Reporter, s.vm, p, n, true)
+	if err != nil {
+		return Parts{}, err
+	}
+	shown := s.size
+	shown.Disk = n.size.Disk
+	n.size = SizeChoice{Dirs: e.Dirs, Host: host, Reporter: e.Reporter}.AskVM(n.size, shown, s.o.Size, minDisk)
+	// A disk typed is given, as --disk is.
+	n.diskGiven = n.diskGiven || n.size.Disk != shown.Disk
+	return p, n.size.Check(host, minDisk, "") // not made yet: its image's disk
 }
 
 // chooseTier shows the network choices in order, each with what it

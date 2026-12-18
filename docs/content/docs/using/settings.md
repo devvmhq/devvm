@@ -68,7 +68,7 @@ follow-links = ["~/dotfiles"]
 [size]
 cpus = 4
 memory = 8
-disk = 100
+disk = 8
 
 # What devvm deletes on its own, with the keys devvm retention takes.
 [retention]
@@ -101,7 +101,7 @@ Each key takes what its command takes:
 | `agents` | the [coding agents](#coding-agents-for-new-vms) that new VMs get |
 | `layers` | the [layers](#layers-for-new-vms) that new VMs get, bottom first |
 | `cpus` | a whole number, as `devvm size -g` takes it |
-| `memory`, `disk` | a number of GiB, such as `8`, `8.5` or `"8G"`, as `devvm size -g` takes them |
+| `memory`, `disk` | a number of GiB, such as `8`, `8.5` or `"8G"`, as `devvm size -g` takes them, the disk 4 GiB or more, which a launch checks ([size and ports](ports-size.md#size-and-ports)) |
 | the `[retention]` keys | the [retention settings](#retention), with a duration such as `"90d"` or a size such as `"20G"` in quotes, and a count as a number |
 | `follow-links` | the folders whose files `devvm agent import` copies through a link out of an agent's folder without asking, each an absolute path or one that starts with `~/` ([links out of an agent's folder](coding-agents.md#links-out-of-an-agents-folder)), which no command saves |
 
@@ -191,7 +191,7 @@ devvm reads all of `config.toml` each time it needs a default, and it checks eve
 `devvm setup` chooses the features enabled in your VMs and what new VMs get. In a terminal, it asks five questions, each starting from the current choice, and saves each answer in `~/.local/share/devvm/settings.json`, as the command for that setting saves it. It skips a question that [`config.toml`](#configtoml) answers, saying so, and it refuses a flag that would change what `config.toml` sets.
 
 1. The [features](customizing.md#choosing-features) enabled in your VMs, which each VM picks up at its next launch.
-2. The [CPUs and memory](ports-size.md#choosing-new-vms-size) that new VMs get, as `devvm size -g` saves them.
+2. The [CPUs, memory and disk](ports-size.md#choosing-new-vms-size) that new VMs get, as `devvm size -g` saves them, the disk 20 GiB unless you choose another.
 3. The [network tier](../safety/network.md#network-tiers) that new VMs get, as `devvm network -g` saves it: `open`, `internet`, `allowlist`, which is the default, or `none`. Each new VM's summary shows that tier, and when you customize the VM in a terminal, devvm asks for its tier, with Enter keeping the one the summary showed ([what a new VM gets](images.md#what-a-new-vm-gets)). `--network TIER` chooses for one VM and wins over the saved choice.
 4. The [coding agents](#coding-agents-for-new-vms) that new VMs get.
 5. The [layers](#layers-for-new-vms) that new VMs get.

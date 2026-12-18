@@ -64,12 +64,13 @@ func (c SizeChoice) sayDefaults(s Size) error {
 	return nil
 }
 
-// Ask asks for new VMs' CPUs and memory, each starting from the size in
-// effect, else base's fitted to the host (Fitted), and says it skips one
-// config.toml sets. Enter keeps one; a value the host can't give is said,
-// and asked for again. Only what's typed is saved, so keeping both writes
-// nothing, and where it can't ask, it returns the question's refusal,
-// having saved nothing.
+// Ask asks for new VMs' CPUs, memory and disk, each starting from the
+// size in effect, else base's CPUs and memory fitted to the host (Fitted)
+// and the default disk, and says it skips one config.toml sets. Enter
+// keeps one; a value the host can't give, or a disk below the smallest a
+// VM can have (settings.ParseDisk), is said, and asked for again. Only
+// what's typed is saved, so keeping all three writes nothing, and where
+// it can't ask, it returns the question's refusal, having saved nothing.
 func (c SizeChoice) Ask() error {
 	def, err := settings.Read(c.Dirs)
 	if err != nil {
@@ -88,6 +89,7 @@ func (c SizeChoice) Ask() error {
 	}{
 		{settings.KeyCPUs, def.CPUs, msg.SizeCpusPrompt(shown.CPUs), &typed.CPUs, typedCPUs},
 		{settings.KeyMemory, def.Memory, msg.SizeMemoryPrompt(shown.Memory), &typed.Memory, typedMemory},
+		{settings.KeyDisk, def.Disk, msg.SizeDiskPrompt(shown.Disk), &typed.Disk, typedDisk},
 	} {
 		if q.from.Source == settings.FromConfig {
 			c.Info(msg.SetupInConfig(c.Dirs.ConfigFile(), q.key))
@@ -121,7 +123,7 @@ func typedMemory(v string) (Size, error) {
 // typedDisk is the disk typed at a size question, parsed as --disk takes
 // it.
 func typedDisk(v string) (Size, error) {
-	v, err := settings.ParseGiB("--disk", v)
+	v, err := settings.ParseDisk("--disk", v)
 	return Size{Disk: v}, err
 }
 
@@ -129,10 +131,10 @@ func typedDisk(v string) (Size, error) {
 // shown and the user chose to customize it, each starting from shown's
 // and skipped when given (--cpus, --memory, --disk) set it; the disk's
 // question says first that a disk grows but never shrinks. Enter keeps
-// one; a value the host can't give, or a disk below the image's
-// (backend.BaseDiskGiB), is said, and asked for again. It returns s with
+// one; a value the host can't give, or a disk below minDisk, its image's
+// (creation.minDisk), is said, and asked for again. It returns s with
 // what's typed; where it can't ask, s as it is. Nothing is saved.
-func (c SizeChoice) AskVM(s, shown, given Size) Size {
+func (c SizeChoice) AskVM(s, shown, given Size, minDisk float64) Size {
 	about := []msg.M{msg.NewVMSizeQuestion(strconv.Itoa(c.Host.CPUs), strconv.Itoa(c.Host.MemoryGiB))}
 	for _, q := range []struct {
 		given  string
@@ -151,7 +153,7 @@ func (c SizeChoice) AskVM(s, shown, given Size) Size {
 		if q.about != nil {
 			about = q.about
 		}
-		v, err := c.askFor(q.prompt, about, q.parse, backend.BaseDiskGiB)
+		v, err := c.askFor(q.prompt, about, q.parse, minDisk)
 		if err != nil {
 			return s
 		}
@@ -203,11 +205,11 @@ func (c SizeChoice) Fitted() Size {
 
 // firstRunSize asks for the size new VMs get on devvm's first run, until
 // the features are chosen (def), when nothing sets a size and the
-// user gave neither --cpus nor --memory; where it can't ask, new VMs
-// keep the size they get. The first run chooses the features after
+// user gave none of --cpus, --memory and --disk; where it can't ask, new
+// VMs keep the size they get. The first run chooses the features after
 // it (firstRun), so it doesn't ask again.
 func (e creation) firstRunSize(given Size, def settings.Defaults) error {
-	if given.CPUs != "" || given.Memory != "" || def.Features.Chosen {
+	if given != (Size{}) || def.Features.Chosen {
 		return nil
 	}
 	for _, v := range []settings.Value{def.CPUs, def.Memory, def.Disk} {

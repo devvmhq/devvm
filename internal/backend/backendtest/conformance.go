@@ -249,8 +249,9 @@ func checkHost(_ context.Context, s Subject) error {
 	return nil
 }
 
-// The backend lists the image it holds, which has a size, and a missing
-// one's size is fs.ErrNotExist's; deleting a missing one is no error.
+// The backend lists the image it holds, which has a size and a disk, and
+// a missing one's size and disk are fs.ErrNotExist's; deleting a missing
+// one is no error.
 func checkImages(ctx context.Context, s Subject) error {
 	if ok, err := holds(ctx, s.Backend, s.Image); err != nil || !ok {
 		return fmt.Errorf("Images doesn't list %s: %w", s.Image, err)
@@ -260,6 +261,12 @@ func checkImages(ctx context.Context, s Subject) error {
 	}
 	if _, err := s.Backend.ImageSize(ctx, missingImage); !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("ImageSize of a missing image: %w, want fs.ErrNotExist", err)
+	}
+	if gib, err := s.Backend.ImageDisk(ctx, s.Image); err != nil || gib < 0 {
+		return fmt.Errorf("ImageDisk(%s): %g, %w", s.Image, gib, err)
+	}
+	if _, err := s.Backend.ImageDisk(ctx, missingImage); !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("ImageDisk of a missing image: %w, want fs.ErrNotExist", err)
 	}
 	if err := s.Backend.DeleteImage(ctx, missingImage); err != nil {
 		return fmt.Errorf("DeleteImage of a missing image: %w", err)
@@ -279,6 +286,9 @@ func checkDeleteImage(ctx context.Context, s Subject) error {
 	}
 	if _, err := s.Backend.ImageSize(ctx, s.Image); !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("ImageSize of the deleted image: %w, want fs.ErrNotExist", err)
+	}
+	if _, err := s.Backend.ImageDisk(ctx, s.Image); !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("ImageDisk of the deleted image: %w, want fs.ErrNotExist", err)
 	}
 	return nil
 }

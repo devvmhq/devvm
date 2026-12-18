@@ -11,8 +11,10 @@ package settings
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 )
@@ -63,7 +65,8 @@ type Defaults struct {
 	// Ports is what new VMs forward (ParsePorts): PortsAll unless set.
 	Ports Value
 	// CPUs, Memory and Disk are new VMs' size (ParseCPUs, ParseGiB, in
-	// GiB): "" for the image's.
+	// GiB): CPUs and memory "" for the image's, base's fitted to the
+	// host, and the disk backend.DefaultDiskGiB unless set.
 	CPUs, Memory, Disk Value
 	// Features are the features VMs turn on; Agents new VMs' coding agents; Layers
 	// the layers new VMs' images get, bottom first, in the order an image's
@@ -239,7 +242,7 @@ func resolve(config, saved Values) Defaults {
 		Ports:    pick(config.Ports, saved.Ports, PortsAll),
 		CPUs:     pick(config.Size.CPUs, saved.Size.CPUs, ""),
 		Memory:   pick(config.Size.Memory, saved.Size.Memory, ""),
-		Disk:     pick(config.Size.Disk, saved.Size.Disk, ""),
+		Disk:     pick(config.Size.Disk, saved.Size.Disk, strconv.Itoa(backend.DefaultDiskGiB)),
 		Features: list(config.Features, saved.Features), Agents: list(config.Agents, saved.Agents),
 		Layers:    list(config.Layers, saved.Layers),
 		Retention: Retention{Raw: map[string]string{}, Sources: map[string]Source{}},
@@ -283,6 +286,13 @@ func Save(d paths.Dirs, change Values) (Defaults, error) {
 	}
 	if _, err := change.check(true); err != nil {
 		return Defaults{}, err
+	}
+	// A disk saved now is one a VM can have; one saved before isn't
+	// read with this check (ParseDisk).
+	if p := change.Size.Disk; p != nil {
+		if _, err := ParseDisk("disk", *p); err != nil {
+			return Defaults{}, err
+		}
 	}
 	saved, err := readSaved(d.Settings())
 	if err != nil {

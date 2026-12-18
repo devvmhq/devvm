@@ -1818,7 +1818,7 @@ func DevvmOtherFirst(first string, self string) M {
 	return M{id: "devvm_other_first", vals: []val{{"first", first}, {"self", self}}}
 }
 
-// DiskBelowImage is [disk_below_image]: "A new VM's disk can't be smaller than its image's {{.min}} GiB, so devvm can't make this VM with {{.want}} GiB. Ask for {{.min}} GiB or more, with --disk, or with config.toml's [size] or devvm size -g, whichever sets new VMs' disk."
+// DiskBelowImage is [disk_below_image]: "A new VM's disk can't be smaller than its image's {{.min}} GiB, so devvm can't make this VM with {{.want}} GiB. Ask for {{.min}} GiB or more with --disk, or leave it out to get new VMs' default."
 func DiskBelowImage(min string, want string) M {
 	return M{id: "disk_below_image", vals: []val{{"min", min}, {"want", want}}}
 }
@@ -1826,6 +1826,11 @@ func DiskBelowImage(min string, want string) M {
 // DiskFreeUnknown is [disk_free_unknown]: "couldn't read the free space on the disk holding {{.dir}}"
 func DiskFreeUnknown(dir string) M {
 	return M{id: "disk_free_unknown", vals: []val{{"dir", dir}}}
+}
+
+// DiskGrown is [disk_grown]: "{{.vm}}'s disk grows from {{.had}} GiB to {{.disk}} GiB, {{.image}}'s, because a disk can't be smaller than its image's."
+func DiskGrown(disk string, had string, image string, vm vmname.VM) M {
+	return M{id: "disk_grown", vals: []val{{"disk", disk}, {"had", had}, {"image", image}, {"vm", string(vm)}}}
 }
 
 // DiskLow is [disk_low]: "{{.name}} needs {{.need}} GiB free on the disk holding {{.dir}}, which has {{.free}} GiB: devvm gc deletes stale images, and devvm images and devvm ls show what else you could delete"
@@ -1838,9 +1843,19 @@ func DiskLowWarning(dir string, free string, need string) M {
 	return M{id: "disk_low_warning", vals: []val{{"dir", dir}, {"free", free}, {"need", need}}}
 }
 
+// DiskRaised is [disk_raised]: "{{.vm}} gets {{.image}}'s {{.disk}} GiB disk, more than the {{.want}} GiB new VMs get, because a disk can't be smaller than its image's."
+func DiskRaised(disk string, image string, vm vmname.VM, want string) M {
+	return M{id: "disk_raised", vals: []val{{"disk", disk}, {"image", image}, {"vm", string(vm)}, {"want", want}}}
+}
+
 // DiskShrink is [disk_shrink]: "{{.vm}}'s disk is {{.have}} GiB, and a disk can't shrink to {{.want}} GiB."
 func DiskShrink(have string, vm vmname.VM, want string) M {
 	return M{id: "disk_shrink", vals: []val{{"have", have}, {"vm", string(vm)}, {"want", want}}}
+}
+
+// DiskTooSmall is [disk_too_small]: "{{.flag}} takes a disk of {{.min}} GiB or more, the smallest a VM's disk can be, not {{.value}}."
+func DiskTooSmall(flag string, min string, value string) M {
+	return M{id: "disk_too_small", vals: []val{{"flag", flag}, {"min", min}, {"value", value}}}
 }
 
 // DockerExportFailed is [docker_export_failed]: "Exporting {{.from}} from Docker failed."
@@ -5283,6 +5298,11 @@ func SizeDefaults(size string) M {
 	return M{id: "size_defaults", vals: []val{{"size", size}}}
 }
 
+// SizeDiskPrompt is [size_disk_prompt]: "Disk for new VMs in GiB [{{.disk}}]:"
+func SizeDiskPrompt(disk string) M {
+	return M{id: "size_disk_prompt", vals: []val{{"disk", disk}}}
+}
+
 // SizeFailed is [size_failed]: "Showing or changing the size failed: {{.reason}}."
 func SizeFailed(reason string) M {
 	return M{id: "size_failed", vals: []val{{"reason", reason}}}
@@ -5308,7 +5328,7 @@ func SizePendingRunning(size string, vm vmname.VM) M {
 	return M{id: "size_pending_running", vals: []val{{"size", size}, {"vm", string(vm)}}}
 }
 
-// SizeQuestion is [size_question]: "This machine has {{.have_cpus}} CPUs and {{.have_memory}} GiB of memory. Type the CPUs and memory new VMs get, or press Enter to keep the size in brackets."
+// SizeQuestion is [size_question]: "This machine has {{.have_cpus}} CPUs and {{.have_memory}} GiB of memory. Type the CPUs, memory and disk new VMs get, or press Enter to keep the size in brackets. A VM's disk takes only the space the VM writes, and devvm size --disk grows it later."
 func SizeQuestion(haveCpus string, haveMemory string) M {
 	return M{id: "size_question", vals: []val{{"have_cpus", haveCpus}, {"have_memory", haveMemory}}}
 }
@@ -6814,9 +6834,12 @@ var specs = map[string]spec{
 	"devvm_other_first":               {fields: []string{"first", "self"}},
 	"disk_below_image":                {fields: []string{"min", "want"}},
 	"disk_free_unknown":               {fields: []string{"dir"}},
+	"disk_grown":                      {fields: []string{"disk", "had", "image", "vm"}},
 	"disk_low":                        {fields: []string{"dir", "free", "name", "need"}},
 	"disk_low_warning":                {fields: []string{"dir", "free", "need"}},
+	"disk_raised":                     {fields: []string{"disk", "image", "vm", "want"}},
 	"disk_shrink":                     {fields: []string{"have", "vm", "want"}},
+	"disk_too_small":                  {fields: []string{"flag", "min", "value"}},
 	"docker_export_failed":            {fields: []string{"from"}},
 	"docker_found":                    {},
 	"docker_image_changed":            {fields: []string{"from"}},
@@ -7505,6 +7528,7 @@ var specs = map[string]spec{
 	"share_waiting":                   {fields: []string{"dir"}},
 	"size_cpus_prompt":                {fields: []string{"cpus"}},
 	"size_defaults":                   {fields: []string{"size"}},
+	"size_disk_prompt":                {fields: []string{"disk"}},
 	"size_failed":                     {fields: []string{"reason"}},
 	"size_memory_prompt":              {fields: []string{"memory"}},
 	"size_not_gib":                    {fields: []string{"flag", "value"}},

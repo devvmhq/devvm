@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"slices"
@@ -57,7 +58,11 @@ func savedSize(t *testing.T, d paths.Dirs) Size {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return defaultSize(def)
+	s := defaultSize(def)
+	if def.Disk.Source == settings.FromBuiltin {
+		s.Disk = "" // devvm's own default, which nothing saved
+	}
+	return s
 }
 
 // testDirs are devvm's folders in a test's own temporary folder.
@@ -83,52 +88,55 @@ func TestSizeChoiceAsk(t *testing.T) {
 		shown   []string
 	}{
 		{
-			name: "Enter keeps base's", host: big, answers: []string{"", ""},
+			name: "Enter keeps base's and the default disk", host: big, answers: []string{"", "", ""},
 			shown: []string{
 				"size_question have_cpus=8 have_memory=32", "size_cpus_prompt cpus=4",
-				"size_memory_prompt memory=8", "size_defaults size=cpus=4 memory=8GiB",
+				"size_memory_prompt memory=8", "size_disk_prompt disk=20", "size_defaults size=cpus=4 memory=8GiB disk=20GiB",
 			},
 		},
 		{
-			name: "a small host's fitted", host: small, answers: []string{"", ""},
+			name: "a small host's fitted", host: small, answers: []string{"", "", ""},
 			shown: []string{
 				"size_question have_cpus=2 have_memory=6", "size_cpus_prompt cpus=2",
-				"size_memory_prompt memory=3", "size_defaults size=cpus=2 memory=3GiB",
+				"size_memory_prompt memory=3", "size_disk_prompt disk=20", "size_defaults size=cpus=2 memory=3GiB disk=20GiB",
 			},
 		},
 		{
-			name: "typed", host: big, answers: []string{"2", "4G"}, want: &Size{CPUs: "2", Memory: "4"},
+			name: "typed", host: big, answers: []string{"2", "4G", "8GiB"}, want: &Size{CPUs: "2", Memory: "4", Disk: "8"},
 			shown: []string{
 				"size_question have_cpus=8 have_memory=32", "size_cpus_prompt cpus=4",
-				"size_memory_prompt memory=8", "size_defaults size=cpus=2 memory=4GiB",
+				"size_memory_prompt memory=8", "size_disk_prompt disk=20", "size_defaults size=cpus=2 memory=4GiB disk=8GiB",
 			},
 		},
 		{
-			name: "refused, then asked again", host: big, answers: []string{"16", "x", "6", "31", ""},
-			want: &Size{CPUs: "6"},
+			name: "refused, then asked again", host: big, answers: []string{"16", "x", "6", "31", "", "3", "4"},
+			want: &Size{CPUs: "6", Disk: "4"},
 			shown: []string{
 				"size_question have_cpus=8 have_memory=32",
 				"size_cpus_prompt cpus=4", "too_many_cpus have=8 want=16",
 				"size_cpus_prompt cpus=4", `cpus_not_number flag=--cpus value="x"`,
 				"size_cpus_prompt cpus=4",
 				"size_memory_prompt memory=8", "too_much_memory have=32 max=30 want=31",
-				"size_memory_prompt memory=8", "size_defaults size=cpus=6 memory=8GiB",
+				"size_memory_prompt memory=8",
+				"size_disk_prompt disk=20", `disk_too_small flag=--disk min=4 value="3"`,
+				"size_disk_prompt disk=20", "size_defaults size=cpus=6 memory=8GiB disk=4GiB",
 			},
 		},
 		{
-			name: "from the saved size", host: big, saved: Size{CPUs: "6", Disk: "60"}, answers: []string{"", "16"},
+			name: "from the saved size", host: big, saved: Size{CPUs: "6", Disk: "60"}, answers: []string{"", "16", ""},
 			want: &Size{CPUs: "6", Memory: "16", Disk: "60"},
 			shown: []string{
 				"size_question have_cpus=8 have_memory=32", "size_cpus_prompt cpus=6",
-				"size_memory_prompt memory=8", "size_defaults size=cpus=6 memory=16GiB disk=60GiB",
+				"size_memory_prompt memory=8", "size_disk_prompt disk=60", "size_defaults size=cpus=6 memory=16GiB disk=60GiB",
 			},
 		},
 		{
-			name: "config.toml's CPUs", host: big, config: "[size]\ncpus = 2\n", answers: []string{"16"},
-			want: &Size{CPUs: "2", Memory: "16"},
+			name: "config.toml's CPUs and disk", host: big, config: "[size]\ncpus = 2\ndisk = 4\n", answers: []string{"16"},
+			want: &Size{CPUs: "2", Memory: "16", Disk: "4"},
 			shown: []string{
 				"setup_in_config file=$CONFIG key=size.cpus", "size_question have_cpus=8 have_memory=32",
-				"size_memory_prompt memory=8", "size_defaults size=cpus=2 memory=16GiB",
+				"size_memory_prompt memory=8", "setup_in_config file=$CONFIG key=size.disk",
+				"size_defaults size=cpus=2 memory=16GiB disk=4GiB",
 			},
 		},
 	} {
@@ -193,9 +201,17 @@ func TestSizeChoiceAskVM(t *testing.T) {
 		given    Size
 		answers  []string
 		terminal bool
+		minDisk  float64 // the image's disk: 100 unless set
 		want     Size
 		shown    []string
 	}{
+		{
+			name: "a slim image's 4 GiB", answers: []string{"", "", "3", "4"}, terminal: true, minDisk: 4,
+			want: Size{CPUs: "4", Memory: "8", Disk: "4"},
+			shown: []string{
+				q, cpus, mem, "new_vm_disk_question", disk, `disk_too_small flag=--disk min=4 value="3"`, disk,
+			},
+		},
 		{
 			name: "Enter keeps the summary's", answers: []string{"", "", ""}, terminal: true, want: shown,
 			shown: []string{q, cpus, mem, "new_vm_disk_question", disk},
@@ -230,7 +246,7 @@ func TestSizeChoiceAskVM(t *testing.T) {
 			a := &sizeAsker{t: t, answers: tc.answers}
 			c := a.choice(d, Host{CPUs: 8, MemoryGiB: 32})
 			c.Reporter.(*msg.Fake).Terminal = tc.terminal
-			got := c.AskVM(tc.given.Or(shown), shown, tc.given)
+			got := c.AskVM(tc.given.Or(shown), shown, tc.given, cmp.Or(tc.minDisk, 100))
 			if got != tc.want {
 				t.Errorf("AskVM = %+v, want %+v", got, tc.want)
 			}
@@ -304,7 +320,7 @@ func TestFirstRunSize(t *testing.T) {
 
 	asked := func(given Size) bool {
 		t.Helper()
-		a.shown, a.answers = nil, []string{"", ""}
+		a.shown, a.answers = nil, []string{"", "", ""}
 		def, err := settings.Read(e.Dirs)
 		if err != nil {
 			t.Fatal(err)
@@ -314,8 +330,8 @@ func TestFirstRunSize(t *testing.T) {
 		}
 		return len(a.shown) > 0
 	}
-	if asked(Size{CPUs: "2"}) || asked(Size{Memory: "4"}) {
-		t.Error("asked with --cpus or --memory")
+	if asked(Size{CPUs: "2"}) || asked(Size{Memory: "4"}) || asked(Size{Disk: "8"}) {
+		t.Error("asked with --cpus, --memory or --disk")
 	}
 	terminals(false)
 	if asked(Size{}) {
@@ -330,9 +346,9 @@ func TestFirstRunSize(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a.shown, a.answers = nil, []string{"2", "4"}
+	a.shown, a.answers = nil, []string{"2", "4", "24"}
 	st := existingVM(t, e, Options{Network: "open"})
-	if got := f.Instances[st.Name()].Size; got.CPUs != 2 || got.MemoryGiB != 4 {
+	if got := f.Instances[st.Name()].Size; got.CPUs != 2 || got.MemoryGiB != 4 || got.DiskGiB != 24 {
 		t.Errorf("the new VM got %+v", got)
 	}
 	// Under the first run's line, then base's features, before the

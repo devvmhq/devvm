@@ -85,7 +85,7 @@ func TestFakeRecordsAndAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.Status != backend.StatusRunning || in.Size != (backend.Size{CPUs: 2, MemoryGiB: 4, DiskGiB: 100}) || !slices.Equal(in.AgentDirs, []string{"/h/.claude"}) {
+	if in.Status != backend.StatusRunning || in.Size != (backend.Size{CPUs: 2, MemoryGiB: 4, DiskGiB: 4}) || !slices.Equal(in.AgentDirs, []string{"/h/.claude"}) {
 		t.Errorf("instance: %+v", in)
 	}
 	if c, err := f.Shell(ctx, "v", backend.ShellOpts{Dir: "/p"}); err != nil || c.Path != "/bin/true" {

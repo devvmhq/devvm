@@ -47,6 +47,22 @@ func ParseGiB(flag, v string) (string, error) {
 	return n, nil
 }
 
+// ParseDisk checks a disk in GiB that devvm saves or makes a VM with,
+// as ParseGiB does, and refuses one smaller than the smallest disk a VM
+// can have, base's template's (disk_too_small). A disk read from
+// config.toml or settings.json isn't checked against it, so a value saved
+// before devvm had one still reads, and the launch that uses it says so.
+func ParseDisk(flag, v string) (string, error) {
+	g, err := GiB(flag, v)
+	if err != nil {
+		return "", err
+	}
+	if g < backend.SlimTemplateGiB {
+		return "", msg.DiskTooSmall(flag, strconv.Itoa(backend.SlimTemplateGiB), strconv.Quote(v))
+	}
+	return ParseGiB(flag, v)
+}
+
 // GiB is ParseGiB's check, returning the size in GiB.
 func GiB(flag, v string) (float64, error) {
 	n, err := ParseGiB(flag, v)

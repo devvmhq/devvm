@@ -457,7 +457,7 @@ func TestOrigin(t *testing.T) {
 		l.Arch = arch
 		steps, err := l.Origin(nil, state.LegacyLayout)
 		if err != nil || !slices.Equal(stepNames(steps), []string{originUbuntu, originDisk, originConfig}) ||
-			!slices.Equal(steps[0].Args, []string{pin}) || !slices.Equal(steps[1].Args, []string{"100"}) {
+			!slices.Equal(steps[0].Args, []string{pin}) || !slices.Equal(steps[1].Args, []string{"20"}) {
 			t.Fatalf("%s: Origin = %q, %v", arch, stepNames(steps), err)
 		}
 		if yaml, _ := fs.ReadFile(assets.FS, "base.yaml"); !bytes.Equal(steps[2].Data, yaml) {
@@ -485,6 +485,26 @@ func TestOrigin(t *testing.T) {
 	build := steps[1]
 	if want := []string{f.Digest, f.Ref, "me", "501", "/home/me.guest", convertedSize}; !build.Root || !slices.Equal(build.Args, want) || len(want) != convertArgs {
 		t.Errorf("build.sh: root %v, %q; want %q", build.Root, build.Args, want)
+	}
+	// A --from base's disk is its converted disk's, 20 GiB, as a legacy
+	// base's is; a slim base's recipe keeps naming 100 GiB, which only its
+	// key and the kernel bundle's hash.
+	for _, c := range []struct {
+		f      *backend.From
+		layout state.ImageLayout
+		want   string
+	}{{f, state.LegacyLayout, "20"}, {nil, state.LegacyLayout, "20"}, {nil, state.SlimLayout, "100"}} {
+		steps, err := l.Origin(c.f, c.layout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.Index(stepNames(steps), originDisk)
+		if i < 0 || !slices.Equal(steps[i].Args, []string{c.want}) {
+			t.Errorf("Origin(%v, %s)'s disk: %+v, want %s", c.f != nil, c.layout, steps, c.want)
+		}
+	}
+	if convertedSize != gibString(backend.ImageDiskGiB)+"G" {
+		t.Errorf("the converted disk is %s, base's disk %d GiB", convertedSize, backend.ImageDiskGiB)
 	}
 	if _, err := l.originOf(steps, f, false); err != nil {
 		t.Errorf("originOf(Origin(f)) = %v", err)
@@ -634,6 +654,23 @@ func TestImageSize(t *testing.T) {
 	}
 }
 
+// An image's disk is the one Lima lists for its instance, in GiB; a
+// project VM's name isn't an image's, and a missing image is
+// fs.ErrNotExist.
+func TestImageDisk(t *testing.T) {
+	l, f, _ := testLima(t, "darwin")
+	if _, err := l.ImageDisk(t.Context(), "x-0123456789abcd"); msg.IDOf(err) != "not_an_image" {
+		t.Errorf("a project VM: %v", err)
+	}
+	if _, err := l.ImageDisk(t.Context(), "0123456789ab"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a missing image: %v", err)
+	}
+	f.out["limactl list --json"] = `{"name":"devvm-img-0123456789ab","status":"Stopped","disk":` + strconv.Itoa(4<<30) + "}\n"
+	if gib, err := l.ImageDisk(t.Context(), "0123456789ab"); err != nil || gib != 4 {
+		t.Errorf("ImageDisk = %g, %v; want 4", gib, err)
+	}
+}
+
 // Linux hosts: an image whose disk project VMs are overlays of is never
 // deleted. A running VM's QEMU holds its disk's write lock, which refuses
 // qemu-img info unless it shares the disk (-U).
@@ -688,10 +725,11 @@ func TestCreateVM(t *testing.T) {
 	if got := f.lines(); !slices.Equal(got, want) {
 		t.Errorf("ran\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	// A disk smaller than its image's is refused.
+	// A disk smaller than its image's is refused, before anything's made.
+	before := len(f.lines())
 	err = l.CreateVM(t.Context(), "0123456789ab", backend.VMSpec{Name: "devvm-p-0123456789abcd", Want: backend.Want{Size: backend.Size{DiskGiB: 50}}})
-	if msg.NamesOf(err) != "disk_shrink have=100 vm=devvm-p-0123456789abcd want=50" {
-		t.Errorf("a smaller disk: %v", err)
+	if msg.NamesOf(err) != "disk_below_image min=100 want=50" || len(f.lines()) != before {
+		t.Errorf("a smaller disk: %v, ran %q", err, f.lines()[before:])
 	}
 	err = l.CreateVM(t.Context(), "0123456789ab", backend.VMSpec{Name: "devvm-q-0123456789abcd", Project: "/a,b"})
 	if err == nil || msg.NamesOf(err) != "mount_comma path=/a,b" {

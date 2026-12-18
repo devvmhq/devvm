@@ -20,7 +20,7 @@ vm_name APP app
 grep '"layout": "slim"' $APP_dir/vm.json
 stub_calls
 stdout '^limactl clone --tty=false devvm-img-[0-9a-f]{12} devvm-app-[0-9a-f]{14} .* --set \.param\.devvm_vm_id="[0-9a-f]{32}" --set \.additionalDisks = \[\{"name":"devvm-[0-9a-f]{14}-[0-9a-f]{8}-root","format":false,"mount":false\},\{"name":"devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods","format":false,"mount":false\}\]$'
-stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} .*--disk 100'
+stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} .*--disk 20'
 # On macOS each disk is imported from its file, and on Linux from a qcow2
 # overlay of it.
 [darwin] stdout '^limactl disk delete --tty=false --force devvm-[0-9a-f]{14}-([0-9a-f]{8})-root devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods\nlimactl disk import --tty=false devvm-[0-9a-f]{14}-[0-9a-f]{8}-root \S+/images/[0-9a-f]{12}/root\.erofs\nlimactl disk import --tty=false devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods \S+/images/kernels/[0-9a-f]{12}/modules\.erofs\n'

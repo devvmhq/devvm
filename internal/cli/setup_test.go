@@ -194,7 +194,7 @@ func TestSetupAsks(t *testing.T) {
 			wantSized := []string(nil)
 			if tc.ask {
 				wantSized = []string{
-					"size_cpus_prompt cpus=4", "size_memory_prompt memory=8",
+					"size_cpus_prompt cpus=4", "size_memory_prompt memory=8", "size_disk_prompt disk=20",
 					"network open:net_tier_open internet:net_tier_internet " +
 						"*allowlist:net_tier_allowlist none:net_tier_none",
 					"agents_help", "layers_help",
@@ -207,8 +207,8 @@ func TestSetupAsks(t *testing.T) {
 			if mode := def.Network.Value; mode != map[bool]string{true: "none", false: settings.NetworkDefault}[tc.ask] {
 				t.Errorf("network tier for new VMs %q", mode)
 			}
-			if def.CPUs.Source != settings.FromBuiltin || def.Memory.Source != settings.FromBuiltin {
-				t.Errorf("Enter saved a size: %+v %+v", def.CPUs, def.Memory)
+			if def.CPUs.Source != settings.FromBuiltin || def.Memory.Source != settings.FromBuiltin || def.Disk.Source != settings.FromBuiltin {
+				t.Errorf("Enter saved a size: %+v %+v %+v", def.CPUs, def.Memory, def.Disk)
 			}
 			if !def.Features.Chosen {
 				t.Error("base's features not chosen")
@@ -234,7 +234,7 @@ func TestSetupConfigSets(t *testing.T) {
 	if err := s.run(setupChoice{}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(*sized, []string{"size_memory_prompt memory=8"}) {
+	if !slices.Equal(*sized, []string{"size_memory_prompt memory=8", "size_disk_prompt disk=20"}) {
 		t.Errorf("asked %q", *sized)
 	}
 	for _, key := range []string{"features", "size.cpus", "network", "agents", "layers"} {

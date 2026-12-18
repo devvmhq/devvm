@@ -69,7 +69,7 @@ func TestReadConfig(t *testing.T) {
 	}
 	want := Defaults{
 		Network: Value{"allowlist", FromBuiltin}, Ports: Value{"all", FromBuiltin},
-		CPUs: Value{"", FromBuiltin}, Memory: Value{"", FromBuiltin}, Disk: Value{"", FromBuiltin},
+		CPUs: Value{"", FromBuiltin}, Memory: Value{"", FromBuiltin}, Disk: Value{"20", FromBuiltin},
 		Features: List{Source: FromBuiltin}, Agents: List{Source: FromBuiltin}, Layers: List{Source: FromBuiltin},
 		Retention: Retention{Raw: map[string]string{}, Sources: map[string]Source{}},
 	}
@@ -242,6 +242,7 @@ func TestSave(t *testing.T) {
 		{Values{Retention: map[string]string{RetainHistoryAge: ""}}, "set_in_config file=" + d.ConfigFile() + " key=retention.history.age"},
 		{Values{Network: Of("maybe")}, ""},
 		{Values{Size: SizeValues{CPUs: Of("x")}}, "cpus_not_number flag=cpus value=\"x\""},
+		{Values{Size: SizeValues{Disk: Of("3.5")}}, "disk_too_small flag=disk min=4 value=\"3.5\""},
 	} {
 		if _, err := Save(d, tc.change); err == nil || tc.want != "" && msg.NamesOf(err) != tc.want {
 			t.Errorf("Save(%+v) = %v, want %s", tc.change, msg.NamesOf(err), tc.want)
@@ -270,6 +271,27 @@ func TestSave(t *testing.T) {
 	}
 	if fi, err := os.Stat(d.Settings()); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("settings.json's mode: %v, %v", fi, err)
+	}
+}
+
+// A disk below 4 GiB that devvm size -g saved before it refused one, or
+// that config.toml sets, still reads, so every other default does: the
+// launch that would use it refuses it (vm's fitDisk). Saving 4 works.
+func TestSmallDiskReads(t *testing.T) {
+	d := testDirs(t)
+	write(t, d.Settings(), `{"size": {"disk": "2"}}`)
+	if def, err := Read(d); err != nil || def.Disk != (Value{"2", FromSettings}) {
+		t.Errorf("settings.json's 2 GiB: %+v, %v", def.Disk, err)
+	}
+	write(t, d.ConfigFile(), "[size]\ndisk = 1\n")
+	if def, err := Read(d); err != nil || def.Disk != (Value{"1", FromConfig}) {
+		t.Errorf("config.toml's 1 GiB: %+v, %v", def.Disk, err)
+	}
+	if err := os.Remove(d.ConfigFile()); err != nil {
+		t.Fatal(err)
+	}
+	if def, err := Save(d, Values{Size: SizeValues{Disk: Of("4G")}}); err != nil || def.Disk != (Value{"4", FromSettings}) {
+		t.Errorf("Save 4G: %+v, %v", def.Disk, err)
 	}
 }
 

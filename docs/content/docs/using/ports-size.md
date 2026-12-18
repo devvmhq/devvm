@@ -8,11 +8,13 @@ This page covers the ports a VM forwards to this machine and the CPUs, memory an
 
 ## Size and ports
 
-A new VM gets its image's size unless you set one with `--cpus`, `--memory` and `--disk`, as in `devvm --cpus 6`. For `base` that's 4 CPUs, 8 GiB of memory and a 100 GiB disk. On a machine with fewer than 4 CPUs, base gets as many CPUs as the machine has, and when 8 GiB would leave the machine less than 2 GiB of its own, base gets half of the machine's memory, which is 4 GiB on an 8 GiB machine. When devvm builds base on such a machine, it says how many CPUs and how much memory base gets, and `devvm size -g` sets the size that new VMs get instead.
+A new VM gets 4 CPUs, 8 GiB of memory and a 20 GiB disk unless you set its size with `--cpus`, `--memory` and `--disk`, as in `devvm --disk 8`. On a machine with fewer than 4 CPUs, a new VM gets as many CPUs as the machine has, and when 8 GiB would leave the machine less than 2 GiB of its own, it gets half of the machine's memory, which is 4 GiB on an 8 GiB machine. When devvm builds base on such a machine, it says how many CPUs and how much memory base gets, and `devvm size -g` sets the size that new VMs get instead.
 
 - `--cpus` takes a whole number. `--memory` and `--disk` take a size in GiB, written `16`, `16G` or `16GiB`, and decimals are allowed.
 - What the flags leave unset comes from the `[size]` table of [`config.toml`](settings.md#configtoml) when it sets it, else from what `devvm size -g` and `devvm setup` saved ([choosing new VMs' size](#choosing-new-vms-size)).
-- devvm refuses more CPUs than this machine has, and a disk smaller than the image's, because disks can't shrink. It refuses them before it builds anything.
+- A disk takes only the space the VM writes, and `devvm size --disk` grows it later ([disk use](#disk-use)).
+- A disk can't be smaller than its image's, because disks can't shrink. That's 4 GiB for devvm's own base, 20 GiB for a base made `--from` a container image, and 100 GiB for an image with layers on devvm's base. devvm refuses a disk below the image's that you give with `--disk` or type when you customize the VM. When the disk comes from a default instead, such as `[size]`, devvm gives the VM the image's disk and says so, so a small default works with every image. It refuses a disk below 4 GiB wherever it comes from.
+- devvm refuses more CPUs than this machine has, before it builds anything.
 - devvm also refuses more memory than a VM can have, because a VM that asks for all of this machine's memory doesn't start. A VM can have this machine's memory less 2 GiB, counted in whole GiB, so 6 GiB on an 8 GiB machine. On a machine with 4 GiB or less, it can have half, so 2 GiB on a 4 GiB machine. When you ask for more, devvm says how much memory this machine has and the most you can give a VM, so you can run the command again with that.
 
 A new VM forwards every TCP port from 1024 up that it listens on, unless `--ports` says otherwise, as in `devvm --ports 5173`.
@@ -86,39 +88,39 @@ devvm ports                                         # in a: 5173, and the same w
 To see or change a VM's size:
 
 ```sh
-devvm size                         # what this folder's VM has: cpus=4 memory=8GiB disk=100GiB
+devvm size                         # what this folder's VM has: cpus=4 memory=8GiB disk=20GiB
 devvm size --cpus 6 --memory 16    # change it; what isn't given stays
-devvm size --disk 200              # a bigger disk; never a smaller one
-devvm size -g --memory 16          # the size new VMs get (default: the image's)
-devvm size -g                      # cpus=, memory= and disk= lines, empty for the image's, each with its source
+devvm size --disk 40               # a bigger disk; never a smaller one
+devvm size -g --disk 8             # the size new VMs get (default: the image's CPUs and memory, a 20 GiB disk)
+devvm size -g                      # cpus=, memory= and disk= lines, each with its source
 ```
 
-- The flags take the same values as for a new VM and have the same limits, so devvm refuses more CPUs than this machine has and more memory than a VM can have ([size and ports](#size-and-ports)). `devvm size -g` checks a default size in the same way when you set it. A VM that already has more memory keeps it and still starts, because devvm checks a size only when you set one.
-- `devvm size -g` ends each line with where its value came from, after a `#`: the path of [`config.toml`](settings.md#configtoml), `devvm: settings.json` for what `devvm size -g` or `devvm setup` saved, or `devvm: default` for the image's. When `config.toml` sets `cpus`, `memory` or `disk`, `devvm size -g` refuses to change that one and names the file, so edit `config.toml` instead ([where a default comes from](settings.md#where-a-default-comes-from)).
+- The flags take the same values as for a new VM and have the same limits, so devvm refuses more CPUs than this machine has, more memory than a VM can have and a disk below 4 GiB ([size and ports](#size-and-ports)). `devvm size -g` checks a default size in the same way when you set it. A VM that already has more memory keeps it and still starts, because devvm checks a size only when you set one.
+- `devvm size -g` ends each line with where its value came from, after a `#`: the path of [`config.toml`](settings.md#configtoml), `devvm: settings.json` for what `devvm size -g` or `devvm setup` saved, or `devvm: default` for devvm's own, which leaves `cpus=` and `memory=` empty for the image's and shows `disk=20`. When `config.toml` sets `cpus`, `memory` or `disk`, `devvm size -g` refuses to change that one and names the file, so edit `config.toml` instead ([where a default comes from](settings.md#where-a-default-comes-from)).
 - A stopped VM gets its new size when it next starts, such as with `devvm`, and until then `devvm size` shows what the VM has now and says what changes. For a running VM, devvm asks in a terminal whether to restart it now, which stops anything running in it, and if you answer yes, devvm restarts it as `devvm restart` does. Otherwise, and without a terminal or with `--no-input`, the VM keeps its size until it next starts, for example with `devvm restart`. When devvm opens the running VM while its new size still waits, it asks once more in a terminal, with no as the default unless an agent's new folders wait too, and a yes restarts the VM with its new size before the shell opens ([restarting](vms.md#restarting-and-stopping)).
 - Disks grow but never shrink, so devvm refuses a disk smaller than the VM's.
 - When a VM's state file holds a size that isn't a number, such as after an edit by hand, devvm refuses to start the VM or show its size and names the value, so set that part again, such as with `devvm size --cpus 4`.
 
 ### Choosing new VMs' size
 
-devvm asks for the CPUs and memory that new VMs get on your first run, before it asks which features to enable in your VMs, and again whenever you run `devvm setup`:
+devvm asks for the CPUs, memory and disk that new VMs get on your first run, before it asks which features to enable in your VMs, and again whenever you run `devvm setup`:
 
 ```sh
-devvm setup                         # asks its questions, the size among them
-devvm size -g --cpus 6 --memory 16  # only the size, without asking
+devvm setup                                 # asks its questions, the size among them
+devvm size -g --cpus 6 --memory 16 --disk 8 # only the size, without asking
 ```
 
-Before the two questions, devvm says how many CPUs and how much memory this machine has. Each question shows in brackets the value new VMs get now. That's what [`config.toml`](settings.md#configtoml) sets or `devvm size -g` saved, or else base's own size fitted to this machine: 4 CPUs and 8 GiB, or less on a machine that doesn't have room for them ([size and ports](#size-and-ports)). Confirm to keep the value, or enter another one. devvm checks what you type as it checks `--cpus` and `--memory`, and when this machine can't give it, devvm says why and asks again.
+Before the three questions, devvm says how many CPUs and how much memory this machine has, and that a VM's disk takes only the space the VM writes and grows later with `devvm size --disk`. Each question shows in brackets the value new VMs get now. That's what [`config.toml`](settings.md#configtoml) sets or `devvm size -g` saved, or else base's own CPUs and memory fitted to this machine, 4 CPUs and 8 GiB or less on a machine that doesn't have room for them, and a 20 GiB disk ([size and ports](#size-and-ports)). Confirm to keep the value, or enter another one. devvm checks what you type as it checks `--cpus`, `--memory` and `--disk`, and when this machine can't give it, or the disk is below 4 GiB, devvm says why and asks again.
 
-devvm doesn't ask for a value that `config.toml` sets, and says so. It saves only the values you type, where `devvm size -g` saves them, and keeps a saved disk size as it is. When you keep both values, devvm saves nothing, so new VMs go on getting the image's size. Either way, devvm prints the size new VMs get. A new size changes only the VMs made after it, and nothing is rebuilt, so existing VMs keep their size until you change it with `devvm size`.
+devvm doesn't ask for a value that `config.toml` sets, and says so. It saves only the values you type, where `devvm size -g` saves them. When you keep all three values, devvm saves nothing, so new VMs go on getting devvm's own defaults. Either way, devvm prints the size new VMs get. A new size changes only the VMs made after it, and nothing is rebuilt, so existing VMs keep their size until you change it with `devvm size`.
 
 The first run asks once, because that run also chooses the features, and devvm asks only before they're chosen. It asks only when all of these hold ([questions devvm asks](command-line.md#questions-devvm-asks)):
 
 - devvm runs in a terminal
 - no size is set
-- you didn't give `--cpus` or `--memory`
+- you didn't give `--cpus`, `--memory` or `--disk`
 
-Without a terminal, or with `--no-input`, devvm asks nothing, and new VMs get the image's size. `devvm setup` asks only in a terminal, without `--no-input`, and only when you give it no flags ([devvm setup](settings.md#devvm-setup)). To set the size without asking, use `devvm size -g --cpus N --memory GiB`, which takes the same values and has the same limits.
+Without a terminal, or with `--no-input`, devvm asks nothing, and new VMs get devvm's own defaults. `devvm setup` asks only in a terminal, without `--no-input`, and only when you give it no flags ([devvm setup](settings.md#devvm-setup)). To set the size without asking, use `devvm size -g --cpus N --memory GiB --disk GiB`, which takes the same values and has the same limits.
 
 ### Disk use
 
@@ -126,6 +128,8 @@ A VM's disk size is how far the disk can grow, not how much space it takes. A pr
 
 - **macOS:** the copy is an APFS clone. `du` counts the shared blocks as the clone's own, so it overcounts.
 - **Linux:** the copy is a qcow2 overlay of the image's disk, which holds only the VM's changes, about 12 MB for a new VM instead of 2 GB.
+
+On devvm's own base, base and the shared tools are read-only and shared by every VM, so a VM's disk holds only what it writes: its home folder, packages you install, Docker's images and the Nix store. A new VM writes about 40 MB at its first start, and one with Node, Go and an agent, a project's npm install and Go build, and `apt-get update` with a package or two wrote about 600 MB, which fits a 4 GiB disk with 3 GiB to spare. A VM made again, such as by `devvm update` or `devvm layer add`, keeps the disk it has, and when its new image's disk is larger, it grows to that and devvm says so.
 
 ### Free space
 
@@ -150,21 +154,21 @@ devvm rounds each number up to whole GiB, so building one shared tool with Lima 
 
 `devvm size --json` and `devvm ports --json` print what the commands show as one JSON object, as [output for scripts](command-line.md#output-for-scripts) describes. With `-g`, they print the same fields for new VMs. With `--json` they only show, so devvm refuses `--cpus`, `--memory`, `--disk` or a list of ports with it.
 
-`devvm size --json` has `cpus`, `memory_gib` and `disk_gib`, and leaves out what isn't set. For `-g`, that's what new VMs take from the image. When the VM's size changes at its next start, `pending` has the `cpus`, `memory_gib` and `disk_gib` that change.
+`devvm size --json` has `cpus`, `memory_gib` and `disk_gib`, and leaves out what isn't set. For `-g`, that's the CPUs and memory new VMs take from the image, and `disk_gib` is 20 unless you set it. When the VM's size changes at its next start, `pending` has the `cpus`, `memory_gib` and `disk_gib` that change.
 
 ```json
 {
   "version": 1,
   "cpus": 4,
   "memory_gib": 8,
-  "disk_gib": 100,
+  "disk_gib": 20,
   "pending": {
     "memory_gib": 16
   }
 }
 ```
 
-With `-g`, `devvm size --json` also has `sources`, which says where each of `cpus`, `memory` and `disk` came from: `config.toml`, `settings.json` for what devvm saved, or `built-in` for the image's ([where a default comes from](settings.md#where-a-default-comes-from)).
+With `-g`, `devvm size --json` also has `sources`, which says where each of `cpus`, `memory` and `disk` came from: `config.toml`, `settings.json` for what devvm saved, or `built-in` for devvm's own, the image's CPUs and memory and a 20 GiB disk ([where a default comes from](settings.md#where-a-default-comes-from)).
 
 ```json
 {

@@ -29,7 +29,7 @@ devvm [flags]
       --agents LIST       the LIST of coding agents a new VM gets, such as claude,codex, or none (default: devvm setup's)
       --clone             create the VM with its own clone of this repo, or of each repo in this folder, instead of mounting the folder
       --cpus N            the N CPUs the VM gets (default: devvm size -g, else the image's)
-      --disk GiB          the VM's disk in GiB, at least the image's (default: devvm size -g, else the image's)
+      --disk GiB          the VM's disk in GiB, at least the image's (default: devvm size -g, else 20)
       --from IMAGE        the container IMAGE base starts from, such as node:24, instead of Ubuntu's cloud image (default: $DEVVM_FROM)
   -h, --help              help for devvm
       --here              use this folder's own VM, never that of a folder it's inside

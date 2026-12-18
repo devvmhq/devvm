@@ -202,7 +202,7 @@ func TestSetSize(t *testing.T) {
 	if err := s.SetSize(t.Context(), Size{Disk: "200"}, false); !strings.HasPrefix(msg.NamesOf(err), "backend_lacks ") {
 		t.Errorf("without the feature: %s", msg.NamesOf(err))
 	}
-	if st, _ := state.ReadVM(e.Dirs, vm); get(st, KeyDisk) != "" {
+	if st, _ := state.ReadVM(e.Dirs, vm); get(st, KeyDisk) != "20" { // new VMs' default, as it was made
 		t.Errorf("disk=%q", get(st, KeyDisk))
 	}
 	f.Capabilities = allNative()
@@ -239,7 +239,7 @@ func TestSetSize(t *testing.T) {
 	if err := s.SetSize(t.Context(), Size{CPUs: "16"}, true); msg.NamesOf(err) != "too_many_cpus have=8 want=16" {
 		t.Errorf("-g --cpus 16: %s", msg.NamesOf(err))
 	}
-	if got, err := shown(true); err != nil || got != "cpus=2 # devvm: settings.json\nmemory=4 # devvm: settings.json\ndisk= # devvm: default\n" {
+	if got, err := shown(true); err != nil || got != "cpus=2 # devvm: settings.json\nmemory=4 # devvm: settings.json\ndisk=20 # devvm: default\n" {
 		t.Errorf("ShowSize -g = %q, %v", got, msg.NamesOf(err))
 	}
 	writeFile(t, e.Dirs.ConfigFile(), "[size]\ndisk = \"80GiB\"\n")

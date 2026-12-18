@@ -83,6 +83,10 @@ type Images interface {
 	// bytes; blocks it shares with other images or VMs count too. A
 	// missing one is an error matching fs.ErrNotExist.
 	ImageSize(ctx context.Context, key string) (int64, error)
+	// ImageDisk is an image's disk in GiB, which every VM made from it
+	// gets at least, as disks can't shrink. A missing one is an error
+	// matching fs.ErrNotExist.
+	ImageDisk(ctx context.Context, key string) (float64, error)
 	// DeleteImage deletes an image. A missing one is not an error.
 	DeleteImage(ctx context.Context, key string) error
 	// BuildTools runs the shared tools' build script in a throwaway VM

@@ -83,7 +83,8 @@ func slimSection(s *S) {
 	sv.fifoHeader(dir, vm)
 	sv.authorizedKeysLink(dir, vm)
 	sv.cleanStop(dir, vm)
-	sv.allocated(vm, 100)
+	sv.allocated(vm, 20)
+	sv.smallDisks()
 	big := sv.second()
 	sv.allocated(big, 200)
 	kernelRun{sv}.kernelUpdates(dir, vm, sv.bigDir, big)
@@ -349,8 +350,8 @@ const (
 )
 
 // docker: a slim VM on the docker layer, whose engine's data is on the
-// VM's own disk: its /home is base's 100 GiB, as a layer's disk grows to
-// its VMs' size, its boot finds no ordering cycle (devvm-init runs before
+// VM's own disk: its /home is its layer's 100 GiB over new VMs' 20 GiB,
+// as a layer's disk is its VMs' smallest, its boot finds no ordering cycle (devvm-init runs before
 // systemd-random-seed), Docker's check-config.sh finds every feature it
 // needs in the kernel's config, a real container runs, a port a container
 // publishes reaches this machine, and bubblewrap runs a sandbox.
@@ -376,7 +377,7 @@ func (sv *slimVMs) docker() {
 		}
 		return nil
 	}, Builds())
-	s.Check("slim: a VM on a layer has base's 100 GiB disk at /home, and its boot finds no ordering cycle", func() error {
+	s.Check("slim: a VM on a layer has its layer's 100 GiB disk at /home over the 20 GiB default, and its boot finds no ordering cycle", func() error {
 		if vm == "" {
 			return errNo
 		}
@@ -389,7 +390,7 @@ func (sv *slimVMs) docker() {
 			return fmt.Errorf("unexpected output: %q", r.Stdout)
 		}
 		if gib, err := strconv.Atoi(strings.TrimSuffix(lines[0], "G")); err != nil || gib < 95 || gib > 100 {
-			return fmt.Errorf("/home is %s, not base's 100 GiB", lines[0])
+			return fmt.Errorf("/home is %s, not its layer's 100 GiB", lines[0])
 		}
 		if lines[1] != "0" {
 			r, _ := s.InVM(vm, `sudo journalctl -b --no-pager | grep -i -A3 'ordering cycle'`)

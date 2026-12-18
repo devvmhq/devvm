@@ -66,6 +66,7 @@ type Lima struct {
 	images
 	machines
 	housekeeping
+	conversion
 
 	Dirs   paths.Dirs
 	Runner Runner
@@ -164,7 +165,7 @@ var _ backend.Backend = (*Lima)(nil)
 
 // withRoles returns l with its roles, each on l.
 func withRoles(l *Lima) *Lima {
-	l.host, l.images, l.machines, l.housekeeping = host{l}, images{l}, machines{l}, housekeeping{l}
+	l.host, l.images, l.machines, l.housekeeping, l.conversion = host{l}, images{l}, machines{l}, housekeeping{l}, conversion{l}
 	return l
 }
 
@@ -227,11 +228,14 @@ func (l *Lima) Name() string { return Name }
 // Origin is what Lima makes base from, which BuildImage is given back:
 // the Ubuntu cloud image pinned on this machine (PinOrigin; "" before
 // one is), which a --from conversion's VM boots too, with f, the
-// conversion's scripts (convertSteps), then base's disk in GiB
-// (backend.BaseDiskGiB), which limactl create gets as its --disk, and
-// then base.yaml, the other settings limactl create reads, and for a slim
-// base (layout's, from Ubuntu) slim.yaml, which its image's instance and
-// every VM made from it get in base.yaml's place. Base's CPUs and memory
+// conversion's scripts (convertSteps), then base's disk in GiB, then
+// base.yaml, the other settings limactl create reads, and for a slim
+// base (layout's, from Ubuntu) slim.yaml. Base's disk is limactl create's
+// --disk: backend.ImageDiskGiB for a legacy base; a slim base's names
+// backend.BaseDiskGiB, which only its key and the kernel bundle's hash,
+// as its image's instance gets its template's (makeSlim). slim.yaml is
+// what a slim base's image's instance and every VM made from it get in
+// base.yaml's place. Base's CPUs and memory
 // aren't in it: they're fitted to the host, and don't change what the
 // image holds.
 func (l *images) Origin(f *backend.From, layout state.ImageLayout) ([]image.Step, error) {
@@ -251,10 +255,18 @@ func (l *images) Origin(f *backend.From, layout state.ImageLayout) ([]image.Step
 	if err != nil {
 		return nil, err
 	}
+	// A slim base's image is its template's size, whatever its recipe
+	// names, which stays BaseDiskGiB so its key and the kernel bundle's
+	// don't move; a legacy base's disk is ImageDiskGiB.
+	legacy := layout != state.SlimLayout || f != nil
+	disk := float64(backend.BaseDiskGiB)
+	if legacy {
+		disk = backend.ImageDiskGiB
+	}
 	steps = append(steps,
-		image.Step{Name: originDisk, Args: []string{gibString(backend.BaseDiskGiB)}},
+		image.Step{Name: originDisk, Args: []string{gibString(disk)}},
 		image.Step{Name: originConfig, Data: yaml})
-	if layout != state.SlimLayout || f != nil {
+	if legacy {
 		return steps, nil
 	}
 	slim, err := fs.ReadFile(l.Assets, slimConfig)
@@ -465,6 +477,21 @@ func (l *images) ImageSize(_ context.Context, key string) (int64, error) {
 	return n + platform.Du(l.Dirs.SlimRoot(key)) + platform.Du(l.Dirs.SlimTemplate(key)), nil
 }
 
+// ImageDisk is the disk Lima has for the image's instance, in GiB.
+func (l *images) ImageDisk(ctx context.Context, key string) (float64, error) {
+	name, err := vmname.Image(key)
+	if err != nil {
+		return 0, msg.NotAnImage(vmname.ImagePrefix + key)
+	}
+	in, err := l.inspect(ctx, name)
+	if errors.Is(err, backend.ErrNotFound) {
+		return 0, fmt.Errorf("image %s: %w", key, fs.ErrNotExist)
+	} else if err != nil {
+		return 0, err
+	}
+	return float64(in.Disk) / gib, nil
+}
+
 // DeleteImage deletes an image, under a status line. On Linux hosts, an
 // image whose disk project VMs are overlays of is refused, and so is a
 // slim base whose root another instance boots, its layers' images or its
@@ -531,6 +558,12 @@ func (l *machines) CreateVM(ctx context.Context, image string, spec backend.VMSp
 	} else if err != nil {
 		return err
 	}
+	// Its disk starts as its image's, which can't shrink; devvm fitted it
+	// to the image's already (ImageDisk).
+	imgDisk := float64(img.Disk) / gib
+	if want := spec.Size.DiskGiB; want > 0 && want < imgDisk {
+		return msg.DiskBelowImage(gibString(imgDisk), gibString(want))
+	}
 	// The clone has its image's driver and mount type, so its project
 	// mount is the one its starts want (projectMount).
 	var ms []mount
@@ -581,16 +614,15 @@ func (l *machines) CreateVM(ctx context.Context, image string, spec backend.VMSp
 	}
 	// Its size, which the clone has from its image, where it differs:
 	// what's left of the spec's (wantEdits), so its first start edits
-	// nothing of it. A slim VM's disk, the base's small template, grows
-	// to base's disk when the spec keeps the image's, as a legacy base's
-	// disk is that size.
+	// nothing of it. A slim VM's disk, the base's small template or a
+	// layer's, grows to the default disk when the spec keeps the image's.
 	in, err := l.inspect(ctx, vm)
 	if err != nil {
 		return err
 	}
 	want := spec.Want
 	if slim != nil && want.Size.DiskGiB == 0 {
-		want.Size.DiskGiB = backend.BaseDiskGiB
+		want.Size.DiskGiB = max(backend.DefaultDiskGiB, imgDisk)
 	}
 	opts, err := wantEdits(in, want)
 	if err != nil || len(opts) == 0 {

@@ -1,6 +1,10 @@
 package backend
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/devvmhq/devvm/internal/state"
+)
 
 func TestFitCPUs(t *testing.T) {
 	for _, c := range []struct{ want, host, fitted int }{
@@ -21,6 +25,29 @@ func TestFitCPUs(t *testing.T) {
 func TestBaseSize(t *testing.T) {
 	if got := (Size{CPUs: BaseCPUs, MemoryGiB: BaseMemoryGiB, DiskGiB: BaseDiskGiB}); got != (Size{CPUs: 4, MemoryGiB: 8, DiskGiB: 100}) {
 		t.Errorf("base's size: %+v", got)
+	}
+}
+
+// A new VM's smallest disk is its image's: a slim base's 4 GiB template,
+// a slim layer's 100 GiB, a legacy or --from base's 20 GiB, which its
+// layers keep; a new VM gets 20 GiB when nothing sets its disk.
+func TestMinDiskGiB(t *testing.T) {
+	for _, c := range []struct {
+		layout  state.ImageLayout
+		layered bool
+		want    float64
+	}{
+		{state.SlimLayout, false, 4},
+		{state.SlimLayout, true, 100},
+		{state.LegacyLayout, false, 20},
+		{state.LegacyLayout, true, 20},
+	} {
+		if got := MinDiskGiB(c.layout, c.layered); got != c.want {
+			t.Errorf("MinDiskGiB(%q, %v) = %g, want %g", c.layout, c.layered, got, c.want)
+		}
+	}
+	if DefaultDiskGiB != 20 || SlimTemplateGiB != 4 {
+		t.Errorf("the default disk is %d GiB and the template %d GiB, want 20 and 4", DefaultDiskGiB, SlimTemplateGiB)
 	}
 }
 

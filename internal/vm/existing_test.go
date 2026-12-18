@@ -572,7 +572,7 @@ func TestRestartToApply(t *testing.T) {
 				st := existingVM(t, e, o)
 				vm := st.Name()
 				in := f.Instances[vm]
-				in.Size = backend.Size{CPUs: 4, MemoryGiB: 8, DiskGiB: 100}
+				in.Size = backend.Size{CPUs: 4, MemoryGiB: 8, DiskGiB: 20}
 				f.Instances[vm] = in
 				var said msg.Recorder
 				fake(e).OnInfo, fake(e).OnWarn = said.Add, said.Add

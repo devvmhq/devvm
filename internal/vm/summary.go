@@ -39,9 +39,10 @@ func chosenBy(source settings.Source) string {
 }
 
 // shownSize is s with what it leaves unset as the VM gets it: base's
-// CPUs and memory fitted to host (SizeChoice.Fitted), and base's disk.
+// CPUs and memory fitted to host (SizeChoice.Fitted), and the default
+// disk.
 func shownSize(s Size, host Host) Size {
-	return s.Or(SizeChoice{Host: host}.Fitted()).Or(Size{Disk: strconv.Itoa(backend.BaseDiskGiB)})
+	return s.Or(SizeChoice{Host: host}.Fitted()).Or(Size{Disk: strconv.Itoa(backend.DefaultDiskGiB)})
 }
 
 // lines are the summary's messages: its heading first, then a line for

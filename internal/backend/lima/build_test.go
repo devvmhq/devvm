@@ -141,7 +141,7 @@ func TestBuildImageBase(t *testing.T) {
 	checkLines(t, f.lines(), []string{
 		"limactl create --tty=false --mount-none --name=" + inst +
 			` --set .images = [{"location":"` + l.Dirs.UbuntuImage(testUbuntuSum) + `","arch":"aarch64","digest":"sha256:` + testUbuntuSum + `"}]` +
-			" --cpus=4 --memory=8 --disk=100 -",
+			" --cpus=4 --memory=8 --disk=20 -",
 		"limactl edit --tty=false " + inst + " --set .ssh.localPort=",
 		"sandbox-exec -f " + l.Dirs.VM(inst).Profile() + " ",
 		"limactl shell --start=false " + inst + " bash -s",
@@ -786,7 +786,7 @@ func TestBuildImageBaseSize(t *testing.T) {
 		}
 		return ""
 	}
-	for name, want := range map[string]string{"cpus": "4", "memory": "8", "disk": "100"} {
+	for name, want := range map[string]string{"cpus": "4", "memory": "8", "disk": "20"} {
 		if got := flag(name); got != want {
 			t.Errorf("base's %s: %q, want %q (%s)", name, got, want, create.line())
 		}

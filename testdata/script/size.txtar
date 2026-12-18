@@ -21,14 +21,14 @@ stub_reset
 exec devvm size -g
 cmp stdout $WORK/unset
 exec devvm size -g --cpus 2 --memory 3G
-stdout '^==> size_defaults size=cpus=2 memory=3GiB$'
+stdout '^==> size_defaults size=cpus=2 memory=3GiB disk=20GiB$'
 exec devvm size -g --memory=2.5GiB
-stdout '^==> size_defaults size=cpus=2 memory=2\.5GiB$'
+stdout '^==> size_defaults size=cpus=2 memory=2\.5GiB disk=20GiB$'
 exec devvm size -g
 cmp stdout $WORK/set
 # --json: what's unset left out; it only shows.
 exec devvm size -g --json
-stdout '\A{\n  "version": 1,\n  "cpus": 2,\n  "memory_gib": 2\.5,\n  "sources": {\n    "cpus": "settings.json",\n    "disk": "built-in",\n    "memory": "settings.json"\n  }\n}\n\z'
+stdout '\A{\n  "version": 1,\n  "cpus": 2,\n  "memory_gib": 2\.5,\n  "disk_gib": 20,\n  "sources": {\n    "cpus": "settings.json",\n    "disk": "built-in",\n    "memory": "settings.json"\n  }\n}\n\z'
 ! exec devvm size -g --json --cpus 4
 stderr '^devvm: json_shows_only command=devvm size$'
 grep '^  "size": {\n    "cpus": "2",\n    "memory": "2\.5"\n  },?$' $DATA/settings.json
@@ -36,12 +36,19 @@ grep '^  "size": {\n    "cpus": "2",\n    "memory": "2\.5"\n  },?$' $DATA/settin
 stderr '^devvm: too_many_cpus have=8 want=9999$'
 ! exec devvm size -g --memory 16M
 stderr '^devvm: size_not_gib flag=--memory value="16M"$'
+# A disk below 4 GiB isn't saved, and 4 GiB is.
+! exec devvm size -g --disk 2
+stderr '^devvm: disk_too_small flag=--disk min=4 value="2"$'
+! grep disk $DATA/settings.json
+exec devvm size -g --disk 4
+stdout '^==> size_defaults size=cpus=2 memory=2\.5GiB disk=4GiB$'
+exec devvm size -g --disk 20
 ! stub_calls
 # config.toml's memory wins, and -g shows where it came from; -g refuses
 # to change it, naming the file and the key, and changes what it leaves.
 cp $WORK/memory.toml $CFG/config.toml
 exec devvm size -g
-stdout '\Acpus=2 # devvm: settings\.json\nmemory=6 # \S*/config/devvm/config\.toml\ndisk= # devvm: default\n\z'
+stdout '\Acpus=2 # devvm: settings\.json\nmemory=6 # \S*/config/devvm/config\.toml\ndisk=20 # devvm: settings\.json\n\z'
 exec devvm size -g --json
 stdout '"memory": "config.toml"'
 ! exec devvm size -g --memory 4
@@ -50,7 +57,7 @@ stderr '^devvm: set_in_config file=\S*/config/devvm/config\.toml key=size\.memor
 stderr '^devvm: set_in_config '
 grep '"cpus": "2"' $DATA/settings.json
 exec devvm size -g --cpus 1
-stdout '^==> size_defaults size=cpus=1 memory=6GiB$'
+stdout '^==> size_defaults size=cpus=1 memory=6GiB disk=20GiB$'
 # A hand-edited config.toml with a bad value is refused, to show or
 # change, naming its line.
 cp $WORK/bad-size.toml $CFG/config.toml
@@ -65,12 +72,12 @@ cp $WORK/features-none.json $DATA/settings.json
 # its next start. It has 2 CPUs, which any host running the tests has.
 exec devvm --network open --no-git-protect
 vm_name WEB web
-exec stub size $WEB 2 8589934592 107374182400
+exec stub size $WEB 2 8589934592 21474836480
 exec devvm size
-stdout '\Acpus=2 memory=8GiB disk=100GiB\n\z'
+stdout '\Acpus=2 memory=8GiB disk=20GiB\n\z'
 ! stderr .
 exec devvm size --json
-stdout '\A{\n  "version": 1,\n  "cpus": 2,\n  "memory_gib": 8,\n  "disk_gib": 100\n}\n\z'
+stdout '\A{\n  "version": 1,\n  "cpus": 2,\n  "memory_gib": 8,\n  "disk_gib": 20\n}\n\z'
 ! stderr .
 stub_reset
 exec devvm size --cpus 1 --memory 3
@@ -82,19 +89,22 @@ vm_state $WEB_dir/vm.json
 stdout '^size.cpus=1$'
 stdout '^size.memory=3$'
 exec devvm size
-stdout '\Acpus=2 memory=8GiB disk=100GiB\n\z'
+stdout '\Acpus=2 memory=8GiB disk=20GiB\n\z'
 stderr '^size_pending_running size=cpus=1 memory=3GiB vm=devvm-web-[0-9a-f]{14}$'
 exec devvm size --json
-stdout '^  "disk_gib": 100,\n  "pending": {\n    "cpus": 1,\n    "memory_gib": 3\n  }\n}\n\z'
+stdout '^  "disk_gib": 20,\n  "pending": {\n    "cpus": 1,\n    "memory_gib": 3\n  }\n}\n\z'
 stderr '^size_pending_running '
 # Back to what it has: nothing waits.
 exec devvm size --cpus 2 --memory 8
-stdout '^==> vm_size size=cpus=2 memory=8GiB disk=100GiB vm=devvm-web-[0-9a-f]{14}$'
+stdout '^==> vm_size size=cpus=2 memory=8GiB disk=20GiB vm=devvm-web-[0-9a-f]{14}$'
 ! stderr .
 # A smaller disk is refused, running or not, and so is more than this
-# machine has.
-! exec devvm size --disk 50
-stderr '^devvm: disk_shrink have=100 vm=devvm-web-[0-9a-f]{14} want=50$'
+# machine has, and a disk below 4 GiB, before devvm looks for the VM.
+! exec devvm size --disk 10
+stderr '^devvm: disk_shrink have=20 vm=devvm-web-[0-9a-f]{14} want=10$'
+! exec devvm size --disk 3.5
+stderr '^devvm: disk_too_small flag=--disk min=4 value="3\.5"$'
+stderr '^usage_help command=devvm size$'
 ! exec devvm size --cpus 9999
 stderr '^devvm: too_many_cpus have=8 want=9999$'
 ! exec devvm size --cpus 1.5
@@ -163,11 +173,11 @@ stdout '\Acpus=2 memory=8GiB disk=120GiB\n\z'
 -- unset --
 cpus= # devvm: default
 memory= # devvm: default
-disk= # devvm: default
+disk=20 # devvm: default
 -- set --
 cpus=2 # devvm: settings.json
 memory=2.5 # devvm: settings.json
-disk= # devvm: default
+disk=20 # devvm: default
 -- no.txt --
 n
 -- yes.txt --

@@ -23,11 +23,17 @@ import (
 	"github.com/devvmhq/devvm/internal/vmname"
 )
 
+// conversion is what a --from base's conversion does on the host, apart
+// from images' own methods: its lock (lockOCI) and Docker's export of an
+// image only Docker has (exportDocker).
+type conversion struct{ *Lima }
+
 // OCIVM is the throwaway VM a container image is converted in (--from).
 const OCIVM vmname.VM = "devvm-oci-build"
 
-// convertedSize is the converted disk's size; Lima grows it to base's
-// (backend.BaseDiskGiB, base's origin's disk).
+// convertedSize is the converted disk's size, which is base's disk
+// (backend.ImageDiskGiB, base's origin's), so Lima grows nothing;
+// TestOrigin keeps them one.
 const convertedSize = "20G"
 
 // ociSteps is the conversion's steps: the build VM's create, configure
@@ -116,6 +122,10 @@ func (l *images) convert(ctx context.Context, f *backend.From, o origin, size ba
 	if err != nil {
 		return nil, err
 	}
+	// The throwaway VM keeps a shared tool's build VM's room, whatever
+	// base's disk is: it never boots a VM's disk, and a sparse file
+	// takes only what it writes.
+	size.DiskGiB = max(size.DiskGiB, backend.BaseDiskGiB)
 	if _, err := l.createFromUbuntu(ctx, OCIVM, o.yaml, size, "--set", mounts); err != nil {
 		return nil, err
 	}
@@ -226,7 +236,7 @@ func writeScripts(own fs.FS, steps []image.Step, out string, cas bool) (oci, gue
 // exportDocker saves an image only Docker has into dir, as image.tar,
 // which build.sh reads for "-". The export must be the image looked up:
 // it's saved by name, so the tag may have moved since.
-func (l *images) exportDocker(ctx context.Context, f *backend.From, dir string) (string, error) {
+func (l conversion) exportDocker(ctx context.Context, f *backend.From, dir string) (string, error) {
 	if !l.DockerRunning(ctx) {
 		return "", msg.DockerOnly(f.Ref)
 	}
@@ -371,7 +381,7 @@ func ext4(path string) bool {
 // lockOCI takes the conversion lock, an OS lock on a file in devvm's data
 // folder, until unlock is called or devvm ends, however it ends. It waits
 // for another devvm that holds it, under a status line (oci_waiting).
-func (l *images) lockOCI(ctx context.Context) (unlock func(), err error) {
+func (l conversion) lockOCI(ctx context.Context) (unlock func(), err error) {
 	path := l.Dirs.OCIBuildLock()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err

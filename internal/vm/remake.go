@@ -1,12 +1,14 @@
 package vm
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -504,12 +506,19 @@ func (e remaking) check(t *target, p remakeInVM) error {
 // agent, size and cache mode, in the clone mode p makes it in
 // (wantsClone). devvm clone off mounts the folder anew, so with no mode
 // chosen it's none (switchCache). A size its state can't hold is refused
-// (storedSize).
+// (storedSize). A VM that kept its image's disk keeps the disk it has,
+// as new VMs' default may be smaller.
 func (e remaking) spec(t *target, p remakeInVM) (backend.VMSpec, error) {
 	st := t.st
 	size, err := storedSize(st)
 	if err != nil {
 		return backend.VMSpec{}, err
+	}
+	// One that left its disk to its image's was made by an older devvm,
+	// which gave it BaseDiskGiB, its size where a resumed remake has no
+	// old machine to read (keepDisk records it otherwise).
+	if size.DiskGiB == 0 {
+		size.DiskGiB = cmp.Or(t.in.Size.DiskGiB, backend.BaseDiskGiB)
 	}
 	spec := e.creation.machineSpec(t.b, t.f, tools.Names(st), sshagent.Forwards(sshagent.Mode(st)),
 		size, wantsClone(st, p))
@@ -576,6 +585,12 @@ func (e remaking) remake(ctx context.Context, t *target, p remakeInVM) error {
 			return err
 		}
 	}
+	// The disk it has, recorded where it kept its image's, so a remake
+	// that resumes after its old machine is gone still makes it again at
+	// that size, not new VMs' smaller default.
+	if err := keepDisk(ctx, t); err != nil {
+		return err
+	}
 	if err := update(ctx, t.st, remakeSection, func(r *remakeInVM) error { *r = p; return nil }); err != nil {
 		return err
 	}
@@ -585,11 +600,32 @@ func (e remaking) remake(ctx context.Context, t *target, p remakeInVM) error {
 	}
 	var committed atomic.Bool
 	done := e.AddCleanup(e.undo(t, &committed))
+	had := sectionOf[Size](t.st, sizeSection).Disk
 	if err := e.finish(ctx, t, p, chain, &committed); err != nil {
+		if !committed.Load() {
+			// The old machine comes back as it was: so does the disk it asks
+			// for, which finish grew to the new image's (fitImageDisk).
+			err = errors.Join(err, update(ctx, t.st, sizeSection, func(s *Size) error { s.Disk = had; return nil }))
+		}
 		return err
 	}
 	done()
 	return nil
+}
+
+// keepDisk records the disk t's VM has in its size section, where that
+// leaves the disk to its image's (a VM made before devvm stored new VMs'
+// default): what remaking.spec reads.
+func keepDisk(ctx context.Context, t *target) error {
+	if t.in.Size.DiskGiB <= 0 {
+		return nil
+	}
+	return update(ctx, t.st, sizeSection, func(s *Size) error {
+		if s.Disk == "" {
+			s.Disk = strconv.FormatFloat(t.in.Size.DiskGiB, 'g', -1, 64)
+		}
+		return nil
+	})
 }
 
 // build builds p's image (as its record has it) for t's VM, from p's
@@ -674,7 +710,8 @@ func (e remaking) finish(ctx context.Context, t *target, p remakeInVM, c chainOf
 		return err
 	}
 	spec.Layout = c.layout
-	if err := e.creation.makeMachine(ctx, b, st, c.key, spec); err != nil {
+	// Growing is always safe, so its disk grows to the new image's.
+	if err := e.creation.makeMachine(ctx, b, st, p.Image, c.key, spec, diskFit{again: true}); err != nil {
 		return err
 	}
 	t.exists = true

@@ -46,20 +46,21 @@ type Fake struct {
 	ImageKeys    []string
 	// ImageVMSize is the size a VM CreateVM makes has where its Want
 	// leaves it unset, its image's: New sets 4 CPUs, 8 GiB of memory and
-	// a 100 GiB disk.
+	// a slim base's 4 GiB disk.
 	ImageVMSize  backend.Size
-	ImageSizes   map[string]int64  // ImageSize's answers, by key
-	Built        backend.Built     // BuildImage's answer
-	Target       backend.SSHTarget // SSH's answer, for a running VM
-	ShellCmd     backend.Command   // Shell's answer
-	Unconfined   bool              // Running's Confined is false (else: true, or for a VM Start started, whether with NetProxy)
-	LifelineFile string            // Running's Lifeline
-	LogFiles     []string          // Running's Logs
-	Missing      []backend.Problem // Problems' answer
-	Format       string            // ToolFormat's answer
-	OriginSteps  []image.Step      // Origin's answer, for any base
-	Pinned       string            // PinOrigin's answer
-	BackingFiles []backend.Backing // Backing's answer
+	ImageSizes   map[string]int64   // ImageSize's answers, by key
+	ImageDisks   map[string]float64 // ImageDisk's answers, by key: 0 for one it lacks
+	Built        backend.Built      // BuildImage's answer
+	Target       backend.SSHTarget  // SSH's answer, for a running VM
+	ShellCmd     backend.Command    // Shell's answer
+	Unconfined   bool               // Running's Confined is false (else: true, or for a VM Start started, whether with NetProxy)
+	LifelineFile string             // Running's Lifeline
+	LogFiles     []string           // Running's Logs
+	Missing      []backend.Problem  // Problems' answer
+	Format       string             // ToolFormat's answer
+	OriginSteps  []image.Step       // Origin's answer, for any base
+	Pinned       string             // PinOrigin's answer
+	BackingFiles []backend.Backing  // Backing's answer
 	// BuildErr, when set, is what each BuildImage fails with, if
 	// anything, after recording the call.
 	BuildErr func(backend.ImageSpec) error
@@ -121,7 +122,7 @@ func New(name string, caps backend.Caps) *Fake {
 	maps.Copy(all, caps)
 	f := &Fake{
 		BackendName: name, Capabilities: all, Instances: map[vmname.VM]backend.Instance{},
-		ImageVMSize: backend.Size{CPUs: 4, MemoryGiB: 8, DiskGiB: 100},
+		ImageVMSize: backend.Size{CPUs: 4, MemoryGiB: 8, DiskGiB: backend.SlimTemplateGiB},
 	}
 	f.host, f.images, f.machines, f.housekeeping = host{f}, images{f}, machines{f}, housekeeping{f}
 	return f
@@ -315,6 +316,20 @@ func (f *images) ImageSize(_ context.Context, key string) (int64, error) {
 		return 0, fmt.Errorf("image %s: %w", key, fs.ErrNotExist)
 	}
 	return f.ImageSizes[key], nil
+}
+
+// ImageDisk records the call and returns ImageDisks' disk for the key,
+// an error matching fs.ErrNotExist for a key ImageKeys lacks.
+func (f *images) ImageDisk(_ context.Context, key string) (float64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record("ImageDisk", key); err != nil {
+		return 0, err
+	}
+	if !slices.Contains(f.ImageKeys, key) {
+		return 0, fmt.Errorf("image %s: %w", key, fs.ErrNotExist)
+	}
+	return f.ImageDisks[key], nil
 }
 
 // DeleteImage records the call and drops the key from ImageKeys.

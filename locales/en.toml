@@ -308,8 +308,20 @@ description = "have and want are sizes in GiB"
 other = "{{.vm}}'s disk is {{.have}} GiB, and a disk can't shrink to {{.want}} GiB."
 
 [disk_below_image]
-description = "for a VM not made yet: min is its image's disk in GiB (100), which a disk can't shrink from, and want the disk asked for in GiB, by --disk, config.toml's [size], devvm size -g or the answer typed"
-other = "A new VM's disk can't be smaller than its image's {{.min}} GiB, so devvm can't make this VM with {{.want}} GiB. Ask for {{.min}} GiB or more, with --disk, or with config.toml's [size] or devvm size -g, whichever sets new VMs' disk."
+description = "for a VM not made yet: min is its image's disk in GiB (4 for devvm's own base, 20 for a --from one, 100 for one with layers on devvm's base or one an older devvm built), which a disk can't shrink from, and want the disk given in GiB, by --disk or the answer typed"
+other = "A new VM's disk can't be smaller than its image's {{.min}} GiB, so devvm can't make this VM with {{.want}} GiB. Ask for {{.min}} GiB or more with --disk, or leave it out to get new VMs' default."
+
+[disk_too_small]
+description = "flag is --disk, or disk for a default being saved, or size.disk for one a launch would use; min is the smallest disk in GiB a VM can have (4); value is quoted, as given"
+other = "{{.flag}} takes a disk of {{.min}} GiB or more, the smallest a VM's disk can be, not {{.value}}."
+
+[disk_raised]
+description = "vm is the new VM; disk is its image's disk in GiB, larger than want, new VMs' default disk in GiB; image is the image's name, such as base+docker"
+other = "{{.vm}} gets {{.image}}'s {{.disk}} GiB disk, more than the {{.want}} GiB new VMs get, because a disk can't be smaller than its image's."
+
+[disk_grown]
+description = "vm is a VM devvm makes again from image, its new image; disk is that image's disk in GiB, larger than had, the VM's disk in GiB"
+other = "{{.vm}}'s disk grows from {{.had}} GiB to {{.disk}} GiB, {{.image}}'s, because a disk can't be smaller than its image's."
 
 [starting]
 description = "what is a VM's name, or a build VM as its steps name it (tools_build_vm)"
@@ -1803,7 +1815,7 @@ description = "have, max and want are sizes in GiB; max is the most a VM can hav
 other = "This machine has {{.have}} GiB of memory, so a VM can have at most {{.max}} GiB, and --memory {{.want}} asks for more."
 
 [vm_size]
-description = "size is what the VM has: cpus=4 memory=8GiB disk=100GiB"
+description = "size is what the VM has: cpus=4 memory=8GiB disk=20GiB"
 other = "{{.vm}} has {{.size}}"
 
 [size_pending]
@@ -1820,7 +1832,7 @@ other = "new VMs get {{.size}}"
 
 [size_question]
 description = "have_cpus and have_memory are this machine's CPUs and memory in GiB"
-other = "This machine has {{.have_cpus}} CPUs and {{.have_memory}} GiB of memory. Type the CPUs and memory new VMs get, or press Enter to keep the size in brackets."
+other = "This machine has {{.have_cpus}} CPUs and {{.have_memory}} GiB of memory. Type the CPUs, memory and disk new VMs get, or press Enter to keep the size in brackets. A VM's disk takes only the space the VM writes, and devvm size --disk grows it later."
 
 [size_cpus_prompt]
 description = "cpus is what new VMs get unless you type another number"
@@ -1829,6 +1841,10 @@ other = "CPUs for new VMs [{{.cpus}}]:"
 [size_memory_prompt]
 description = "memory is in GiB, what new VMs get unless you type another size"
 other = "Memory for new VMs in GiB [{{.memory}}]:"
+
+[size_disk_prompt]
+description = "disk is in GiB, what new VMs get unless you type another size"
+other = "Disk for new VMs in GiB [{{.disk}}]:"
 
 [no_vm_size]
 other = "There's no VM for {{.dir}}. Run devvm --cpus N to make one with a size, or devvm size -g to set the size new VMs get."

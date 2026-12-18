@@ -1,17 +1,48 @@
 package backend
 
+import "github.com/devvmhq/devvm/internal/state"
+
 // gib is a GiB in bytes.
 const gib = 1 << 30
 
 // Base's size, which every backend gives base: its CPUs and memory, which
-// FitCPUs and FitMemory fit to the host, and its disk, which every image
-// and new VM gets at least, as disks can't shrink. Base's disk goes into
-// its image, so each backend's Origin carries it into base's key.
+// FitCPUs and FitMemory fit to the host. BaseDiskGiB is the disk a slim
+// base's recipe names, which its image key and the kernel bundle's hash,
+// so it stays as it was; the disk of a slim layer's build VM, and so of
+// its image, of a shared tool's build VM and, at least, of a --from
+// conversion's VM; and the disk an older devvm gave a VM that kept its
+// image's size.
 const (
 	BaseCPUs      = 4
 	BaseMemoryGiB = 8   // GiB
 	BaseDiskGiB   = 100 // GiB
 )
+
+// ImageDiskGiB is the disk of a legacy base, a --from one's included, as
+// devvm makes one now: a --from image's converted disk is this size
+// already, and base's own writes and its layers' fit in it. A slim base's
+// disk is its template's (SlimTemplateGiB).
+const ImageDiskGiB = 20 // GiB
+
+// DefaultDiskGiB is the disk a new VM gets when nothing sets one: it
+// takes only the space the VM writes, and devvm size --disk grows it.
+const DefaultDiskGiB = 20 // GiB
+
+// MinDiskGiB is the smallest disk in GiB a new VM of layout can have, on
+// layers when layered: its image's disk, as disks can't shrink. A slim
+// base's disk is its template (SlimTemplateGiB), and a slim layer's
+// BaseDiskGiB, its build VM's; a legacy base's is ImageDiskGiB, which its
+// layers keep. An image an older devvm built can be larger, which the
+// VM's creation finds (Images.ImageDisk).
+func MinDiskGiB(layout state.ImageLayout, layered bool) float64 {
+	switch {
+	case layout != state.SlimLayout:
+		return ImageDiskGiB
+	case layered:
+		return BaseDiskGiB
+	}
+	return SlimTemplateGiB
+}
 
 // FitCPUs is the CPUs a VM asking for want gets on a host with hostCPUs:
 // want, or the host's count when it has fewer. A hostCPUs of 0 or less

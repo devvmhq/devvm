@@ -17,8 +17,9 @@ stderr '^devvm: size_not_gib flag=--disk value="lots"$'
 stderr '^devvm: too_many_cpus have=8 want=9999$'
 ! exec devvm --network open --memory 99999
 stderr '^devvm: too_much_memory have=16 max=14 want=99999$'
-! exec devvm --network open --disk 50GiB
-stderr '^devvm: disk_below_image min=100 want=50$'
+! exec devvm --network open --disk 3GiB
+stderr '^devvm: disk_too_small flag=--disk min=4 value="3GiB"$'
+stderr '^usage_help command=devvm$'
 ! exec devvm --network open --ports 0
 stderr '^devvm: port_invalid value="0"$'
 ! exec devvm --network open --ports 8010-8000
@@ -31,11 +32,12 @@ stderr '\S*/config/devvm/config\.toml:2: size_not_gib flag=memory value="1\$\(to
 cp $WORK/bad-ports.toml $CFG/config.toml
 ! exec devvm --network open
 stderr '\S*/config/devvm/config\.toml:1: port_invalid '
-# A default disk below the image's is refused as that: the VM isn't made
-# yet, so it has no disk to shrink.
+# A default disk below the smallest a VM can have, as config.toml or an
+# older settings.json can hold, is refused, naming its key; the VM isn't
+# made yet, so it has no disk to shrink.
 cp $WORK/small-disk.toml $CFG/config.toml
 ! exec devvm --network open
-stderr '^devvm: disk_below_image min=100 want=20$'
+stderr '^devvm: disk_too_small flag=size\.disk min=4 value="2"$'
 ! stderr disk_shrink
 rm $CFG/config.toml
 stub_calls
@@ -75,7 +77,7 @@ vm_name DEFAULTS defaults
 vm_state $DEFAULTS_dir/vm.json
 stdout '^size.cpus=2$'
 stdout '^size.memory=5$'
-! stdout 'disk='
+stdout '^size.disk=20$'
 stdout '^ports.forward=none$'
 project all
 rm $CFG/config.toml
@@ -87,7 +89,21 @@ stdout '^limactl clone .* --set \.portForwards = \[\{"guestIP":"127\.0\.0\.1"'
 ! stdout 'limactl edit --tty=false devvm-all\S* --(cpus|memory|disk)'
 vm_name ALL all
 vm_state $ALL_dir/vm.json
-! stdout '^size\.|^ports\.forward='
+! stdout '^size\.(cpus|memory)|^ports\.forward='
+stdout '^size.disk=20$'
+# A default disk below the image's, 4 GiB on this layout's 20 GiB base,
+# is raised to the image's, saying so; the same --disk is refused.
+project tiny
+cp $WORK/tiny-disk.toml $CFG/config.toml
+! exec devvm --network open --disk 4
+stderr '^devvm: disk_below_image min=20 want=4$'
+exec devvm --network open
+stdout '^==> disk_raised disk=20 image=base vm=devvm-tiny-[0-9a-f]{14} want=4$'
+stdout 'new_vm_size cpus=4 disk=20 memory=8'
+vm_name TINY tiny
+vm_state $TINY_dir/vm.json
+stdout '^size.disk=20$'
+rm $CFG/config.toml
 
 # The first run, before base's features are chosen, asks for new VMs'
 # size only in a terminal: without one it asks nothing and saves none.
@@ -109,6 +125,9 @@ memory = 5
 memory = "1$(touch x)"
 -- small-disk.toml --
 [size]
-disk = 20
+disk = 2
+-- tiny-disk.toml --
+[size]
+disk = 4
 -- bad-ports.toml --
 ports = "80]}]|.mounts=[{\"location\":\"~\""
