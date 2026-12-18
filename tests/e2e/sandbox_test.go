@@ -201,7 +201,8 @@ func (sb *sandbox) unlock() { dropLock(sb.lockFile()) }
 
 // setup gets the sandbox ready before the first section: never your real Lima home, devvm built from the checkout with
 // its files embedded (so editing the repo mid-run is harmless), base's
-// features chosen in config.toml so nothing asks, and the pinned tool
+// features chosen in config.toml so nothing asks, the settings an earlier
+// run saved deleted unless --reuse (resetSettings), and the pinned tool
 // lock in place. With --clean, the cached images go first.
 func (sb *sandbox) setup(ctx context.Context, out *output) error {
 	if err := sb.refuseRealLima(); err != nil {
@@ -219,6 +220,9 @@ func (sb *sandbox) setup(ctx context.Context, out *output) error {
 		return err
 	}
 	if err := sb.writeConfig(); err != nil {
+		return err
+	}
+	if err := resetSettings(sb.devvmDir(), sb.o.reuse); err != nil {
 		return err
 	}
 	if err := sb.pinLock(); err != nil {
@@ -376,6 +380,21 @@ func (sb *sandbox) writeConfig() error {
 		}
 	}
 	return os.WriteFile(filepath.Join(sb.config(), "devvm", "config.toml"), []byte("features = ["+strings.Join(fs, ", ")+"]\n"), 0o600)
+}
+
+// resetSettings deletes the settings devvm saved in a sandbox's devvm
+// data folder, dir, such as the default agents or ports a run chose, so a
+// run that stopped part way leaves nothing for the next to start from,
+// as writeConfig writes config.toml anew. A --reuse run (reuse) keeps
+// them, with the VMs it reuses.
+func resetSettings(dir string, reuse bool) error {
+	if reuse {
+		return nil
+	}
+	if err := os.Remove(filepath.Join(dir, "settings.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // pinLock puts tests/e2e-mise.lock in place as the shared tools' lock, so

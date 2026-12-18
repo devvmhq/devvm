@@ -158,7 +158,7 @@ There's no target percentage: a package is judged by what's untested in it, not 
 | | |
 | --- | --- |
 | Lima home | `~/.lt-e2e-go` (or `$DEVVM_E2E_LIMA_HOME`); it refuses `~/.lima` and devvm's own. A check's `limactl` command with an empty argument, such as a VM's name that a step before it didn't get, or a `start` or `create` naming no VM, fails without running, because Lima would make and start its own VM `default` |
-| State | `/tmp/devvm-go-e2e` (`XDG_DATA_HOME`, `XDG_CONFIG_HOME`) |
+| State | `/tmp/devvm-go-e2e` (`XDG_DATA_HOME`, `XDG_CONFIG_HOME`). Each run writes `config.toml` anew and deletes `data/devvm/settings.json`, so no default that a run which stopped part way saved there, such as its agents or ports, reaches the next run; `--reuse` keeps that file with the VMs it reuses |
 | Keychain | service `devvm-go-e2e` (`DEVVM_SECRET_SERVICE`), fake tokens only, deleted at the end |
 | Lock | `/tmp/devvm-go-e2e.lock`, a symlink to the pid of the run that holds it, so only one run uses the sandbox at a time |
 | Git identity | `GIT_AUTHOR_*` and `GIT_COMMITTER_*` of its own, so the harness's commits and tags work on a machine with no git config, and yours never goes into them; devvm's own git ignores them |

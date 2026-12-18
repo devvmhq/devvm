@@ -199,6 +199,31 @@ func TestHarnessLimitsAndLeft(t *testing.T) {
 	}
 }
 
+// A run's setup deletes the settings an earlier run saved, such as
+// default agents a run that stopped part way chose, so none carries over;
+// a --reuse run keeps them, and a sandbox with none is fine.
+func TestHarnessResetsSettings(t *testing.T) {
+	for _, reuse := range []bool{false, true} {
+		sb := &sandbox{work: t.TempDir()}
+		if err := resetSettings(sb.devvmDir(), reuse); err != nil {
+			t.Fatalf("no settings (reuse %v): %v", reuse, err)
+		}
+		f := filepath.Join(sb.devvmDir(), "settings.json")
+		if err := os.MkdirAll(sb.devvmDir(), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(`{"agents": ["codex"]}`+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := resetSettings(sb.devvmDir(), reuse); err != nil {
+			t.Fatalf("reuse %v: %v", reuse, err)
+		}
+		if _, err := os.Stat(f); reuse != (err == nil) {
+			t.Errorf("reuse %v: settings.json kept is %v, want %v", reuse, err == nil, reuse)
+		}
+	}
+}
+
 func TestHarnessCountGuard(t *testing.T) {
 	sb := &sandbox{tdir: t.TempDir()}
 	f := filepath.Join(sb.tdir, "gc")
