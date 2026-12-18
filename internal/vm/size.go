@@ -3,6 +3,7 @@ package vm
 import (
 	"context"
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 
@@ -28,6 +29,7 @@ const (
 	KeyCPUs   = "cpus"
 	KeyMemory = "memory" // GiB
 	KeyDisk   = "disk"   // GiB
+	KeyFree   = "free"   // GiB free on a running VM's disk; shown only
 )
 
 // Parse checks every size set, as flags give them.
@@ -203,14 +205,20 @@ type SizeShown struct {
 	// Pending is what changes at the VM's next start, 0 for what doesn't.
 	Pending backend.Size
 	Global  bool
+	// Free is the bytes free on a running VM's own disk, as it reported
+	// them (readDiskSpace), when FreeKnown; a stopped VM, -g and a VM
+	// that didn't say have none.
+	Free      uint64
+	FreeKnown bool
 	// Sources is where each of -g's came from, by KeyCPUs, KeyMemory and
 	// KeyDisk, and Labels each as text shows it (settings.Source.Label).
 	Sources, Labels map[string]string
 }
 
 // Text is the size as devvm size prints it: cpus=4 memory=8GiB
-// disk=100GiB for a VM, and for -g a key=value line each, empty for the
-// image's, followed by where it came from.
+// disk=100GiB for a VM, with free=3.2GiB when it says what its disk has
+// free, and for -g a key=value line each, empty for the image's,
+// followed by where it came from.
 func (s SizeShown) Text() string {
 	if s.Global {
 		var b strings.Builder
@@ -219,8 +227,14 @@ func (s SizeShown) Text() string {
 		}
 		return b.String()
 	}
+	if s.FreeKnown {
+		return SizeText(s.Size) + " " + KeyFree + "=" + strconv.FormatFloat(s.FreeGiB(), 'f', -1, 64) + "GiB\n"
+	}
 	return SizeText(s.Size) + "\n"
 }
+
+// FreeGiB is Free in GiB, to one decimal.
+func (s SizeShown) FreeGiB() float64 { return math.Round(float64(s.Free)/(1<<30)*10) / 10 }
 
 // intText and gibValue write a size's numbers as devvm size -g shows
 // them, "" for 0.
@@ -266,6 +280,13 @@ func (e Settings) ShowSize(ctx context.Context, global bool) (SizeShown, error) 
 		return SizeShown{}, err
 	}
 	s := SizeShown{Size: t.in.Size, Pending: pending}
+	if t.in.Status == backend.StatusRunning {
+		stop := e.Status(msg.ReadingVMDisk(t.f.Name))
+		var d diskSpace
+		d, s.FreeKnown = readDiskSpace(ctx, t.b, t.f.Name, t.agent, diskSpaceWait)
+		s.Free = d.free
+		stop()
+	}
 	switch {
 	case s.Pending == (backend.Size{}):
 	case t.in.Status == backend.StatusRunning:

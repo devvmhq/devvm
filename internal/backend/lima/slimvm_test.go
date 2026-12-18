@@ -18,6 +18,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
@@ -944,8 +945,14 @@ func TestSlimBootFailed(t *testing.T) {
 			t.Errorf("%s: %v, want %s", goos, err, want)
 		}
 		// It didn't boot, and it's stopped: a move can fall back.
-		if !errors.Is(err, backend.ErrNoBoot) {
-			t.Errorf("%s: not ErrNoBoot: %v", goos, err)
+		if nb, ok := errors.AsType[*backend.NoBootError](err); !ok || nb.DiskFull {
+			t.Errorf("%s: not ErrNoBoot, or said full: %v", goos, err)
+		}
+		// A boot whose shim said the disk is full says so.
+		l.Runner = stopAfterStart{stubtest.ExecRunner{}, stubs, t, path, "[    1.0] ok\n" + shimDiskFull + ", so it can't make the modules folder\n" + shimPowerOff + "\n[    1.1] reboot: Power down\n"}
+		err = l.Start(t.Context(), slimVMName, backend.Want{}, backend.Confinement{})
+		if nb, ok := errors.AsType[*backend.NoBootError](err); !ok || !nb.DiskFull {
+			t.Errorf("%s: a full disk: %v", goos, err)
 		}
 		// A start that left this boot's log empty has nothing in it to
 		// read: start_failed.
@@ -966,6 +973,50 @@ func TestSlimBootFailed(t *testing.T) {
 		if le, ok := errors.AsType[*backend.LoggedError](err); !ok || le.Msg.Names() != "start_failed vm="+slimVMName.String() {
 			t.Errorf("%s, an old log: %v", goos, err)
 		}
+	}
+}
+
+// The console says the disk is full only when the shim's last word
+// before its power-off says so, in the log's end: an earlier line of the
+// shim's, a line that only holds the words, a log past consoleTail whose
+// end says so, a link, and no log are each read as they are. The shim
+// writes the words consoleSaysFull reads.
+func TestConsoleSaysFull(t *testing.T) {
+	dir := t.TempDir()
+	full := shimDiskFull + ", so it can't make the modules folder /x\n"
+	for name, tc := range map[string]struct {
+		text string
+		want bool
+	}{
+		"full":             {"[ 1.0] boot\n" + full + shimPowerOff + "\n[ 1.1] reboot: Power down\n", true},
+		"CRs":              {"[ 1.0] boot\r\n" + strings.TrimSuffix(full, "\n") + "\r\n" + shimPowerOff + "\r\n", true},
+		"another reason":   {full + shimPrefix + "can't run systemd\n" + shimPowerOff + "\n", false},
+		"not the shim's":   {"login: the VM's disk is full\n" + shimPowerOff + "\n", false},
+		"its end, past it": {strings.Repeat("x\n", consoleTail) + full + shimPowerOff + "\n", true},
+		"empty":            {"", false},
+	} {
+		path := filepath.Join(dir, strings.ReplaceAll(name, " ", "-"))
+		writeTestFile(t, path, tc.text)
+		if got := consoleSaysFull(path); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+	if consoleSaysFull(filepath.Join(dir, "none")) {
+		t.Error("no log: full")
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(filepath.Join(dir, "full"), link); err != nil {
+		t.Fatal(err)
+	}
+	if consoleSaysFull(link) {
+		t.Error("a link: full")
+	}
+	shim, err := fs.ReadFile(assets.FS, "slim/overlay-init")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(shim), `die "`+strings.TrimPrefix(shimDiskFull, shimPrefix)) || !strings.Contains(string(shim), `log() { echo "`+shimPrefix+`$*"`) {
+		t.Error("the shim doesn't write the words consoleSaysFull reads")
 	}
 }
 

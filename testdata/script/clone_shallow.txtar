@@ -35,6 +35,18 @@ exec sh -c 'echo index-pack > "$STUB_DIR/shell-fails-on"'
 stderr '^devvm: clone_seed_failed vm=devvm-web-[0-9a-f]{14}$'
 ! exec git remote get-url devvm
 rm $STUB_DIR/shell-fails-on
+# A VM whose disk has less free than about twice the repo's .git is
+# refused before anything's sent, with the size to grow it to, and a
+# full one is named as full.
+cp $WORK/df-tiny $STUB_DIR/vm-disk
+exec sh -c 'head -c 3000000 /dev/urandom > .git/devvm-test-pad'
+! exec devvm
+stderr '^devvm: clone_disk_small free=2 MB grow=40 need=[0-9]+ MB vm=devvm-web-[0-9a-f]{14}$'
+rm .git/devvm-test-pad
+cp $WORK/df-full $STUB_DIR/vm-disk
+! exec devvm
+stderr '^devvm: vm_disk_full disk=20 grow=40 vm=devvm-web-[0-9a-f]{14}$'
+rm $STUB_DIR/vm-disk
 exec sh -c 'echo the-vms > "$STUB_DIR/vmfs$(pwd -P)/f1"'
 stub_reset
 exec devvm
@@ -125,4 +137,10 @@ the-vms
 y
 -- no.txt --
 n
+-- df-tiny --
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/vda          20971520  20969472      2048     100% /home
+-- df-full --
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/vda          20971520  20971520         0     100% /home
 

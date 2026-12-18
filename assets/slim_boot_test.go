@@ -392,6 +392,23 @@ func TestShimKeepsTwoModulesFolders(t *testing.T) {
 	}
 }
 
+// newKmod is the VM disk's path, in the harness, where a new kernel's
+// modules folder goes: a file there makes the folder's last step, its
+// rename, fail.
+const newKmod = "dev/vda.tree/kmod/" + modsVersion + "-" + modsKey
+
+// fakeDf is a fake df's body that prints, in the C locale alone, df -P
+// -k's line of a 4 GiB disk with free KiB available, and df -P -i's
+// with files free of 262144.
+func fakeDf(free, files string) string {
+	return `[ "$LC_ALL" = C ] || exit 1
+case $2 in
+-k) printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/vda 4046848 0 ` + free + ` 0%% /x\n' ;;
+-i) printf 'Filesystem Inodes IUsed IFree IUse%% Mounted on\n/dev/vda 262144 0 ` + files + ` 0%% /x\n' ;;
+*) exit 1 ;;
+esac`
+}
+
 // The shim powers the VM off, saying why, whenever it can't boot it
 // safely: no VM disk (it never formats one), a damaged disk e2fsck can't
 // mend, two disks it could take, no modules disk or one for another
@@ -424,6 +441,22 @@ func TestShimPowersOff(t *testing.T) {
 		"a bind that didn't take": {func(t *testing.T, h *slimHarness) {
 			h.put(t, "../unbound", h.root+"/usr/lib/devvm/mnt/root/var/lib/docker\n")
 		}, "/var/lib/docker isn't a mount point"},
+		// A new kernel's modules folder can't be made: on a disk full of
+		// data or of files it says so and how to grow it, and otherwise
+		// what failed.
+		"a full disk at a new kernel": {func(t *testing.T, h *slimHarness) {
+			h.put(t, newKmod, "")
+			h.fake(t, "df", fakeDf("0", "200000"))
+		}, "the VM's disk is full, so it can't make the modules folder"},
+		"no more files, at a new kernel": {func(t *testing.T, h *slimHarness) {
+			h.put(t, newKmod, "")
+			h.fake(t, "df", fakeDf("4046848", "0"))
+		}, "the VM's disk is full, so it can't make the modules folder"},
+		"room, at a new kernel": {func(t *testing.T, h *slimHarness) {
+			h.put(t, newKmod, "")
+			h.fake(t, "df", fakeDf("4046848", "200000"))
+		}, "can't make the modules folder"},
+		"no df, at a new kernel": {func(t *testing.T, h *slimHarness) { h.put(t, newKmod, "") }, "can't make the modules folder"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -431,6 +464,9 @@ func TestShimPowersOff(t *testing.T) {
 				calls := h.calls(t)
 				if !hasCall(calls, "poweroff -f") || hasCall(calls, "chroot") || !strings.Contains(out, tc.says) || strings.Contains(out, "mkfs") {
 					t.Errorf("want a poweroff saying %q, got:\n%s\ncalls:\n%s", tc.says, out, strings.Join(calls, "\n"))
+				}
+				if full := "disk is full"; strings.Contains(out, full) != strings.Contains(tc.says, full) {
+					t.Errorf("said the disk is full when it isn't, or not when it is:\n%s", out)
 				}
 				if s := napped(t, calls); name == "no modules disk" && (s < 5 || s > 6) {
 					t.Errorf("waited %.2f s for its disks, want 5 to 6", s)

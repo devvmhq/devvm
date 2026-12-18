@@ -209,6 +209,21 @@ func TestFilledMounts(t *testing.T) {
 	}
 }
 
+// The guest's df of its own disk prints $STUB_DIR/vm-disk as it is, and
+// fails without it.
+func TestGuestDiskSpace(t *testing.T) {
+	s := newSandbox(t)
+	s.ok("", "limactl", "create", "--name=a", "--tty=false", "-")
+	df := "cd '/' && exec 'env' 'LC_ALL=C' 'sh' '-c' 'df -P -k /home && { df -P -i /home || true; }'"
+	s.fails(1, "limactl", "shell", "--workdir", "/", "a", "sh", "-c", df)
+	want := "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/vda 100 90 10 90% /home\n" +
+		"Filesystem Inodes IUsed IFree IUse% Mounted on\n/dev/vda 64 6 58 10% /home\n"
+	s.write("vm-disk", want)
+	if out := s.ok("", "limactl", "shell", "--workdir", "/", "a", "sh", "-c", df); out != want {
+		t.Errorf("df = %q, want %q", out, want)
+	}
+}
+
 // The guest's mountinfo line for the project folder has its 9p options as
 // its mount has them: cache=0x5 for mmap, Lima's default, none for none;
 // and with mount-unmounted, devvm's check's word for a folder not mounted.

@@ -33,9 +33,9 @@ func TestUp(t *testing.T) {
 	// Its proxy's lifeline (Running) before it starts; the open self-check
 	// (Exec) once it runs; its host keys for its start, though it forwards
 	// no port (asked which start, read, then asked again); its setup
-	// (Exec); the ssh config's entry: how to reach it, its host keys found
-	// pinned for this start.
-	want := []string{"Problems", "Inspect", "PinOrigin", "Images", "BuildImage", "ImageDisk", "CreateVM", "Running", "Start", "Running", "Exec", "Running", "Exec", "Running", "Exec", "List", "SSH", "Running", "Shell"}
+	// (Exec), then its disk's free space (Exec); the ssh config's entry:
+	// how to reach it, its host keys found pinned for this start.
+	want := []string{"Problems", "Inspect", "PinOrigin", "Images", "BuildImage", "ImageDisk", "CreateVM", "Running", "Start", "Running", "Exec", "Running", "Exec", "Running", "Exec", "Exec", "List", "SSH", "Running", "Shell"}
 	if !slices.Equal(ms, want) {
 		t.Errorf("calls = %q, want %q", ms, want)
 	}
@@ -182,9 +182,10 @@ func TestUpNetworkPolicy(t *testing.T) {
 	}
 	// Its forwarder, once it runs: how to reach it, its host keys for its
 	// start (asked which start, read, then asked again); then, after the
-	// self-check, the start's own pin and the ssh config's entry, each of
-	// which finds them pinned for this start.
-	want := []string{"Problems", "Inspect", "PinOrigin", "Images", "BuildImage", "ImageDisk", "CreateVM", "Running", "Start", "SSH", "Running", "Exec", "Running", "Running", "Running", "Running", "Exec", "Running", "Exec", "List", "SSH", "Running", "Shell"}
+	// self-check, the start's own pin, the setup and its disk's free space,
+	// and the ssh config's entry, each of which finds them pinned for this
+	// start.
+	want := []string{"Problems", "Inspect", "PinOrigin", "Images", "BuildImage", "ImageDisk", "CreateVM", "Running", "Start", "SSH", "Running", "Exec", "Running", "Running", "Running", "Running", "Exec", "Running", "Exec", "Exec", "List", "SSH", "Running", "Shell"}
 	if ms := f.Methods(); !slices.Equal(ms, want) {
 		t.Errorf("calls = %q, want %q", ms, want)
 	}
@@ -308,7 +309,7 @@ func TestUpTools(t *testing.T) {
 	}
 	// A tools build for each of node, pnpm, bun and claude, after the list
 	// of the running VMs whose memory the host keeps for them.
-	if ms := f.Methods(); !slices.Equal(ms, []string{"Problems", "Inspect", "PinOrigin", "Images", "BuildImage", "Images", "List", "BuildTools", "BuildTools", "BuildTools", "BuildTools", "ImageDisk", "CreateVM", "Running", "Start", "SSH", "Running", "Exec", "Running", "Running", "Running", "Exec", "Running", "Exec", "List", "SSH", "Running", "Shell"}) {
+	if ms := f.Methods(); !slices.Equal(ms, []string{"Problems", "Inspect", "PinOrigin", "Images", "BuildImage", "Images", "List", "BuildTools", "BuildTools", "BuildTools", "BuildTools", "ImageDisk", "CreateVM", "Running", "Start", "SSH", "Running", "Exec", "Running", "Running", "Running", "Exec", "Running", "Exec", "Exec", "List", "SSH", "Running", "Shell"}) {
 		t.Errorf("calls = %q", ms)
 	}
 	data, err := os.ReadFile(e.Dirs.ToolLock())

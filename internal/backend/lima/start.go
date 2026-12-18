@@ -222,7 +222,8 @@ func (l *machines) redactLog(vm vmname.VM) {
 // last boot's. A slim VM whose boot this start wrote why it stopped, or
 // that didn't answer ssh and was stopped, is a backend.NoBootError, so a
 // start that moved it to another kernel can fall back to the one it had;
-// a start that failed before the guest booted isn't.
+// a start that failed before the guest booted isn't. Its DiskFull says
+// the shim's console said the VM's disk was full (consoleSaysFull).
 func (l *machines) degraded(ctx context.Context, was instance, agent string, started time.Time) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -239,9 +240,10 @@ func (l *machines) degraded(ctx context.Context, was instance, agent string, sta
 	if err != nil || backend.Status(in.Status) != backend.StatusRunning {
 		console := slimDisks{l.Lima}.console(was)
 		// Only a boot that wrote why it stopped is the kernel's to blame:
-		// a start that failed on this machine wasn't one.
+		// a start that failed on this machine wasn't one, and nor is a
+		// boot whose disk was full.
 		if fi, err := os.Stat(console); err == nil && slim && fi.Size() > 0 && !fi.ModTime().Before(started) {
-			return noBoot(msg.SlimBootFailed(console, vm))
+			return &backend.NoBootError{Err: backend.Logged(msg.SlimBootFailed(console, vm)), DiskFull: consoleSaysFull(console)}
 		}
 		return backend.Logged(msg.StartFailed(vm))
 	}

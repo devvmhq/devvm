@@ -812,12 +812,15 @@ func (e seeder) seed(ctx context.Context, t *target, s repoSeed, step msg.M) err
 	}
 	stop := e.Status(step)
 	defer stop()
-	if err := e.sendTar(ctx, t, s.dir, data); err != nil {
+	if err := seedRoom(ctx, t, s.dir); err != nil {
 		return err
+	}
+	if err := e.sendTar(ctx, t, s.dir, data); err != nil {
+		return diskFull(ctx, t.b, t.f.Name, t.agent, err)
 	}
 	out, err := e.sendPack(ctx, t, s.dir, data)
 	if err != nil {
-		return err
+		return diskFull(ctx, t.b, t.f.Name, t.agent, err)
 	}
 	stop()
 	kept := parseKept(out)

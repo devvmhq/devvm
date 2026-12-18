@@ -74,17 +74,23 @@ func shapeOfSize(s backend.Size) sizeShape {
 	return sizeShape{CPUs: s.CPUs, MemoryGiB: s.MemoryGiB, DiskGiB: s.DiskGiB}
 }
 
-// sizeOutput is devvm size --json: the VM's size and what changes at its
-// next start; with -g, the size new VMs get, and sources, where each of
-// cpus, memory and disk came from (a settings.Source).
+// sizeOutput is devvm size --json: the VM's size, the GiB free on its
+// disk while it runs and says, and what changes at its next start; with
+// -g, the size new VMs get, and sources, where each of cpus, memory and
+// disk came from (a settings.Source).
 type sizeOutput struct {
 	sizeShape
-	Pending *sizeShape        `json:"pending,omitempty"`
-	Sources map[string]string `json:"sources,omitempty"`
+	DiskFreeGiB *float64          `json:"disk_free_gib,omitempty"`
+	Pending     *sizeShape        `json:"pending,omitempty"`
+	Sources     map[string]string `json:"sources,omitempty"`
 }
 
 func sizeJSON(s vm.SizeShown) sizeOutput {
 	out := sizeOutput{sizeShape: shapeOfSize(s.Size), Sources: s.Sources}
+	if s.FreeKnown {
+		free := s.FreeGiB()
+		out.DiskFreeGiB = &free
+	}
 	if s.Pending != (backend.Size{}) {
 		p := shapeOfSize(s.Pending)
 		out.Pending = &p

@@ -714,6 +714,10 @@ func (s starter) start(ctx context.Context, t *target, conf backend.Confinement)
 		} else if m, ok := errors.AsType[msg.M](err); ok {
 			why = m
 		}
+		// A VM that said its disk was full didn't fail for its kernel: the
+		// fallback blames none, so its next start moves without asking.
+		nb, _ := errors.AsType[*backend.NoBootError](err)
+		blame := nb == nil || !nb.DiskFull
 		failed, again, ferr := kernels(s).fallBack(ctx, t, why)
 		if ferr != nil {
 			return got, ferr
@@ -721,7 +725,7 @@ func (s starter) start(ctx context.Context, t *target, conf backend.Confinement)
 		if again {
 			// A remount that failed still booted the kernel it had.
 			got, err = s.startOnce(ctx, t, conf, false)
-			if _, remount := errors.AsType[*backend.RemountError](err); err == nil || remount {
+			if _, remount := errors.AsType[*backend.RemountError](err); blame && (err == nil || remount) {
 				if err := kernels(s).failedOn(ctx, t, failed); err != nil {
 					return got, err
 				}

@@ -3833,6 +3833,30 @@ other = "{{.vm}} moves to the newest shared tools on this launch."
 [sync_failed]
 other = "Setting up {{.vm}} failed."
 
+[vm_disk_full]
+description = "disk is the VM's disk in GiB; grow is a size in GiB to grow it to, about twice it"
+other = "{{.vm}}'s {{.disk}} GiB disk is full. Grow it with devvm size --disk {{.grow}} and restart the VM."
+
+[vm_disk_files_full]
+description = "the VM's own disk has space but room for no more files (inodes); disk is the disk in GiB; grow is a size in GiB to grow it to, about twice it, which adds room for files too"
+other = "{{.vm}}'s {{.disk}} GiB disk has room for no more files. Grow it with devvm size --disk {{.grow}} and restart the VM."
+
+[vm_disk_low]
+description = "free is the space left on the VM's own disk, such as 300 MB or 1.5 GiB; disk is the disk in GiB; grow is a size in GiB to grow it to, about twice it"
+other = "{{.vm}}'s disk has {{.free}} free of its {{.disk}} GiB. To grow it, run devvm size --disk {{.grow}}, which takes effect when the VM next starts."
+
+[vm_disk_files_low]
+description = "files is how many more files (inodes) the VM's own disk has room for; grow is a size in GiB to grow it to, about twice it, which adds room for files too"
+other = "{{.vm}}'s disk has room for {{.files}} more files. To grow it, run devvm size --disk {{.grow}}, which takes effect when the VM next starts."
+
+[clone_disk_small]
+description = "free is the space left on the VM's own disk and need what copying the repo needs, each such as 300 MB or 1.5 GiB; grow is a size in GiB to grow the disk to"
+other = "{{.vm}}'s disk has {{.free}} free, and copying the repo into it needs about {{.need}}. Grow it with devvm size --disk {{.grow}} and restart the VM."
+
+[reading_vm_disk]
+description = "a status step: devvm asks a running VM how much of its disk is free, for devvm size"
+other = "reading {{.vm}}'s free disk space"
+
 [link_setup_invalid]
 description = "name is the link's names, space-separated, or one of them; address is its address in the VM"
 other = "Setting up {{.vm}} stopped, because its link {{.name}} at {{.address}} isn't one devvm makes."

@@ -161,9 +161,67 @@ stderr '^devvm: tools_unmounted tools=claude [0-9][0-9.]* vm=devvm-fails-[0-9a-f
 exec bash $WORK/unmounted.sh claude-9.9.9-000000000000.erofs
 ! exec devvm --network open --no-git-protect
 stderr '^devvm: sync_failed vm=devvm-fails-[0-9a-f]{14}$'
+
+# A setup that fails on a full disk says so, with the size to grow it to:
+# twice the VM's, as the backend has it, never the VM's own numbers.
+cp $WORK/df-full $STUB_DIR/vm-disk
+! exec devvm --network open --no-git-protect
+stderr '^devvm: vm_disk_full disk=20 grow=40 vm=devvm-fails-[0-9a-f]{14}$'
+! stderr sync_failed
+# So does one on a disk with space but room for no more files.
+cp $WORK/df-files-full $STUB_DIR/vm-disk
+! exec devvm --network open --no-git-protect
+stderr '^devvm: vm_disk_files_full disk=20 grow=40 vm=devvm-fails-[0-9a-f]{14}$'
+# A disk that isn't full leaves the failure as it was; so does what df
+# printed that devvm can't read.
+cp $WORK/df-low $STUB_DIR/vm-disk
+! exec devvm --network open --no-git-protect
+stderr '^devvm: sync_failed vm=devvm-fails-[0-9a-f]{14}$'
+cp $WORK/df-bad $STUB_DIR/vm-disk
+! exec devvm --network open --no-git-protect
+stderr '^devvm: sync_failed vm=devvm-fails-[0-9a-f]{14}$'
 rm $STUB_DIR/sync-fails-with
+
+# A launch on a disk low on space, or on room for files, warns, naming
+# what's free; one with room, or none devvm can read, says nothing of it.
+cp $WORK/df-low $STUB_DIR/vm-disk
 exec devvm --network open --no-git-protect
-! stderr 'tools_unmounted|sync_failed'
+stderr '^devvm: vm_disk_low disk=20 free=300 MB grow=40 vm=devvm-fails-[0-9a-f]{14}$'
+cp $WORK/df-files-low $STUB_DIR/vm-disk
+exec devvm --network open --no-git-protect
+stderr '^devvm: vm_disk_files_low files=5000 grow=40 vm=devvm-fails-[0-9a-f]{14}$'
+! stderr vm_disk_low
+cp $WORK/df-roomy $STUB_DIR/vm-disk
+exec devvm --network open --no-git-protect
+! stderr 'vm_disk_low|vm_disk_files_low|tools_unmounted|sync_failed'
+rm $STUB_DIR/vm-disk
+exec devvm --network open --no-git-protect
+! stderr 'vm_disk_low|vm_disk_files_low|tools_unmounted|sync_failed'
+
+-- df-full --
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/vda          20971520  20971520         0     100% /home
+-- df-files-full --
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/vda          20971520   2097152  18874368      10% /home
+Filesystem      Inodes   IUsed IFree IUse% Mounted on
+/dev/vda       1310720 1310720     0  100% /home
+-- df-low --
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/vda          20971520  20678551    292969     100% /home
+-- df-files-low --
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/vda          20971520   2097152  18874368      10% /home
+Filesystem      Inodes   IUsed IFree IUse% Mounted on
+/dev/vda       1310720 1305720  5000  100% /home
+-- df-roomy --
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/vda          20971520   2097152  18874368      10% /home
+Filesystem      Inodes   IUsed   IFree IUse% Mounted on
+/dev/vda       1310720   65536 1245184    5% /home
+-- df-bad --
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/vda          20971520  20971520        -5     100% /home
 
 -- unmounted.sh --
 # The report tools.sh writes when it fails, listing each file named ('' for

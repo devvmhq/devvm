@@ -154,6 +154,14 @@ meta key key
 k=$D/kmod/$pv-$key
 if [[ ! -d $k ]]; then
   if ! { rm -rf "$k.new" && mkdir -p "$k.new/upper" "$k.new/work" && : > "$k.new/upper/.devvm-kmod-new" && mv "$k.new" "$k"; }; then
+    # A disk with no room left, root's share included, or for no more files, can't take the new
+    # kernel's folder. devvm reads this line on the console, starts the VM on the kernel it had
+    # without blaming this one, and devvm size --disk grows it.
+    free=$(LC_ALL=C df -P -k "$D" 2>/dev/null | { read -r _ && read -r _ _ _ a _ && echo "$a"; }) || free=''
+    files=$(LC_ALL=C df -P -i "$D" 2>/dev/null | { read -r _ && read -r _ n _ a _ && [[ $n =~ $num ]] && ((n > 0)) && echo "$a"; }) || files=''
+    if { [[ $free =~ $num ]] && ((free < 1024)); } || { [[ $files =~ $num ]] && ((files < 256)); }; then
+      die "the VM's disk is full, so it can't make the modules folder $k for this kernel. On the host, grow it with devvm size --disk."
+    fi
     die "can't make the modules folder $k"
   fi
 fi

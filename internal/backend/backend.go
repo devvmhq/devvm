@@ -652,8 +652,13 @@ type Kernel struct {
 var ErrNoBoot = errors.New("the VM didn't boot")
 
 // NoBootError is a start whose VM didn't boot, with why: errors.Is finds
-// ErrNoBoot, and errors.As the error it wraps (a LoggedError).
-type NoBootError struct{ Err error }
+// ErrNoBoot, and errors.As the error it wraps (a LoggedError). DiskFull
+// says the VM wrote that its own disk was full, so a start that moved it
+// to another kernel falls back without blaming that kernel.
+type NoBootError struct {
+	Err      error
+	DiskFull bool
+}
 
 func (e *NoBootError) Error() string { return e.Err.Error() }
 

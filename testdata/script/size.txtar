@@ -79,6 +79,15 @@ stdout '\Acpus=2 memory=8GiB disk=20GiB\n\z'
 exec devvm size --json
 stdout '\A{\n  "version": 1,\n  "cpus": 2,\n  "memory_gib": 8,\n  "disk_gib": 20\n}\n\z'
 ! stderr .
+# One that says what its disk has free shows that too, read under a
+# status line of its own.
+cp $WORK/df $STUB_DIR/vm-disk
+exec devvm size
+stdout '\Acpus=2 memory=8GiB disk=20GiB free=18.5GiB\n\z'
+! stderr .
+exec devvm size --json
+stdout '^  "disk_gib": 20,\n  "disk_free_gib": 18.5\n}\n\z'
+rm $STUB_DIR/vm-disk
 stub_reset
 exec devvm size --cpus 1 --memory 3
 stderr '^devvm: next_start count=1 vm=devvm-web-[0-9a-f]{14}$'
@@ -191,3 +200,8 @@ memory = "6GiB"
 # new VMs' size
 [size]
 memory = "1$(touch x)"
+-- df --
+Filesystem     1024-blocks     Used Available Capacity Mounted on
+/dev/vda          20971520  1572864  19398656       8% /home
+Filesystem      Inodes  IUsed   IFree IUse% Mounted on
+/dev/vda       1310720  65536 1245184    5% /home

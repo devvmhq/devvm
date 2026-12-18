@@ -628,6 +628,44 @@ func TestKernelFallBack(t *testing.T) {
 	}
 }
 
+// A start on the kernel a VM moved to whose boot said its disk was full
+// falls back to the one it had as any other does, but blames no kernel:
+// its next start moves again, without asking.
+func TestKernelFallBackDiskFull(t *testing.T) {
+	e, f, said, vm, first := slimLaunched(t)
+	const next = "cccccccccccc"
+	newBundle(t, e, next, "7.0.0-45.45")
+	full := true
+	f.StartErr = func(_ vmname.VM, w backend.Want) error {
+		if w.Kernel.Bundle == next && full {
+			return &backend.NoBootError{Err: backend.Logged(msg.SlimBootFailed("/console", vm)), DiskFull: true}
+		}
+		return nil
+	}
+	stopVM(t, f, stateOf(t, e, vm))
+	said.Reset()
+	if err := (Launch{e}).Up(t.Context(), slimOpts()); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if !slices.Contains(said.IDs(), "kernel_fell_back") {
+		t.Errorf("said %q", said.Names())
+	}
+	if k := kernelOf(t, e, vm); k.Boot.Bundle != first || !k.Failed.IsZero() {
+		t.Errorf("its state: %+v", k)
+	}
+	// Grown, its next start moves without asking, even in a terminal.
+	full = false
+	stopVM(t, f, stateOf(t, e, vm))
+	asked := answers(t, e, false)
+	n := len(f.Calls())
+	if err := (Launch{e}).Up(t.Context(), slimOpts()); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if starts := kernelStarts(f, n); len(starts) != 1 || starts[0].Bundle != next || len(*asked) != 0 {
+		t.Errorf("started on %+v, asked %q", starts, *asked)
+	}
+}
+
 // A fallback start that booted the kernel the VM had but couldn't mount
 // its project folder again (backend.RemountError) still blames the
 // kernel that didn't boot, and starts once more.

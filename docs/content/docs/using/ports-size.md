@@ -88,7 +88,7 @@ devvm ports                                         # in a: 5173, and the same w
 To see or change a VM's size:
 
 ```sh
-devvm size                         # what this folder's VM has: cpus=4 memory=8GiB disk=20GiB
+devvm size                         # what this folder's VM has: cpus=4 memory=8GiB disk=20GiB free=18.5GiB
 devvm size --cpus 6 --memory 16    # change it; what isn't given stays
 devvm size --disk 40               # a bigger disk; never a smaller one
 devvm size -g --disk 8             # the size new VMs get (default: the image's CPUs and memory, a 20 GiB disk)
@@ -99,6 +99,7 @@ devvm size -g                      # cpus=, memory= and disk= lines, each with i
 - `devvm size -g` ends each line with where its value came from, after a `#`: the path of [`config.toml`](settings.md#configtoml), `devvm: settings.json` for what `devvm size -g` or `devvm setup` saved, or `devvm: default` for devvm's own, which leaves `cpus=` and `memory=` empty for the image's and shows `disk=20`. When `config.toml` sets `cpus`, `memory` or `disk`, `devvm size -g` refuses to change that one and names the file, so edit `config.toml` instead ([where a default comes from](settings.md#where-a-default-comes-from)).
 - A stopped VM gets its new size when it next starts, such as with `devvm`, and until then `devvm size` shows what the VM has now and says what changes. For a running VM, devvm asks in a terminal whether to restart it now, which stops anything running in it, and if you answer yes, devvm restarts it as `devvm restart` does. Otherwise, and without a terminal or with `--no-input`, the VM keeps its size until it next starts, for example with `devvm restart`. When devvm opens the running VM while its new size still waits, it asks once more in a terminal, with no as the default unless an agent's new folders wait too, and a yes restarts the VM with its new size before the shell opens ([restarting](vms.md#restarting-and-stopping)).
 - Disks grow but never shrink, so devvm refuses a disk smaller than the VM's.
+- For a running VM, `devvm size` ends with what its disk has free, as `free=18.5GiB`, and a stopped VM, or one that doesn't say, shows none ([a full disk](#a-full-disk)).
 - When a VM's state file holds a size that isn't a number, such as after an edit by hand, devvm refuses to start the VM or show its size and names the value, so set that part again, such as with `devvm size --cpus 4`.
 
 ### Choosing new VMs' size
@@ -131,6 +132,34 @@ A VM's disk size is how far the disk can grow, not how much space it takes. A pr
 
 On devvm's own base, base and the shared tools are read-only and shared by every VM, so a VM's disk holds only what it writes: its home folder, packages you install, Docker's images and the Nix store. A new VM writes about 40 MB at its first start, and one with Node, Go and an agent, a project's npm install and Go build, and `apt-get update` with a package or two wrote about 600 MB, which fits a 4 GiB disk with 3 GiB to spare. A VM made again, such as by `devvm update` or `devvm layer add`, keeps the disk it has, and when its new image's disk is larger, it grows to that and devvm says so.
 
+### A full disk
+
+When a VM's own disk fills up, grow it and restart the VM:
+
+```sh
+devvm size                 # a running VM's size, with what its disk has free: ... disk=4GiB free=0.2GiB
+devvm size --disk 8        # grow its disk to 8 GiB, and answer yes to restart the VM now
+```
+
+In a terminal, `devvm size --disk` asks whether to restart the running VM, and the restart grows the disk. Without a terminal, or with `--no-input`, run `devvm restart` afterwards.
+
+At each launch, devvm reads how much space the VM's disk has free and how many more files it has room for, as ext4 holds a fixed number of files:
+
+- **Nearly full:** when less than 512 MiB is free, or less than a tenth of the disk or 2 GiB, whichever is less, devvm warns, names what's free and suggests a size about twice the disk's. It warns the same way when the disk has room for fewer files than a tenth of those it can hold or 65,536, whichever is less.
+- **Full:** with less than 1 MiB free, or room for fewer than 256 files, the VM still boots, but devvm can't set it up, so the launch fails, says that the disk is full or has no room for more files, and gives the size to grow it to. Growing a disk adds room for files too.
+
+The VM grows its file system at its next start, in one of two ways:
+
+- **On devvm's own base,** the VM grows its file system before it mounts it, so a full disk grows like any other and keeps everything on it.
+- **On the legacy layout and a `--from` base,** cloud-init grows the file system as the VM boots, after the VM has mounted it, and on a disk full to its last block that can fail, so the launch says again that the disk is full. Open a shell in the VM with `devvm limactl shell` and the VM's name, which `devvm ls` lists, delete files you can spare, then run `devvm restart`, as cloud-init tries again at every boot.
+
+devvm checks the disk at these times too:
+
+- **A `--clone` VM** needs room for about twice the repo's `.git`, its main repo's for a linked worktree, while devvm copies the repo in, and devvm refuses to start the copy on a disk with less free, saying what's free, what the copy needs and the size to grow the disk to ([what's copied](clone.md#whats-copied)).
+- **A new kernel** needs a folder of its own on the VM's disk. When a full disk has no room for it, the VM powers off, its console log says that the disk is full, and devvm starts the VM on the kernel it had, so the launch then says that the disk is full. The new kernel isn't to blame, so once you grow the disk, the VM's next start moves it to the new kernel as any move does, rather than asking whether to try that kernel again ([kernel updates](images.md#kernel-updates)).
+
+What's free is what the VM's own `df` reports for its user, which leaves out the share that ext4 keeps for root, so root can still write a little when the user can't. devvm reads only the numbers, and a VM that reports none, or numbers that don't add up, gets no warning ([a VM's free space](../internals/lima.md#a-vms-free-space)).
+
 ### Free space
 
 Before devvm builds an image or makes a VM, it checks the free space on the disk that will hold it, and it refuses to start the step when there's less free than the step needs:
@@ -154,7 +183,7 @@ devvm rounds each number up to whole GiB, so building one shared tool with Lima 
 
 `devvm size --json` and `devvm ports --json` print what the commands show as one JSON object, as [output for scripts](command-line.md#output-for-scripts) describes. With `-g`, they print the same fields for new VMs. With `--json` they only show, so devvm refuses `--cpus`, `--memory`, `--disk` or a list of ports with it.
 
-`devvm size --json` has `cpus`, `memory_gib` and `disk_gib`, and leaves out what isn't set. For `-g`, that's the CPUs and memory new VMs take from the image, and `disk_gib` is 20 unless you set it. When the VM's size changes at its next start, `pending` has the `cpus`, `memory_gib` and `disk_gib` that change.
+`devvm size --json` has `cpus`, `memory_gib` and `disk_gib`, and leaves out what isn't set. For `-g`, that's the CPUs and memory new VMs take from the image, and `disk_gib` is 20 unless you set it. For a running VM that says what its disk has free, `disk_free_gib` has it in GiB, to one decimal, and a stopped VM has none. When the VM's size changes at its next start, `pending` has the `cpus`, `memory_gib` and `disk_gib` that change.
 
 ```json
 {
@@ -162,6 +191,7 @@ devvm rounds each number up to whole GiB, so building one shared tool with Lima 
   "cpus": 4,
   "memory_gib": 8,
   "disk_gib": 20,
+  "disk_free_gib": 18.5,
   "pending": {
     "memory_gib": 16
   }

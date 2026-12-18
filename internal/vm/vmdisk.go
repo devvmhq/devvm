@@ -1,0 +1,233 @@
+package vm
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"math"
+	"regexp"
+	"strconv"
+	"time"
+
+	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/gitprotect"
+	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/vmname"
+)
+
+// vmDiskDir is the folder devvm measures a VM's own disk at: on the slim
+// layout /home is a bind of that disk, and on the legacy layout and a
+// --from base it's on the root's file system, which is that disk.
+const vmDiskDir = "/home"
+
+// diskSpaceScript is what devvm runs in a VM, in the C locale
+// (diskSpaceArgv), to read its own disk: df -P of vmDiskDir in KiB, then
+// in files (inodes), which GNU's df and BusyBox's both take. A df without
+// -i prints only the first.
+const diskSpaceScript = "df -P -k " + vmDiskDir + " && { df -P -i " + vmDiskDir + " || true; }"
+
+// diskSpaceArgv is diskSpaceScript's command line: in the C locale, as a
+// translated header wouldn't parse.
+func diskSpaceArgv() []string { return []string{"env", "LC_ALL=C", "sh", "-c", diskSpaceScript} }
+
+// diskSpaceMax caps what of df's output devvm reads: two headers and a
+// line each.
+const diskSpaceMax = 1 << 10
+
+// diskSpaceWait bounds reading it: root in the VM can make df hang.
+const diskSpaceWait = 10 * time.Second
+
+// diskSpaceMaxKiB is the largest disk devvm believes a VM reports, a PiB
+// in KiB, and the most files: anything past it is a lie or a mistake.
+const diskSpaceMaxKiB = 1 << 40
+
+// diskSpace is a VM's own disk as its df reports it: its size and what's
+// free to its user in bytes, which leaves out ext4's share for root, and
+// the files (inodes) it has and has free, 0 files when it didn't say.
+// The VM writes the numbers, so devvm only decides what to say by them.
+type diskSpace struct{ size, free, files, filesFree uint64 }
+
+// spaceFull reports whether the disk has less than 1 MiB free.
+func (d diskSpace) spaceFull() bool { return d.free < 1<<20 }
+
+// filesFull reports whether the disk, when it said, has room for fewer
+// than 256 more files.
+func (d diskSpace) filesFull() bool { return d.files > 0 && d.filesFree < 256 }
+
+// full reports whether the disk is full of data or of files.
+func (d diskSpace) full() bool { return d.spaceFull() || d.filesFull() }
+
+// spaceLow reports whether the disk has less than 512 MiB free, or less
+// than a tenth of it, up to 2 GiB.
+func (d diskSpace) spaceLow() bool { return d.free < 512<<20 || d.free < min(d.size/10, 2<<30) }
+
+// filesLow reports whether the disk, when it said, has room for fewer
+// files than a tenth of its own, up to 65536.
+func (d diskSpace) filesLow() bool { return d.files > 0 && d.filesFree < min(d.files/10, 1<<16) }
+
+// readDiskSpace asks vm how much of its own disk is free, its connection
+// carrying agent (diskSpaceArgv), giving up after wait. ok is false when
+// it can't tell: the command failed, didn't end in time, or printed what
+// parseDiskSpace refuses.
+func readDiskSpace(ctx context.Context, b backend.Backend, vm vmname.VM, agent string, wait time.Duration) (d diskSpace, ok bool) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	out := &bounded{max: diskSpaceMax}
+	err := b.Exec(ctx, vm, diskSpaceArgv(), backend.ExecOpts{Stdout: out, Stderr: io.Discard, Agent: agent})
+	if err != nil || ctx.Err() != nil || out.over {
+		return diskSpace{}, false
+	}
+	return parseDiskSpace(out.Bytes())
+}
+
+// dfLine is a line of df -P after its header, counted from the right, as
+// a device's name may hold spaces: the size, used and available, in KiB
+// or files, the capacity and the folder it's mounted on.
+var dfLine = regexp.MustCompile(`^\S.* ([0-9]+) +([0-9]+) +([0-9]+) +[0-9]+% +/\S*$`)
+
+// parseDiskSpace reads diskSpaceArgv's output: df -P -k's, a header that
+// starts with Filesystem, then exactly one line, its numbers whole KiB,
+// and then df -P -i's, the same in files, or nothing, with any line
+// breaks after them. Anything else, a size of 0 or past diskSpaceMaxKiB,
+// or more free than the disk has, is refused. Files that don't parse
+// leave the files unknown, as a file system without a count of its own,
+// such as btrfs, reports 0 and no percentage.
+func parseDiskSpace(out []byte) (diskSpace, bool) {
+	lines := bytes.Split(bytes.TrimRight(out, "\n"), []byte("\n"))
+	if len(lines) != 2 && len(lines) != 4 {
+		return diskSpace{}, false
+	}
+	size, free, ok := parseDfPair(lines[0], lines[1])
+	if !ok {
+		return diskSpace{}, false
+	}
+	d := diskSpace{size: size << 10, free: free << 10}
+	if len(lines) == 4 {
+		if files, filesFree, ok := parseDfPair(lines[2], lines[3]); ok {
+			d.files, d.filesFree = files, filesFree
+		}
+	}
+	return d, true
+}
+
+// parseDfPair reads a df -P header and its one line: the size and what's
+// available, refused as parseDiskSpace says.
+func parseDfPair(head, line []byte) (size, free uint64, ok bool) {
+	if !bytes.HasPrefix(head, []byte("Filesystem ")) {
+		return 0, 0, false
+	}
+	m := dfLine.FindSubmatch(line)
+	if m == nil {
+		return 0, 0, false
+	}
+	size, err1 := strconv.ParseUint(string(m[1]), 10, 64)
+	free, err2 := strconv.ParseUint(string(m[3]), 10, 64)
+	if err1 != nil || err2 != nil || size == 0 || size > diskSpaceMaxKiB || free > size {
+		return 0, 0, false
+	}
+	return size, free, true
+}
+
+// growGiB is the size in whole GiB to grow a disk of disk GiB to, which
+// devvm suggests: twice it, rounded up, and at least 1 GiB more.
+func growGiB(disk float64) float64 { return max(math.Ceil(disk*2), math.Ceil(disk)+1) }
+
+// growTo is growGiB as messages give it.
+func growTo(disk float64) string { return gibNumber(growGiB(disk)) }
+
+// gibNumber is a number of GiB as messages give it: 4, 4.5.
+func gibNumber(g float64) string { return strconv.FormatFloat(g, 'f', -1, 64) }
+
+// spaceText is n bytes as messages show free space: whole MB of a
+// million bytes under a GiB, else GiB with at most one decimal.
+func spaceText(n uint64) string {
+	if n < 1<<30 {
+		return strconv.FormatUint(n/1_000_000, 10) + " MB"
+	}
+	return strconv.FormatFloat(math.Round(float64(n)/(1<<30)*10)/10, 'f', -1, 64) + " GiB"
+}
+
+// diskGiB is vm's disk in GiB as b has it, what the messages name and
+// grow from; ok is false when b can't say, and then devvm says nothing
+// of the disk, as it never takes the VM's own numbers for its size.
+func diskGiB(ctx context.Context, b backend.Backend, vm vmname.VM) (float64, bool) {
+	in, err := b.Inspect(ctx, vm)
+	if err != nil || in.Size.DiskGiB <= 0 {
+		return 0, false
+	}
+	return in.Size.DiskGiB, true
+}
+
+// fullMsg is vm_disk_full for a disk d of disk GiB full of data, else
+// vm_disk_files_full for one full of files.
+func fullMsg(d diskSpace, disk float64, vm vmname.VM) msg.M {
+	if d.spaceFull() {
+		return msg.VMDiskFull(gibNumber(disk), growTo(disk), vm)
+	}
+	return msg.VMDiskFilesFull(gibNumber(disk), growTo(disk), vm)
+}
+
+// diskFull is a failure in vm told as what it likely was: logged, as
+// vm_disk_full or vm_disk_files_full, when vm's own disk is full, read
+// once the failure happened, its connection carrying agent; else failed
+// as it is, and so when the backend can't say the disk's size.
+func diskFull(ctx context.Context, b backend.Backend, vm vmname.VM, agent string, failed error) error {
+	d, ok := readDiskSpace(ctx, b, vm, agent, diskSpaceWait)
+	if !ok || !d.full() {
+		return failed
+	}
+	disk, ok := diskGiB(ctx, b, vm)
+	if !ok {
+		return failed
+	}
+	return backend.Logged(fullMsg(d, disk, vm))
+}
+
+// seedRoom refuses a --clone seed of the repo at dir into t's VM that
+// its own disk has no room for (clone_disk_small): about twice the
+// repo's git folder on this machine, its common dir as readSeed reads it
+// (a linked worktree's is its repo's), as the seed stages its files there
+// and then writes the objects and the checkout. A VM that doesn't say
+// what it has free, or whose size the backend can't say, is let through;
+// a full disk then fails the seed as vm_disk_full, as one full before it
+// starts is.
+func seedRoom(ctx context.Context, t *target, dir string) error {
+	_, common, err := gitprotect.OwnRepo(dir)
+	if err != nil {
+		return msg.CloneSeedFailed(t.f.Name).Because(err)
+	}
+	need := uint64(max(platform.Du(common), 0)) * 2
+	d, ok := readDiskSpace(ctx, t.b, t.f.Name, t.agent, diskSpaceWait)
+	if !ok || !d.full() && d.free >= need {
+		return nil
+	}
+	disk, ok := diskGiB(ctx, t.b, t.f.Name)
+	switch {
+	case !ok:
+		return nil
+	case d.full():
+		return fullMsg(d, disk, t.f.Name)
+	}
+	grow := max(growGiB(disk), math.Ceil(disk+float64(need-d.free)/(1<<30)+1))
+	return msg.CloneDiskSmall(spaceText(d.free), gibNumber(grow), spaceText(need), t.f.Name)
+}
+
+// warnDiskLow warns through r when vm's own disk is low on space
+// (vm_disk_low) or on files (vm_disk_files_low), its connection carrying
+// agent; it says nothing when there's room, or devvm can't tell or can't
+// say the disk's size.
+func warnDiskLow(ctx context.Context, r msg.Reporter, b backend.Backend, vm vmname.VM, agent string) {
+	d, ok := readDiskSpace(ctx, b, vm, agent, diskSpaceWait)
+	if !ok || !d.spaceLow() && !d.filesLow() {
+		return
+	}
+	disk, ok := diskGiB(ctx, b, vm)
+	switch {
+	case !ok:
+	case d.spaceLow():
+		r.Warn(msg.VMDiskLow(gibNumber(disk), spaceText(d.free), growTo(disk), vm))
+	default:
+		r.Warn(msg.VMDiskFilesLow(strconv.FormatUint(d.filesFree, 10), growTo(disk), vm))
+	}
+}

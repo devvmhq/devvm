@@ -574,6 +574,46 @@ func (d slimDisks) console(in instance) string {
 	return filepath.Join(d.Dirs.LimaVM(in.Name), name)
 }
 
+// The slim shim's lines on the console (assets/slim/overlay-init's log):
+// each starts with shimPrefix, its last before it powers off is
+// shimPowerOff, and the one before that says why, shimDiskFull when the
+// VM's disk had no room for what the boot had to write.
+const (
+	shimPrefix   = "devvm-shim: "
+	shimPowerOff = shimPrefix + "powering the VM off"
+	shimDiskFull = shimPrefix + "the VM's disk is full"
+)
+
+// consoleTail is how much of a console log's end consoleSaysFull reads:
+// the shim's last lines come just before the kernel powers off.
+const consoleTail = 64 << 10
+
+// consoleSaysFull reports whether the console log at path, a boot's that
+// just powered itself off, has the shim's last word before its power-off
+// say that the VM's disk is full (shimDiskFull), in its last consoleTail
+// bytes. The VM writes the log, so this only chooses whether a fallback
+// blames the kernel it moved to.
+func consoleSaysFull(path string) bool {
+	f, err := safefile.Open(path, safefile.Opts{})
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	buf := make([]byte, consoleTail)
+	n, err := f.ReadAt(buf, max(f.Info.Size()-consoleTail, 0))
+	if n == 0 && err != nil {
+		return false
+	}
+	last := ""
+	for line := range strings.SplitSeq(string(buf[:n]), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, shimPrefix) && line != shimPowerOff {
+			last = line
+		}
+	}
+	return strings.HasPrefix(last, shimDiskFull)
+}
+
 // Forget deletes the slim disks of vm, which Lima no longer has, that no
 // instance names: those a VM's start, killed, or a Lima delete outside
 // devvm left (devvm gc --orphans). It reads Lima's disks' folder, so a

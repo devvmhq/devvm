@@ -34,6 +34,8 @@ import (
 //	shell-waits-on      a shell whose arguments hold its text touches waiting, then waits
 //	                    until this file is gone and carries on
 //	sync-fails-with     the setup fails, and this file is the VM's /run/devvm/tools-unmounted
+//	vm-disk             what devvm's read of the VM's own disk (df -P -k /home, then -i)
+//	                    prints; without it, df fails
 //	history-unsafe      an import of agents' history finds a path outside them (and fails)
 //	history-floods      an export of agents' history writes, stdout and stderr, until they're gone
 //	packages-out.tar    the packages a base build gives back, else none
@@ -308,11 +310,19 @@ func (g *guest) flood(line string) int {
 	}
 }
 
-// answer is the rest the guest answers: the setup's unmounted tools, a
-// direct connection, the VM's host keys, then the shell switches.
+// answer is the rest the guest answers: its disk's free space
+// ($STUB_DIR/vm-disk, df -P -k's output and -i's, else none), the setup's
+// unmounted tools, a direct connection, the VM's host keys, then the
+// shell switches.
 func (g *guest) answer() int {
 	all := g.joined()
 	switch {
+	case strings.HasSuffix(all, "exec 'env' 'LC_ALL=C' 'sh' '-c' 'df -P -k /home && { df -P -i /home || true; }'"):
+		if !g.on("vm-disk") {
+			return 1
+		}
+		g.print(string(g.raw("vm-disk", "")))
+		return 0
 	case strings.Contains(all, "/run/devvm/tools-unmounted"):
 		if !g.on("sync-fails-with") {
 			return 1

@@ -80,9 +80,9 @@ func cloneShapes() []shapeCase {
 func defaultShapes() []shapeCase {
 	return []shapeCase{
 		{
-			"size", sizeJSON(vm.SizeShown{Size: backend.Size{CPUs: 4, MemoryGiB: 8, DiskGiB: 100}, Pending: backend.Size{CPUs: 2, MemoryGiB: 4, DiskGiB: 120}}),
+			"size", sizeJSON(vm.SizeShown{Size: backend.Size{CPUs: 4, MemoryGiB: 8, DiskGiB: 100}, Pending: backend.Size{CPUs: 2, MemoryGiB: 4, DiskGiB: 120}, Free: 3 << 30, FreeKnown: true}),
 			[]string{
-				"cpus: number", "disk_gib: number", "memory_gib: number",
+				"cpus: number", "disk_free_gib: number", "disk_gib: number", "memory_gib: number",
 				"pending.cpus: number", "pending.disk_gib: number", "pending.memory_gib: number",
 			},
 		},

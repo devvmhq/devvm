@@ -1018,6 +1018,11 @@ func CloneDirty() M {
 	return M{id: "clone_dirty"}
 }
 
+// CloneDiskSmall is [clone_disk_small]: "{{.vm}}'s disk has {{.free}} free, and copying the repo into it needs about {{.need}}. Grow it with devvm size --disk {{.grow}} and restart the VM."
+func CloneDiskSmall(free string, grow string, need string, vm vmname.VM) M {
+	return M{id: "clone_disk_small", vals: []val{{"free", free}, {"grow", grow}, {"need", need}, {"vm", string(vm)}}}
+}
+
 // CloneFetchFailed is [clone_fetch_failed]: "Fetching the branches of {{.path}} in {{.vm}} failed. Run devvm clone fetch again to retry."
 func CloneFetchFailed(path string, vm vmname.VM) M {
 	return M{id: "clone_fetch_failed", vals: []val{{"path", path}, {"vm", string(vm)}}}
@@ -4763,6 +4768,11 @@ func ReadingSpace() M {
 	return M{id: "reading_space"}
 }
 
+// ReadingVMDisk is [reading_vm_disk]: "reading {{.vm}}'s free disk space"
+func ReadingVMDisk(vm vmname.VM) M {
+	return M{id: "reading_vm_disk", vals: []val{{"vm", string(vm)}}}
+}
+
 // ReadingVMs is [reading_vms]: "reading the VMs"
 func ReadingVMs() M {
 	return M{id: "reading_vms"}
@@ -6233,6 +6243,26 @@ func VMCurrent(image string, vm vmname.VM) M {
 	return M{id: "vm_current", vals: []val{{"image", image}, {"vm", string(vm)}}}
 }
 
+// VMDiskFilesFull is [vm_disk_files_full]: "{{.vm}}'s {{.disk}} GiB disk has room for no more files. Grow it with devvm size --disk {{.grow}} and restart the VM."
+func VMDiskFilesFull(disk string, grow string, vm vmname.VM) M {
+	return M{id: "vm_disk_files_full", vals: []val{{"disk", disk}, {"grow", grow}, {"vm", string(vm)}}}
+}
+
+// VMDiskFilesLow is [vm_disk_files_low]: "{{.vm}}'s disk has room for {{.files}} more files. To grow it, run devvm size --disk {{.grow}}, which takes effect when the VM next starts."
+func VMDiskFilesLow(files string, grow string, vm vmname.VM) M {
+	return M{id: "vm_disk_files_low", vals: []val{{"files", files}, {"grow", grow}, {"vm", string(vm)}}}
+}
+
+// VMDiskFull is [vm_disk_full]: "{{.vm}}'s {{.disk}} GiB disk is full. Grow it with devvm size --disk {{.grow}} and restart the VM."
+func VMDiskFull(disk string, grow string, vm vmname.VM) M {
+	return M{id: "vm_disk_full", vals: []val{{"disk", disk}, {"grow", grow}, {"vm", string(vm)}}}
+}
+
+// VMDiskLow is [vm_disk_low]: "{{.vm}}'s disk has {{.free}} free of its {{.disk}} GiB. To grow it, run devvm size --disk {{.grow}}, which takes effect when the VM next starts."
+func VMDiskLow(disk string, free string, grow string, vm vmname.VM) M {
+	return M{id: "vm_disk_low", vals: []val{{"disk", disk}, {"free", free}, {"grow", grow}, {"vm", string(vm)}}}
+}
+
 // VMFolderFlag is [vm_folder_flag]: "{{.command}} VM acts on the VM you name, so it takes no {{.flag}}."
 func VMFolderFlag(command string, flag string) M {
 	return M{id: "vm_folder_flag", vals: []val{{"command", command}, {"flag", flag}}}
@@ -6672,6 +6702,7 @@ var specs = map[string]spec{
 	"clone_check_skipped":             {fields: []string{"command", "vm"}},
 	"clone_checking":                  {fields: []string{"vm"}},
 	"clone_dirty":                     {},
+	"clone_disk_small":                {fields: []string{"free", "grow", "need", "vm"}},
 	"clone_fetch_failed":              {fields: []string{"path", "vm"}},
 	"clone_fetch_mounted":             {fields: []string{"vm"}},
 	"clone_fetch_partial":             {fields: []string{"path"}},
@@ -7421,6 +7452,7 @@ var specs = map[string]spec{
 	"reading_images":                  {},
 	"reading_pasted":                  {fields: []string{"dir", "vm"}},
 	"reading_space":                   {},
+	"reading_vm_disk":                 {fields: []string{"vm"}},
 	"reading_vms":                     {},
 	"rebuild_base_current":            {},
 	"rebuild_replaces":                {fields: []string{"above", "image"}},
@@ -7715,6 +7747,10 @@ var specs = map[string]spec{
 	"vm_changed":                      {fields: []string{"changed", "vm"}},
 	"vm_create_failed":                {fields: []string{"vm"}},
 	"vm_current":                      {fields: []string{"image", "vm"}},
+	"vm_disk_files_full":              {fields: []string{"disk", "grow", "vm"}},
+	"vm_disk_files_low":               {fields: []string{"files", "grow", "vm"}},
+	"vm_disk_full":                    {fields: []string{"disk", "grow", "vm"}},
+	"vm_disk_low":                     {fields: []string{"disk", "free", "grow", "vm"}},
 	"vm_folder_flag":                  {fields: []string{"command", "flag"}},
 	"vm_folder_not_there":             {fields: []string{"command", "dir", "vm"}},
 	"vm_folder_stateless":             {fields: []string{"path"}},

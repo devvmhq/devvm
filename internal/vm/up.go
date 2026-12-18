@@ -889,7 +889,8 @@ func (e creation) undoCreate(b backend.Backend, f project.Folder, locking *atomi
 }
 
 // setUpVM sets up a running VM, started with conf, under a status line:
-// its setup sent, ssh and editors reaching it by name, its links carried
+// its setup sent, a warning when its own disk is low (warnDiskLow), ssh
+// and editors reaching it by name, its links carried
 // (linkRuns.atLaunch), a --clone VM's clone made if it isn't yet, then
 // its devcontainer.json's commands run (devcontainers.run).
 func (e Launch) setUpVM(ctx context.Context, t *target, conf backend.Confinement) error {
@@ -898,6 +899,7 @@ func (e Launch) setUpVM(ctx context.Context, t *target, conf backend.Confinement
 	if err := e.syncer.sync(ctx, b, st, f.Slug(), tools.Files(st), conf); err != nil {
 		return err
 	}
+	warnDiskLow(ctx, e.Reporter, b, f.Name, conf.AgentSocket)
 	if err := e.writeSSHConfig(ctx); err != nil {
 		return err
 	}

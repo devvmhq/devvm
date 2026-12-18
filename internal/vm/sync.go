@@ -81,7 +81,7 @@ func (e syncer) sync(ctx context.Context, b backend.Backend, st *state.VM, slug 
 		if bad := e.unmounted(ctx, b, vm, files, conf.AgentSocket); len(bad) > 0 {
 			return backend.Logged(msg.ToolsUnmounted(tools.Label(bad), vm))
 		}
-		return backend.Logged(msg.SyncFailed(vm))
+		return diskFull(ctx, b, vm, conf.AgentSocket, backend.Logged(msg.SyncFailed(vm)))
 	}
 	return followed(ctx, st, moved)
 }
