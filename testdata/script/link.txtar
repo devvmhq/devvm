@@ -93,10 +93,14 @@ vm_state $APP_dir/vm.json
 ! stdout '^links\.links'
 
 # add: by folder name, its address the first, then the same target's
-# other ports by path or VM name, sharing it.
+# other ports by path or VM name, sharing it. The running VM's setup goes
+# again, and a guest agent that's down is only a launch's to warn of.
+exec sh -c ': > "$STUB_DIR/guest-agent-down"'
 exec devvm link add db 5432
 stdout '^==> link_added name=db port=5432 target=devvm-db-[0-9a-f]{14} vm=devvm-app-[0-9a-f]{14}$'
 stderr '^link_trust target=devvm-db-[0-9a-f]{14} vm=devvm-app-[0-9a-f]{14}$'
+! stderr vm_guest_agent_down
+rm $STUB_DIR/guest-agent-down
 exec devvm link add db 5432
 stdout '^==> link_exists name=db port=5432 vm=devvm-app-[0-9a-f]{14}$'
 exec devvm link add ../db 8000

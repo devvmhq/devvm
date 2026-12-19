@@ -224,6 +224,34 @@ func TestGuestDiskSpace(t *testing.T) {
 	}
 }
 
+// The guest reports on Lima's guest agent and its clock as guestagent.sh
+// does, after a setup and on its own: the agent up and the clock right,
+// but for guest-agent-down and guest-clock, a line of which each report
+// takes.
+func TestGuestAgentReport(t *testing.T) {
+	s := newSandbox(t)
+	s.ok("", "limactl", "create", "--name=a", "--tty=false", "-")
+	setup := `cd '/' && exec 'bash' '-c' 'd=$(mktemp -d); tar -xf - -C "$d" && bash "$d/sync.sh" >&2; sh "$d/guestagent.sh"'`
+	alone := "cd '/' && exec 'sh' '-c' 'systemctl is-active lima-guestagent'"
+	check := func(what, script, agent string, ahead int64) {
+		t.Helper()
+		out := s.ok("", "limactl", "shell", "--workdir", "/", "a", "sh", "-c", script)
+		secs, ok := strings.CutPrefix(strings.TrimSuffix(out, "\n"), "\nagent="+agent+" init=systemd time=")
+		n, err := strconv.ParseInt(secs, 10, 64)
+		if d := n - ahead - time.Now().Unix(); !ok || err != nil || d < -60 || d > 60 {
+			t.Errorf("%s: %q, want agent=%s and the time, %d s ahead", what, out, agent, ahead)
+		}
+	}
+	check("a setup", setup, "up", 0)
+	s.touch("guest-agent-down")
+	check("down", alone, "down", 0)
+	s.rm("guest-agent-down")
+	s.write("guest-clock", "-3600\n7200\n")
+	check("behind", setup, "up", -3600)
+	check("ahead", alone, "up", 7200)
+	check("right again", alone, "up", 0)
+}
+
 // The guest's mountinfo line for the project folder has its 9p options as
 // its mount has them: cache=0x5 for mmap, Lima's default, none for none;
 // and with mount-unmounted, devvm's check's word for a folder not mounted.

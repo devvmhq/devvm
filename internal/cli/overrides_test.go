@@ -2,6 +2,7 @@ package cli
 
 import (
 	"testing"
+	"time"
 
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
@@ -30,7 +31,7 @@ func TestReleaseReadsNoOverrides(t *testing.T) {
 	}
 	for _, k := range []string{
 		"DEVVM_HOST_MISE", "DEVVM_KVM", "DEVVM_UBUNTU_URL", "DEVVM_UNREVIEWED", "DEVVM_LAYOUT", "DEVVM_SNAPSHOT", "DEVVM_SNAPSHOT_URL", "DEVVM_ARCHIVE_KEY", "DEVVM_ARCHIVE_URL",
-		"DEVVM_REPO_URL", "DEVVM_RELEASE_KEY", "DEVVM_RELEASE_KEYS", "DEVVM_RELEASE_CA", "DEVVM_TEST_VERSION", "DEVVM_HISTORY_MAX", "DEVVM_TOOL_SLOTS", "DEVVM_LIMA_TEMPLATES",
+		"DEVVM_REPO_URL", "DEVVM_RELEASE_KEY", "DEVVM_RELEASE_KEYS", "DEVVM_RELEASE_CA", "DEVVM_TEST_VERSION", "DEVVM_HISTORY_MAX", "DEVVM_TOOL_SLOTS", "DEVVM_LIMA_TEMPLATES", "DEVVM_CLOCK_WAIT",
 		"DEVVM_BASE_URL", "DEVVM_BASE_KEYS",
 		platform.TestCPUs, platform.TestMemoryGiB, platform.TestFreeGiB, platform.TestListWait,
 	} {
@@ -123,6 +124,26 @@ func TestBaseURL(t *testing.T) {
 		if got := tc.o.baseURL(tc.test); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// A test build's waits, in seconds, reach the VMs' environment, each its
+// own.
+func TestWaitsReachTheVMs(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("DEVVM_LIMA_HOME", t.TempDir())
+	u, _, _ := testUI()
+	a := newApp(u)
+	if _, err := a.overrides.get(func() (Overrides, error) { return Overrides{PasteWait: 2, ClockWait: 3}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	e, err := a.vmEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.PasteWait != 2*time.Second || e.ClockWait != 3*time.Second {
+		t.Errorf("paste %s, clock %s, want 2s and 3s", e.PasteWait, e.ClockWait)
 	}
 }
 

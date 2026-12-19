@@ -116,6 +116,9 @@ type Env struct {
 	// place of pastePutWait and pasteCountWait: a test build's; 0 is
 	// those.
 	PasteWait time.Duration
+	// ClockWait is how long a launch gives Lima to set a VM's clock that's
+	// off, in place of clockWait: a test build's; 0 is that.
+	ClockWait time.Duration
 	// Layout is the layout new images and VMs get (build.Env.Layout):
 	// slim (NewEnv), or a test build's DEVVM_LAYOUT.
 	Layout state.ImageLayout

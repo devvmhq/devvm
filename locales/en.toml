@@ -3909,6 +3909,18 @@ other = "{{.vm}}'s disk has {{.free}} free of its {{.disk}} GiB. To grow it, run
 description = "files is how many more files (inodes) the VM's own disk has room for; grow is a size in GiB to grow it to, about twice it, which adds room for files too"
 other = "{{.vm}}'s disk has room for {{.files}} more files. To grow it, run devvm size --disk {{.grow}}, which takes effect when the VM next starts."
 
+[vm_guest_agent_down]
+description = "a launch's warning: Lima's guest agent, a service in the VM, sets the VM's clock from this machine's every 10 seconds, which matters most after this machine sleeps"
+other = "Lima's guest agent isn't running in {{.vm}}, so Lima can't set the VM's clock after this machine sleeps. Run devvm restart to start the guest agent again."
+
+[vm_clock_off]
+description = "a launch's warning: Lima's guest agent runs in the VM, but its clock was still off 15 seconds after devvm first looked; command is a command to run in the VM that restarts the guest agent, after which Lima sets the clock: sudo systemctl restart lima-guestagent, or sudo pkill -KILL -x lima-guestagent; sudo rc-service lima-guestagent restart on Alpine"
+other = "{{.vm}}'s clock is more than 30 seconds off this machine's, and Lima hasn't set it. To have Lima set it, run this in the VM:\n  {{.command}}"
+
+[vm_clock_waiting]
+description = "a status step: the VM's clock is off, as it is right after this machine wakes, and devvm gives Lima 15 seconds to set it"
+other = "waiting for Lima to set {{.vm}}'s clock"
+
 [clone_disk_small]
 description = "free is the space left on the VM's own disk and need what copying the repo needs, each such as 300 MB or 1.5 GiB; grow is a size in GiB to grow the disk to"
 other = "{{.vm}}'s disk has {{.free}} free, and copying the repo into it needs about {{.need}}. Grow it with devvm size --disk {{.grow}} and restart the VM."

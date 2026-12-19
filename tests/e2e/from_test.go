@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -264,7 +265,7 @@ func fromDebianRuns(s *S, vm string) {
 // fromAlpineVM: Alpine: apk, OpenRC and musl, so its own (musl) tool
 // images; the docker layer from Alpine's packages; the nix layer's daemon
 // as an OpenRC service of devvm's; the desktop layer from Alpine's
-// packages.
+// packages; its clock, and its guest agent as OpenRC runs it (clockVM).
 func fromAlpineVM(s *S, nd []string) {
 	al, _ := s.NewProject("fromalpine")
 	_ = os.WriteFile(filepath.Join(al, "package.json"), []byte("{}\n"), 0o644) //nolint:gosec // a project's file, as a user's
@@ -312,6 +313,16 @@ func fromAlpineVM(s *S, nd []string) {
 	inVMCheck(s, "the nix layer's Nix runs in it (OpenRC, musl): nix run nixpkgs#hello, and a build in Nix's sandbox", vm,
 		`sudo rc-service nix-daemon status >/dev/null && nix run nixpkgs#hello | grep -qx 'Hello, world!' &&
   nix build --no-link --impure --expr '`+nixBuilt+`'`, Needs(backend.FeatureNixLayer))
+	c := clockVM{
+		s: s, vm: vm, openrc: true,
+		sh: func(script string) (Res, error) { return s.InVM(vm, script) },
+		devvm: func(args ...string) (Res, error) {
+			return s.Run(devvmCmd(s, al, "exit\n", append(slices.Clone(nd), "DEVVM_MESSAGES=names"), args...))
+		},
+	}
+	c.clockBack("an Alpine VM")
+	c.agentStopped("an Alpine VM")
+	c.agentFrozen("an Alpine VM")
 	fromAlpineMore(s, nd, al, vm)
 	_, _ = s.Devvm(al, "rm", "--force", "--no-export")
 }

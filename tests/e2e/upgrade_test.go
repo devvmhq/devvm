@@ -85,8 +85,8 @@ func upgradeSection(s *S) {
 // once that new VMs get the slim layout, and migrates the data folder,
 // which r's devvm then refuses. devvm update moves one VM to the slim
 // layout with its home folder, and a file outside it is gone, while the
-// other still launches on the legacy layout. Both go at the end, with
-// r's folders.
+// other still launches on the legacy layout, where Lima sets its clock
+// (clockVM). Both go at the end, with r's folders.
 func upgradeFromRelease(s *S, r oldRelease) {
 	from := r.version
 	u, tag := newUpgrader(s, r)
@@ -221,6 +221,16 @@ func upgradeFromRelease(s *S, r oldRelease) {
 		}
 		return nil
 	})
+	legacy := "a " + from + " VM on the legacy layout"
+	c := clockVM{
+		s: s, vm: b,
+		sh: func(script string) (Res, error) {
+			return u.limactl("shell", "--workdir", "/", b, "bash", "-lc", script)
+		},
+		devvm: func(args ...string) (Res, error) { return u.run(s.sb.devvm, bdir, "exit\n", args...) },
+	}
+	c.clockBack(legacy)
+	c.agentStopped(legacy)
 	for _, d := range []string{adir, bdir} {
 		if d != "" {
 			_, _ = u.run(s.sb.devvm, d, "", "rm", "--force", "--no-export")

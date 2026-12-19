@@ -6308,6 +6308,16 @@ func VMChanged(changed string, vm vmname.VM) M {
 	return M{id: "vm_changed", vals: []val{{"changed", changed}, {"vm", string(vm)}}}
 }
 
+// VMClockOff is [vm_clock_off]: "{{.vm}}'s clock is more than 30 seconds off this machine's, and Lima hasn't set it. To have Lima set it, run this in the VM:\n  {{.command}}"
+func VMClockOff(command string, vm vmname.VM) M {
+	return M{id: "vm_clock_off", vals: []val{{"command", command}, {"vm", string(vm)}}}
+}
+
+// VMClockWaiting is [vm_clock_waiting]: "waiting for Lima to set {{.vm}}'s clock"
+func VMClockWaiting(vm vmname.VM) M {
+	return M{id: "vm_clock_waiting", vals: []val{{"vm", string(vm)}}}
+}
+
 // VMCreateFailed is [vm_create_failed]: "Creating {{.vm}} failed."
 func VMCreateFailed(vm vmname.VM) M {
 	return M{id: "vm_create_failed", vals: []val{{"vm", string(vm)}}}
@@ -6356,6 +6366,11 @@ func VMFolderStateless(path string) M {
 // VMFolderUnreadable is [vm_folder_unreadable]: "devvm can't read {{.dir}} ({{.why}}), so it can't tell whether {{.vm}} was made for this folder. Make the folder readable to you again, then run the command again."
 func VMFolderUnreadable(dir string, vm vmname.VM, why string) M {
 	return M{id: "vm_folder_unreadable", vals: []val{{"dir", dir}, {"vm", string(vm)}, {"why", why}}}
+}
+
+// VMGuestAgentDown is [vm_guest_agent_down]: "Lima's guest agent isn't running in {{.vm}}, so Lima can't set the VM's clock after this machine sleeps. Run devvm restart to start the guest agent again."
+func VMGuestAgentDown(vm vmname.VM) M {
+	return M{id: "vm_guest_agent_down", vals: []val{{"vm", string(vm)}}}
 }
 
 // VMHasNetworks is [vm_has_networks]: "{{.vm}} has a network that devvm didn't give it. Remove the networks from {{.file}}."
@@ -7835,6 +7850,8 @@ var specs = map[string]spec{
 	"vm_already_here":                  {fields: []string{"vm"}},
 	"vm_ambiguous":                     {fields: []string{"name", "vms"}},
 	"vm_changed":                       {fields: []string{"changed", "vm"}},
+	"vm_clock_off":                     {fields: []string{"command", "vm"}},
+	"vm_clock_waiting":                 {fields: []string{"vm"}},
 	"vm_create_failed":                 {fields: []string{"vm"}},
 	"vm_current":                       {fields: []string{"image", "vm"}},
 	"vm_disk_files_full":               {fields: []string{"disk", "grow", "vm"}},
@@ -7845,6 +7862,7 @@ var specs = map[string]spec{
 	"vm_folder_not_there":              {fields: []string{"command", "dir", "vm"}},
 	"vm_folder_stateless":              {fields: []string{"path"}},
 	"vm_folder_unreadable":             {fields: []string{"dir", "vm", "why"}},
+	"vm_guest_agent_down":              {fields: []string{"vm"}},
 	"vm_has_networks":                  {fields: []string{"file", "vm"}},
 	"vm_lacks":                         {fields: []string{"has", "tool", "vm"}},
 	"vm_lost":                          {fields: []string{"vm"}},

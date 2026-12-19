@@ -39,7 +39,8 @@ import (
 // VM whose disk's superblock is gone powers off at once, its disk as it
 // was, and the start names its console log. A 4 GiB VM filled to its
 // last block launches naming its full disk, and devvm size --disk grows
-// it out of that. It notes the first boot, the
+// it out of that. Lima sets a VM's clock that went back, and a launch
+// warns when its guest agent doesn't. It notes the first boot, the
 // cold start and what making the disks again costs.
 func slimSection(s *S) {
 	s.Section("slim")
@@ -77,6 +78,7 @@ func slimSection(s *S) {
 	sv.files(vm)
 	sv.features(dir, vm)
 	sv.coldStart(dir, vm)
+	sv.clock(dir, vm)
 	sv.kernelChecks(vm)
 	sv.port(vm)
 	sv.docker()
@@ -268,6 +270,21 @@ func (sv *slimVMs) coldStart(dir, vm string) {
 			cold.Round(100*time.Millisecond), remake.Round(10*time.Millisecond), strings.TrimSpace(r.Stdout)))
 		return nil
 	})
+}
+
+// clock checks vm's clock and the launch's look at it and at Lima's guest
+// agent, stopped and frozen (clockVM).
+func (sv *slimVMs) clock(dir, vm string) {
+	c := clockVM{
+		s: sv.s, vm: vm,
+		sh: func(script string) (Res, error) { return sv.s.InVM(vm, script) },
+		devvm: func(args ...string) (Res, error) {
+			return sv.s.Run(Cmd{Args: append([]string{sv.s.sb.devvm}, args...), Dir: dir, Stdin: "exit\n", Env: sv.env})
+		},
+	}
+	c.clockBack("a slim VM")
+	c.agentStopped("a slim VM")
+	c.agentFrozen("a slim VM")
 }
 
 // diskNames is vm's root and modules disks, as its Lima config names them.

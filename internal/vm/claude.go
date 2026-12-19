@@ -56,7 +56,7 @@ func (e AgentLogin) claude(ctx context.Context, t *target, conf backend.Confinem
 	if o.SetupToken && (token2 == "" || token2 == token) || !o.SetupToken && (oauth2 == "" || oauth2 == oauth) {
 		return true, msg.AgentLoginNotSaved(o.Agent, vm)
 	}
-	if err := e.launcher.syncer.sync(ctx, t.b, t.st, t.f.Slug(), tools.Files(t.st), conf); err != nil {
+	if _, err := e.launcher.syncer.sync(ctx, t.b, t.st, t.f.Slug(), tools.Files(t.st), conf); err != nil {
 		return true, err
 	}
 	if o.SetupToken {

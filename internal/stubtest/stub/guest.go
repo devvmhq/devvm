@@ -36,6 +36,10 @@ import (
 //	sync-fails-with     the setup fails, and this file is the VM's /run/devvm/tools-unmounted
 //	vm-disk             what devvm's read of the VM's own disk (df -P -k /home, then -i)
 //	                    prints; without it, df fails
+//	guest-agent-down    Lima's guest agent doesn't run in the VM, as guestagent.sh reports it
+//	guest-clock         how many seconds the VM's clock is ahead of this machine's (behind, when
+//	                    negative), a line for each report of guestagent.sh, which takes it; past
+//	                    its lines the clock is right
 //	history-unsafe      an import of agents' history finds a path outside them (and fails)
 //	history-floods      an export of agents' history writes, stdout and stderr, until they're gone
 //	packages-out.tar    the packages a base build gives back, else none
@@ -314,7 +318,7 @@ func (g *guest) flood(line string) int {
 // answer is the rest the guest answers: its disk's free space
 // ($STUB_DIR/vm-disk, df -P -k's output and -i's, else none), the setup's
 // unmounted tools, a direct connection, the VM's host keys, then the
-// shell switches.
+// shell switches, and last Lima's guest agent and the clock.
 func (g *guest) answer() int {
 	all := g.joined()
 	switch {
@@ -376,8 +380,32 @@ func (g *guest) answer() int {
 		return 0
 	case g.on("shell-hangs"):
 		return g.hang()
+	// The setup, which ends with guestagent.sh, or guestagent.sh alone.
+	case strings.Contains(all, "guestagent"):
+		return g.status(g.guestAgent())
 	}
 	return 0
+}
+
+// guestAgent prints guestagent.sh's report on a systemd VM, as
+// guest-agent-down and guest-clock have it.
+func (g *guest) guestAgent() error {
+	state, ahead := "up", 0
+	if g.on("guest-agent-down") {
+		state = "down"
+	}
+	if line, rest, _ := strings.Cut(string(g.raw("guest-clock", "")), "\n"); line != "" {
+		n, err := strconv.Atoi(line)
+		if err != nil {
+			return err
+		}
+		if err := g.put("guest-clock", []byte(rest)); err != nil {
+			return err
+		}
+		ahead = n
+	}
+	g.print("\nagent=" + state + " init=systemd time=" + strconv.FormatInt(time.Now().Unix()+int64(ahead), 10) + "\n")
+	return nil
 }
 
 // mountinfo is the project folder's line of /proc/self/mountinfo, which

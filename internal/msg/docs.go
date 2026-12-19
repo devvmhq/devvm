@@ -730,6 +730,8 @@ var docs = map[string]string{ //nolint:gosec // message IDs and pages, not crede
 	"vm_disk_low":                      "using/ports-size#a-full-disk",
 	"vm_disk_files_full":               "using/ports-size#a-full-disk",
 	"vm_disk_files_low":                "using/ports-size#a-full-disk",
+	"vm_guest_agent_down":              "using/troubleshooting#a-vms-clock-is-wrong",
+	"vm_clock_off":                     "using/troubleshooting#a-vms-clock-is-wrong",
 	"clone_disk_small":                 "using/ports-size#a-full-disk",
 	"kernel_move_disk_full":            "using/ports-size#a-full-disk",
 	"kernel_move_disk_full_unsized":    "using/ports-size#a-full-disk",

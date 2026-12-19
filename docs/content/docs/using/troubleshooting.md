@@ -404,6 +404,28 @@ devvm tools update   # in the project folder: build the missing tools, then open
 
 When the VM has the newest versions, `devvm tools update` builds those, and otherwise it builds the newest versions and moves the VM to them. If the launch still stops, the run log says why the VM couldn't mount the image ([a command fails](#a-command-fails)). A tool that doesn't mount never keeps the VM from booting. The VM mounts the tools it can and boots as usual, and only devvm's launch stops ([the share](../internals/images.md#the-share)).
 
+## A VM's clock is wrong
+
+When a launch warns that the clock is off, restart Lima's guest agent in the VM, and Lima then sets the clock within a minute:
+
+```sh
+sudo systemctl restart lima-guestagent   # in the VM
+sudo pkill -KILL -x lima-guestagent; sudo rc-service lima-guestagent restart   # in a VM on Alpine
+```
+
+When it warns that the guest agent isn't running, restart the VM, which starts the guest agent and sets the clock:
+
+```sh
+devvm restart   # in the project folder
+```
+
+A VM's clock can fall behind while this machine sleeps. Lima's guest agent, a service in each VM, sets it from this machine's clock every 10 seconds, so after a wake it's right again within seconds. In a VM whose clock stays wrong, HTTPS requests can fail because a certificate seems not to be valid yet, and new files and commits get the wrong time. Each launch checks both and warns about one of these:
+
+- **The guest agent isn't running in the VM,** so Lima can't set its clock after the next sleep.
+- **The clock is more than 30 seconds off.** Right after a wake, the launch first gives Lima 15 seconds to set it, and it warns only when the clock is still off.
+
+The VM opens either way. Don't start with `devvm restart` when the clock stays off, because a guest agent that runs but doesn't answer can keep Lima from stopping the VM, and the restart then fails after a few minutes. If a warning comes back, read the guest agent's log in the VM with `sudo journalctl -u lima-guestagent`, or `sudo cat /var/log/lima-guestagent.log` in a VM on Alpine ([a VM's clock](../internals/lima.md#a-vms-clock)).
+
 ## Reporting a bug
 
 When none of this fixes it, open an issue on [devvm's issue tracker](https://github.com/devvmhq/devvm/issues/new/choose) and choose its form for bugs, features, toolchains, built-in layers or docs. The bug report asks for what `devvm --version`, `devvm doctor` and `limactl --version` print, your OS and its version, the command you ran with what it printed, and the run log ([a command fails](#a-command-fails)). devvm hides a VM's proxy key and passwords in the log, but it can still hold folder names, host names and a command's output, so read it before you paste it. A security problem goes to [private vulnerability reporting](https://github.com/devvmhq/devvm/security/advisories/new) instead, never to a public issue.

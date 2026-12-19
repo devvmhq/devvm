@@ -285,7 +285,7 @@ func (e linkRuns) apply(ctx context.Context, b backend.Backend, st *state.VM, ad
 		return true, err
 	}
 	slug := project.Folder{Name: vm}.Slug()
-	if err := e.syncer.sync(ctx, b, st, slug, tools.Files(st), conf); err != nil {
+	if _, err := e.syncer.sync(ctx, b, st, slug, tools.Files(st), conf); err != nil {
 		return true, err
 	}
 	links, err := ReadLinks(st)

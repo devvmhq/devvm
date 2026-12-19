@@ -198,6 +198,36 @@ rm $STUB_DIR/vm-disk
 exec devvm --network open --no-git-protect
 ! stderr 'vm_disk_low|vm_disk_files_low|tools_unmounted|sync_failed'
 
+# A launch into a VM whose guest agent, which keeps its clock right, isn't
+# running warns, and one whose agent runs and whose clock is right says
+# nothing of either.
+! stderr 'vm_guest_agent_down|vm_clock_off'
+exec sh -c ': > "$STUB_DIR/guest-agent-down"'
+exec devvm --network open --no-git-protect
+stderr -count=1 '^devvm: vm_guest_agent_down vm=devvm-fails-[0-9a-f]{14}$'
+! stderr vm_clock_off
+rm $STUB_DIR/guest-agent-down
+# A clock an hour behind gets 15 seconds (here a test build's
+# DEVVM_CLOCK_WAIT) for Lima to set it, then one more look: set by then, as
+# after this machine wakes, it says nothing, and still off, it warns.
+env DEVVM_CLOCK_WAIT=1
+cp $WORK/clock-once $STUB_DIR/guest-clock
+exec devvm --network open --no-git-protect
+! stderr 'vm_guest_agent_down|vm_clock_off'
+! grep . $STUB_DIR/guest-clock
+cp $WORK/clock-twice $STUB_DIR/guest-clock
+exec devvm --network open --no-git-protect
+stderr -count=1 '^devvm: vm_clock_off command=sudo systemctl restart lima-guestagent vm=devvm-fails-[0-9a-f]{14}$'
+! stderr vm_guest_agent_down
+! grep . $STUB_DIR/guest-clock
+env DEVVM_CLOCK_WAIT=
+
+-- clock-once --
+-3600
+0
+-- clock-twice --
+-3600
+-3600
 -- df-full --
 Filesystem     1024-blocks      Used Available Capacity Mounted on
 /dev/vda          20971520  20971520         0     100% /home

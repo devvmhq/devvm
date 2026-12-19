@@ -37,6 +37,7 @@ func dynamicScripts() map[string]string {
 		"internal/vm/agentsave.go agentSaveScript(agents)":                                                                                "built from the agents' registry: internal/vm's TestBuiltScriptsShellcheck checks it",
 		"internal/devcontainer/devcontainer.go s":                                                                                         "a devcontainer.json's own command, the user's, not devvm's",
 		"internal/vm/opencode.go string(script)":                                                                                          "assets/guest/opencode.sh, which lint:code's shellcheck checks with the assets",
+		"internal/vm/guestagent.go string(script)":                                                                                        "assets/guest/guestagent.sh, which lint:code's shellcheck checks with the assets",
 		"internal/vm/paste.go script":                                                                                                     "assets/guest/paste.sh, through pasteArgv, which lint:code's shellcheck checks with the assets",
 	}
 }

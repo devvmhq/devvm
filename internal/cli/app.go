@@ -220,6 +220,7 @@ func (a *app) vmEnv() (*vm.Env, error) {
 		e.Folder = a.folder.rule()
 		e.HistoryMax = a.testOverrides().HistoryMax
 		e.PasteWait = time.Duration(a.testOverrides().PasteWait) * time.Second
+		e.ClockWait = time.Duration(a.testOverrides().ClockWait) * time.Second
 		if l := a.testOverrides().Layout; l != nil {
 			e.Layout = *l
 		}

@@ -48,6 +48,9 @@ type Overrides struct {
 	// paste.sh in the VM, in seconds (vm.Env.PasteWait), in place of 10
 	// minutes for a write and 2 for a count or a delete.
 	PasteWait int
+	// ClockWait (DEVVM_CLOCK_WAIT) is how long a launch gives Lima to set a
+	// VM's clock that's off, in seconds (vm.Env.ClockWait), in place of 15.
+	ClockWait int
 	// Volume (DEVVM_VOLUME) is the volume every folder is on, "uuid:…",
 	// in place of diskutil's answer (vm.Env.Volumes); "fail" makes each
 	// lookup fail.
@@ -166,6 +169,10 @@ func readOverrides(getenv func(string) string) (Overrides, error) {
 	if err != nil {
 		return Overrides{}, err
 	}
+	clockWait, err := number("DEVVM_CLOCK_WAIT")
+	if err != nil {
+		return Overrides{}, err
+	}
 	toolSlots, err := number("DEVVM_TOOL_SLOTS")
 	if err != nil {
 		return Overrides{}, err
@@ -205,6 +212,7 @@ func readOverrides(getenv func(string) string) (Overrides, error) {
 		Volume:      getenv("DEVVM_VOLUME"),
 		ClipTools:   getenv("DEVVM_CLIP_TOOLS"),
 		PasteWait:   pasteWait,
+		ClockWait:   clockWait,
 		Layout:      layout,
 		Snapshot:    getenv("DEVVM_SNAPSHOT"),
 		SnapshotURL: getenv("DEVVM_SNAPSHOT_URL"),

@@ -259,6 +259,8 @@ exec sh -c 'printf claudeai > "$STUB_DIR/shell-waits-on"'
 rm $STUB_DIR/waiting
 exec devvm agent login claude &c&
 wait_file $STUB_DIR/waiting
+# Its guest agent stops meanwhile, which only a launch warns of.
+exec sh -c ': > "$STUB_DIR/guest-agent-down"'
 mkdir $DATA/logins/claude/.claude
 cp $WORK/credentials.json $DATA/logins/claude/.claude/.credentials.json
 rm $STUB_DIR/shell-waits-on
@@ -266,6 +268,8 @@ wait c
 stdout '^==> agent_own_login_saved display=Claude Code vm=devvm-claude-[0-9a-f]{14}$'
 # Only the launch, before the login, found none.
 stderr -count=1 no_claude_token
+! stderr vm_guest_agent_down
+rm $STUB_DIR/guest-agent-down
 exec tar -xOf $STUB_DIR/sync.tar claude-credentials.json
 stdout '"accessToken": "sk-ant-oat01-devvm-proxy-managed-oauth-[0-9a-f]{32}"'
 stdout '"refreshToken": "devvm-proxy-managed"'
