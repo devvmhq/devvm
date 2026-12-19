@@ -697,7 +697,12 @@ func lockNixWithin(dir string, wait time.Duration) (func(), error) {
 		}
 		return nil, err
 	}
-	return func() { _ = f.Close() }, nil
+	return func() {
+		// Unlocked first, as closing it alone leaves it locked while a process being started still
+		// has a copy of its descriptor. An unlock that fails leaves it to the close.
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) //nolint:forbidigo // it lets go and never waits, and the proxy can't import internal/platform
+		_ = f.Close()
+	}, nil
 }
 
 // sizeFile records what the cache takes, kept under its lock: a trim counts it again.

@@ -18,8 +18,9 @@ const lockTick = 50 * time.Millisecond
 // until unlock is called or the process ends, waiting for another process
 // that holds it until ctx ends, while waiting (Waiting) says so. Its
 // descriptor isn't inherited (close on exec), so a process started
-// meanwhile doesn't keep it. The holder may remove the file before it lets
-// go: one that got the lock on the removed file tries again on path.
+// meanwhile doesn't keep it, nor does one still starting as it's let go
+// (release). The holder may remove the file before it lets go: one that
+// got the lock on the removed file tries again on path.
 func LockFile(ctx context.Context, path string, waiting Waiting) (unlock func(), err error) {
 	return lockFile(ctx, path, syscall.LOCK_EX, waiting)
 }
@@ -48,10 +49,10 @@ func TryLockFile(path string) (unlock func(), ok bool, err error) {
 			_ = f.Close()
 			return nil, false, nil
 		case !current(f, path):
-			_ = f.Close()
+			release(f)
 			continue
 		}
-		return func() { _ = f.Close() }, true, nil
+		return func() { release(f) }, true, nil
 	}
 }
 
@@ -64,7 +65,7 @@ func LockHeld(path string) (bool, error) {
 	} else if err != nil {
 		return false, err
 	}
-	defer func() { _ = f.Close() }()
+	defer release(f)
 	got, err := flock(f, syscall.LOCK_SH)
 	return !got, err
 }
@@ -90,9 +91,9 @@ func lockFile(ctx context.Context, path string, how int, waiting Waiting) (unloc
 			return nil, err
 		}
 		if current(f, path) {
-			return func() { _ = f.Close() }, nil
+			return func() { release(f) }, nil
 		}
-		_ = f.Close()
+		release(f)
 	}
 }
 
@@ -117,7 +118,19 @@ func LockDir(ctx context.Context, dir string, waiting Waiting) (unlock func(), e
 		_ = f.Close()
 		return nil, err
 	}
-	return func() { _ = f.Close() }, nil
+	return func() { release(f) }, nil
+}
+
+// release lets go of the lock on f, if it holds one, and closes f. Closing
+// it alone isn't enough: a process devvm is starting has a copy of every
+// descriptor until it runs its own program, and the lock stays held while
+// any copy is open, so the next to try it would wait, or be refused, for a
+// lock nobody holds. An unlock that fails leaves it to the close. A second
+// call does nothing, as f is closed, but two at once could unlock another
+// file, opened with f's number in between.
+func release(f *os.File) {
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	_ = f.Close()
 }
 
 // waitLock takes the lock how says on f, trying again lockTick apart

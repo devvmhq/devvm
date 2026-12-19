@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"syscall"
 	"testing"
@@ -246,6 +247,90 @@ func TestLockFileRemoved(t *testing.T) {
 		t.Errorf("tried while the waiter holds the new file: ok %v, %v", ok, err)
 	}
 	u()
+}
+
+// shareOpen duplicates each descriptor this process has open on path, as a
+// process it starts holds them all until it runs its own program, and
+// closes the copies once the test ends. It returns how many there were.
+func shareOpen(t *testing.T, path string) int {
+	t.Helper()
+	want, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fds, err := os.ReadDir("/dev/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := want.Sys().(*syscall.Stat_t)
+	var open []int // found first, as a copy may get the listing's own number, closed since
+	for _, e := range fds {
+		var at syscall.Stat_t
+		fd, err := strconv.Atoi(e.Name())
+		if err == nil && syscall.Fstat(fd, &at) == nil && at.Dev == st.Dev && at.Ino == st.Ino {
+			open = append(open, fd)
+		}
+	}
+	for _, fd := range open {
+		dup, err := syscall.Dup(fd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		syscall.CloseOnExec(dup)
+		t.Cleanup(func() { _ = syscall.Close(dup) })
+	}
+	return len(open)
+}
+
+// A lock let go is free at once, even while a process devvm is starting
+// still holds a copy of its descriptor, which closing the file alone would
+// leave locked: a file's, a shared one, one tried and a folder's. Letting
+// go twice does nothing more.
+func TestUnlockWithCopies(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.lock")
+	dir := t.TempDir()
+	for name, tc := range map[string]struct {
+		path string
+		lock func() (func(), error)
+	}{
+		"a file's": {path, func() (func(), error) { return LockFile(t.Context(), path, nil) }},
+		"a shared": {path, func() (func(), error) { return LockFileShared(t.Context(), path, nil) }},
+		"a tried": {path, func() (func(), error) {
+			unlock, ok, err := TryLockFile(path)
+			if err == nil && !ok {
+				err = errors.New("another holds it")
+			}
+			return unlock, err
+		}},
+		"a folder's": {dir, func() (func(), error) { return LockDir(t.Context(), dir, nil) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			unlock, err := tc.lock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer unlock()
+			if n := shareOpen(t, tc.path); n != 1 {
+				t.Fatalf("%d descriptors of the lock, want 1", n)
+			}
+			f, err := os.Open(tc.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = f.Close() }()
+			if got, err := flock(f, syscall.LOCK_EX); got || err != nil {
+				t.Fatalf("while it's held: got %v, %v", got, err)
+			}
+			unlock()
+			if got, err := flock(f, syscall.LOCK_EX); !got || err != nil {
+				t.Errorf("once let go: got %v, %v, want it free", got, err)
+			}
+			unlock()
+			if got, err := flock(f, syscall.LOCK_EX); !got || err != nil {
+				t.Errorf("let go twice: got %v, %v", got, err)
+			}
+		})
+	}
 }
 
 // LockHeld tells an exclusive lock another holds, and takes none.

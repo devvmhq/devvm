@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -544,6 +545,43 @@ func TestNixLockWaits(t *testing.T) {
 	if took := time.Since(start); took < 200*time.Millisecond || took > 2*time.Second {
 		t.Errorf("waited %v", took)
 	}
+}
+
+// The cache's lock is free as soon as it's let go, even while a process being started still holds
+// a copy of its descriptor, which closing the file alone would leave locked.
+func TestNixUnlockWithCopies(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	unlock, err := lockNix(dir)
+	must(t, err)
+	var want, at syscall.Stat_t
+	must(t, syscall.Stat(filepath.Join(dir, ".lock"), &want))
+	fds, err := os.ReadDir("/dev/fd")
+	must(t, err)
+	copied := false
+	for _, e := range fds {
+		fd, err := strconv.Atoi(e.Name())
+		if err != nil || syscall.Fstat(fd, &at) != nil || at.Dev != want.Dev || at.Ino != want.Ino {
+			continue
+		}
+		dup, err := syscall.Dup(fd)
+		must(t, err)
+		defer func() { _ = syscall.Close(dup) }()
+		copied = true
+		break // the lock has one descriptor
+	}
+	if !copied {
+		t.Fatal("the lock's descriptor isn't in /dev/fd")
+	}
+	if _, err := lockNixWithin(dir, 0); !errors.Is(err, ErrNixLocked) {
+		t.Fatalf("while it's held: %v, want %v", err, ErrNixLocked)
+	}
+	unlock()
+	again, err := lockNixWithin(dir, 0)
+	if err != nil {
+		t.Fatalf("once let go: %v, want it free", err)
+	}
+	again()
 }
 
 // Many proxies keeping files at once never leave the cache over its cap.
