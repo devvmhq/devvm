@@ -11,7 +11,7 @@ import (
 
 // fakeLayer is a layer on the harness's layers disk: its key, its part
 // of the disk in MiB, and its image's files beside meta/key and root/,
-// by path.
+// by path, "-> to" for a link.
 type fakeLayer struct {
 	key      string
 	at, size int
@@ -65,6 +65,12 @@ func stackHarness(t *testing.T, layers []fakeLayer) *slimHarness {
 		h.put(t, tree+"meta/key", l.key+"\n")
 		h.put(t, tree+"root/etc/from-"+l.key, "")
 		for p, body := range l.files {
+			if to, link := strings.CutPrefix(body, "-> "); link {
+				p = filepath.Join(h.root, tree, p)
+				must(t, os.MkdirAll(filepath.Dir(p), 0o750))
+				must(t, os.Symlink(to, p))
+				continue
+			}
 			h.put(t, tree+p, body)
 		}
 		end = max(end, l.at+l.size)

@@ -34,9 +34,11 @@ func newSlimHarness(t *testing.T) *slimHarness {
 
 // fake puts a command called name on the PATH: a sh script that logs its
 // name and arguments, then runs body, in which $T is the harness's
-// folder and $R its root.
+// folder and $R its root. It takes the place of one that's there, which
+// may be a link to the real command.
 func (h *slimHarness) fake(t *testing.T, name, body string) {
 	t.Helper()
+	must(t, os.RemoveAll(filepath.Join(h.bin, name)))
 	s := "#!/bin/sh\nT=" + shellQuote(h.dir) + " R=" + shellQuote(h.root) + "\n" +
 		`printf '%s\n' "` + name + ` $*" >> "$T/calls"` + "\n" + body + "\n"
 	must(t, os.WriteFile(filepath.Join(h.bin, name), []byte(s), 0o755)) //nolint:gosec // G306: a fake command, which must run

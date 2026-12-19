@@ -18,6 +18,10 @@
 # stamped with its stack and refused on any other. The booted system reads the stack's parts, and
 # the root alone, under /run/devvm.
 #
+# A VM reaches another stack through a system layer that devvm prepares on its disk, system.next. The
+# first boot on that stack hands the VM over to it: the old layer becomes system.prev, which the VM
+# sees read-only at /var/lib/devvm/previous, and a boot that stops anywhere is finished by the next.
+#
 # It never formats a disk. A missing or damaged disk, a missing modules disk or one for another
 # kernel, and every other failure write the reason to the console, which Lima keeps in the VM's
 # serial log, and power the VM off: PID 1 must never exit, which would panic the kernel and leave
@@ -188,29 +192,77 @@ booted() {
   [[ -e $id || -L $id ]]
 }
 
-# check_stamp: overlayfs leaves a changed lower layer under a kept upper one undefined, and an upper
-# that has booted hides a new layer's accounts, so a system layer only ever mounts on the stack its
-# stamp, system/stack, names. A disk whose system layer has neither a stamp nor a VM's ID is new
-# (unstamped). Any other is refused, with the stack its stamp names. The VM's root can write the
-# stamp, so it's read only when it's a file, to a length no stack reaches, and shown only when it's
-# keys.
-unstamped=''
-check_stamp() {
-  local f=$D/system/stack was=''
-  if [[ -f $f && ! -L $f ]]; then
-    IFS= read -r -n 1024 was < "$f" || true
-    [[ $was != "$stack" ]] || return 0
-  elif [[ ! -e $f && ! -L $f ]] && ! booted; then
+# there PATH: whether anything is at PATH, a link to nothing included.
+there() { [[ -e $1 || -L $1 ]]; }
+
+# folder DIR PATH: whether PATH below DIR is a folder, with no link on the way to it.
+folder() {
+  local at=$1 c IFS=/
+  for c in $2; do
+    at+=/$c
+    [[ -d $at && ! -L $at ]] || return 1
+  done
+}
+
+# read_keys FILE: was, the first line of FILE, a stack's keys or another short one. The VM's root
+# can write it, so it's read only when it's a file, to a length no stack reaches. head counts the
+# bytes, as bash's read -n doesn't count NULs, and a sparse file could hold terabytes of them.
+read_keys() {
+  was=''
+  if [[ -f $1 && ! -L $1 ]]; then
+    { was=$(head -c 1024 "$1"); } 2>/dev/null
+    was=${was%%$'\n'*}
+  fi
+}
+
+# write_keys FILE: this boot's stack in FILE, whose bytes are on the disk before its name is, so no
+# stop leaves an empty one.
+write_keys() {
+  rm -rf "$1.new" && printf '%s\n' "$stack" > "$1.new" && sync "$1.new" && mv "$1.new" "$1"
+}
+
+# refuse LINE WHY: stops the boot with a line that devvm reads, which names the stack in was, shown
+# only when it's keys.
+refuse() {
+  [[ $was =~ $stamp ]] || was=unknown
+  die "$1 $was: $2"
+}
+
+# check_stack: what this boot does with the VM's system layer. Overlayfs leaves a changed lower layer
+# under a kept upper one undefined, and an upper that has booted hides a new layer's accounts, so a
+# system layer only ever mounts on the stack its stamp, system/stack, names, and a VM reaches another
+# stack by a handover (moving): one that a boot has begun, which system.handover marks and no other
+# stack's boot gets past, or one prepared for this boot's stack, in system.next. A disk whose system
+# layer has neither a stamp nor a VM's ID, and that no move has touched, is new (unstamped). Any
+# other is refused, with the stack its stamp names. A VM that a move brought here says so at every
+# boot, as its old stack must not boot it again.
+unstamped='' moving='' was=''
+check_stack() {
+  if there "$D/system.handover"; then
+    read_keys "$D/system.handover"
+    [[ $was == "$stack" ]] || refuse slim_vm_handover_begun "the VM has begun to move to that stack, and this boot's is $stack"
+    moving=1
+    return 0
+  fi
+  if folder "$D" system.next; then
+    read_keys "$D/system.next/stack"
+    if [[ $was == "$stack" ]]; then
+      moving=1
+      return 0
+    fi
+  fi
+  read_keys "$D/system/stack"
+  if [[ $was == "$stack" ]]; then
+    ! there "$D/system.prev" || log "handover done"
+    return 0
+  fi
+  if ! there "$D/system/stack" && ! booted && ! there "$D/system.prev" && ! there "$D/system.next"; then
     unstamped=1
     return 0
   fi
-  [[ $was =~ $stamp ]] || was=unknown
-  die "slim_vm_stack_changed $was: the VM's system was made on another stack than this boot's, $stack"
+  refuse slim_vm_stack_changed "the VM's system was made on another stack than this boot's, $stack"
 }
-check_stamp
-
-mkdir -p "$D/system/upper" "$D/system/work" "$D/home" "$D/docker" "$D/containerd" "$D/nix" "$D/kmod" "$D/carried" ||
-  die "can't make the VM's folders on $disk"
+check_stack
 
 # mount_layers: each layer the command line names, its part of the layers disk through a read-only
 # loop device, with direct I/O so its pages are cached once, mounted at mnt/layer<N>, N from 1 at
@@ -242,25 +294,39 @@ mount_layers() {
 }
 mount_layers
 
-# write_stamp: a new disk's stamp, once its stack is mounted, so a stack that can't be leaves the
-# disk new. Its bytes are on the disk before its name is, so no stop leaves an empty one.
-write_stamp() {
-  local f=$D/system/stack
-  if ! { rm -rf "$f.new" && printf '%s\n' "$stack" > "$f.new" && sync "$f.new" && mv "$f.new" "$f"; }; then
-    ! full || die "the VM's disk is full, so it can't record the VM's stack. On the host, grow it with devvm size --disk."
-    die "can't record the VM's stack in $f"
-  fi
+# meta VAR FILE: VAR set to the modules image's devvm/FILE, which must be a name fit for a path.
+meta() {
+  local v=
+  IFS= read -r v < "$M/devvm/$2" || [[ -n $v ]] || die "the modules disk has no devvm/$2"
+  [[ $v =~ $name ]] || die "the modules disk's devvm/$2 isn't a name: $v"
+  printf -v "$1" '%s' "$v"
 }
-[[ -z $unstamped ]] || write_stamp
+# The modules are read before anything on the VM's disk changes, so a kernel they aren't for stops no
+# move halfway.
+mount -t erofs -o ro "$mods" "$M" || die "can't mount the modules disk $mods"
+rel=$(uname -r)
+for_rel='' pv='' key=''
+meta for_rel release
+[[ $for_rel == "$rel" ]] || die "the modules disk is for kernel $for_rel, and this kernel is $rel"
+meta pv package-version
+meta key key
+
+# holds DIR [NAME…]: whether DIR holds anything but the names given.
+holds() {
+  local dir=$1 f n
+  shift
+  for f in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+    there "$f" || continue
+    for n in "$@"; do
+      [[ ${f##*/} != "$n" ]] || continue 2
+    done
+    return 0
+  done
+  return 1
+}
 
 # empty DIR: whether DIR, a folder, holds nothing.
-empty() {
-  local f
-  [[ -d $1 && ! -L $1 ]] || return 1
-  for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do
-    [[ ! -e $f && ! -L $f ]] || return 1
-  done
-}
+empty() { [[ -d $1 && ! -L $1 ]] && ! holds "$1"; }
 
 # copy_data FROM TO: the folder FROM's whole contents into TO, a new folder, with every attribute,
 # ACL and sparse file kept, and owners by number, as they're a daemon's own data: its overlays'
@@ -282,36 +348,459 @@ copy_data() {
   return 1
 }
 
+# find_seed: from, the Docker and containerd data of the stack's topmost layer with any, or nothing.
+# A layer's is its build's whole state, its parents' in it, so no other layer's is ever copied.
+find_seed() {
+  local n
+  from=''
+  for n in ${keys[@]+"${!keys[@]}"}; do
+    if [[ -d $m/layer$n/meta/seed ]]; then
+      from=$m/layer$n/meta/seed
+      return 0
+    fi
+  done
+}
+
+# clear_copies: no copy of a layer's Docker data that isn't whole on the disk.
+clear_copies() {
+  rm -rf "$D/docker.seed.tmp" "$D/containerd.seed.tmp" || die "can't delete a half-made copy of the layers' Docker data"
+}
+
+# copy_seed: the data at from, as docker.seed.tmp and containerd.seed.tmp, an empty folder for one it
+# lacks. Both are on the disk before seed.copied says so, and only a boot that finds that mark puts
+# them in place, so without it the next boot copies again. why says what failed.
+copy_seed() {
+  local d
+  log "copying the layers' Docker data to the VM's disk"
+  for d in docker containerd; do
+    why="can't copy the layers' $d data"
+    if [[ -d $from/$d ]]; then
+      copy_data "$from/$d" "$D/$d.seed.tmp" || return 1
+    else
+      mkdir "$D/$d.seed.tmp" || return 1
+    fi
+  done
+  # The rest of the boot writes to the disk too.
+  why="the layers' Docker data leaves no room on the VM's disk"
+  ! full || return 1
+  why="can't record the copy of the layers' Docker data"
+  sync && : > "$D/seed.copied" && sync "$D/seed.copied"
+}
+
+# pinned PATH: whether root in the VM made PATH immutable or append-only with chattr, so that it can't
+# be renamed, or whether lsattr can't say. held says which. Only files and folders have flags:
+# lsattr fails for a link, a device and so a whiteout, which can all be renamed.
+pinned() {
+  local flags
+  [[ ( -f $1 || -d $1 ) && ! -L $1 ]] && ! whiteout "$1" || return 1
+  held="has flags that lsattr can't read"
+  flags=$(lsattr -d "$1" 2>/dev/null) || return 0
+  held="is immutable or append-only until chattr -i -a clears that"
+  [[ ${flags%% *} == *[ia]* ]]
+}
+free() { ! pinned "$1"; }
+
+# in_use: whether the VM's Docker and containerd data hold an image, a container, a volume, a swarm
+# or a plugin, by the daemons' own files, as neither runs yet. What it can't read as empty, such as
+# a link, or can't move is in use.
+in_use() {
+  local d=$D/docker blobs=$D/containerd/io.containerd.content.v1.content/blobs f held
+  ! pinned "$d" && ! pinned "$D/containerd" || return 0
+  for f in "$d" "$d/image" "$d/containers" "$d/volumes" "$d/swarm" "$d/plugins" "$D/containerd" "${blobs%/*}" "$blobs"; do
+    ! there "$f" || [[ -d $f && ! -L $f ]] || return 0
+  done
+  for f in "$d"/image/* "$d"/image/*/imagedb "$d"/image/*/imagedb/content "$d"/image/*/imagedb/content/* "$blobs"/*; do
+    [[ ! -L $f ]] || return 0
+  done
+  ! holds "$d/containers" && ! holds "$d/swarm" && ! holds "$d/volumes" metadata.db backingFsBlockDev &&
+    ! holds "$d/plugins" storage tmp || return 0
+  for f in "$d"/image/*/repositories.json; do
+    there "$f" || continue
+    read_keys "$f"
+    [[ $was == '{"Repositories":{}}' ]] || return 0
+  done
+  for f in "$d"/image/*/imagedb/content/*/* "$blobs"/*/*; do
+    ! there "$f" || return 0
+  done
+  return 1
+}
+
+# handover_seed: a moved VM's Docker and containerd data swapped for the new stack's, when prepare
+# asked for it (move/seed in the new system layer) and the VM's still hold nothing, which prepare saw
+# while Docker ran. The VM's own become docker.old and containerd.old, which stay until the move's
+# carry ends. It finishes as copy_seed says, and docker.old or containerd.old with no mark means that
+# it's done. A copy that can't be made leaves the VM the data it has, as images can be pulled again.
+handover_seed() {
+  local d from why="can't make the folders of the VM's Docker data"
+  if ! there "$D/seed.copied"; then
+    clear_copies
+    if ! folder "$D/system/upper" var/lib/devvm/move || ! there "$D/system/upper/var/lib/devvm/move/seed" ||
+      there "$D/docker.old" || there "$D/containerd.old"; then
+      return 0
+    fi
+    find_seed
+    [[ -n $from ]] || return 0
+    if in_use; then
+      log "Docker's data on the VM's disk isn't empty, so the new layers' isn't put there"
+      return 0
+    fi
+    if ! { mkdir -p "$D/docker" "$D/containerd" && copy_seed; }; then
+      log "$why, so the VM keeps the Docker data it has"
+      rm -f "$D/seed.copied" || die "can't delete $D/seed.copied"
+      clear_copies
+      return 0
+    fi
+  fi
+  for d in docker containerd; do
+    there "$D/$d.seed.tmp" || continue
+    if there "$D/$d"; then
+      ! there "$D/$d.old" || die "$d.old is in the way of the VM's move to its new stack"
+      mv -T "$D/$d" "$D/$d.old" || cut_short "can't set aside the VM's $d data"
+    fi
+    mv -T "$D/$d.seed.tmp" "$D/$d" || cut_short "can't put the new layers' $d data in place"
+  done
+  sync
+  rm -f "$D/seed.copied" || cut_short "can't delete $D/seed.copied"
+}
+
+# cut_short WHY: stops a handover that has begun, which the next boot on the new stack finishes.
+cut_short() {
+  ! full || die "the VM's disk is full, so it can't finish moving to its new stack. On the host, grow it with devvm size --disk."
+  die "$1"
+}
+
+# whiteouts DIR DO: runs DO for each of overlayfs's whiteouts below DIR, character devices numbered
+# 0:0, with its path below DIR.
+whiteouts() {
+  local f
+  (
+    set -o pipefail
+    find "$1" -type c -print0 | while IFS= read -r -d '' f; do
+      ! whiteout "$f" || "$2" "${f#"$1"/}" || exit 1
+    done
+  )
+}
+whiteout() { [[ $(stat -c '%f %t %T' "$1" 2>/dev/null) =~ ^2[0-9a-f]{3}\ 0\ 0$ ]]; }
+
+# clear_opaque DIR [OPTION…]: takes overlayfs's opaque mark, under which a folder hides the same one
+# in the layers below, off DIR and each folder in it that find's options let through. setfattr fails
+# for a folder that has none, so getfattr then says whether any is left.
+clear_opaque() {
+  local left
+  find "$@" -type d -print0 | xargs -0 setfattr -h -x trusted.overlay.opaque 2>/dev/null
+  left=$(
+    set -o pipefail
+    find "$@" -type d -print0 | xargs -0 getfattr -h --absolute-names -m '^trusted\.overlay\.opaque$'
+  ) && [[ -z $left ]]
+}
+
+# Nix's default profile, root's, and its generations, in /nix.
+profiles=var/nix/profiles
+generation='^default-[0-9]+-link$'
+
+# default_profile DIR DO [ARG…]: runs DO ARG… with the path of the default profile and of each of its
+# generations that are in DIR, whiteouts included, the profile first, until one fails. Another
+# profile's, such as default-tools-1-link, isn't one.
+default_profile() {
+  local dir=$1 f
+  shift
+  for f in "$dir"/default "$dir"/default-*-link; do
+    there "$f" || continue
+    [[ ${f##*/} == default || ${f##*/} =~ $generation ]] || continue
+    "$@" "$f" || return 1
+  done
+}
+
+# is_opaque DIR: opaque is whether DIR has overlayfs's opaque mark. It fails when that can't be read.
+is_opaque() {
+  opaque=$(getfattr -h --absolute-names -d -m '^trusted\.overlay\.opaque$' "$1") || return 1
+  [[ $opaque == *'trusted.overlay.opaque="y"'* ]] || opaque=''
+}
+
+# shows LOWERS PATH: by, which of LOWERS, folders top first with a colon after each, an overlay of
+# them would show PATH from, or nothing when it would show nothing there. It fails when a mark can't
+# be read. The layers' Nix files never change, so it remembers which of them reach the last folder it
+# looked in, as most of a VM's whiteouts are in one.
+reached='' reached_dir=''
+shows() {
+  local on dir='' reach rc=0
+  by=''
+  [[ $2 != */* ]] || dir=${2%/*}
+  if [[ $1 == "$nixlower" && -n $dir && $dir == "$reached_dir" ]]; then
+    reach=$reached
+  else
+    # A name from the VM's disk may hold a * or a ?, which is no pattern here.
+    set -f
+    merged "$1" "$dir" || rc=1
+    set +f
+    [[ $rc == 0 ]] || return 1
+    [[ $1 != "$nixlower" ]] || reached=$reach reached_dir=$dir
+  fi
+  while [[ -n $reach ]]; do
+    on=${reach%%:*} reach=${reach#*:}
+    there "$on/$2" || continue
+    whiteout "$on/$2" || by=$on
+    return 0
+  done
+}
+
+# merged LOWERS DIR: reach, the ones of LOWERS whose DIR an overlay of them merges, as overlayfs walks
+# down to it: at each folder on the way, those that have it, down to a whiteout, an opaque folder or
+# anything else that isn't a folder, which hide it in the ones below. It fails when a mark can't be
+# read.
+merged() {
+  local on at='' c opaque next IFS=/
+  reach=$1
+  for c in $2; do
+    at+=/$c next=''
+    IFS=:
+    for on in $reach; do
+      there "$on$at" || continue
+      ! whiteout "$on$at" && [[ -d $on$at && ! -L $on$at ]] || break
+      is_opaque "$on$at" || return 1
+      next+=$on:
+      [[ -z $opaque ]] || break
+    done
+    reach=$next
+  done
+}
+
+# shown PATH: deletes the whiteout at PATH in /nix's upper folder when the new stack's layers show
+# something there, as a collection that deleted the old layers' store paths would hide the new
+# layers'. A default profile of the VM's own, or its deletion, keeps the generations the user deleted.
+shown() {
+  local by
+  if [[ $1 == "$profiles/default" || ${1%/*} == "$profiles" && ${1##*/} =~ $generation ]]; then
+    ! there "$D/nix/upper/$profiles/default" || return 0
+  fi
+  shows "$nixlower" "$1" || return 1
+  [[ -z $by ]] || rm -f "$D/nix/upper/$1"
+}
+bare() { rm -f "$D/nix/upper/$1"; }
+
+# find_nix FILE OWN: other_nix, whether the VM's own default profile, among its Nix files in OWN on
+# the disk, is set aside. It is when it leads nowhere, on a generation that the VM wouldn't see over
+# the new stack's layers, such as one of a layer that's gone, since nix itself is found through it.
+# And it is when the layers show a profile from one that wasn't in the VM's old stack, whose stamp is
+# FILE. Once it's in the old system, the rest of it goes there too. It fails when a mark can't be
+# read.
+find_nix() {
+  local n g by
+  other_nix=1
+  ! there "$D/system.prev/upper/nix/$profiles/default" || return 0
+  if folder "$D" "$2/$profiles" && [[ -L $D/$2/$profiles/default ]]; then
+    g=$(readlink "$D/$2/$profiles/default")
+    g=${g#/nix/"$profiles"/}
+    if [[ $g =~ $generation ]]; then
+      shows "$D/$2:$nixlower" "$profiles/$g" || return 1
+      [[ -n $by ]] || return 0
+    fi
+  fi
+  shows "$nixlower" "$profiles/default" || return 1
+  if [[ -n $by ]]; then
+    n=${by#"$m"/layer} n=${n%%/*}
+    read_keys "$1"
+    [[ " $was " == *" ${keys[n]} "* ]] || return 0
+  fi
+  other_nix=''
+}
+
+# profile_place SYSTEM: whether the profiles' path below /nix in SYSTEM, a system layer on the disk,
+# is folders as far as it's there, so a profile can be put there. at is the part that isn't.
+profile_place() {
+  for at in nix nix/var nix/var/nix "nix/$profiles"; do
+    ! there "$D/$1/upper/$at" || folder "$D" "$1/upper/$at" || return 1
+  done
+}
+
+# set_profile_aside: the default profile out of /nix's upper folder and into the old system layer, at
+# the path it had, so the new layer's shows.
+set_profile_aside() {
+  local at
+  folder "$D" "nix/upper/$profiles" || return 0
+  profile_place system.prev && default_profile "$D/nix/upper/$profiles" put_aside
+}
+put_aside() {
+  local to=$D/system.prev/upper/nix/$profiles
+  if whiteout "$1"; then
+    rm -f "$1"
+  else
+    mkdir -p "$to" && ! there "$to/${1##*/}" && mv -T "$1" "$to/${1##*/}"
+  fi
+}
+
+# overlaid: whether the disk's nix/ is in the form that /nix's overlay has, an upper folder and
+# nothing else but its work folder.
+overlaid() { folder "$D" nix/upper && ! holds "$D/nix" upper work; }
+
+# handover_nix: the disk's nix/ in the form the new stack has it: /nix itself when no layer has Nix
+# files, and otherwise the upper folder of /nix's overlay, in nix/upper, beside its work folder. The
+# folder moves between the two as nix.tmp, so each stop leaves a disk that says what's left to do.
+handover_nix() {
+  local nix=$D/nix up=$D/nix/upper tmp=$D/nix.tmp other_nix=''
+  if [[ -z $nixlower ]]; then
+    if overlaid; then
+      # What the layers showed is gone, so nothing is left for its marks to hide.
+      if ! { whiteouts "$up" bare && clear_opaque "$up"; }; then
+        cut_short "can't clear overlayfs's marks from the VM's Nix files"
+      fi
+      mv -T "$up" "$tmp" || cut_short "can't move the VM's Nix files to $tmp"
+    fi
+    there "$tmp" || return 0
+    ! holds "$nix" work || die "nix is in the way of the VM's Nix files, which are in nix.tmp"
+    if ! { rm -rf "$nix" && mv -T "$tmp" "$nix"; }; then
+      cut_short "can't move the VM's Nix files to $nix"
+    fi
+    return 0
+  fi
+  if ! overlaid; then
+    if ! there "$tmp"; then
+      if ! { mkdir -p "$nix" && mv -T "$nix" "$tmp"; }; then
+        cut_short "can't move the VM's Nix files to $tmp"
+      fi
+    fi
+    ! holds "$nix" || die "nix is in the way of the VM's Nix files, which are in nix.tmp"
+    if ! { mkdir -p "$nix" && mv -T "$tmp" "$up"; }; then
+      cut_short "can't move the VM's Nix files to $up"
+    fi
+  fi
+  find_nix "$D/system.prev/stack" nix/upper || cut_short "can't read overlayfs's marks in the layers' Nix files"
+  if [[ -n $other_nix ]]; then
+    set_profile_aside || cut_short "can't set aside the VM's Nix profile"
+    [[ ! -d $up/var || -L $up/var ]] || clear_opaque "$up/var" || cut_short "can't clear overlayfs's marks from the VM's Nix files"
+  fi
+  [[ ! -d $up/store || -L $up/store ]] || clear_opaque "$up/store" -maxdepth 0 || cut_short "can't clear overlayfs's marks from the VM's Nix store"
+  whiteouts "$up" shown || cut_short "can't clear overlayfs's whiteouts from the VM's Nix files"
+}
+
+# check_init: stops the boot unless the new stack shows an /sbin/init, which a layer may hide, through
+# Ubuntu's link from /sbin to /usr/sbin.
+check_init() {
+  local by at=sbin/init
+  shows "$lower$R/:" sbin || die "can't read overlayfs's marks in the new stack"
+  [[ -n $by ]] || die "the new stack has no /sbin/init, as a layer deleted /sbin"
+  [[ ! -L $by/sbin ]] || at=usr/sbin/init
+  shows "$lower$R/:" "$at" || die "can't read overlayfs's marks in the new stack"
+  [[ -n $by ]] || die "the new stack has no /sbin/init"
+}
+
+# begin: marks the handover begun, as from the mark on the VM can't go back to its old stack. What
+# would stop it later, or the boot after it, stops it here: the layers and the modules are mounted by
+# now, and it checks the rest of the stack and the disk.
+begin() {
+  local f id='' at='' own='' other_nix='' held='' fixed=()
+  check_init
+  if folder "$D" system.next/upper/var/lib/devvm; then
+    read_keys "$D/system.next/upper/var/lib/devvm/vm-id"
+    id=$was
+  fi
+  [[ -n $id ]] || die "the system that the VM would move to isn't whole"
+  if there "$D/system"; then
+    folder "$D" system || die "system isn't a folder on the VM's disk"
+    ! there "$D/system.prev" || die "system.prev is in the way of the VM's move to its new stack"
+    folder "$D" system/upper/var/lib/devvm || die "the VM's old system isn't whole"
+    # devvm-init takes a disk with another ID for a new VM's.
+    read_keys "$D/system/upper/var/lib/devvm/vm-id"
+    [[ $was == "$id" ]] || die "the system that the VM would move to has another VM's ID"
+  fi
+  ! there "$D/nix" || folder "$D" nix || die "nix isn't a folder on the VM's disk"
+  for f in nix.tmp seed.copied docker.old containerd.old; do
+    ! there "$D/$f" || die "$f is in the way of the VM's move to its new stack"
+  done
+  # fixed is what the steps rename, or rename something out of: own, the VM's Nix files, only when
+  # /nix changes its form.
+  fixed=(system system.next)
+  if overlaid; then
+    # Every boot of an overlay makes its work folder, so without one it's a plain /nix.
+    there "$D/nix/work" || die "the VM's /nix/upper is in the way, as it's where an overlay's files would be"
+    own=nix/upper
+    [[ -n $nixlower ]] || fixed+=(nix nix/upper)
+  else
+    own=nix
+    [[ -z $nixlower ]] || fixed+=(nix)
+  fi
+  if [[ -n $nixlower ]]; then
+    find_nix "$D/system/stack" "$own" || die "can't read overlayfs's marks in the layers' Nix files"
+    if [[ -n $other_nix ]] && folder "$D" "$own/$profiles"; then
+      fixed+=("$own/$profiles")
+      default_profile "$D/$own/$profiles" free || die "the VM can't move to its new stack, as a profile in $own/$profiles on its disk $held"
+    fi
+    # Where the VM's default profile may go, below what /nix is mounted over.
+    profile_place system || die "/$at of the VM's old system is in the way of its Nix profile"
+    default_profile "$D/system/upper/nix/$profiles" false ||
+      die "/nix/$profiles of the VM's old system holds something in the way of its Nix profile"
+  fi
+  for f in "${fixed[@]}"; do
+    ! pinned "$D/$f" || die "the VM can't move to its new stack, as $f on its disk $held"
+  done
+  ! full || die "the VM's disk is full, so it can't move to its new stack. On the host, grow it with devvm size --disk."
+  if ! { write_keys "$D/system.handover" && sync; }; then
+    rm -f "$D/system.handover.new" "$D/system.handover"
+    sync
+    ! full || die "the VM's disk is full, so it can't move to its new stack. On the host, grow it with devvm size --disk."
+    die "can't record the VM's move to its new stack in $D/system.handover"
+  fi
+}
+
+# handover: moves the VM to this boot's stack, for which devvm prepared system.next while the VM ran
+# its old one. The old system layer becomes system.prev, whole, and system.next becomes system, then
+# /nix and Docker's data follow. Each step sees from the disk whether it's done, and
+# system.handover stays until all are, so wherever a boot stops, the next one finishes. It deletes no
+# file of the VM's, only overlayfs's marks in /nix. Until the mark the disk is as it was, and the line
+# logged after it tells devvm that the VM can't go back to its old stack.
+handover() {
+  there "$D/system.handover" || begin
+  log "handover begun"
+  if there "$D/system.next"; then
+    was=''
+    ! folder "$D" system.next || read_keys "$D/system.next/stack"
+    [[ $was == "$stack" ]] || refuse slim_vm_stack_changed "the system that the VM would move to was made for that stack, and this boot's is $stack"
+    if there "$D/system"; then
+      ! there "$D/system.prev" || die "system.prev is in the way of the VM's move to its new stack"
+      mv -T "$D/system" "$D/system.prev" || cut_short "can't set aside the VM's system"
+    fi
+    mv -T "$D/system.next" "$D/system" || cut_short "can't put the VM's new system in place"
+    sync
+  fi
+  read_keys "$D/system/stack"
+  [[ $was == "$stack" ]] || refuse slim_vm_stack_changed "the VM has begun to move to this boot's stack, $stack, and the system for it is gone"
+  handover_nix
+  handover_seed
+  sync
+  rm -f "$D/system.handover" || cut_short "can't delete $D/system.handover"
+  sync
+  log "handover done"
+}
+[[ -z $moving ]] || handover
+
+# Only now, as a folder made in the place of one that a handover moves would hide where it stopped.
+if ! mkdir -p "$D/system/upper" "$D/system/work" "$D/home" "$D/docker" "$D/containerd" "$D/nix" "$D/kmod" "$D/carried"; then
+  ! full || die "the VM's disk is full, so it can't make the VM's folders. On the host, grow it with devvm size --disk."
+  die "can't make the VM's folders on $disk"
+fi
+
+# A new disk's stamp, once its stack is mounted, so a stack that can't be leaves the disk new.
+if [[ -n $unstamped ]] && ! write_keys "$D/system/stack"; then
+  ! full || die "the VM's disk is full, so it can't record the VM's stack. On the host, grow it with devvm size --disk."
+  die "can't record the VM's stack in $D/system/stack"
+fi
+
 # seed_docker: at a VM's first boot, the Docker and containerd data the stack's topmost layer with
-# any brings, copied into the VM's, when both of its own are empty and no carry brings it others. A
-# layer's seed is its build's whole state, its parents' in it, so the topmost is the only one
-# copied. Both copies are on the disk before seed.copied says so, and only then is each put in the
-# place of the empty folder, so a boot that stops anywhere is finished by the next: without the
-# mark it copies again, and with it puts in place what's left. Data that's there is never replaced.
+# any brings, copied into the VM's, when both of its own are empty and no carry brings it others.
+# Each is put in the place of the empty folder, so a boot that stops anywhere is finished by the
+# next, as copy_seed says. Data that's there is never replaced.
 seed_docker() {
-  local n d from='' done=$D/seed.copied
+  local d from why='' done=$D/seed.copied
   if [[ ! -e $done ]]; then
-    rm -rf "$D/docker.seed.tmp" "$D/containerd.seed.tmp" || die "can't delete a half-made copy of the layers' Docker data"
+    clear_copies
     if [[ -n $carry ]] || booted || ! empty "$D/docker" || ! empty "$D/containerd"; then
       return 0
     fi
-    for n in ${keys[@]+"${!keys[@]}"}; do
-      if [[ -d $m/layer$n/meta/seed ]]; then
-        from=$m/layer$n/meta/seed
-        break
-      fi
-    done
+    find_seed
     [[ -n $from ]] || return 0
-    log "copying the layers' Docker data to the VM's disk"
-    for d in docker containerd; do
-      [[ -d $from/$d ]] || continue
-      if ! copy_data "$from/$d" "$D/$d.seed.tmp"; then
-        ! full || die "the VM's disk is full, so it can't hold the Docker data of its layers. On the host, grow it with devvm size --disk."
-        die "can't copy the layers' $d data"
-      fi
-    done
-    if ! { sync && : > "$done" && sync "$done"; }; then
-      die "can't record the copy of the layers' Docker data"
+    if ! copy_seed; then
+      ! full || die "the VM's disk is full, so it can't hold the Docker data of its layers. On the host, grow it with devvm size --disk."
+      die "$why"
     fi
   fi
   for d in docker containerd; do
@@ -369,6 +858,10 @@ bind() {
 # The VM's own files that have no place in its system, kept on the disk and outside every system
 # layer, so they outlive each one.
 bind '' "$D/carried" /var/lib/devvm/carried
+# The system layer that the VM's last move set aside, to read: nothing in it runs or changes.
+if folder "$D" system.prev/upper; then
+  bind ,ro,noexec "$D/system.prev/upper" /var/lib/devvm/previous
+fi
 
 # mount_run: the VM's /run, with systemd's own options, which systemd leaves as it is when it finds
 # it mounted. The layers' mounts can't be reached by path once the overlay is /, so the booted
@@ -393,20 +886,6 @@ mount_run() {
 }
 mount_run
 
-# meta VAR FILE: VAR set to the modules image's devvm/FILE, which must be a name fit for a path.
-meta() {
-  local v=
-  IFS= read -r v < "$M/devvm/$2" || [[ -n $v ]] || die "the modules disk has no devvm/$2"
-  [[ $v =~ $name ]] || die "the modules disk's devvm/$2 isn't a name: $v"
-  printf -v "$1" '%s' "$v"
-}
-mount -t erofs -o ro "$mods" "$M" || die "can't mount the modules disk $mods"
-rel=$(uname -r)
-for_rel='' pv='' key=''
-meta for_rel release
-[[ $for_rel == "$rel" ]] || die "the modules disk is for kernel $for_rel, and this kernel is $rel"
-meta pv package-version
-meta key key
 # Each image has its own upper folder: a changed lower layer under a kept upper one is undefined in
 # overlayfs. A new folder is made whole under another name and then renamed, so a boot that stops
 # halfway leaves no folder without its mark.

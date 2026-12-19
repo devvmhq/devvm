@@ -155,7 +155,7 @@ const (
 func shimHarness(t *testing.T) *slimHarness {
 	t.Helper()
 	h := newSlimHarness(t)
-	h.lend(t, "mkdir", "rm", "mv")
+	h.lend(t, "mkdir", "rm", "mv", "head")
 	h.fake(t, "blkid", `last=; for a; do last=$a; done; [ -f "$last.blkid" ] || exit 2; /bin/cat "$last.blkid"`)
 	h.fake(t, "mount", mountFake)
 	h.fake(t, "mountpoint", mountpointFake)
@@ -202,14 +202,14 @@ func runShim(t *testing.T, setup func() *slimHarness, check func(h *slimHarness,
 	}
 }
 
-// With no layer, the shim checks the VM's disk, mounts it, stamps it, as
-// it's new, puts the root overlay on it, with the root alone below,
-// binds the data folders from it and checks each bind, mounts /run with
-// the root's views in it, mounts the modules under an overlay whose
-// upper folder is keyed by the image's package version and key and
-// marked new for devvm-kmod, loads virtio_rng, and hands over to
-// systemd, in that order. It never formats a disk, never grows a file
-// system that fills its disk, and makes no loop device.
+// With no layer, the shim checks the VM's disk, mounts it and the
+// modules, stamps the disk, as it's new, puts the root overlay on it,
+// with the root alone below, binds the data folders from it and checks
+// each bind, mounts /run with the root's views in it, puts the modules
+// under an overlay whose upper folder is keyed by the image's package
+// version and key and marked new for devvm-kmod, loads virtio_rng, and
+// hands over to systemd, in that order. It never formats a disk, never
+// grows a file system that fills its disk, and makes no loop device.
 func TestShimBoots(t *testing.T) {
 	runShim(t, func() *slimHarness { return shimHarness(t) }, func(h *slimHarness, out string, ok bool) {
 		if !ok {
@@ -221,6 +221,7 @@ func TestShimBoots(t *testing.T) {
 		want := []string{
 			"e2fsck -p " + r + "/dev/vda",
 			"mount -t ext4 -o noinit_itable,discard " + r + "/dev/vda " + m + "/disk",
+			"mount -t erofs -o ro " + r + "/dev/vdc " + m + "/mods",
 			"sync " + m + "/disk/system/stack.new",
 			"mount -t overlay overlay -o lowerdir=" + r + "/,upperdir=" + m + "/disk/system/upper,workdir=" + m + "/disk/system/work,redirect_dir=on,index=off,metacopy=off " + m + "/root",
 			"mountpoint -q " + m + "/root",
@@ -240,7 +241,6 @@ func TestShimBoots(t *testing.T) {
 			"mountpoint -q " + m + "/root/run/devvm/root",
 			"mount --bind -o nosuid,nodev,ro " + r + "/ " + m + "/root/run/devvm/lowers",
 			"mountpoint -q " + m + "/root/run/devvm/lowers",
-			"mount -t erofs -o ro " + r + "/dev/vdc " + m + "/mods",
 			"mount -t overlay overlay -o lowerdir=" + m + "/mods,upperdir=" + k + "/upper,workdir=" + k + "/work " + m + "/root/usr/lib/modules/" + modsRelease,
 			"mountpoint -q " + m + "/root/usr/lib/modules/" + modsRelease,
 			"modprobe -d " + m + "/root virtio_rng",
