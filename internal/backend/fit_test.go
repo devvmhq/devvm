@@ -21,7 +21,8 @@ func TestFitCPUs(t *testing.T) {
 	}
 }
 
-// Base's own size is 4 CPUs, 8 GiB of memory and a 100 GiB disk.
+// Base's own size is 4 CPUs and 8 GiB of memory, and the disk a slim
+// base's recipe names and a slim layer's build VM gets is 100 GiB.
 func TestBaseSize(t *testing.T) {
 	if got := (Size{CPUs: BaseCPUs, MemoryGiB: BaseMemoryGiB, DiskGiB: BaseDiskGiB}); got != (Size{CPUs: 4, MemoryGiB: 8, DiskGiB: 100}) {
 		t.Errorf("base's size: %+v", got)

@@ -91,6 +91,11 @@ type remakeInVM struct {
 	// Was is what the VM had of Reread's when its new machine was made,
 	// which putBack gives it back.
 	Was *rereadInVM `json:"was,omitempty"`
+	// Disk is the disk in GiB the VM asked for before it's made again,
+	// which its new image can grow (fitImageDisk) and putBack gives back,
+	// also after a devvm that was killed; "" in a remake an older devvm
+	// left, which grew none.
+	Disk string `json:"disk,omitempty"`
 }
 
 // rereadInVM is what a remake of a VM changes when devvm update reads
@@ -591,6 +596,7 @@ func (e remaking) remake(ctx context.Context, t *target, p remakeInVM) error {
 	if err := keepDisk(ctx, t); err != nil {
 		return err
 	}
+	p.Disk = sectionOf[Size](t.st, sizeSection).Disk
 	if err := update(ctx, t.st, remakeSection, func(r *remakeInVM) error { *r = p; return nil }); err != nil {
 		return err
 	}
@@ -600,13 +606,7 @@ func (e remaking) remake(ctx context.Context, t *target, p remakeInVM) error {
 	}
 	var committed atomic.Bool
 	done := e.AddCleanup(e.undo(t, &committed))
-	had := sectionOf[Size](t.st, sizeSection).Disk
 	if err := e.finish(ctx, t, p, chain, &committed); err != nil {
-		if !committed.Load() {
-			// The old machine comes back as it was: so does the disk it asks
-			// for, which finish grew to the new image's (fitImageDisk).
-			err = errors.Join(err, update(ctx, t.st, sizeSection, func(s *Size) error { s.Disk = had; return nil }))
-		}
 		return err
 	}
 	done()
@@ -893,7 +893,8 @@ func (e remaking) putBack(ctx context.Context, t *target) error {
 	}
 	t.exists = true
 	// The machine by its name is the old one again, in its clone mode,
-	// with what it had of what the remake read again.
+	// with what it had of what the remake read again, and the disk it asked
+	// for.
 	r := sectionOf[remakeInVM](t.st, remakeSection)
 	if r.Made && r.Clone == CloneOff {
 		e.unmountFolder(ctx, t)
@@ -910,6 +911,11 @@ func (e remaking) putBack(ctx context.Context, t *target) error {
 			}
 			st.Layout = r.Was.Layout
 			if err := kernel.Set(st, r.Was.Kernel); err != nil {
+				return err
+			}
+		}
+		if r.Disk != "" {
+			if err := edit(st, sizeSection, func(s *Size) error { s.Disk = r.Disk; return nil }); err != nil {
 				return err
 			}
 		}

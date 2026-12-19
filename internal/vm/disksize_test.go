@@ -268,32 +268,70 @@ func TestLayerDiskBeforeBuild(t *testing.T) {
 }
 
 // A remake that grew the VM's disk to its new image's, then failed and
-// was undone, leaves the disk the VM asks for as it was.
+// was undone, leaves the disk the VM asks for as it was: also one a
+// killed devvm left grown, which the next devvm makes again and undoes,
+// and a VM that kept its image's disk then asks for the disk it has.
 func TestUndoneRemakeKeepsDisk(t *testing.T) {
-	e, f, st, _ := remakeEnv(t)
-	vm := st.Name()
-	if err := set(t, st, keyDisk, "64"); err != nil {
-		t.Fatal(err)
-	}
-	in := f.Instances[vm]
-	in.Size.DiskGiB = 64
-	f.Instances[vm] = in
-	f.ImageDisks = map[string]float64{}
-	f.BuildErr = func(s backend.ImageSpec) error {
-		f.ImageDisks[s.Key] = 80
-		return nil
-	}
-	fake(e).OnCleanup = func(func(context.Context)) func() { return func() {} }
-	f.Errs = map[string]error{"CreateVM": errors.New("no room")}
-	if err := (Lifecycle{e}).AddLayers(t.Context(), "devvm layer add docker", []string{"docker"}, RemakeOptions{Force: true}); err == nil {
-		t.Fatal("the remake didn't fail")
-	}
-	after, err := state.ReadVM(e.Dirs, vm)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := get(after, keyDisk); got != "64" {
-		t.Errorf("the disk it asks for: %q, want 64", got)
+	for _, tc := range []struct {
+		name, stored string
+		machine      float64
+		killed       bool
+		want         string
+	}{
+		{name: "failed", stored: "64", machine: 64, want: "64"},
+		{name: "killed then failed", stored: "64", machine: 64, killed: true, want: "64"},
+		{name: "its image's", machine: 120, want: "120"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, f, st, _ := remakeEnv(t)
+			vm := st.Name()
+			if err := set(t, st, keyDisk, tc.stored); err != nil {
+				t.Fatal(err)
+			}
+			in := f.Instances[vm]
+			in.Size.DiskGiB = tc.machine
+			f.Instances[vm] = in
+			f.ImageDisks = map[string]float64{}
+			f.BuildErr = func(s backend.ImageSpec) error {
+				f.ImageDisks[s.Key] = 80
+				return nil
+			}
+			var undo []func(context.Context)
+			fake(e).OnCleanup = func(c func(context.Context)) func() {
+				i := len(undo)
+				undo = append(undo, c)
+				return func() { undo[i] = nil }
+			}
+			f.Errs = map[string]error{"CreateVM": errors.New("no room")}
+			remake := func() {
+				t.Helper()
+				if err := (Lifecycle{e}).AddLayers(t.Context(), "devvm layer add docker", []string{"docker"}, RemakeOptions{Force: true}); err == nil {
+					t.Fatal("the remake didn't fail")
+				}
+			}
+			remake()
+			if tc.killed {
+				// The devvm that failed is gone before its cleanups ran, with
+				// the disk grown.
+				if got := get(readState(t, e.Dirs, vm), keyDisk); got != "80" {
+					t.Fatalf("the disk of a remake under way: %q, want 80", got)
+				}
+				undo = nil
+				remake()
+			}
+			for _, c := range slices.Backward(undo) {
+				if c != nil {
+					c(t.Context())
+				}
+			}
+			after := readState(t, e.Dirs, vm)
+			if got := get(after, keyDisk); got != tc.want || remakePending(after) {
+				t.Errorf("the disk it asks for: %q, want %s; pending %v", got, tc.want, remakePending(after))
+			}
+			if got := f.Instances[vm].Size.DiskGiB; got != tc.machine {
+				t.Errorf("its machine's disk: %g, want %g", got, tc.machine)
+			}
+		})
 	}
 }
 
