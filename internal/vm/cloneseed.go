@@ -70,10 +70,12 @@ const seedConfigMarker = "devvm-seeded-config"
 // path relative to it, the host repo's object format, and remake when the
 // user agreed to make its empty repo again. A repo there already that's
 // seeded (seedMarker done, or none and a commit) is left as it is, and
-// printed as landed. One of another object format with no commit is
-// printed as format, or with remake made again; a git before 2.29 has
-// only SHA-1, and its rev-parse prints --show-object-format back, so
-// any answer but sha1 or sha256 is sha1. Otherwise it's made, unless
+// printed as landed; only a done seed's own files go, which one cut short
+// as it deleted them left (seedApply), and any that stay just take space.
+// One of another object format with no commit is printed as format, or
+// with remake made again; a git before 2.29 has only SHA-1, and its
+// rev-parse prints --show-object-format back, so any answer but sha1 or
+// sha256 is sha1. Otherwise it's made, unless
 // it's there (git 2.54's git init of a reftable repo drops its
 // extensions.refStorage, which breaks it), taking pushes to its
 // checked-out branch and shallow updates, as the user's own git push
@@ -89,6 +91,7 @@ while [ "$#" -ge 3 ]; do
   d=$ws/$p; g=$ws/$p/.git
   if [ -e "$g" ]; then
     m=$(cat -- "$g/` + seedMarker + `" 2>/dev/null) || m=
+    if [ "$m" = 'done' ]; then rm -rf -- "$g/devvm-seed" "$g/devvm-seeded-refs"; fi
     if [ "$m" = 'done' ] || { [ -z "$m" ] && git -C "$d" rev-parse -q --verify HEAD >/dev/null 2>&1; }; then
       printf 'landed %s\n' "$p"; continue
     fi
@@ -128,10 +131,11 @@ rm -rf -- "$s" && mkdir -- "$s" && exec tar -x -f - --no-same-owner -C "$s"`
 // (and checks every object), a promisor pack for a partial clone's
 // (partial), whose missing objects the VM's git fetches from the remote
 // the settings name as their promisor, then the shallow file, the refs,
-// HEAD and the checkout, then the settings, then the stage goes and the
-// repo is marked done, last. Its git runs no hook
-// (core.hooksPath=/dev/null), the VM's own or one the seed brings, so
-// none can fail a try or a try again.
+// HEAD and the checkout, then the settings, then the repo is marked done
+// and, last, the stage goes: a seed cut short in between is whole, so no
+// later one runs over it, and initRepos deletes what's left. Its git
+// runs no hook (core.hooksPath=/dev/null), the VM's own or one the seed
+// brings, so none can fail a try or a try again.
 // It never moves a ref the VM moved: a ref is set when it's missing, at
 // the host's value already, or at a value an earlier try of this seed set
 // (devvm-seeded-refs); any other is left and printed (kept-ref). A symref
@@ -290,7 +294,7 @@ if [ -f "$s/config" ] && [ ! -f "$g/` + seedConfigMarker + `" ]; then
   : > "$g/` + seedConfigMarker + `" || exit 1
 fi
 { [ ! -f "$g/devvm-seeded-refs" ] || cp -- "$g/devvm-seeded-refs" "$g/devvm-seed-tips"; } &&
-rm -rf -- "$s" "$g/devvm-seeded-refs" && echo 'done' > "$g/` + seedMarker + `"`
+echo 'done' > "$g/` + seedMarker + `" && rm -rf -- "$s" "$g/devvm-seeded-refs"`
 
 // shallowMax is the most of a repo's shallow file the seed sends: a line
 // of at most 65 bytes for each shallow commit.
@@ -951,18 +955,19 @@ func packCmd(ctx context.Context, dir string, data seedData, stderr, log io.Writ
 	return cmd, &packList{cmd: rl, cancel: cancel, pr: pr, pw: pw}, nil
 }
 
-// sendPack sends the pack of data's commits into the clone at dir in t's
-// VM and applies the seed there (seedApply): git pack-objects' output is
-// the command's input, as it's made, and it stops once the command ends,
-// as its output then goes nowhere. It returns what the VM printed.
-func (e seeder) sendPack(ctx context.Context, t *target, dir string, data seedData) (string, error) {
-	vm := t.f.Name
-	stderr := &bounded{max: packErrMax}
-	cmd, list, err := packCmd(ctx, dir, data, stderr, e.LogWriter())
-	var pack io.ReadCloser
-	if err == nil {
-		pack, err = cmd.StdoutPipe()
-	}
+// packStream is a pack as the host's git makes it, running: what's read
+// of it is the pack, its end held back for a partial clone's (packTail).
+type packStream struct {
+	io.Reader
+	out  io.ReadCloser
+	cmd  *exec.Cmd
+	list *packList
+}
+
+// startPack starts packCmd's commands, whose output is the pack it
+// returns, which its caller finishes.
+func startPack(cmd *exec.Cmd, list *packList) (*packStream, error) {
+	pack, err := cmd.StdoutPipe()
 	if err == nil && list != nil {
 		err = list.cmd.Start()
 	}
@@ -976,21 +981,46 @@ func (e seeder) sendPack(ctx context.Context, t *target, dir string, data seedDa
 		if list != nil {
 			_ = list.finish()
 		}
-		return "", msg.CloneSeedFailed(vm).Because(err)
+		return nil, err
 	}
-	var in io.Reader = pack
+	p := &packStream{Reader: pack, out: pack, cmd: cmd, list: list}
 	if list != nil {
 		list.started()
-		in = &packTail{r: pack, check: list.wait}
+		p.Reader = &packTail{r: pack, check: list.wait}
+	}
+	return p, nil
+}
+
+// finish ends p's commands, which stop when the pack wasn't read to its
+// end, as their output then goes nowhere, and returns pack-objects' error
+// and, for a partial clone, rev-list's.
+func (p *packStream) finish() (packErr, listErr error) {
+	_ = p.out.Close()
+	packErr = p.cmd.Wait()
+	if p.list != nil {
+		listErr = p.list.finish()
+	}
+	return packErr, listErr
+}
+
+// sendPack sends the pack of data's commits into the clone at dir in t's
+// VM and applies the seed there (seedApply): git pack-objects' output is
+// the command's input, as it's made, and it stops once the command ends
+// (packStream.finish). It returns what the VM printed.
+func (e seeder) sendPack(ctx context.Context, t *target, dir string, data seedData) (string, error) {
+	vm := t.f.Name
+	stderr := &bounded{max: packErrMax}
+	cmd, list, err := packCmd(ctx, dir, data, stderr, e.LogWriter())
+	if err != nil {
+		return "", msg.CloneSeedFailed(vm).Because(err)
+	}
+	pack, err := startPack(cmd, list)
+	if err != nil {
+		return "", msg.CloneSeedFailed(vm).Because(err)
 	}
 	out := &bounded{max: cloneOutMax}
-	err = t.exec(ctx, []string{"sh", "-c", seedApply, "sh", dir}, backend.ExecOpts{Stdin: in, Stdout: out, Stderr: e.vmLog()})
-	_ = pack.Close()
-	werr := cmd.Wait()
-	var lerr error
-	if list != nil {
-		lerr = list.finish()
-	}
+	err = t.exec(ctx, []string{"sh", "-c", seedApply, "sh", dir}, backend.ExecOpts{Stdin: pack, Stdout: out, Stderr: e.vmLog()})
+	werr, lerr := pack.finish()
 	_, _ = io.WriteString(e.LogWriter(), redact.String(stderr.String()))
 	switch {
 	case ctx.Err() != nil:

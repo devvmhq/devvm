@@ -577,7 +577,6 @@ func devvmStatusSites() map[string]string {
 		"internal/vm/cloneworktree.go: seedTree.git":              clone,
 		"internal/vm/cloneworktree.go: seedTree.read":             clone,
 		"internal/vm/cloneworktree.go: seedTree.size":             clone,
-		"internal/vm/vmdisk.go: packSize":                         clone,
 		"internal/vm/sync.go: gitConfig":                          "under a launch's setup's status line (setting_up_vm)",
 		"internal/vm/desktop.go: Desktop.dial":                    "devvm desktop's relay's ssh, which runs while the desktop is open, with no status line to show",
 		"internal/vm/env.go: openURL":                             "opens a browser and returns, as the opener starts it apart",

@@ -415,6 +415,37 @@ func TestSeedRoomWorktree(t *testing.T) {
 	}
 }
 
+// A --clone seed's pack counts at the size it's sent at, not what its
+// objects take here: many loose versions of a file, which the pack holds
+// as one and its changes, count once, and a commit whose file is packed
+// here as a change to one that isn't sent counts the whole file.
+func TestSeedRoomPack(t *testing.T) {
+	gitEnv(t)
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	gitIn(t, repo, "config", "gc.auto", "0")
+	big := make([]byte, 1_000_000)
+	_, _ = rand.NewChaCha8([32]byte{}).Read(big)
+	for range 8 {
+		big = append(big, "more\n"...)
+		writeIn(t, repo, "big", string(big))
+		gitIn(t, repo, "add", "big")
+		gitIn(t, repo, "commit", "-q", "-m", "more")
+	}
+	vm := vmname.VM("devvm-a-0123456789abcd")
+	df := dfHead + "/dev/vda 4046848 4043776 3072 99% /home\n"
+	tg := &target{b: diskVM(vm, &df, 4), f: project.Folder{Dir: repo, Name: vm}}
+	if err := seedRoom(t.Context(), tg, repo, seedData{head: gitIn(t, repo, "rev-parse", "HEAD")}); err != nil {
+		t.Errorf("loose versions of a file: %v", msg.NamesOf(err))
+	}
+	gitIn(t, repo, "repack", "-adfq")
+	df = dfHead + "/dev/vda 4046848 4045312 1536 100% /home\n"
+	want := "clone_disk_small free=1 MB grow=8 need=2 MB vm=" + vm.String()
+	if got := msg.NamesOf(seedRoom(t.Context(), tg, repo, seedData{head: gitIn(t, repo, "rev-parse", "HEAD~4")})); got != want {
+		t.Errorf("a file packed as a change to one that isn't sent: %q, want %q", got, want)
+	}
+}
+
 // A kernel move whose VM said its disk was full names the disk's size as
 // the backend has it, and none when the backend can't say; a move between
 // module sets of the kernel it's on says so, rather than name that kernel

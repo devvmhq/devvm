@@ -3,6 +3,7 @@ package vm
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"errors"
 	"io"
 	"os"
@@ -102,35 +103,13 @@ func packOutput(t *testing.T, dir string, data seedData, stderr io.Writer, tweak
 	for _, f := range tweak {
 		f(cmd)
 	}
-	pack, err := cmd.StdoutPipe()
-	if err == nil && list != nil {
-		err = list.cmd.Start()
-	}
-	if err == nil {
-		err = cmd.Start()
-	}
+	pack, err := startPack(cmd, list)
 	if err != nil {
-		if list != nil {
-			_ = list.finish()
-		}
 		return nil, err
 	}
-	var in io.Reader = pack
-	if list != nil {
-		list.started()
-		in = &packTail{r: pack, check: list.wait}
-	}
-	p, err := io.ReadAll(in)
-	werr := cmd.Wait()
-	if list != nil {
-		if lerr := list.finish(); lerr != nil && err == nil {
-			err = lerr
-		}
-	}
-	if err == nil {
-		err = werr
-	}
-	return p, err
+	p, err := io.ReadAll(pack)
+	werr, lerr := pack.finish()
+	return p, cmp.Or(err, lerr, werr)
 }
 
 // seedMark is the VM repo's seed marker at vm, trimmed.
@@ -418,6 +397,51 @@ func TestSeedOldIndex(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(vm, "b")); string(b) != "host b\n" { //nolint:gosec // the test's own files
 		t.Errorf("b = %q", b)
+	}
+}
+
+// A seed cut short once everything is in, as it deletes its stage, leaves
+// the repo done: the next launch takes it for the clone it is, what the
+// VM has staged since included, and only deletes what the seed left.
+func TestSeedCutAtEnd(t *testing.T) {
+	gitEnv(t)
+	root := t.TempDir()
+	host, vm := filepath.Join(root, "host"), filepath.Join(root, "vm")
+	gitIn(t, root, "init", "-q", "-b", "main", host)
+	writeIn(t, host, "a", "one\n")
+	gitIn(t, host, "add", ".")
+	gitIn(t, host, "commit", "-q", "-m", "one")
+	// An rm that fails where the seed deletes its own files, its last step.
+	rm, err := exec.LookPath("rm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, path := t.TempDir(), os.Getenv("PATH")
+	script := "#!/bin/sh\ncase \"$*\" in *devvm-seeded-refs*) exit 1 ;; esac\nexec " + rm + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "rm"), []byte(script), 0o700); err != nil { //nolint:gosec // the test's own script
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
+	if out, err := seedInto(t, host, vm); err == nil {
+		t.Fatalf("the seed wasn't cut short: %q", out)
+	}
+	t.Setenv("PATH", path)
+	if m := seedMark(t, vm); m != "done" {
+		t.Errorf("marker %q", m)
+	}
+	writeIn(t, vm, "a", "staged\n")
+	gitIn(t, vm, "add", "a")
+	writeIn(t, vm, "a", "edited\n")
+	if out, err := runSeedScript(t, initRepos, nil, vm, "-", ".", "sha1", "-"); err != nil || out != "landed .\n" {
+		t.Errorf("the next launch: %q, %v", out, err)
+	}
+	if got := gitIn(t, vm, "show", ":a"); got != "staged" {
+		t.Errorf("a is staged as %q", got)
+	}
+	for _, f := range []string{"devvm-seed", "devvm-seeded-refs"} {
+		if _, err := os.Lstat(filepath.Join(vm, ".git", f)); err == nil {
+			t.Errorf("%s left", f)
+		}
 	}
 }
 

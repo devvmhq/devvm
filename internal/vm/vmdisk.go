@@ -12,7 +12,6 @@ import (
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/gitprotect"
-	"github.com/devvmhq/devvm/internal/hostgit"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -210,11 +209,11 @@ func diskFull(ctx context.Context, b backend.Backend, vm vmname.VM, agent string
 // (packSize) and its files (seedFiles). The pack is at most the repo's git
 // folder here, its common dir as readSeed reads it (a linked worktree's is
 // its repo's), so a disk with room for that and the files goes ahead
-// without packSize's walk of the repo. A VM that doesn't say what it has
-// free, whose size the backend can't say, or that an earlier try
-// was cut short in (seedBegun), or a repo whose sizes git can't say, is
-// let through; a full disk then fails the seed as vm_disk_full, as one
-// full before it starts is.
+// without making the pack twice. A VM that doesn't say what it has free,
+// whose size the backend can't say, or that an earlier try was cut short
+// in (seedBegun), or a repo whose sizes git can't say, is let through; a
+// full disk then fails the seed as vm_disk_full, as one full before it
+// starts is.
 func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 	_, common, err := gitprotect.OwnRepo(dir)
 	if err != nil {
@@ -235,9 +234,12 @@ func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 	if !ok || d.free >= files+uint64(max(platform.Du(common), 0)) {
 		return nil
 	}
+	if seedBegun(ctx, t, dir) {
+		return nil
+	}
 	pack, ok := packSize(ctx, dir, data)
 	need := files + pack
-	if !ok || d.free >= need || seedBegun(ctx, t, dir) {
+	if !ok || d.free >= need {
 		return nil
 	}
 	grow := max(growGiB(disk), math.Ceil(disk+float64(need-d.free)/(1<<30)+1))
@@ -245,12 +247,12 @@ func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 }
 
 // seedBegun reports whether an earlier try of the seed into the clone at
-// dir in t's VM was cut short: its stage (seedStage) is there from the
-// tar's first byte until the seed's end. The VM's disk then holds the
-// stage, which this try deletes first, and perhaps files it won't write
-// again, so what's free can't be held against all that the seed writes.
-// The VM answers, which only chooses between a refusal and a copy that
-// its full disk fails.
+// dir in t's VM, whose repo isn't marked done (initRepos), was cut short:
+// its stage (seedStage) is there from the tar's first byte until the
+// repo is done. The VM's disk then holds the stage, which this try
+// deletes first, and perhaps files it won't write again, so what's free
+// can't be held against all that the seed writes. The VM answers, which
+// only chooses between a refusal and a copy that its full disk fails.
 func seedBegun(ctx context.Context, t *target, dir string) bool {
 	ctx, cancel := context.WithTimeout(ctx, diskSpaceWait)
 	defer cancel()
@@ -283,24 +285,25 @@ func seedFiles(ctx context.Context, dir string, data seedData) (n uint64, ok boo
 	return n + files, err == nil
 }
 
-// packSize is about the bytes of the pack of data, the repo's at dir: what
-// the objects it carries take here (git rev-list --disk-usage), so nothing
-// else in the git folder counts, such as objects no ref reaches. Loose
-// objects can take more here than in the pack. ok is false when git here
-// can't say.
+// packSize is the bytes of the pack of data, the repo's at dir, which it
+// makes as the seed does (packCmd) and counts, keeping none of it. What
+// the objects take here (git rev-list --disk-usage) says neither the most
+// nor the least of it: each version of a file that isn't packed yet takes
+// its whole size here, and one packed as a change to an object that isn't
+// sent takes only the change. ok is false when git here can't make the
+// pack, whose errors the seed then logs as it fails the same way.
 func packSize(ctx context.Context, dir string, data seedData) (n uint64, ok bool) {
-	args := []string{"-C", dir, "rev-list", "--objects", "--disk-usage", "--stdin"}
-	if data.partial {
-		args = append(args, "--missing=allow-promisor")
-	}
-	cmd := hostgit.Command(ctx, args...)
-	cmd.Stdin = strings.NewReader(data.tips())
-	out, err := cmd.Output()
+	cmd, list, err := packCmd(ctx, dir, data, io.Discard, io.Discard)
 	if err != nil {
 		return 0, false
 	}
-	n, err = strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
-	return n, err == nil
+	pack, err := startPack(cmd, list)
+	if err != nil {
+		return 0, false
+	}
+	size, err := io.Copy(io.Discard, pack)
+	packErr, listErr := pack.finish()
+	return uint64(max(size, 0)), err == nil && packErr == nil && listErr == nil
 }
 
 // warnDiskLow warns through r when vm's own disk is low on space
