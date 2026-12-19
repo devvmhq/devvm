@@ -336,22 +336,22 @@ type proxies struct {
 	// stubborn proxies ignore SIGTERM.
 	stubborn bool
 	args     map[int][]string
-	// reaped is each running proxy's, closed once it has ended and been
-	// reaped.
+	// reaped is each running proxy's and child's, closed once it has ended
+	// and been reaped.
 	reaped map[int]chan struct{}
 	n      int
 }
 
-// signal sends a proxy sig (daemon.Signal), as Stop does, and returns
-// once a signal that ends it has and it's reaped, however busy the
-// machine: a stubborn proxy goes on after SIGTERM.
+// signal sends a proxy or its child sig (daemon.Signal), as Stop does, and
+// returns once a signal that ends it has and it's reaped, however busy the
+// machine: a stubborn proxy goes on after SIGTERM, and its child doesn't.
 func (f *proxies) signal(pid int, sig syscall.Signal) error {
 	if err := daemon.Signal(pid, sig); err != nil {
 		return err
 	}
 	f.mu.Lock()
 	reaped, ok := f.reaped[pid]
-	ends := sig == syscall.SIGKILL || !f.stubborn
+	ends := sig == syscall.SIGKILL || !f.stubborn || slices.Contains(f.args[pid], proxy.ChildCommand)
 	f.mu.Unlock()
 	if ok && ends {
 		select {
@@ -401,6 +401,7 @@ func (f *proxies) start(t *testing.T) daemon.Starter {
 			}
 			childDone := make(chan struct{})
 			go func() { _ = child.Wait(); close(childDone) }()
+			f.reaped[child.Process.Pid] = childDone
 			t.Cleanup(func() { _ = child.Process.Kill(); <-childDone })
 			f.args[child.Process.Pid] = []string{path, proxy.ChildCommand, "-for", args[2]}
 			if err := daemon.WritePID(proxy.ChildPIDFile(args[2]), child.Process.Pid); err != nil {
@@ -1243,7 +1244,7 @@ func TestPID(t *testing.T) {
 	// Its child, which still runs as the VM's proxy's child, is stopped as it is.
 	p.Signal = func(got int, sig syscall.Signal) error {
 		if got != pid {
-			return daemon.Signal(got, sig)
+			return f.signal(got, sig)
 		}
 		signalled = append(signalled, got)
 		return nil
@@ -1298,7 +1299,7 @@ func TestStopEndsAnOrphanedChild(t *testing.T) {
 	t.Cleanup(func() { _ = child.Process.Kill(); <-done })
 	pid := child.Process.Pid
 	f.mu.Lock()
-	f.args[pid] = []string{"/bin/sh", "_proxy-child", "-for", d.VM("devvm-other-0123456789abc9").ProxyConfig()}
+	f.args[pid], f.reaped[pid] = []string{"/bin/sh", "_proxy-child", "-for", d.VM("devvm-other-0123456789abc9").ProxyConfig()}, done
 	f.mu.Unlock()
 	confined := proxy.ConfinedFile(files.ProxyConfig())
 	for _, file := range []string{proxy.ChildPIDFile(files.ProxyConfig()), confined} {
@@ -1309,7 +1310,7 @@ func TestStopEndsAnOrphanedChild(t *testing.T) {
 	var signalled []int
 	p.Signal = func(pid int, sig syscall.Signal) error {
 		signalled = append(signalled, pid)
-		return daemon.Signal(pid, sig)
+		return f.signal(pid, sig)
 	}
 	if !p.Stop(st.Name()) || len(signalled) != 0 {
 		t.Errorf("another VM's child: signalled %v", signalled)
