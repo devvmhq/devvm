@@ -252,6 +252,27 @@ func TestGuestAgentReport(t *testing.T) {
 	check("right again", alone, "up", 0)
 }
 
+// A setup that prints what it has for devvm says whose ~/.bashrc is, as
+// sync.sh does, before guestagent.sh's report: devvm's, or the user's own
+// with guest-bashrc-own. guestagent.sh alone says nothing of it.
+func TestGuestBashrcReport(t *testing.T) {
+	s := newSandbox(t)
+	s.ok("", "limactl", "create", "--name=a", "--tty=false", "-")
+	setup := `cd '/' && exec 'bash' '-c' 'd=$(mktemp -d); tar -xf - -C "$d" && bash "$d/sync.sh" >&2; cat "$d/said"; sh "$d/guestagent.sh"'`
+	alone := "cd '/' && exec 'sh' '-c' 'systemctl is-active lima-guestagent'"
+	check := func(what, script, want string) {
+		t.Helper()
+		out := s.ok("", "limactl", "shell", "--workdir", "/", "a", "sh", "-c", script)
+		if !strings.HasPrefix(out, want+"\nagent=up ") {
+			t.Errorf("%s: %q, want %q, then the guest agent's report", what, out, want)
+		}
+	}
+	check("devvm's", setup, "\nbashrc=devvm\n")
+	s.touch("guest-bashrc-own")
+	check("the user's own", setup, "\nbashrc=own\n")
+	check("guestagent.sh alone", alone, "")
+}
+
 // The guest's mountinfo line for the project folder has its 9p options as
 // its mount has them: cache=0x5 for mmap, Lima's default, none for none;
 // and with mount-unmounted, devvm's check's word for a folder not mounted.

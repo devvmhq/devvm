@@ -37,13 +37,16 @@ const clockOff = 30 * time.Second
 // seconds, so the first launch after this machine wakes doesn't warn.
 const clockWait = 15 * time.Second
 
-// guestReport is what a VM said of Lima's guest agent and its own clock.
-// The VM writes it, so devvm only decides what to say by it.
+// guestReport is what a VM said of Lima's guest agent and its own clock,
+// and after a setup of its ~/.bashrc. The VM writes it, so devvm only
+// decides what to say by it.
 type guestReport struct {
 	known  bool // the VM said, in a line devvm reads
 	up     bool // the guest agent runs
 	off    bool // the VM's clock is more than clockOff from this machine's
 	openrc bool // OpenRC runs the VM's services (Alpine), not systemd
+	// bashrcOwn: the user's own ~/.bashrc, which devvm left (saidBashrcOwn).
+	bashrcOwn bool
 }
 
 // restartCommand is the command, run in the VM, that restarts its guest

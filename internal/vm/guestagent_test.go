@@ -308,8 +308,9 @@ func TestLaunchWarnsGuestAgent(t *testing.T) {
 	}
 }
 
-// syncCmd sends what sync.sh prints to stderr, so stdout is
-// guestagent.sh's report alone, which gets 10 seconds. A failed setup
+// syncCmd sends what sync.sh prints to stderr, so stdout is the file it
+// leaves for devvm, said, each line of it whole, then guestagent.sh's
+// report, which gets 10 seconds. A failed setup
 // reports nothing and keeps its exit code, and a report that fails or
 // takes too long leaves the setup a success. The folder it unpacked is
 // gone each time.
@@ -319,13 +320,13 @@ func TestSyncCmdReport(t *testing.T) {
 		code         int
 		out, errs    string
 	}{
-		"works":        {"echo setup; echo more >&2", "echo report", 0, "report\n", "setup\nmore\n"},
+		"works":        {"echo setup; echo more >&2", "echo report", 0, "\nbashrc=own\nreport\n", "setup\nmore\n"},
 		"setup fails":  {"echo setup; exit 3", "echo report", 3, "", "setup\n"},
-		"report fails": {"echo setup", "exit 4", 0, "", "setup\n"},
-		"report slow":  {"echo setup", "echo slow", 0, "", "setup\n"},
+		"report fails": {"echo setup", "exit 4", 0, "\nbashrc=own\n", "setup\n"},
+		"report slow":  {"echo setup", "echo slow", 0, "\nbashrc=own\n", "setup\n"},
 	} {
 		s := &stage{}
-		s.put("sync.sh", 0o755, []byte(tc.sync+"\n"))
+		s.put("sync.sh", 0o755, []byte("echo bashrc=own > \"$(dirname \"$0\")/said\"\n"+tc.sync+"\n"))
 		s.put(guestAgentScript, 0o755, []byte(tc.report+"\n"))
 		data, err := s.tar()
 		if err != nil {

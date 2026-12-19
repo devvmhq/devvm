@@ -212,6 +212,7 @@ var docs = map[string]string{ //nolint:gosec // message IDs and pages, not crede
 	"space_stray":                      "using/space#vms-devvm-has-no-state-for",
 	"space_caches_note":                "using/space#limas-caches",
 	"tool_not_locked":                  "using/images#shared-tools",
+	"bashrc_own":                       "using/customizing#a-bashrc-you-changed",
 	"vm_outdated":                      "using/images#outdated-vms",
 	"slim_base_new":                    "using/images#vms-on-the-legacy-layout",
 	"slim_base_new_clone":              "using/images#vms-on-the-legacy-layout",

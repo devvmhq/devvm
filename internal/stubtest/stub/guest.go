@@ -40,6 +40,7 @@ import (
 //	guest-clock         how many seconds the VM's clock is ahead of this machine's (behind, when
 //	                    negative), a line for each report of guestagent.sh, which takes it; past
 //	                    its lines the clock is right
+//	guest-bashrc-own    ~/.bashrc in the VM is the user's own, as each setup then says
 //	history-unsafe      an import of agents' history finds a path outside them (and fails)
 //	history-floods      an export of agents' history writes, stdout and stderr, until they're gone
 //	packages-out.tar    the packages a base build gives back, else none
@@ -382,6 +383,13 @@ func (g *guest) answer() int {
 		return g.hang()
 	// The setup, which ends with guestagent.sh, or guestagent.sh alone.
 	case strings.Contains(all, "guestagent"):
+		if strings.Contains(all, "/said") {
+			own := "devvm"
+			if g.on("guest-bashrc-own") {
+				own = "own"
+			}
+			g.print("\nbashrc=" + own + "\n")
+		}
 		return g.status(g.guestAgent())
 	}
 	return 0

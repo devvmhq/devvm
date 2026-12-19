@@ -205,11 +205,22 @@ if [[ -n $cursor ]]; then
   for l in cursor-agent agent; do ln -sfn /opt/devvm/tools/cursor/"$cursor"/cursor-agent ~/.local/bin/"$l"; done
 fi
 mise reshim 2>/dev/null || true
+# A ~/.bashrc that devvm 0.2.1 or an older one wrote becomes base's, which follows the features on in
+# this VM, and the user's own stays (bashrc.sh). The host reads which from $s/said (syncCmd). A step of
+# it that fails, as on a full disk, leaves the ~/.bashrc that's there.
+# shellcheck source-path=SCRIPTDIR source=bashrc.sh
+. "$s/bashrc.sh"
+bashrc=$(bashrc_switches "$s/bashrc") ||
+  echo "devvm: ~/.bashrc couldn't be given this VM's features, so it stays as it is; the next launch tries again" >&2
+# Its work files go first, so they never leave the VM's /tmp without room for the setup's own. Without
+# room even for a line, the host hears nothing, and the next launch says it.
+rm -rf "$s/bashrc"
+echo "bashrc=${bashrc:-devvm}" > "$s/said" || true
 # A command over ssh runs bash non-interactively, and bash then reads ~/.bashrc instead of BASH_ENV:
-# its first line, before the "not interactive: return". An older base's oh-my-bash and users replace ~/.bashrc.
-if [[ "$(head -1 ~/.bashrc 2>/dev/null)" != '. /etc/profile.d/devvm-tools.sh' ]]; then
-  { echo '. /etc/profile.d/devvm-tools.sh'; cat ~/.bashrc 2>/dev/null || true; } > ~/.bashrc.tmp && mv ~/.bashrc.tmp ~/.bashrc
-fi
+# its first line, before the "not interactive: return". Users replace ~/.bashrc, so each launch looks.
+bashrc_first "$s/bashrc" ||
+  echo "devvm: ~/.bashrc couldn't be given devvm's first line, so commands over ssh may not find the shared tools; the next launch tries again" >&2
+rm -rf "$s/bashrc"
 # dropin_ours BASE FILE KEPT: whether FILE, a regular file and not a link, is devvm's drop-in: base's
 # copy BASE ("" for none) or the copy KEPT that devvm put there last.
 dropin_ours() {

@@ -22,7 +22,9 @@ import (
 // its home folder and Claude Code's; web is a --clone VM with work in its
 // clone; scratch is on a layer of the user's own.
 //
-// Today's devvm then starts each without a Lima edit, and refuses app
+// Today's devvm then starts each without a Lima edit, gives app and web
+// base's ~/.bashrc, whose oh-my-bash follows the choice of features, and
+// leaves scratch's, which its user changed (switches). It refuses app
 // while base's root has other bytes than the one app's root names.
 // devvm update leaves app on today's base with its home folder, its
 // agent's files and its settings, refuses web, whose clone's work stays,
@@ -55,6 +57,7 @@ func upgradeFromSlim(s *S, r oldRelease) {
 		return v.make(old)
 	}, Builds(), Tail(20))
 	s.Check("today's devvm starts each "+from+" VM without a Lima edit, still slim, warning on Linux of web's clone left in /var/tmp", v.start, Tail(20))
+	s.Check("a "+from+" VM's oh-my-bash follows the choice of features from its next launch, and one whose ~/.bashrc the user changed keeps it, said once", v.switches, Tail(20))
 	s.Check("today's devvm refuses to start a "+from+" VM while base's root isn't the one the VM names, then starts it", v.rootChanged, Tail(20))
 	s.Check("devvm update leaves a "+from+" VM on today's base, keeping its home folder, its agent's files and its settings", v.update, Builds(), Tail(20))
 	s.Check("devvm update refuses a "+from+" --clone VM, whose clone's work stays", v.clone, Tail(20))
@@ -138,7 +141,7 @@ func (v *slimUpgrade) make(old string) error {
 			[]string{"--network", "allowlist", "--ports", "3000", "--agents", "claude", "--no-git-protect"},
 		},
 		{&v.web, "web", true, "echo e2e-work > e2e-work\nexit\n", []string{"--clone", "--network", "open", "--agents", "none"}},
-		{&v.scratch, "scr", false, "exit\n", []string{"--layers", slimLayer, "--network", "open", "--agents", "none", "--no-git-protect"}},
+		{&v.scratch, "scr", false, "echo 'alias e2emine=true' >> ~/.bashrc && cp ~/.bashrc ~/e2e-bashrc\nexit\n", []string{"--layers", slimLayer, "--network", "open", "--agents", "none", "--no-git-protect"}},
 	}
 	var first string
 	for _, m := range made {
@@ -200,9 +203,68 @@ func (u *upgrader) repo(name string) (string, error) {
 	return filepath.EvalSymlinks(dir)
 }
 
+// switches checks each VM's oh-my-bash, which the release turned on in all
+// three, with every feature on, then with omb off, then on again, whose
+// launches build nothing. app's and web's ~/.bashrc, as the release wrote
+// it, is base's after start's launch, so an interactive shell has
+// oh-my-bash only while omb is on, and Ubuntu's aliases while it isn't.
+// scratch's, which its user changed, is as it was byte for byte, and
+// start's launch said so, so no launch here does. Each VM is stopped at
+// the end, after a failure too, as the checks after it expect.
+func (v *slimUpgrade) switches() (err error) {
+	u := v.u
+	if v.scratch.vm == "" {
+		return errNo
+	}
+	config := filepath.Join(u.root, "config", "devvm", "config.toml")
+	defer func() {
+		errs := []error{err, os.WriteFile(config, []byte(everyFeature), 0o600)}
+		for _, m := range v.all() {
+			if r, serr := u.run(u.s.sb.devvm, m.dir, "", "stop"); serr != nil {
+				errs = append(errs, fmt.Errorf("%w\n%s", serr, lastLines(r.Out, 10)))
+			}
+		}
+		err = errors.Join(errs...)
+	}()
+	script := `bash -ic 'echo "omb=${OSH:+on}"; echo "ll=$(alias ll 2>/dev/null)"' 2>/dev/null; ` +
+		`echo "devvm=$(grep -c '^# devvm: settings' ~/.bashrc)"; ` +
+		"cmp ~/.bashrc ~/e2e-bashrc 2>/dev/null && echo kept\nexit 0\n"
+	for _, c := range []struct{ features, omb string }{
+		{everyFeature, "omb=on"}, {`features = ["cli-tools", "fzf"]` + "\n", "omb="}, {everyFeature, "omb=on"},
+	} {
+		if err := os.WriteFile(config, []byte(c.features), 0o600); err != nil {
+			return err
+		}
+		for _, m := range v.all() {
+			r, err := u.run(u.s.sb.devvm, m.dir, script)
+			if err != nil {
+				return fmt.Errorf("%s: %w\n%s", m.vm, err, lastLines(r.Out, 20))
+			}
+			out := strings.ReplaceAll(r.Out, "\r", "")
+			own := m.vm == v.scratch.vm
+			want := []string{c.omb, "devvm=1"}
+			if own {
+				want = []string{"omb=on", "devvm=0", "kept"}
+			} else if c.omb == "omb=" {
+				want = append(want, "ll=alias ll='ls -alF'")
+			}
+			for _, line := range want {
+				if !HasLine(out, line) {
+					return fmt.Errorf("%s with %s: no %q:\n%s", m.vm, strings.TrimSpace(c.features), line, lastLines(out, 20))
+				}
+			}
+			if strings.Contains(out, "bashrc_own") || strings.Contains(out, "building_image") {
+				return fmt.Errorf("%s said or built something:\n%s", m.vm, lastLines(out, 20))
+			}
+		}
+	}
+	return nil
+}
+
 // start starts each VM with today's devvm and stops it: its Lima config
 // stays as the release left it, nothing says new VMs get the slim layout,
-// and its state stays slim. On Linux, web's clone, which r made at its
+// its state stays slim, and only scratch's ~/.bashrc is said to be the
+// user's own (bashrc_own). On Linux, web's clone, which r made at its
 // folder's path in /var/tmp, is left there with a warning
 // (clone_in_emptied).
 func (v *slimUpgrade) start() error {
@@ -219,6 +281,8 @@ func (v *slimUpgrade) start() error {
 			return fmt.Errorf("%s: %w\n%s", m.vm, err, lastLines(r.Out, 20))
 		case strings.Contains(r.Out, "slim_base_new"):
 			return fmt.Errorf("%s: slim_base_new said:\n%s", m.vm, lastLines(r.Out, 20))
+		case Matches(r.Out, `^==> bashrc_own vm=`+m.vm+`$`) != (m.vm == v.scratch.vm):
+			return fmt.Errorf("%s: bashrc_own said of a ~/.bashrc as %s wrote it, or not of one its user changed:\n%s", m.vm, u.rel.version, lastLines(r.Out, 20))
 		case runtime.GOOS == "linux" && m.vm == v.web.vm && !strings.Contains(r.Out, "clone_in_emptied "):
 			return fmt.Errorf("%s: its clone in /var/tmp wasn't warned of:\n%s", m.vm, lastLines(r.Out, 20))
 		case before == "" || readText(config) != before:

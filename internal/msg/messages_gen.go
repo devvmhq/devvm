@@ -798,6 +798,11 @@ func BaseWillRebuild() M {
 	return M{id: "base_will_rebuild"}
 }
 
+// BashrcOwn is [bashrc_own]: "{{.vm}}'s ~/.bashrc, or a file it would use, is your own, so devvm left it as it is, and oh-my-bash there doesn't follow the features you choose. To have it follow them, move your file so devvm can write a new ~/.bashrc."
+func BashrcOwn(vm vmname.VM) M {
+	return M{id: "bashrc_own", vals: []val{{"vm", string(vm)}}}
+}
+
 // BranchNamesInvalid is [branch_names_invalid]: "These branches have names git refuses, so devvm skips them in the VM: {{.refs}}."
 func BranchNamesInvalid(refs string) M {
 	return M{id: "branch_names_invalid", vals: []val{{"refs", refs}}}
@@ -6748,6 +6753,7 @@ var specs = map[string]spec{
 	"base_published_finding":           {},
 	"base_published_waiting":           {},
 	"base_will_rebuild":                {},
+	"bashrc_own":                       {fields: []string{"vm"}},
 	"branch_names_invalid":             {fields: []string{"refs"}},
 	"build_failed":                     {fields: []string{"image", "reason"}},
 	"build_snapshot_unreachable":       {fields: []string{"script", "vm"}},

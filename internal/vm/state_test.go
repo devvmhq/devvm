@@ -107,7 +107,7 @@ func TestCheckState(t *testing.T) {
 	}
 	for _, section := range []string{
 		netpolicy.Section, "git", ports.Section, "agent", "secrets", tools.Section,
-		sizeSection, cloneSection, devcontainerSection, desktopSection, linksSection,
+		sizeSection, cloneSection, devcontainerSection, desktopSection, linksSection, bashrcSection,
 	} {
 		change(t, st, func(st *state.VM) error { return state.SetSection(st, section, []int{1}) })
 		var ce *state.CorruptError

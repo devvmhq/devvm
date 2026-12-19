@@ -91,11 +91,32 @@ Each VM picks up a new choice at its next launch.
 - **In a terminal,** `devvm setup` asks for the features among its other questions, which [devvm setup](settings.md#devvm-setup) lists in order, and `--features` asks for none of the others. Without a terminal, `devvm setup` keeps the choice.
 - **By hand,** `features` in [`config.toml`](settings.md#configtoml), such as `features = ["fzf", "omb"]`, wins over what `devvm setup` saved, and then `devvm setup --features` refuses to change it and devvm doesn't ask. `features = []` disables every feature, and devvm warns of a name there that isn't a feature.
 - **What devvm refuses:** a name that isn't a feature, and an empty `--features ''`, and then nothing changes.
-- **oh-my-bash's settings,** such as its theme (`OSH_THEME`), are in `~/.bashrc.omb`, which `devvm update` replaces with base's, as it does `~/.bashrc`, so set them again after an update. Put shell settings of your own in a file of yours in `~/.bashrc.d`, which `devvm update` keeps.
-- **A VM made by an older devvm** follows the choice once [`devvm update`](images.md#outdated-vms) has moved it.
+- **oh-my-bash's settings,** such as its theme (`OSH_THEME`), are in `~/.bashrc.omb`, which `devvm update` replaces with base's, as it does `~/.bashrc` and `~/.bashrc.system`, so set them again after an update. Put shell settings of your own in a file of yours in `~/.bashrc.d`, which `devvm update` keeps.
+- **A VM made by an older devvm** follows the choice of `omb` from its next launch, when devvm replaces its `~/.bashrc`, unless [you changed that file](#a-bashrc-you-changed). It follows the other features once [`devvm update`](images.md#outdated-vms) has moved it.
 - **A `--from` base** is built with the features chosen, so a new choice rebuilds it the next time it's used, and `devvm setup` says so. Its VMs get a feature you enable once [`devvm update`](images.md#outdated-vms) moves them, and [`devvm gc`](images.md#cleaning-up) then deletes the old images.
 
 How it works is in [features in VMs](../internals/images.md#features-in-vms).
+
+### A `~/.bashrc` you changed
+
+In a VM that an older devvm made, devvm replaces `~/.bashrc` only when it's exactly as devvm wrote it. It leaves one you changed as it is and says so once, and oh-my-bash in that VM then stays as it is, whichever features you choose. It does the same when the VM already has a `~/.bashrc.omb` or `~/.bashrc.system` of yours. To have oh-my-bash follow your choice, move your file in the VM, then run `devvm` in the project folder again:
+
+```sh
+# moves ~/.bashrc to ~/.bashrc.omb when it loads oh-my-bash, else to ~/.bashrc.system
+to=~/.bashrc.system
+if grep -qs '^export OSH=' ~/.bashrc; then to=~/.bashrc.omb; fi
+if [ -f ~/.bashrc ] && [ -z "$(ls -d "$to" "$to.bak" 2>/dev/null)" ]; then
+  # then takes out the line that loads ~/.bashrc.d, which the new ~/.bashrc has
+  mv ~/.bashrc "$to" && sed -i.bak '/^for f in ~\/\.bashrc\.d\/\*\.sh;/d' "$to"
+else
+  echo "nothing moved: look at ~/.bashrc, $to and $to.bak"
+fi
+```
+
+The launch writes a new `~/.bashrc`, which reads `~/.bashrc.omb` while `omb` is enabled and `~/.bashrc.system` while it isn't. Your file as it was stays beside them, with `.bak` after its new name.
+
+- **When nothing moves** because a file of yours has one of those names already, give that file another name first and run the commands again.
+- **What lasts:** `devvm update` replaces all three files with the new image's, so put the lines you want to keep in a file of yours in `~/.bashrc.d`, which it keeps and which runs whether `omb` is enabled or not.
 
 ### Extras of your own
 

@@ -891,7 +891,8 @@ func (e creation) undoCreate(b backend.Backend, f project.Folder, locking *atomi
 // setUpVM sets up a running VM, started with conf, under a status line:
 // its setup sent, a warning when Lima's guest agent doesn't run in it or
 // its clock stays off (warnGuestAgent), another when its own disk is low
-// (warnDiskLow), ssh and editors reaching it by name, its links carried
+// (warnDiskLow), a word when its ~/.bashrc is the user's own
+// (sayBashrcOwn), ssh and editors reaching it by name, its links carried
 // (linkRuns.atLaunch), a --clone VM's clone made if it isn't yet, then
 // its devcontainer.json's commands run (devcontainers.run).
 func (e Launch) setUpVM(ctx context.Context, t *target, conf backend.Confinement) error {
@@ -903,6 +904,7 @@ func (e Launch) setUpVM(ctx context.Context, t *target, conf backend.Confinement
 	}
 	e.syncer.warnGuestAgent(ctx, b, f.Name, conf.AgentSocket, r)
 	warnDiskLow(ctx, e.Reporter, b, f.Name, conf.AgentSocket)
+	sayBashrcOwn(ctx, e.Reporter, st, r)
 	if err := e.writeSSHConfig(ctx); err != nil {
 		return err
 	}

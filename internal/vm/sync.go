@@ -36,11 +36,11 @@ import (
 
 // syncCmd unpacks what the host sends into a folder of its own in the VM,
 // runs its sync.sh, then its guestagent.sh (guestAgentScript), and removes
-// it. What sync.sh prints goes to stderr, so stdout ends with
-// guestagent.sh's report. That gets 10 seconds, the most that a service
-// manager that doesn't answer holds a launch, and never decides whether the
-// setup worked.
-const syncCmd = `d=$(mktemp -d); tar -xf - -C "$d" --warning=no-unknown-keyword --warning=no-timestamp && bash "$d/sync.sh" >&2; rc=$?; [ "$rc" != 0 ] || timeout 10 sh "$d/guestagent.sh"; rm -rf "$d"; exit $rc`
+// it. What sync.sh prints goes to stderr, so stdout ends with what it has
+// for devvm, its file said (bashrcOwn), and guestagent.sh's report. That
+// gets 10 seconds, the most that a service manager that doesn't answer
+// holds a launch, and neither decides whether the setup worked.
+const syncCmd = `d=$(mktemp -d); tar -xf - -C "$d" --warning=no-unknown-keyword --warning=no-timestamp && bash "$d/sync.sh" >&2; rc=$?; [ "$rc" != 0 ] || { echo; cat "$d/said"; timeout 10 sh "$d/guestagent.sh"; }; rm -rf "$d"; exit $rc`
 
 // syncer sends a running VM its setup.
 type syncer struct{ *Env }
@@ -52,8 +52,9 @@ type syncer struct{ *Env }
 // fails it), and its links' addresses and names (Env.Links, checkLinks).
 // On every tier its proxy's address, devvm's CA, the tokens' and logins'
 // placeholders, and the agents' settings files with their keys taken out:
-// no VM holds a real secret. It returns what the VM then reports of Lima's
-// guest agent and its clock, which a launch warns by (warnGuestAgent).
+// no VM holds a real secret. It returns what the VM then reports: of Lima's
+// guest agent and its clock, which a launch warns by (warnGuestAgent), and
+// of its ~/.bashrc (sayBashrcOwn).
 func (e syncer) sync(ctx context.Context, b backend.Backend, st *state.VM, slug string, files []string, conf backend.Confinement) (guestReport, error) {
 	vm := st.Name()
 	links, err := e.links(st)
@@ -81,6 +82,7 @@ func (e syncer) sync(ctx context.Context, b backend.Backend, st *state.VM, slug 
 	out, log := &bounded{max: vmLogMax + 1}, e.vmLog()
 	err = b.Exec(ctx, vm, []string{"bash", "-c", syncCmd}, backend.ExecOpts{Stdin: bytes.NewReader(data), Stdout: out, Stderr: log, Agent: conf.AgentSocket})
 	r := parseGuestReport(out, time.Now())
+	r.bashrcOwn = saidBashrcOwn(out)
 	// The log gets stdout too, once both streams have ended: the report,
 	// and what the VM's login files print, which can say why a setup failed.
 	_, _ = log.Write(out.Bytes()) // the run log's own failure fails no setup
@@ -277,7 +279,7 @@ func (e syncer) stage(ctx context.Context, st *state.VM, in setupInputs) (*stage
 	if m := claudeMoved(in.moved, st.Dir); m != nil {
 		s.put("moved", 0o644, m)
 	}
-	for _, name := range []string{"sync.sh", "tools.sh", "ca.sh", "claude.sh", "guide.md", opencodeScript, "transparent.sh", guestAgentScript} {
+	for _, name := range []string{"sync.sh", "tools.sh", "ca.sh", "claude.sh", "bashrc.sh", "guide.md", opencodeScript, "transparent.sh", guestAgentScript} {
 		data, err := fs.ReadFile(e.Assets, "guest/"+name)
 		if err != nil {
 			return nil, err

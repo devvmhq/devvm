@@ -29,6 +29,26 @@ stdout '^==> features_next_launch$'
 ! stdout 'base_will_rebuild|gc_old_hint'
 ! stdout 'building_image'
 
+# app's next launch sends its setup the choice, and bashrc.sh, which gives
+# a home 0.2.1 made base's ~/.bashrc that follows it. When app says its
+# ~/.bashrc is the user's own, the launch says so once, and app's state
+# keeps all that 0.2.1 wrote.
+cp $APP_dir/vm.json $WORK/app-before.json
+exec sh -c ': > "$STUB_DIR/guest-bashrc-own"'
+exec devvm
+stdout -count=1 '^==> bashrc_own vm='$APP'$'
+! stderr 'unreadable|corrupt|refused|failed'
+exec tar -xOf $STUB_DIR/sync.tar features
+stdout '\Afzf\n\z'
+exec tar -xOf $STUB_DIR/sync.tar bashrc.sh
+cmp stdout $DEVVM_REPO/assets/guest/bashrc.sh
+json_superset -changes .agent.made.started $WORK/app-before.json $APP_dir/vm.json
+exec devvm stop
+exec devvm
+! stdout bashrc_own
+exec devvm stop
+rm $STUB_DIR/guest-bashrc-own
+
 stub_reset
 exec devvm update --force
 stdout '^==> base_downloaded tag=base-\d{14}$'

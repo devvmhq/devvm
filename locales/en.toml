@@ -1483,6 +1483,10 @@ other = "New VMs get the slim layout, which is smaller and starts faster. Run de
 description = "vm is the legacy --clone VM being launched"
 other = "New VMs get the slim layout, which is smaller and starts faster. To move {{.vm}}, run devvm clone off in its folder, which offers to fetch its clone's work first, then devvm clone on."
 
+[bashrc_own]
+description = "vm is the VM being launched, whose ~/.bashrc isn't as any devvm wrote it, or has a ~/.bashrc.omb or ~/.bashrc.system of the user's own beside it, so devvm leaves them; said once for each VM"
+other = "{{.vm}}'s ~/.bashrc, or a file it would use, is your own, so devvm left it as it is, and oh-my-bash there doesn't follow the features you choose. To have it follow them, move your file so devvm can write a new ~/.bashrc."
+
 [vm_outdated]
 description = "changed is a comma-separated list of image names"
 other = "{{.changed}} changed since this VM was made, and the VM keeps the image it has. Run devvm update to make it again from the new image, keeping its home folder and settings."

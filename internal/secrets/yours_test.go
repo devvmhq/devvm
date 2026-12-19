@@ -296,9 +296,11 @@ func update(t *testing.T, st *state.VM, do func(*state.VM) error) {
 
 // Every variable the VM's own scripts export, devvm's assets' layers and
 // guest scripts, is one a secret of yours can't take (reservedEnv), so a
-// new export there is refused too, or fails here.
+// new export there is refused too, or fails here. A comment exports
+// nothing, such as those in Ubuntu's ~/.bashrc, which guest/bashrc.sh has.
 func TestReservedEnvAssets(t *testing.T) {
 	export := regexp.MustCompile(`export ([A-Za-z_][A-Za-z0-9_]*)=`)
+	comment := regexp.MustCompile(`(?m)^[ \t]*#.*$`)
 	n := 0
 	for _, dir := range []string{"layers", "guest", "shared-tools", "features"} {
 		files, _ := filepath.Glob(filepath.Join("..", "..", "assets", dir, "*.sh"))
@@ -307,7 +309,7 @@ func TestReservedEnvAssets(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, m := range export.FindAllStringSubmatch(string(b), -1) {
+			for _, m := range export.FindAllStringSubmatch(comment.ReplaceAllString(string(b), ""), -1) {
 				n++
 				if CheckEnv(m[1]) == nil {
 					t.Errorf("%s exports %s, which a secret of yours may take", f, m[1])

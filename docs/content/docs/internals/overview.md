@@ -256,6 +256,8 @@ The last core field is `layout`, which says how the VM boots and keeps its disks
 | `remake` | `devvm layer add`, `devvm layer rm`, `devvm update` | while devvm [makes the VM again](#making-a-vm-again): the new image, the command, whether the home folder is kept and the history exported, what `devvm update` read again of the `devcontainer.json`, whether the new machine was made and what the VM had before it, the disk size it asked for before, and whether it's done |
 | `moved` | [a moved folder](#a-moved-folder) | the path the folder had before it moved, until the VM's next setup moves Claude Code's history from it |
 | `kernel` | a slim VM's [kernel](images.md#kernel-updates) | the kernel bundle and module set it booted at its last start, the one before it, one that didn't boot it, and whether it has DKMS modules |
+| `root` | a slim VM's base | the SHA-256 of its base's root when the VM was made, or made again |
+| `bashrc` | [the VM's `~/.bashrc`](images.md#features-in-vms) | whether a launch said that the VM keeps your own `~/.bashrc` |
 
 Each section keeps what you asked for apart from what devvm made, which sits under the section's `made`. devvm reads fields it doesn't know without complaint and keeps them when it writes the file. A file that isn't JSON, lacks one of `version`, `id`, `name`, `image`, `dir` or `backend`, or holds a section devvm can't read is refused, and devvm names the file.
 

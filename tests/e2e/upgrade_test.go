@@ -157,6 +157,8 @@ func upgradeFromRelease(s *S, r oldRelease) {
 				return fmt.Errorf("%w\n%s", err, lastLines(r.Out, 20))
 			case strings.Contains(r.Out, "slim_base_new vm="+v.vm) != v.first:
 				return fmt.Errorf("%s: slim_base_new said %v, want %v:\n%s", v.vm, !v.first, v.first, lastLines(r.Out, 20))
+			case strings.Contains(r.Out, "bashrc_own"):
+				return fmt.Errorf("%s: its ~/.bashrc, as %s wrote it, said to be the user's own:\n%s", v.vm, from, lastLines(r.Out, 20))
 			case !strings.Contains(r.Out, "vm_outdated"):
 				return fmt.Errorf("%s isn't outdated:\n%s", v.vm, lastLines(r.Out, 20))
 			case before == "" || config(v.vm) != before:
