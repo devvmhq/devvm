@@ -179,8 +179,8 @@ stub_calls
 stdout '^limactl start --tty=false devvm-app-[0-9a-f]{14}$'
 # Its ssh port, which 0.1.0 chose from the whole range, moves onto the
 # ports browsers refuse (here the sandbox's own, DEVVM_SSH_PORTS), in one
-# edit of that alone.
-stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.ssh\.localPort=[0-9]+$'
+# edit with its mounts, now one for each of its agents.
+stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.mounts = \S.*/agents/claude/dirs","writable":false\},\{"location":"\S*/agents/codex/dirs","writable":false\}\] --set \.ssh\.localPort=[0-9]+$'
 ! stdout '(?s)limactl edit .*limactl edit'
 ! stdout 'limactl (create|clone|delete)'
 # A legacy VM has no disks of a slim VM's to make again.
@@ -204,7 +204,8 @@ stdout '^agent\.made\.started=off_[0-9a-f]{32}$'
 grep '\A2\n\z' $DATA/version
 
 # scratch and web start too, with the same notes but the slim base's,
-# said once, their Lima configs unchanged but their ssh ports, and
+# said once, their Lima configs unchanged but their ssh ports and their
+# agents' mounts, now one for each agent, and
 # nothing said of nested repos or the github secret, which neither has.
 cd $HOME/src/scratch
 stub_reset
@@ -216,7 +217,7 @@ stderr '^devvm: vm_outdated changed=base$'
 ! stderr 'git_nested|no_github_token'
 [linux] stderr '^devvm: mount_cache_unchosen mode=mmap vm=devvm-scratch-[0-9a-f]{14}$'
 stub_calls
-stdout '^limactl edit --tty=false devvm-scratch-[0-9a-f]{14} --set \.ssh\.localPort=[0-9]+$'
+stdout '^limactl edit --tty=false devvm-scratch-[0-9a-f]{14} --set \.mounts = \S.*/agents/claude/dirs","writable":false\}\] --set \.ssh\.localPort=[0-9]+$'
 ! stdout '(?s)limactl edit .*limactl edit'
 ! stdout 'limactl (create|clone|delete|disk)'
 # web is a --clone VM: it mounts no project folder to cache.
@@ -229,7 +230,7 @@ stderr '^devvm: vm_outdated changed=base$'
 ! stderr 'git_nested|no_github_token'
 ! stderr mount_cache_unchosen
 stub_calls
-stdout '^limactl edit --tty=false devvm-web-[0-9a-f]{14} --set \.ssh\.localPort=[0-9]+$'
+stdout '^limactl edit --tty=false devvm-web-[0-9a-f]{14} --set \.mounts = \S.*/agents/claude/dirs","writable":false\}\] --set \.ssh\.localPort=[0-9]+$'
 ! stdout '(?s)limactl edit .*limactl edit'
 ! stdout 'limactl (create|clone|delete|disk)'
 # Both stay legacy, their states naming no layout or kernel.

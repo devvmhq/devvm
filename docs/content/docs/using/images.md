@@ -518,7 +518,7 @@ devvm gc --orphans                    # also what's left of VMs deleted outside 
 devvm gc --caches                     # also devvm's share of Lima's caches
 ```
 
-`devvm gc` deletes seven things:
+`devvm gc` deletes eight things:
 
 1. what `devvm images` lists as stale or unfinished, but a stale image on the slim layout that a VM still boots
 2. the kernels that no VM on the slim layout boots or would start on again, once they're an hour old, which keeps the current kernel and each VM's kernel before its last move
@@ -527,6 +527,7 @@ devvm gc --caches                     # also devvm's share of Lima's caches
 5. the [shared Nix cache](toolchains.md#nix-projects)'s least recently used files, while it takes more than its cap, the `nix-cache.size` [retention setting](settings.md#retention), which is 10 GiB when it's off
 6. what downloads of [devvm's published base](#where-base-comes-from) left: a file or a stalled download's part that hasn't changed for a week, and the files of a download's record that a killed run left, but nothing that a devvm is downloading or reading
 7. what a killed devvm left of its [temporary work](space.md#temporary-work) in its data folder, once it's a day old
+8. the [agents' settings folders](coding-agents.md#mounts) where devvm 0.2.1 and older kept them, once devvm has copied them and no running VM uses them
 
 devvm's mise and the shared Nix cache are both in `cache/` in [devvm's data folder](space.md#devvms-data-folder), which holds only what devvm makes again when it needs it, so you can also delete that folder yourself at any time. gc lists them all first and, in a terminal, asks. Without a terminal, it deletes nothing unless you give `--force`, which deletes without asking, in a terminal too. Its flags do more:
 

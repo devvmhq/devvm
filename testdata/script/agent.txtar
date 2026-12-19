@@ -30,9 +30,12 @@ stdout '^==> agent_settings_imported agent=claude dir=\S*/config/devvm/agents/cl
 stdout '^==> agent_login_imported agent=claude file=\S*/data/devvm/logins/claude/\.claude\.json$'
 stderr '^devvm: agent_import_link_not_followed path=\S*/home/\.claude/skills/escape target=\S*/home/outside/secret\.md$'
 cmp $CFG/agents/claude/.claude/settings.json $WORK/settings.json
-cmp $CFG/agents/claude/.claude/skills/s/SKILL.md $WORK/skill.md
-! exists $CFG/agents/claude/.claude/skills/escape
+cmp $CFG/agents/claude/dirs/.claude/skills/s/SKILL.md $WORK/skill.md
+! exists $CFG/agents/claude/dirs/.claude/skills/escape
 ! exists $CFG/agents/claude/.claude/projects
+# What VMs mount has the folders alone, never the settings file beside it.
+exec sh -c 'cd "$CFG/agents/claude/dirs" && find . -type f'
+stdout '\A\./\.claude/skills/s/SKILL\.md\n\z'
 grep '"theme": "dark"' $DATA/logins/claude/.claude.json
 ! grep 'projects|testfake-history' $DATA/logins/claude/.claude.json
 [!darwin] exec sh -c 'stat -c %a "$DATA/logins/claude" "$DATA/logins/claude/.claude.json"'
@@ -47,18 +50,18 @@ stub_calls
 exec cp -R $WORK/plugins $HOME/.claude/plugins
 exec sh -c 'printf "{\"m\":{\"installLocation\":\"%s/.claude/plugins/marketplaces/m\"}}\n" "$HOME" > "$HOME/.claude/plugins/known_marketplaces.json"'
 exec devvm agent import --force claude
-exists $CFG/agents/claude/.claude/plugins/cache/m/p/1.0.0/SKILL.md
-exists $CFG/agents/claude/.claude/plugins/marketplaces/m/marketplace.json
-grep '"installLocation":"\S*/config/devvm/agents/claude/\.claude/plugins/marketplaces/m"' $CFG/agents/claude/.claude/plugins/known_marketplaces.json
-! exists $CFG/agents/claude/.claude/plugins/data
-! exists $CFG/agents/claude/.claude/plugins/mcpb
-! exists $CFG/agents/claude/.claude/plugins/synced
-! exists $CFG/agents/claude/.claude/plugins/.trash
-! exists $CFG/agents/claude/.claude/plugins/store
-! exists $CFG/agents/claude/.claude/plugins/installed_plugins.json
+exists $CFG/agents/claude/dirs/.claude/plugins/cache/m/p/1.0.0/SKILL.md
+exists $CFG/agents/claude/dirs/.claude/plugins/marketplaces/m/marketplace.json
+grep '"installLocation":"\S*/config/devvm/agents/claude/dirs/\.claude/plugins/marketplaces/m"' $CFG/agents/claude/dirs/.claude/plugins/known_marketplaces.json
+! exists $CFG/agents/claude/dirs/.claude/plugins/data
+! exists $CFG/agents/claude/dirs/.claude/plugins/mcpb
+! exists $CFG/agents/claude/dirs/.claude/plugins/synced
+! exists $CFG/agents/claude/dirs/.claude/plugins/.trash
+! exists $CFG/agents/claude/dirs/.claude/plugins/store
+! exists $CFG/agents/claude/dirs/.claude/plugins/installed_plugins.json
 exec rm -r $HOME/.claude/plugins
 exec devvm agent import --force claude
-! exists $CFG/agents/claude/.claude/plugins
+! exists $CFG/agents/claude/dirs/.claude/plugins
 
 # The store has claude's: without a terminal the import is refused,
 # naming --force, and nothing changes; a yes replaces it, and so does

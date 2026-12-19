@@ -190,10 +190,8 @@ func TestToolsAdd(t *testing.T) {
 	tl := Tools{e}
 	st := existingVM(t, e, Options{Toolchains: &[]string{"go"}, Network: "open"})
 	vm := st.Name()
-	skills := filepath.Join(agentStore(e.Dirs, "claude"), ".claude", "skills")
-	if err := os.MkdirAll(skills, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	claude := agentShare(e.Dirs, "claude")
+	mkdirs(t, claude, ".claude/skills")
 	var said msg.Recorder
 	fake(e).OnInfo = said.Add
 	if err := f.Stop(t.Context(), vm); err != nil {
@@ -213,10 +211,10 @@ func TestToolsAdd(t *testing.T) {
 		t.Fatalf("calls = %q", ms)
 	}
 	// Its start mounts the new agent's folders.
-	if w, _ := f.Calls()[before+start].Args[1].(backend.Want); !slices.Equal(w.AgentDirs, []string{skills}) {
+	if w, _ := f.Calls()[before+start].Args[1].(backend.Want); !slices.Equal(w.AgentDirs, []string{claude}) {
 		t.Errorf("started wanting %+v", w)
 	}
-	if dirs := f.Instances[vm].AgentDirs; !slices.Equal(dirs, []string{skills}) {
+	if dirs := f.Instances[vm].AgentDirs; !slices.Equal(dirs, []string{claude}) {
 		t.Errorf("agent dirs = %q", dirs)
 	}
 	if !slices.Contains(said.Names(), "has_tools tools=go vm="+vm.String()) || !slices.Contains(said.Names(), "vm_tools_now tools=go claude vm="+vm.String()) {
@@ -224,10 +222,8 @@ func TestToolsAdd(t *testing.T) {
 	}
 
 	// Running: a new agent's folders after a restart it asks for.
-	prompts := filepath.Join(agentStore(e.Dirs, "codex"), ".codex", "prompts")
-	if err := os.MkdirAll(prompts, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	codex := agentShare(e.Dirs, "codex")
+	mkdirs(t, codex, ".codex/prompts")
 	asked := answers(t, e, true)
 	before = len(f.Calls())
 	if err := tl.Add(t.Context(), Options{}, []string{"codex"}); err != nil {
@@ -238,7 +234,7 @@ func TestToolsAdd(t *testing.T) {
 	}
 	ms = f.Methods()[before:]
 	if !slices.Equal(*asked, []string{"restart_now count=1 vm=" + vm.String()}) || !slices.Contains(ms, "Stop") ||
-		!slices.Contains(f.Instances[vm].AgentDirs, prompts) {
+		!slices.Contains(f.Instances[vm].AgentDirs, codex) {
 		t.Errorf("asked %q, calls %q, agent dirs %q", *asked, ms, f.Instances[vm].AgentDirs)
 	}
 }

@@ -4,9 +4,9 @@
 # 0700 and each file 0644, installed_plugins.json's paths named in the
 # store, and every Claude Code VM mounting the store's folder. Its next
 # launch takes out of the store what is this machine's own, such as a
-# plugin's data, says so once, and leaves the folder and so the VM's
-# mounts as they were: no edit but the ssh port's, and the VM's
-# plugins-seed links to a folder with no data/. A store devvm can't
+# plugin's data, says so once, and moves what's left to the one folder
+# that VMs mount, its records naming where the plugins are now, so the
+# VM's plugins-seed links to a folder with no data/. A store devvm can't
 # clean, its plugins folder a link or an entry that can't go, keeps the
 # VM from starting, naming why.
 [!darwin] [!linux] skip 'a fixture for macOS and Linux only'
@@ -30,23 +30,21 @@ exec devvm
 stdout '^==> starting what=devvm-app-[0-9a-f]{14}$'
 stderr '^devvm: agent_seed_cleaned agent=Claude Code dir=\S*/agents/claude/\.claude/plugins entries=\.trash, data, installed_plugins\.json, mcpb$'
 ! stderr 'unreadable|corrupt|layout_|replaced|refused|failed|agent_dirs_'
+stdout '^==> agent_dirs_one_mount vm=devvm-app-[0-9a-f]{14}$'
 stub_calls
 stdout '^limactl start --tty=false devvm-app-[0-9a-f]{14}$'
-stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.ssh\.localPort=[0-9]+$'
+stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.mounts = \S.*/agents/claude/dirs","writable":false\},\{"location":"\S*/agents/codex/dirs","writable":false\}\] --set \.ssh\.localPort=[0-9]+$'
 ! stdout '(?s)limactl edit .*limactl edit'
 ! stdout 'limactl (create|clone|delete)'
 
 # The seed is the store's folder, which keeps what a seed has, and
 # nothing else.
 exec tar -xOf $STUB_DIR/sync.tar links
-stdout '^\.claude/plugins-seed\n\S*/agents/claude/\.claude/plugins$'
-! exists $CFG/agents/claude/.claude/plugins/data
-! exists $CFG/agents/claude/.claude/plugins/installed_plugins.json
-! exists $CFG/agents/claude/.claude/plugins/mcpb
-! exists $CFG/agents/claude/.claude/plugins/.trash
-exists $CFG/agents/claude/.claude/plugins/known_marketplaces.json
-exists $CFG/agents/claude/.claude/plugins/marketplaces/m/.claude-plugin/marketplace.json
-exists $CFG/agents/claude/.claude/plugins/cache/m/p/1.0.0/.claude-plugin/plugin.json
+stdout '^\.claude/plugins-seed\n\S*/agents/claude/dirs/\.claude/plugins$'
+exec sh -c 'cd "$CFG/agents/claude/dirs/.claude/plugins" && find . -type f | LC_ALL=C sort'
+stdout '\A\./cache/m/p/1\.0\.0/\.claude-plugin/plugin\.json\n\./known_marketplaces\.json\n\./marketplaces/m/\.claude-plugin/marketplace\.json\n\z'
+grep '"installLocation":"\S*/agents/claude/dirs/\.claude/plugins/marketplaces/m"' $CFG/agents/claude/dirs/.claude/plugins/known_marketplaces.json
+! exists $CFG/agents/claude/.claude/plugins
 
 # Once only.
 exec devvm stop
@@ -64,20 +62,20 @@ exec devvm stop
 exec sh $WORK/linked.sh
 ! exec devvm
 ! stdout starting
-stderr '^devvm: agent_seed_link agent=Claude Code dir=\S*/agents/claude/\.claude/plugins keep=known_marketplaces\.json, marketplaces, cache link=\S*/agents/claude/\.claude/plugins$'
+stderr '^devvm: agent_seed_link agent=Claude Code dir=\S*/agents/claude/dirs/\.claude/plugins keep=known_marketplaces\.json, marketplaces, cache link=\S*/agents/claude/dirs/\.claude/plugins$'
 exists $WORK/elsewhere/data/p/state.json
 # Then a folder of its own again, with an entry devvm can't take out.
 exec sh $WORK/locked.sh
 ! exec devvm
 ! stdout starting
-stderr '^devvm: agent_seed_clean_failed agent=Claude Code dir=\S*/agents/claude/\.claude/plugins keep=known_marketplaces\.json, marketplaces, cache why='
-exec chmod 700 $CFG/agents/claude/.claude/plugins/data
+stderr '^devvm: agent_seed_clean_failed agent=Claude Code dir=\S*/agents/claude/dirs/\.claude/plugins keep=known_marketplaces\.json, marketplaces, cache why='
+exec chmod 700 $CFG/agents/claude/dirs/.claude/plugins/data
 
 -- linked.sh --
 # The store's plugins folder becomes a link to $WORK/elsewhere, which
 # holds a plugin's data; the folder itself goes to $WORK/plugins.real.
 set -e
-p="$CFG/agents/claude/.claude/plugins"
+p="$CFG/agents/claude/dirs/.claude/plugins"
 mkdir -p "$WORK/elsewhere/data/p"
 echo '{"token":"testfake-elsewhere"}' >"$WORK/elsewhere/data/p/state.json"
 mv "$p" "$WORK/plugins.real"
@@ -86,7 +84,7 @@ ln -s "$WORK/elsewhere" "$p"
 # The store's plugins folder is a folder again, with a plugin's data in
 # a folder its owner can't write, so its entry can't be taken out.
 set -e
-p="$CFG/agents/claude/.claude/plugins"
+p="$CFG/agents/claude/dirs/.claude/plugins"
 rm "$p"
 mv "$WORK/plugins.real" "$p"
 mkdir -p "$p/data/p"

@@ -17,9 +17,11 @@
 //     its toolchains, agents and layers, the picker, and setup's agents
 //     and layers; detect.go, what the folder's files call for), an
 //     existing one (existing.go), and ssh.go.
-//   - The agents: their mounts from devvm's agent store (agents.go's
-//     agentStore, the one reader of Dirs.AgentSettings, while
-//     secrets.LoginFile reads the logins); AgentImport (agentimport.go,
+//   - The agents: devvm's agent store (agents.go's agentStore and
+//     agentShare, the one readers of Dirs.AgentSettings and
+//     Dirs.AgentDirs, while secrets.LoginFile reads the logins); each
+//     agent's one mount, and the folders an older devvm kept, moved to it
+//     and deleted (agentdirs.go); AgentImport (agentimport.go,
 //     devvm agent import, the one reader of the home's agent files);
 //     AgentLogin (agentlogin.go, devvm agent login: the agent's login in
 //     the VM, its forward, API keys); AgentSave (agentsave.go, devvm agent

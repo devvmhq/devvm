@@ -171,6 +171,8 @@ func TestFiles(t *testing.T) {
 		{d.Layers(), "/c/layers"},
 		{d.Secrets(), "/d/secrets"},
 		{d.AgentSettings("claude"), "/c/agents/claude"},
+		{d.AgentDirs("claude"), "/c/agents/claude/dirs"},
+		{d.AgentsMoved(), "/d/agents-moved.json"},
 		{d.AgentLogins("codex"), "/d/logins/codex"},
 		{d.SSHConfig(), "/d/ssh_config"},
 		{d.QEMUWrapper(), "/d/run/qemu"},

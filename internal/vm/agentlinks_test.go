@@ -87,7 +87,7 @@ func TestAgentImportFollowsLinks(t *testing.T) {
 			if err := im.Run(t.Context(), []string{"claude"}, false); err != nil {
 				t.Fatal(msg.NamesOf(err))
 			}
-			store := filepath.Join(agentStore(im.Dirs, "claude"), ".claude")
+			store, skills := filepath.Join(agentStore(im.Dirs, "claude"), ".claude"), filepath.Join(agentShare(im.Dirs, "claude"), ".claude/skills")
 			md, skill := filepath.Join(home, ".claude/CLAUDE.md"), filepath.Join(home, ".claude/skills/x")
 			if got := slices.Contains(im.got, "asked agent_import_follow"); got != c.asked {
 				t.Errorf("asked = %v: %q", got, im.got)
@@ -96,12 +96,12 @@ func TestAgentImportFollowsLinks(t *testing.T) {
 				if !isFile(filepath.Join(store, "CLAUDE.md")) || readFile(t, filepath.Join(store, "CLAUDE.md")) != "notes" {
 					t.Error("the linked file isn't copied as a file")
 				}
-				if !isDir(filepath.Join(store, "skills/x")) || !isDir(filepath.Join(store, "skills/x/scripts")) ||
-					readFile(t, filepath.Join(store, "skills/x/scripts/run.sh")) != "echo" {
+				if !isDir(filepath.Join(skills, "x")) || !isDir(filepath.Join(skills, "x/scripts")) ||
+					readFile(t, filepath.Join(skills, "x/scripts/run.sh")) != "echo" {
 					t.Error("the linked folder isn't copied as a folder")
 				}
 			} else {
-				for _, p := range []string{filepath.Join(store, "CLAUDE.md"), filepath.Join(store, "skills/x")} {
+				for _, p := range []string{filepath.Join(store, "CLAUDE.md"), filepath.Join(skills, "x")} {
 					if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
 						t.Errorf("%s copied: %v", p, err)
 					}
@@ -154,7 +154,7 @@ func TestAgentImportNestedLinks(t *testing.T) {
 			if err := im.Run(t.Context(), []string{"claude"}, false); err != nil {
 				t.Fatal(msg.NamesOf(err))
 			}
-			store := filepath.Join(agentStore(im.Dirs, "claude"), ".claude/skills/x")
+			store := filepath.Join(agentShare(im.Dirs, "claude"), ".claude/skills/x")
 			if !isFile(filepath.Join(store, "same")) || readFile(t, filepath.Join(store, "same")) != "# x" {
 				t.Error("a link to a file in the folder isn't copied as that file")
 			}
@@ -212,7 +212,7 @@ func TestAgentImportRefusedPlaces(t *testing.T) {
 	if err := im.Run(t.Context(), []string{"claude"}, false); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	store := filepath.Join(agentStore(im.Dirs, "claude"), ".claude/skills")
+	store := filepath.Join(agentShare(im.Dirs, "claude"), ".claude/skills")
 	for _, n := range []string{"home", "above", "ssh", "key", "login", "history", "codex", "data"} {
 		if _, err := os.Lstat(filepath.Join(store, n)); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s copied: %v", n, err)
@@ -314,7 +314,7 @@ func TestAgentImportProjectFolderLinks(t *testing.T) {
 			if len(warned) != 1 || !strings.HasSuffix(warned[0], "vm="+want) {
 				t.Errorf("warnings = %q, want one for %s: %q", warned, want, im.got)
 			}
-			if !isDir(filepath.Join(agentStore(im.Dirs, "claude"), ".claude/skills/x")) {
+			if !isDir(filepath.Join(agentShare(im.Dirs, "claude"), ".claude/skills/x")) {
 				t.Error("not followed")
 			}
 		})
@@ -366,7 +366,7 @@ func TestAgentImportLinkBounds(t *testing.T) {
 			if err := im.Run(t.Context(), []string{"claude"}, false); err != nil {
 				t.Fatal(msg.NamesOf(err))
 			}
-			store := filepath.Join(agentStore(im.Dirs, "claude"), ".claude/skills")
+			store := filepath.Join(agentShare(im.Dirs, "claude"), ".claude/skills")
 			if _, err := os.Lstat(filepath.Join(store, "big")); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("past the bounds, yet copied: %v", err)
 			}
@@ -460,16 +460,18 @@ func TestAgentImportLinkKinds(t *testing.T) {
 	if err := im.Run(t.Context(), []string{"claude"}, false); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	store := filepath.Join(agentStore(im.Dirs, "claude"), ".claude")
+	store, share := filepath.Join(agentStore(im.Dirs, "claude"), ".claude"), filepath.Join(agentShare(im.Dirs, "claude"), ".claude")
 	for _, n := range []string{"settings.json", "skills"} {
-		if _, err := os.Lstat(filepath.Join(store, n)); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("%s copied: %v", n, err)
+		for _, in := range []string{store, share} {
+			if _, err := os.Lstat(filepath.Join(in, n)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("%s copied into %s: %v", n, in, err)
+			}
 		}
 		if !slices.Contains(im.got, "agent_import_link_left_out path="+filepath.Join(home, ".claude", n)) {
 			t.Errorf("no warning for %s: %q", n, im.got)
 		}
 	}
-	if !isFile(filepath.Join(store, "agents/a.md")) {
+	if !isFile(filepath.Join(share, "agents/a.md")) {
 		t.Error("a settings folder that's a link to a folder isn't copied")
 	}
 }
@@ -496,7 +498,7 @@ func TestAgentImportLinkPrune(t *testing.T) {
 		}
 	}
 	run()
-	store := filepath.Join(agentStore(im.Dirs, "claude"), ".claude/skills")
+	store := filepath.Join(agentShare(im.Dirs, "claude"), ".claude/skills")
 	before, err := os.Stat(filepath.Join(store, "x"))
 	if err != nil {
 		t.Fatal(err)
@@ -599,7 +601,7 @@ func TestAgentImportLinkThroughProject(t *testing.T) {
 				t.Fatal(msg.NamesOf(err))
 			}
 			p := filepath.Join(home, ".claude/skills/x")
-			copied := isDir(filepath.Join(agentStore(im.Dirs, "claude"), ".claude/skills/x"))
+			copied := isDir(filepath.Join(agentShare(im.Dirs, "claude"), ".claude/skills/x"))
 			if copied != c.followed {
 				t.Errorf("copied = %v: %q", copied, im.got)
 			}
@@ -627,7 +629,7 @@ func TestAgentImportRefusedOtherCase(t *testing.T) {
 	if err := im.Run(t.Context(), []string{"claude"}, false); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	if _, err := os.Lstat(filepath.Join(agentStore(im.Dirs, "claude"), ".claude/skills/k")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(agentShare(im.Dirs, "claude"), ".claude/skills/k")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("copied: %v", err)
 	}
 	if !im.said("agent_import_link_refused", filepath.Join(home, ".claude/skills/k")) {
@@ -756,7 +758,7 @@ func TestAgentImportLinksUnreadState(t *testing.T) {
 		if err := im.Run(t.Context(), []string{"claude", "codex", "opencode"}, true); err != nil {
 			t.Fatalf("broken %v: %v", broken, msg.NamesOf(err))
 		}
-		skill := filepath.Join(agentStore(im.Dirs, "claude"), ".claude/skills/x/SKILL.md")
+		skill := filepath.Join(agentShare(im.Dirs, "claude"), ".claude/skills/x/SKILL.md")
 		codex := filepath.Join(agentStore(im.Dirs, "codex"), ".codex/config.toml")
 		copied := []bool{isFile(skill), isFile(codex), im.Secrets.HasLogin("codex"), im.Secrets.HasLogin("opencode")}
 		if want := []bool{!broken, !broken, !broken, !broken}; !slices.Equal(copied, want) {

@@ -15,27 +15,45 @@ import (
 	"unicode/utf16"
 
 	"github.com/devvmhq/devvm/internal/agents"
-	"github.com/devvmhq/devvm/internal/backend"
-	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/shell"
-	"github.com/devvmhq/devvm/internal/state"
-	"github.com/devvmhq/devvm/internal/tools"
 )
 
 // Each agent's settings (agents.Def's Dirs, Files and Folder) are paths
-// relative to the home folder, which devvm's store of the agent's
-// settings (agentStore) keeps at the same paths below it. Folders are
-// mounted read-only at their path in the store and linked into the VM's
-// home; files are copied in on every launch. An agent's logins are in the
-// store of its logins (secrets.LoginFile). History (transcripts,
-// sessions, databases) is in neither.
+// relative to the home folder, and devvm's store of them has two places,
+// each laid out as they are there. Its files are in agentStore, and are
+// copied into each VM on every launch with their secrets taken out. Its
+// folders are in agentShare, the one folder of the agent's that a VM
+// mounts, read-only, and are linked into the VM's home from there. An
+// agent's logins are in the store of its logins (secrets.LoginFile).
+// History (transcripts, sessions, databases) is in none of them.
 
-// agentStore is devvm's store of an agent's settings, laid out as they
-// are in the home folder: the one place devvm reads them from for VMs,
-// never the home folder.
+// agentStore is devvm's store of an agent's settings, its files laid out
+// as they are in the home folder: the one place devvm reads them from for
+// VMs, never the home folder. No VM mounts it.
 func agentStore(d paths.Dirs, agent string) string { return d.AgentSettings(agent) }
+
+// agentShare is the folder of agentStore with the agent's settings folders,
+// laid out as they are in the home folder, and nothing else: every VM with
+// the agent mounts it whole, so whatever is in it, a VM reads.
+func agentShare(d paths.Dirs, agent string) string { return d.AgentDirs(agent) }
+
+// storeRel is where agentStore keeps the agent's path rel, relative to the
+// home folder: in agentShare only when it's one of the agent's settings
+// folders or in one (listedPath), as dir or not says what it is. Anything
+// else, a settings file or a file in a folder's place, stays out of what
+// VMs mount. Every write of the store takes a path's place from here.
+func storeRel(agent, rel string, dir bool) string {
+	if _, top, folder, ok := listedPath([]string{agent}, rel, dir); ok && folder && (dir || rel != top) {
+		return path.Join(paths.AgentDirsName, rel)
+	}
+	return rel
+}
+
+// homeRel is the path relative to the home folder that agentStore keeps at
+// rel: storeRel's other direction.
+func homeRel(rel string) string { return strings.TrimPrefix(rel, paths.AgentDirsName+"/") }
 
 // opencodeData is opencode's data folder. opencode 2 keeps its sessions
 // and its logins in one SQLite database there, opencode.db (or
@@ -398,7 +416,7 @@ func historyImport() string {
 }
 
 // agentDirs returns an agent's settings folders, relative to home, a home
-// folder or the agent's store (agentStore): its Dirs, and for a
+// folder or the store's (agentShare): its Dirs, and for a
 // WholeFolder agent (opencode) its folder's subfolders there as they are
 // now, but node_modules and what's each machine's own (folderSetting).
 func agentDirs(home, agent string) []string {
@@ -500,38 +518,6 @@ func readDir(dir string) []os.DirEntry {
 	return slices.DeleteFunc(es, func(e os.DirEntry) bool { return strings.IndexFunc(e.Name(), unicode.IsControl) >= 0 }) //nolint:forbidigo // the setup's one path per line, not the terminal
 }
 
-// AgentMounts returns the host folders a VM with these shared tools
-// mounts: its agents' settings folders that exist in devvm's store. One
-// with a comma in its path is left out on every backend, with a warning:
-// Lima splits mount options on commas.
-func (e Launch) AgentMounts(tools []string) []string {
-	dirs, comma := agentMounts(e.Dirs, tools)
-	for _, p := range comma {
-		e.Warn(msg.AgentDirComma(p))
-	}
-	return dirs
-}
-
-// agentMounts returns the folders of devvm's store a VM with these shared
-// tools mounts (AgentMounts), and those it leaves out for a comma.
-func agentMounts(d paths.Dirs, tools []string) (dirs, comma []string) {
-	for _, a := range image.AgentsOf(tools) {
-		store := agentStore(d, a)
-		for _, rel := range agentDirs(store, a) {
-			p := filepath.Join(store, rel)
-			if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
-				continue
-			}
-			if strings.Contains(p, ",") {
-				comma = append(comma, p)
-				continue
-			}
-			dirs = append(dirs, p)
-		}
-	}
-	return dirs, comma
-}
-
 // cleanStore takes out of devvm's agent store what no VM may read: the
 // copies of files that hold keys (cleanKeyCopies), and what is each
 // machine's own (agents.MachineOwn), and warns of what it took out. The
@@ -539,12 +525,14 @@ func agentMounts(d paths.Dirs, tools []string) (dirs, comma []string) {
 // such as Claude Code's plugins' data and installed_plugins.json
 // (agent_seed_cleaned), which only devvm agent import of devvm 0.1.0 put
 // there, as it copied the whole plugins folder, and every VM with the
-// agent mounts the seed's folder whole, so a VM could read them. It's also
+// agent mounts the seed's folder whole, so a VM could read them: in
+// agentShare, and where an older devvm kept it, which a VM running since
+// then still mounts. It's also
 // the entries of a WholeFolder agent's folder that its FolderOwn names,
 // such as opencode's service.json, with this machine's service password
 // (cleanFolderOwn). Today's import and save copy neither, so this finds
 // them once, at the first start after an upgrade. A seed's folder itself
-// stays, so no VM's mounts change. Every start takes this step before the
+// stays, so a running VM's mount of it still works. Every start takes this step before the
 // VM runs (starter.bringUp). A seed's folder it can't clean fails the
 // start of a VM with that agent (has, the agents the VM has), which would
 // read the entries, and is a warning for any other VM
@@ -570,29 +558,50 @@ func (e *Env) cleanStore(ctx context.Context, has []string) error {
 		return err
 	}
 	for _, d := range agents.Defs {
-		store := agentStore(e.Dirs, d.Name)
 		cleanFolderOwn(e.Dirs, e.Reporter, d, lock)
 		for _, sd := range d.Seeds {
-			dir := filepath.Join(store, filepath.FromSlash(sd.Rel))
-			temp := func(en fs.DirEntry) bool { return en.Type().IsRegular() && seedTemp(sd, en.Name()) }
-			gone, err := cleanOwn(e.Dirs.Config, store, sd.Rel, temp, lock)
-			if len(gone) > 0 {
-				e.Warn(msg.AgentSeedCleaned(d.Display, dir, shownList(gone)))
+			for _, in := range []string{agentStore(e.Dirs, d.Name), agentShare(e.Dirs, d.Name)} {
+				m, ok := cleanSeed(e.Dirs, e.Reporter, seedIn{d, sd, in}, lock)
+				if ok {
+					continue
+				}
+				if slices.Contains(has, d.Name) {
+					return m
+				}
+				e.Warn(m)
+				break // the other place would say the same of a link above both
 			}
-			if err == nil {
-				continue
-			}
-			m := msg.AgentSeedCleanFailed(d.Display, dir, shownList(sd.Entries), err.Error()).Because(err)
-			if l, ok := errors.AsType[storeLink](err); ok {
-				m = msg.AgentSeedLink(d.Display, dir, shownList(sd.Entries), l.path).Because(err)
-			}
-			if slices.Contains(has, d.Name) {
-				return m
-			}
-			e.Warn(m)
 		}
 	}
 	return nil
+}
+
+// seedIn is an agent's seed in a folder of devvm's agent store, agentStore
+// or agentShare.
+type seedIn struct {
+	def  agents.Def
+	seed agents.Seed
+	in   string
+}
+
+// cleanSeed takes out of s's folder what isn't a seed's (cleanStore), warns
+// r of what it took out, and reports whether it could, with the message for
+// why not.
+func cleanSeed(dirs paths.Dirs, r msg.Reporter, s seedIn, lock func() error) (msg.M, bool) {
+	d, sd := s.def, s.seed
+	dir := filepath.Join(s.in, filepath.FromSlash(sd.Rel))
+	temp := func(en fs.DirEntry) bool { return en.Type().IsRegular() && seedTemp(sd, en.Name()) }
+	gone, err := cleanOwn(dirs.Config, s.in, sd.Rel, temp, lock)
+	if len(gone) > 0 {
+		r.Warn(msg.AgentSeedCleaned(d.Display, dir, shownList(gone)))
+	}
+	if l, ok := errors.AsType[storeLink](err); ok {
+		return msg.AgentSeedLink(d.Display, dir, shownList(sd.Entries), l.path).Because(err), false
+	}
+	if err != nil {
+		return msg.AgentSeedCleanFailed(d.Display, dir, shownList(sd.Entries), err.Error()).Because(err), false
+	}
+	return msg.M{}, true
 }
 
 // cleanFolderOwn takes out of a WholeFolder agent's folder in devvm's
@@ -676,34 +685,6 @@ func seedTemp(sd agents.Seed, name string) bool {
 	return false
 }
 
-// updateAgentDirs says how an existing VM's agent folder mounts change to
-// match the store's folders, which can appear or go after it's made, from
-// in, its instance. Each start of a stopped VM mounts the store's
-// (starter.start): a stopped VM's change as its launch starts it, a
-// running one's at its next start (later), which bringUp offers to make
-// now, with whatever else waits for it, in its one question
-// (restartForNextStart).
-func (e Launch) updateAgentDirs(st *state.VM, in backend.Instance) (later bool) {
-	vm := st.Name()
-	want := e.AgentMounts(tools.Names(st))
-	added := missing(want, in.AgentDirs)
-	removed := missing(in.AgentDirs, want)
-	if len(added) == 0 && len(removed) == 0 {
-		return false
-	}
-	if len(added) > 0 {
-		e.Warn(msg.AgentDirsAdded(shownList(added), vm))
-	}
-	if len(removed) > 0 {
-		e.Warn(msg.AgentDirsRemoved(shownList(removed), vm))
-	}
-	if in.Status == backend.StatusRunning {
-		return true
-	}
-	e.Info(msg.MountsUpdated(vm))
-	return false
-}
-
 func shownList(paths []string) string { return strings.Join(paths, ", ") }
 
 // claudeSlugMax is how long a slug of Claude Code's is before it's cut.
@@ -743,15 +724,4 @@ func claudeHash(units []uint16) int32 {
 		h = h*31 + int32(u)
 	}
 	return h
-}
-
-// missing returns what of a isn't in b.
-func missing(a, b []string) []string {
-	var out []string
-	for _, s := range a {
-		if !slices.Contains(b, s) {
-			out = append(out, s)
-		}
-	}
-	return out
 }

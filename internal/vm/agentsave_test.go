@@ -371,6 +371,8 @@ func newSaveTest(t *testing.T, stream []byte, agents ...string) *saveTest {
 
 func (st *saveTest) store(agent string) string { return agentStore(st.Dirs, agent) }
 
+func (st *saveTest) share(agent string) string { return agentShare(st.Dirs, agent) }
+
 // A save without placeholders: a changed settings file and a new one,
 // a new folder whole (a link to a file inside it a copy, its owner's
 // execute bit kept, set-id bits never) and ~/.claude.json's subset
@@ -393,15 +395,15 @@ func TestAgentSavePlanAndApply(t *testing.T) {
 		te{name: saveOwn + "/claude.json", data: `{"theme": "light", "projects": {"/p": {}}, "primaryApiKey": "testfake-key"}`},
 	)
 	st := newSaveTest(t, stream, "claude")
-	store := st.store("claude")
+	store, share := st.store("claude"), st.share("claude")
 	write(t, store, map[string]string{
-		".claude/settings.json": "{\"theme\": \"dark\"}\n",
-		".claude/skills/ph.md":  "the store's",
-		".claude/skills/old.md": "gone",
-		".claude/commands/c.md": "kept: the VM has no commands",
-		".claude/agents/a.md":   "kept: the VM's is a link",
+		".claude/settings.json":      "{\"theme\": \"dark\"}\n",
+		"dirs/.claude/skills/ph.md":  "the store's",
+		"dirs/.claude/skills/old.md": "gone",
+		"dirs/.claude/commands/c.md": "kept: the VM has no commands",
+		"dirs/.claude/agents/a.md":   "kept: the VM's is a link",
 	})
-	if err := os.Symlink(filepath.Join(store, ".claude/skills/s/SKILL.md"), filepath.Join(store, ".claude/skills/fifo")); err != nil {
+	if err := os.Symlink(filepath.Join(share, ".claude/skills/s/SKILL.md"), filepath.Join(share, ".claude/skills/fifo")); err != nil {
 		t.Fatal(err)
 	}
 	p, err := st.plan("claude")
@@ -453,30 +455,30 @@ func TestAgentSavePlanAndApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	for rel, want := range map[string]string{
-		".claude/settings.json":     "{\"theme\": \"light\"}\n",
-		".claude/CLAUDE.md":         "# mine\n",
-		".claude/skills/copy":       "# s\n",
-		".claude/skills/ph.md":      "the store's",
-		".claude/commands/c.md":     "kept: the VM has no commands",
-		".claude/agents/a.md":       "kept: the VM's is a link",
-		".claude/skills/s/SKILL.md": "# s\n",
+		".claude/settings.json":          "{\"theme\": \"light\"}\n",
+		".claude/CLAUDE.md":              "# mine\n",
+		"dirs/.claude/skills/copy":       "# s\n",
+		"dirs/.claude/skills/ph.md":      "the store's",
+		"dirs/.claude/commands/c.md":     "kept: the VM has no commands",
+		"dirs/.claude/agents/a.md":       "kept: the VM's is a link",
+		"dirs/.claude/skills/s/SKILL.md": "# s\n",
 	} {
 		if got := readFile(t, filepath.Join(store, rel)); got != want {
 			t.Errorf("%s = %q, want %q", rel, got, want)
 		}
 	}
 	for _, rel := range []string{".claude/skills/old.md", ".claude/skills/escape"} {
-		if _, err := os.Lstat(filepath.Join(store, rel)); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Lstat(filepath.Join(share, rel)); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s is there: %v", rel, err)
 		}
 	}
-	if fi, err := os.Lstat(filepath.Join(store, ".claude/skills/fifo")); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+	if fi, err := os.Lstat(filepath.Join(share, ".claude/skills/fifo")); err != nil || fi.Mode()&os.ModeSymlink == 0 {
 		t.Errorf("the store's own link at fifo went: %v", err)
 	}
-	if m := mode(t, filepath.Join(store, ".claude/skills/s/run.sh")); m != 0o700 {
+	if m := mode(t, filepath.Join(share, ".claude/skills/s/run.sh")); m != 0o700 {
 		t.Errorf("run.sh's mode = %o", m)
 	}
-	if fi, _ := os.Stat(filepath.Join(store, ".claude/skills/s/run.sh")); fi.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 {
+	if fi, _ := os.Stat(filepath.Join(share, ".claude/skills/s/run.sh")); fi.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 {
 		t.Errorf("run.sh is set-id: %v", fi.Mode())
 	}
 	if m := mode(t, filepath.Join(store, ".claude/settings.json")); m != 0o600 {
@@ -498,7 +500,7 @@ func TestAgentSavePlanAndApply(t *testing.T) {
 // writes, below devvm's config folder, fails the save, naming it, before
 // the store changes, and the folder the link leads to keeps what it has.
 func TestAgentSaveLinkedStore(t *testing.T) {
-	for _, at := range []string{"agents", "agents/claude", "agents/claude/.claude", "agents/claude/.claude/skills", "agents/claude/.claude/skills/s"} {
+	for _, at := range []string{"agents", "agents/claude", "agents/claude/.claude", "agents/claude/dirs", "agents/claude/dirs/.claude/skills", "agents/claude/dirs/.claude/skills/s"} {
 		stream := saveTar(t, true,
 			te{name: ".claude/settings.json", data: "{}\n"},
 			te{name: ".claude/skills/"},

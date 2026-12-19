@@ -166,7 +166,10 @@ stderr '^devvm: link_target_stopped target=devvm-db-[0-9a-f]{14} vm=devvm-app-[0
 cmp $APP_dir/run/secrets.json $WORK/app-secrets.json
 stub_calls
 stdout '^limactl start --tty=false devvm-app-[0-9a-f]{14}$'
-! stdout 'limactl edit'
+# One edit, from a mount for each of its agents' folders to one for each
+# agent.
+stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.mounts = \S.*/agents/claude/dirs","writable":false\},\{"location":"\S*/agents/codex/dirs","writable":false\},\{"location":"\S*/agents/cursor/dirs","writable":false\}\]$'
+! stdout '(?s)limactl edit .*limactl edit'
 ! stdout 'limactl (create|clone|delete|disk)'
 [darwin] stdout '^chflags -R -P uchg \S*/home/src/app/\.git/config$'
 stdout '^limactl shell --start=false --workdir \S*/home/src/app devvm-app-[0-9a-f]{14}$'
@@ -182,8 +185,8 @@ json_superset -changes .agent.made.started $WORK/app-before.json $APP_dir/vm.jso
 grep '\A2\n\z' $DATA/version
 
 # scratch and web start too, with the same notes but the slim base's,
-# said once. web's Lima config is unchanged; scratch's gets the one edit
-# its SSH agent's mode, set after its last start, was waiting for.
+# said once. Each Lima config gets one edit, to one mount per agent, and
+# scratch's has its SSH agent's mode in it too, set after its last start.
 cd $HOME/src/scratch
 stub_reset
 exec devvm
@@ -192,7 +195,7 @@ stdout '^==> starting what=devvm-scratch-[0-9a-f]{14}$'
 stderr '^devvm: vm_outdated changed=base$'
 ! stderr 'unreadable|corrupt|layout_|moved|replaced|refused|failed|kernel_|mount_cache_unchosen'
 stub_calls
-stdout '^limactl edit --tty=false devvm-scratch-[0-9a-f]{14} --set \.ssh\.forwardAgent=true$'
+stdout '^limactl edit --tty=false devvm-scratch-[0-9a-f]{14} --set \.mounts = \S.*/agents/claude/dirs","writable":false\}\] --set \.ssh\.forwardAgent=true$'
 ! stdout '(?s)limactl edit .*limactl edit'
 ! stdout 'limactl (create|clone|delete|disk)'
 vm_state $SCRATCH_dir/vm.json
@@ -204,7 +207,9 @@ stdout '^==> starting what=devvm-web-[0-9a-f]{14}$'
 stderr '^devvm: vm_outdated changed=base$'
 ! stderr 'unreadable|corrupt|layout_|moved|replaced|refused|failed|kernel_|mount_cache_unchosen'
 stub_calls
-! stdout 'limactl (edit|create|clone|delete|disk)'
+stdout '^limactl edit --tty=false devvm-web-[0-9a-f]{14} --set \.mounts = \S.*/agents/claude/dirs","writable":false\},\{"location":"\S*/agents/opencode/dirs","writable":false\},\{"location":"\S*/agents/pi/dirs","writable":false\}\]$'
+! stdout '(?s)limactl edit .*limactl edit'
+! stdout 'limactl (create|clone|delete|disk)'
 ! grep '"layout"|"kernel"' $SCRATCH_dir/vm.json
 ! grep '"layout"|"kernel"' $WEB_dir/vm.json
 

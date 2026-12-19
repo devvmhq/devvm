@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -320,7 +321,13 @@ func (im AgentImport) confirm(found []*hostAgent, force bool) (bool, error) {
 // settings folder that isn't empty, or a login.
 func (im AgentImport) inStore(agent string) bool {
 	es, _ := os.ReadDir(agentStore(im.Dirs, agent))
-	es = slices.DeleteFunc(es, func(e fs.DirEntry) bool { return strings.HasPrefix(e.Name(), stagePrefix) }) // an import's leftover isn't the agent's
+	es = slices.DeleteFunc(es, func(e fs.DirEntry) bool {
+		if e.Name() == paths.AgentDirsName {
+			in, _ := os.ReadDir(agentShare(im.Dirs, agent))
+			return len(in) == 0 // made for an agent with no folders
+		}
+		return staging(e.Name()) // a killed run's leftover isn't the agent's
+	})
 	return len(es) > 0 || im.Secrets.HasLogin(agent)
 }
 
@@ -649,6 +656,7 @@ func (im AgentImport) save(ctx context.Context, found []*hostAgent) error {
 	if err := readHeld(ctx, &im); err != nil {
 		return err
 	}
+	m := agentMove{dirs: im.Dirs, Reporter: im.Reporter}
 	var all []*storeStage
 	defer func() {
 		for _, s := range all {
@@ -667,11 +675,21 @@ func (im AgentImport) save(ctx context.Context, found []*hostAgent) error {
 	if err := im.applyAll(ctx, all, found); err != nil {
 		return err
 	}
+	// The import is in place, so an interrupt leaves the old folders' record whole too. First, what
+	// the next start would take out of them, as they would no longer be what's recorded then.
+	done := context.WithoutCancel(ctx)
+	if err := cleanKeyCopies(done, im.Dirs, im, nil, func() error { return nil }); err != nil { // its lock is held
+		return err
+	}
 	for _, s := range all {
 		im.Info(msg.AgentSettingsImported(s.h.agent, agentStore(im.Dirs, s.h.agent)))
 		folder := agents.Of(s.h.agent).Folder
-		warnMarketplaceSecrets(ctx, im, agentStore(im.Dirs, s.h.agent), marketplaceFiles(folder, s.h.files))
+		warnMarketplaceSecrets(ctx, im, agentShare(im.Dirs, s.h.agent), marketplaceFiles(folder, s.h.files))
 		s.h.heldIn.warn(im)
+		if err := m.replaced(done, s.h.agent); err != nil {
+			// Each it couldn't record stays, and the next launch names it.
+			_, _ = io.WriteString(im.LogWriter(), "devvm: recording the old agent folders: "+err.Error()+"\n")
+		}
 	}
 	for _, h := range found {
 		if h.hasLog {
@@ -866,10 +884,17 @@ func (s *storeStage) tmpPath(d paths.Dirs) string {
 // agent's (inStore).
 const stagePrefix = ".devvm-import-"
 
-// sweepStages takes out the staging folders that killed imports and saves left in
-// store, the agent's store, reached from devvm's config folder config as
-// openStoreDir reaches it.
-func sweepStages(config, store string) error {
+// staging reports whether name, an entry of an agent's store, is a staging
+// folder: an import's or a save's (stagePrefix), or a move's (movePrefix).
+func staging(name string) bool {
+	return strings.HasPrefix(name, stagePrefix) || strings.HasPrefix(name, movePrefix)
+}
+
+// sweepStages takes out the staging folders that killed runs left in
+// store, the agent's store, whose names start with prefix: stagePrefix,
+// or movePrefix. It reaches the store from devvm's config folder config as
+// openStoreDir does.
+func sweepStages(config, store, prefix string) error {
 	root, err := openStoreDir(config, store)
 	if err != nil || root == nil {
 		return err
@@ -880,7 +905,7 @@ func sweepStages(config, store string) error {
 		return err
 	}
 	for _, e := range es {
-		if strings.HasPrefix(e.Name(), stagePrefix) {
+		if strings.HasPrefix(e.Name(), prefix) {
 			if err := root.RemoveAll(e.Name()); err != nil {
 				return err
 			}
@@ -913,7 +938,7 @@ func (s *storeStage) discard() {
 // with no settings, for which it returns nil.
 func (im AgentImport) stage(ctx context.Context, h *hostAgent) (_ *storeStage, err error) {
 	config, store := im.Dirs.Config, agentStore(im.Dirs, h.agent)
-	if err := sweepStages(config, store); err != nil {
+	if err := sweepStages(config, store, stagePrefix); err != nil {
 		return nil, err
 	}
 	if len(h.dirs) == 0 && len(h.files) == 0 {
@@ -923,7 +948,7 @@ func (im AgentImport) stage(ctx context.Context, h *hostAgent) (_ *storeStage, e
 	if err := im.checkStore(newStoreGuard(config), h); err != nil {
 		return nil, err
 	}
-	s, err := newStage(im.Reporter, config, store, h.agent)
+	s, err := newStage(im.Reporter, config, store, h.agent, stagePrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -941,10 +966,11 @@ func (im AgentImport) stage(ctx context.Context, h *hostAgent) (_ *storeStage, e
 	}
 	h.keys = im.keys
 	for _, p := range h.dirs {
-		if err := im.claim(s, path.Join(folder, p)); err != nil {
+		rel := storeRel(h.agent, path.Join(folder, p), true)
+		if err := im.claim(s, rel); err != nil {
 			return nil, err
 		}
-		if err := root.MkdirAll(filepath.Join(s.tmp, folder, filepath.FromSlash(p)), 0o700); err != nil {
+		if err := root.MkdirAll(filepath.Join(s.tmp, filepath.FromSlash(rel)), 0o700); err != nil {
 			return nil, err
 		}
 	}
@@ -953,7 +979,7 @@ func (im AgentImport) stage(ctx context.Context, h *hostAgent) (_ *storeStage, e
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if err := im.claim(s, path.Join(folder, p)); err != nil {
+		if err := im.claim(s, storeRel(h.agent, path.Join(folder, p), false)); err != nil {
 			return nil, err
 		}
 		if ok, err := im.stageFile(s, folder, p); err != nil {
@@ -966,15 +992,15 @@ func (im AgentImport) stage(ctx context.Context, h *hostAgent) (_ *storeStage, e
 	return s, nil
 }
 
-// claim checks rel, a path of the home folder that the import writes in
-// the store, against what s staged before it (storeStage.claim): two
+// claim checks rel, a path relative to the store (storeRel) that the
+// import writes, against what s staged before it (storeStage.claim): two
 // names that the store's volume takes for one, as when the home folder is
 // on a volume that tells names apart by case and the store on one that
 // doesn't, fail the import, naming both (agent_import_names_collide).
 func (im AgentImport) claim(s *storeStage, rel string) error {
 	err := s.claim(rel, true)
 	if c, ok := errors.AsType[nameClash](err); ok {
-		home := func(p string) string { return filepath.Join(im.Dirs.Home, filepath.FromSlash(p)) }
+		home := func(p string) string { return filepath.Join(im.Dirs.Home, filepath.FromSlash(homeRel(p))) }
 		return msg.AgentImportNamesCollide(home(c.a), home(c.b)).Because(err)
 	}
 	return err
@@ -987,12 +1013,13 @@ func (im AgentImport) claim(s *storeStage, rel string) error {
 // may run while a stage is written or applied, so this one reaches the
 // staging folder through a root of its own, and waits for an apply that
 // started (applyStages), which leaves the store whole, to end.
-func newStage(r msg.Reporter, config, store, agent string) (*storeStage, error) {
+// Its name starts with prefix (stagePrefix, movePrefix).
+func newStage(r msg.Reporter, config, store, agent, prefix string) (*storeStage, error) {
 	root, err := makeStoreDir(config, store)
 	if err != nil {
 		return nil, err
 	}
-	s := &storeStage{agent: agent, root: root, tmp: stagePrefix + rand.Text(), mu: &sync.Mutex{}}
+	s := &storeStage{agent: agent, root: root, tmp: prefix + rand.Text(), mu: &sync.Mutex{}}
 	tmp, mu := s.tmp, s.mu
 	s.remove = r.AddCleanup(func(context.Context) {
 		if !r.Interrupted() {
@@ -1017,15 +1044,22 @@ func newStage(r msg.Reporter, config, store, agent string) (*storeStage, error) 
 // (s.done): what it replaces or takes out is moved aside into the
 // staging folder (asideDir), a file it replaces kept there as a hard link,
 // so the file is replaced in one rename, and the folders it makes are
-// noted. Nothing it replaces goes until the import is done (discard).
+// noted. Nothing it replaces goes until the import is done (discard). The
+// folders an older devvm kept beside the files stay, as a running VM may
+// mount them: save records them as replaced (agentMove.replaced).
 func (im AgentImport) apply(s *storeStage) error {
 	folder := agents.Of(s.h.agent).Folder
 	keep := map[string]bool{}
 	if err := s.root.Mkdir(filepath.Join(s.tmp, asideDir), 0o700); err != nil {
 		return err
 	}
+	// Made for every agent, as each VM with it mounts it.
+	if err := s.mkdirAll(paths.AgentDirsName); err != nil {
+		return err
+	}
+	markKept(keep, paths.AgentDirsName)
 	for _, p := range s.h.dirs {
-		rel := path.Join(folder, p)
+		rel := storeRel(s.agent, path.Join(folder, p), true)
 		if err := s.clearKind(rel, true); err != nil {
 			return err
 		}
@@ -1035,7 +1069,7 @@ func (im AgentImport) apply(s *storeStage) error {
 		markKept(keep, rel)
 	}
 	for _, p := range s.h.files {
-		rel := path.Join(folder, p)
+		rel := storeRel(s.agent, path.Join(folder, p), false)
 		if err := s.clearKind(rel, false); err != nil {
 			return err
 		}
@@ -1048,7 +1082,26 @@ func (im AgentImport) apply(s *storeStage) error {
 		markKept(keep, rel)
 	}
 	keep[s.tmp] = true
-	return pruneIn(s.root.FS(), keep, s.tmp, s.moveAside)
+	old, err := agentMove{dirs: im.Dirs, Reporter: im.Reporter}.old(s.agent)
+	if err != nil {
+		return err
+	}
+	for _, rel := range old.rels {
+		markKept(keep, rel)
+	}
+	return pruneIn(s.root.FS(), keep, append(old.rels, s.tmp), s.moveAside)
+}
+
+// place runs put, which renames what s staged into the store or what's
+// there aside, unless an interrupted run's cleanup took the staging folder
+// out first, and has that cleanup wait until it's done.
+func (s *storeStage) place(put func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.gone {
+		return context.Canceled
+	}
+	return put()
 }
 
 // undo puts back what apply changed, the last change first, going on
@@ -1083,7 +1136,7 @@ func (s *storeStage) pruneFolder(rel string, keep map[string]bool) error {
 	if err != nil {
 		return err
 	}
-	return pruneIn(folder, keep, "", func(p string) error { return s.moveAside(path.Join(rel, p)) })
+	return pruneIn(folder, keep, nil, func(p string) error { return s.moveAside(path.Join(rel, p)) })
 }
 
 // clearKind moves aside what's at rel in the store, relative to it, when
@@ -1158,20 +1211,25 @@ func (s *storeStage) replace(from, rel string) error {
 // written at (storeGuard), so a link fails the import before it writes
 // them. Run checks every agent's first, before it writes any.
 func (im AgentImport) checkStore(g *storeGuard, h *hostAgent) error {
-	store, folder := agentStore(im.Dirs, h.agent), agents.Of(h.agent).Folder
+	folder := agents.Of(h.agent).Folder
 	if len(h.dirs) == 0 && len(h.files) == 0 {
 		return nil
 	}
-	if err := g.folder(filepath.Join(store, filepath.FromSlash(folder))); err != nil {
-		return err
+	in := func(p string, dir bool) string {
+		return filepath.Join(agentStore(im.Dirs, h.agent), filepath.FromSlash(storeRel(h.agent, path.Join(folder, p), dir)))
+	}
+	for _, p := range []string{in("", true), agentShare(im.Dirs, h.agent)} {
+		if err := g.folder(p); err != nil {
+			return err
+		}
 	}
 	for _, p := range h.dirs {
-		if err := g.folder(filepath.Join(store, folder, filepath.FromSlash(p))); err != nil {
+		if err := g.folder(in(p, true)); err != nil {
 			return err
 		}
 	}
 	for _, p := range h.files {
-		if err := g.file(filepath.Join(store, folder, filepath.FromSlash(p))); err != nil {
+		if err := g.file(in(p, false)); err != nil {
 			return err
 		}
 	}
@@ -1234,16 +1292,17 @@ func (im AgentImport) stageFile(s *storeStage, folder, p string) (copied bool, e
 		return false, err
 	}
 	home := filepath.Join(im.Dirs.Home, folder)
+	rel := filepath.FromSlash(storeRel(h.agent, path.Join(folder, p), false))
 	if !redactedForVMs(folder + "/" + p) {
 		if of := im.held.copyOf(data); of != "" {
 			im.Warn(msg.AgentImportKeyCopy(filepath.Join(home, filepath.FromSlash(p)), of))
 			return false, nil
 		}
 		if of := im.held.in(data); of != "" {
-			h.heldIn.add(of, filepath.Join(agentStore(im.Dirs, h.agent), folder, filepath.FromSlash(p)))
+			h.heldIn.add(of, filepath.Join(agentStore(im.Dirs, h.agent), rel))
 		}
 	}
-	out := claudePlugins(h.agent, p, data, home, filepath.Join(agentStore(im.Dirs, h.agent), folder))
+	out := claudePlugins(h.agent, p, data, home, filepath.Join(agentShare(im.Dirs, h.agent), folder))
 	if !h.grew(p, len(out), len(out)-len(data)) {
 		over := home
 		if s, ok := h.from[p]; ok {
@@ -1252,7 +1311,7 @@ func (im AgentImport) stageFile(s *storeStage, folder, p string) (copied bool, e
 		return false, msg.AgentImportTooMuch(h.agent, over)
 	}
 	mode := fi.Mode().Perm()&0o755 | 0o600
-	return true, state.WriteFileIn(s.root, filepath.Join(s.tmp, folder, filepath.FromSlash(p)), out, mode)
+	return true, state.WriteFileIn(s.root, filepath.Join(s.tmp, rel), out, mode)
 }
 
 // renamePrefix replaces the folder from, as JSON writes it in a string,
@@ -1279,18 +1338,26 @@ func markKept(keep map[string]bool, p string) {
 
 // pruneIn takes what's in folder, a folder of the store opened through
 // the root that newStage opened, that isn't kept, out with take, each by
-// its path relative to folder, but nothing of the folder skip. What's
+// its path relative to folder, but nothing of the folders skip. What's
 // kept is what keep names as the volume reads the name: on a volume that
 // ignores case, the store's Foo.md is a kept foo.md, which the apply just
 // put in place under the store's name (held). A file the store has under
 // two names, a hard link, is kept only by the name keep has.
-func pruneIn(folder fs.FS, keep map[string]bool, skip string, take func(string) error) error {
+func pruneIn(folder fs.FS, keep map[string]bool, skip []string, take func(string) error) error {
 	held := map[string]bool{}
 	for k := range keep {
 		if fi, err := fs.Lstat(folder, k); err == nil && (fi.IsDir() || platform.Links(fi) == 1) {
 			held[platform.DevIno(fi)] = true
 		}
 	}
+	// What skip names is skipped under any name the volume reads as one.
+	skipped := map[string]bool{}
+	for _, s := range skip {
+		if fi, err := fs.Lstat(folder, s); err == nil {
+			skipped[platform.DevIno(fi)] = true
+		}
+	}
+	delete(skipped, "")
 	delete(held, "") // a system that can't tell
 	kept := func(p string, d fs.DirEntry) (bool, error) {
 		if keep[p] {
@@ -1306,10 +1373,17 @@ func pruneIn(folder fs.FS, keep map[string]bool, skip string, take func(string) 
 		switch {
 		case err != nil:
 			return err
-		case p == skip:
+		case slices.Contains(skip, p):
 			return fs.SkipDir
 		case p == ".":
 			return nil
+		}
+		if d.IsDir() && len(skipped) > 0 {
+			if fi, err := d.Info(); err != nil {
+				return err
+			} else if skipped[platform.DevIno(fi)] {
+				return fs.SkipDir
+			}
 		}
 		if k, err := kept(p, d); err != nil || k {
 			return err

@@ -19,13 +19,15 @@ exec devvm agent import pi
 stdout '^==> agent_settings_imported agent=pi dir=\S*/config/devvm/agents/pi$'
 stdout '^==> agent_login_imported agent=pi file=\S*/data/devvm/logins/pi/\.pi/agent/auth\.json$'
 cmp $CFG/agents/pi/.pi/agent/settings.json $WORK/settings.json
-cmp $CFG/agents/pi/.pi/agent/skills/s/SKILL.md $WORK/skill.md
+cmp $CFG/agents/pi/dirs/.pi/agent/skills/s/SKILL.md $WORK/skill.md
 cmp $CFG/agents/pi/.pi/agent/AGENTS.md $WORK/agents.md
 cmp $DATA/logins/pi/.pi/agent/auth.json $WORK/auth.json
 ! exists $CFG/agents/pi/.pi/agent/sessions
 ! exists $CFG/agents/pi/.pi/agent/auth.json
 ! exists $CFG/agents/pi/.pi/agent/trust.json
 ! exists $CFG/agents/pi/.pi/agent/bin
+exec sh -c 'cd "$CFG/agents/pi/dirs" && find . -type f'
+stdout '\A\./\.pi/agent/skills/s/SKILL\.md\n\z'
 [!darwin] exec sh -c 'stat -c %a "$DATA/logins/pi" "$DATA/logins/pi/.pi/agent/auth.json"'
 [darwin] exec sh -c 'stat -f %Lp "$DATA/logins/pi" "$DATA/logins/pi/.pi/agent/auth.json"'
 stdout '^700\n600\n$'
@@ -45,7 +47,7 @@ stderr '^devvm: login_withheld agent=pi name=pi providers=lmstudio, openai-codex
 stderr '^pi_settings_dropped keys=httpProxy selfUpdateCommand sessionDir vm=devvm-p-[0-9a-f]{14}$'
 stderr '^devvm: pi_trusts_all vm=devvm-p-[0-9a-f]{14}$'
 exec tar -xOf $STUB_DIR/sync.tar links
-stdout '^\.pi/agent/skills\n\S*/config/devvm/agents/pi/\.pi/agent/skills$'
+stdout '^\.pi/agent/skills\n\S*/config/devvm/agents/pi/dirs/\.pi/agent/skills$'
 exec tar -xOf $STUB_DIR/sync.tar home/.pi/agent/settings.json
 stdout '"defaultProvider": "anthropic"'
 ! stdout 'httpProxy|proxy\.example|sessionDir|selfUpdateCommand|testfake'

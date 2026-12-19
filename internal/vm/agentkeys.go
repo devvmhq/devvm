@@ -630,15 +630,78 @@ func inStore(config, store, rel string) bool {
 }
 
 // readAsIs are the folders and files of agent's store (store) that a VM
-// reads as they are, relative to it.
+// reads as they are, relative to it: its settings folders and files
+// (sharedAsIs), and its folders where an older devvm kept them, which a VM
+// running since then still mounts.
 func readAsIs(store, agent string) []string {
-	rels := agentDirs(store, agent)
+	return append(agentDirs(store, agent), sharedAsIs(store, agent)...)
+}
+
+// sharedAsIs are the folders in the agentShare of agent's store (store), and
+// the files of the store that a VM gets as they are, relative to it.
+func sharedAsIs(store, agent string) []string {
+	var rels []string
+	for _, rel := range agentDirs(filepath.Join(store, paths.AgentDirsName), agent) {
+		rels = append(rels, path.Join(paths.AgentDirsName, rel))
+	}
 	for _, rel := range agentFiles(store, agent) {
 		if !redactedForVMs(rel) {
 			rels = append(rels, rel)
 		}
 	}
 	return rels
+}
+
+// warnHeldKeys warns r of the files of agent a's store that VMs read as
+// they are (sharedAsIs) and that hold a key of a settings file in a store
+// (heldIn.warn): a copy that an earlier import made through a link, and
+// that or whose settings file has changed since, or a file of the user's
+// own. It can't tell which, so it leaves them. The move calls it when it has
+// copied folders, not every start, as it reads every file there. What you
+// can't read, no VM can, and it warns of what it found whatever ends it.
+func warnHeldKeys(ctx context.Context, d paths.Dirs, r msg.Reporter, a string) error {
+	files := storeKeyFiles(d)
+	store := agentStore(d, a)
+	root, err := openStoreDir(d.Config, store)
+	if err != nil || root == nil || len(files) == 0 {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	keys := newHeldKeys()
+	for _, f := range files {
+		keys.add(f.path, f.data, f.keys)
+	}
+	var held heldIn
+	defer func() { held.warn(r) }()
+	for _, rel := range sharedAsIs(store, a) {
+		if !inStore(d.Config, store, rel) {
+			continue
+		}
+		err := fs.WalkDir(root.FS(), rel, func(p string, e fs.DirEntry, err error) error {
+			switch {
+			case ctx.Err() != nil:
+				return ctx.Err()
+			case errors.Is(err, fs.ErrPermission):
+				return nil
+			case err != nil || !e.Type().IsRegular():
+				return err
+			}
+			data, err := fs.ReadFile(root.FS(), p)
+			if errors.Is(err, fs.ErrPermission) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+			if of := keys.in(data); of != "" {
+				held.add(of, filepath.Join(store, filepath.FromSlash(p)))
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // cleanKeyCopies takes the copies of files that hold keys out of every

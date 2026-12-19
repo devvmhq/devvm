@@ -298,6 +298,9 @@ func showGC(u *ui.UI, p vm.GCPlan) {
 	if n := len(p.Temp.Paths); n > 0 {
 		u.Say(msg.GCTemp(n, humanSize(p.Temp.Size)))
 	}
+	if n := len(p.AgentDirs); n > 0 {
+		u.Say(msg.GCAgentDirs(n))
+	}
 	showNixCache(u, p.Nix)
 	if len(p.Exports) > 0 {
 		u.Say(msg.GCHistory(len(p.Exports), humanSize(vm.ExportsSize(p.Exports))))
@@ -363,7 +366,7 @@ func showGCDone(u *ui.UI, d vm.GCDone) {
 	for _, c := range []struct {
 		n    int
 		said func(int) msg.M
-	}{{d.Temp, msg.DeletedTemp}, {d.History, msg.DeletedHistory}, {d.Tools, msg.DeletedTools}, {d.ToolsNoVM, msg.DeletedToolsNoVM}} {
+	}{{d.Temp, msg.DeletedTemp}, {d.AgentDirs, msg.DeletedAgentDirs}, {d.History, msg.DeletedHistory}, {d.Tools, msg.DeletedTools}, {d.ToolsNoVM, msg.DeletedToolsNoVM}} {
 		if c.n > 0 {
 			u.Info(c.said(c.n))
 		}

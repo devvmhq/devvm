@@ -1372,6 +1372,19 @@ func claudePlugins(ah string) {
 	_ = os.WriteFile(filepath.Join(ah, ".claude", "settings.json"), []byte(`{"theme":"e2e-settings","enabledPlugins":{"p@e2e":true}}`+"\n"), 0o644) //nolint:gosec // as above
 }
 
+// settingsUnseen checks that root in vm finds nothing of store, Claude
+// Code's folder in the agent store, but its dirs/, though the settings file
+// is beside it on the host.
+func settingsUnseen(s *S, vm, store string) error {
+	settings := filepath.Join(store, ".claude", "settings.json")
+	if !Exists(settings) {
+		return errors.New("the store has no settings file to look for")
+	}
+	_, err := s.Limactl("shell", "--workdir", "/", vm, "sudo", "bash", "-c",
+		`test -d "$1/dirs/.claude/skills" && [[ $(ls -A "$1") == dirs ]] && ! find "$1" -name settings.json | grep -q . && ! cat "$2" 2>/dev/null`, "bash", store, settings)
+	return err
+}
+
 func projectAgents(s *S) {
 	s.Section("agent folders and the VM's setup")
 	// Claude Code's logins in devvm's store, which an earlier run's network section leaves, are set
@@ -1394,7 +1407,8 @@ func projectAgents(s *S) {
 	// them from, and leaves the links out of its folder out where it can't ask.
 	store := filepath.Join(s.sb.config(), "devvm", "agents", "claude")
 	_ = os.RemoveAll(store)
-	skills := filepath.Join(store, ".claude", "skills")
+	share := filepath.Join(store, "dirs") // what the VM mounts
+	skills := filepath.Join(share, ".claude", "skills")
 	s.Check("devvm agent import copies the settings into the store, without the history or the links out of the folder", func() error {
 		r, err := DevvmIn(s, "", "", home, "agent", "import", "--force", "claude")
 		if err != nil {
@@ -1410,8 +1424,10 @@ func projectAgents(s *S) {
 			return errors.New("the history or a link was copied")
 		case !grepF(r.Out, s.Msg("agent_import_link_not_followed", "path="+ah+"/.claude/skills/escape", "target="+ah+"/outside/e2e-not-a-secret.txt")):
 			return errors.New("it didn't say it left the link out:\n" + r.Out)
-		case !Exists(filepath.Join(store, ".claude", "plugins", "cache", "e2e", "p", "1.0.0", "hooks", "hooks.json")) ||
-			Exists(filepath.Join(store, ".claude", "plugins", "data")) || Exists(filepath.Join(store, ".claude", "plugins", "installed_plugins.json")):
+		case Exists(filepath.Join(share, ".claude", "settings.json")):
+			return errors.New("the settings file is in the folder VMs mount")
+		case !Exists(filepath.Join(share, ".claude", "plugins", "cache", "e2e", "p", "1.0.0", "hooks", "hooks.json")) ||
+			Exists(filepath.Join(share, ".claude", "plugins", "data")) || Exists(filepath.Join(share, ".claude", "plugins", "installed_plugins.json")):
 			return errors.New("the plugins' cache wasn't copied, or this machine's plugins' data was")
 		}
 		return nil
@@ -1448,10 +1464,10 @@ func projectAgents(s *S) {
 		r, _ := s.Limactl("list", "--format", format, vm)
 		return r.Stdout
 	}
-	s.Check("an agent folder of the store is mounted read-only at its path, and linked into the VM's home", func() error {
-		if !strings.Contains(mounts("{{range .Config.Mounts}}{{.Location}}|{{.Writable}} {{end}}"), skills+"|false ") ||
-			strings.Contains(MountLine(s, vm), ah+"/") {
-			return errors.New("the store's folder isn't mounted read-only, or the home is")
+	s.Check("the agent's folders in the store are one read-only mount, linked into the VM's home", func() error {
+		ms := mounts("{{range .Config.Mounts}}{{.Location}}|{{.Writable}} {{end}}")
+		if !strings.Contains(ms, share+"|false ") || strings.Count(ms, store) != 1 || strings.Contains(MountLine(s, vm), ah+"/") {
+			return errors.New("the store's folder isn't the one read-only mount of it, or the home is mounted: " + ms)
 		}
 		if _, err := s.Limactl("shell", "--workdir", "/", vm, "sudo", "touch", skills+"/x"); err == nil {
 			return errors.New("root wrote into it")
@@ -1463,8 +1479,9 @@ func projectAgents(s *S) {
 			"grep -q e2e ~/.claude/skills/e2e/SKILL.md && grep -q 'e2e linked skill' ~/.claude/skills/linked/SKILL.md && [[ ! -L ~/.claude/skills/linked ]]")
 		return err
 	})
+	s.Check("even root in the VM can't see the settings file beside the mounted folders", func() error { return settingsUnseen(s, vm, store) })
 	// Links in the store's folder that lead out of it, relative and absolute, as you might make there.
-	_ = os.Symlink("../../../../../../agent-home/outside/e2e-not-a-secret.txt", filepath.Join(skills, "escape"))
+	_ = os.Symlink("../../../../../../../agent-home/outside/e2e-not-a-secret.txt", filepath.Join(skills, "escape"))
 	_ = os.Symlink(filepath.Join(ah, "outside", "e2e-not-a-secret.txt"), filepath.Join(skills, "escape-abs"))
 	s.Check("a symlink in an agent folder, relative or absolute, can't reach the host's files outside it", func() error {
 		l, err := s.Limactl("shell", "--workdir", "/", vm, "readlink", skills+"/escape", skills+"/escape-abs")
@@ -1481,7 +1498,7 @@ func projectAgents(s *S) {
 	_ = os.Remove(filepath.Join(skills, "escape-abs"))
 	s.Check("Claude Code's plugins: the store's are a read-only seed, the VM's own folder takes Claude Code's writes", func() error {
 		_, err := s.InVM(vm, `[[ -d ~/.claude/plugins && ! -L ~/.claude/plugins ]] && [[ $(readlink ~/.claude/plugins-seed) == `+
-			shell.Quote(filepath.Join(store, ".claude", "plugins"))+` ]] &&
+			shell.Quote(filepath.Join(share, ".claude", "plugins"))+` ]] &&
   [[ $CLAUDE_CODE_PLUGIN_CACHE_DIR == ~/.claude/plugins && $CLAUDE_CODE_PLUGIN_SEED_DIR == ~/.claude/plugins-seed ]] &&
   ! sudo touch ~/.claude/plugins-seed/x 2>/dev/null && [[ ! -e ~/.claude/plugins-seed/data ]]`)
 		return err
@@ -1532,7 +1549,8 @@ func projectAgentSave(s *S, a, vm, ah, store string) {
   echo "# e2e command" > ~/.claude/commands/e2e.md && ln -s /etc/hostname ~/.claude/commands/escape &&
   echo e2e-credentials > ~/.claude/.credentials.json`)
 	settings := filepath.Join(store, ".claude", "settings.json")
-	commands := filepath.Join(store, ".claude", "commands")
+	share := filepath.Join(store, "dirs")
+	commands := filepath.Join(share, ".claude", "commands")
 	s.Check("devvm agent save without a terminal shows what changed, then saves nothing", func() error {
 		r, err := DevvmIn(s, a, "", home, "agent", "save")
 		switch {
@@ -1564,34 +1582,30 @@ func projectAgentSave(s *S, a, vm, ah, store string) {
 		}
 		return nil
 	})
-	_ = os.MkdirAll(filepath.Join(store, ".claude", "agents"), 0o755) //nolint:gosec // the store's folder, as its user's mkdir makes it
-	locations := func() string { return MountLine(s, vm) }
-	s.Check("a new agent folder in the store is noticed on launch, and waits for a restart", func() error {
-		r, _ := DevvmIn(s, a, "exit\n", home)
-		if !grepF(r.Out, FirstLine(s.Msg("next_start_mounts", "vm="+vm))) {
-			return errors.New("the launch didn't notice it:\n" + r.Out)
-		}
-		return nil
-	})
-	s.Check("restart mounts it", func() error {
-		if _, err := DevvmIn(s, a, "exit\n", home, "restart"); err != nil {
+	agentsDir := filepath.Join(share, ".claude", "agents")
+	_ = os.MkdirAll(agentsDir, 0o755)                                            //nolint:gosec // the store's folder, as its user's mkdir makes it
+	_ = os.WriteFile(filepath.Join(agentsDir, "e2e.md"), []byte("e2e\n"), 0o600) // read by the check
+	s.Check("a new agent folder in the store reaches a running VM at its next launch, with no restart", func() error {
+		r, err := DevvmIn(s, a, "exit\n", home)
+		if err != nil {
 			return err
 		}
-		if !strings.Contains(locations(), filepath.Join(store, ".claude", "agents")+" ") {
-			return errors.New("not mounted: " + locations())
+		if grepF(r.Out, FirstLine(s.Msg("next_start_mounts", "vm="+vm))) || strings.Count(MountLine(s, vm), store) != 1 {
+			return errors.New("the launch wants a restart for it, or the mounts changed:\n" + r.Out)
 		}
-		_, err := s.Limactl("shell", "--workdir", "/", vm, "ls", filepath.Join(store, ".claude", "agents"))
+		_, err = s.InVM(vm, `[[ $(readlink ~/.claude/agents) == `+shell.Quote(agentsDir)+` ]] && grep -qx e2e ~/.claude/agents/e2e.md`)
 		return err
 	})
-	_ = os.RemoveAll(filepath.Join(store, ".claude", "skills"))
-	s.Check("a removed one is unmounted, and the VM starts", func() error {
+	_ = os.RemoveAll(filepath.Join(share, ".claude", "skills"))
+	s.Check("a removed one is gone from the VM, which starts", func() error {
 		if _, err := DevvmIn(s, a, "exit\n", home, "restart"); err != nil {
 			return err
 		}
-		if strings.Contains(locations(), "skills") || s.Status(vm) != "Running" {
-			return errors.New("still mounted, or not running: " + locations())
+		if s.Status(vm) != "Running" {
+			return errors.New("not running")
 		}
-		return nil
+		_, err := s.InVM(vm, `[[ ! -e ~/.claude/skills ]] && grep -qx e2e ~/.claude/agents/e2e.md`)
+		return err
 	})
 }
 

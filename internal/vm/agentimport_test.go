@@ -119,16 +119,17 @@ func TestAgentImport(t *testing.T) {
 		t.Fatal(msg.NamesOf(err))
 	}
 	claude, codex, opencode := agentStore(im.Dirs, "claude"), agentStore(im.Dirs, "codex"), agentStore(im.Dirs, "opencode")
+	share := agentShare(im.Dirs, "claude")
 	for p, want := range map[string]string{
-		filepath.Join(claude, ".claude/settings.json"):            `{"theme":"dark"}`,
-		filepath.Join(claude, ".claude/skills/s/SKILL.md"):        "# skill",
-		filepath.Join(codex, ".codex/config.toml"):                "model = 'x'",
-		filepath.Join(opencode, ".config/opencode/agents/a.md"):   "agent",
-		filepath.Join(opencode, ".config/opencode/opencode.json"): "{}",
-		secrets.LoginFile(im.Dirs, "codex"):                       `{"OPENAI_API_KEY":"sk-codex"}`,
-		secrets.LoginFile(im.Dirs, "opencode"):                    `{}`,
-		filepath.Join(claude, ".claude/plugins/known_marketplaces.json"): `{"m":{"installLocation":"` +
-			filepath.Join(claude, ".claude/plugins") + `/marketplaces/m"}}`,
+		filepath.Join(claude, ".claude/settings.json"):                                 `{"theme":"dark"}`,
+		filepath.Join(share, ".claude/skills/s/SKILL.md"):                              "# skill",
+		filepath.Join(codex, ".codex/config.toml"):                                     "model = 'x'",
+		filepath.Join(agentShare(im.Dirs, "opencode"), ".config/opencode/agents/a.md"): "agent",
+		filepath.Join(opencode, ".config/opencode/opencode.json"):                      "{}",
+		secrets.LoginFile(im.Dirs, "codex"):                                            `{"OPENAI_API_KEY":"sk-codex"}`,
+		secrets.LoginFile(im.Dirs, "opencode"):                                         `{}`,
+		filepath.Join(share, ".claude/plugins/known_marketplaces.json"): `{"m":{"installLocation":"` +
+			filepath.Join(share, ".claude/plugins") + `/marketplaces/m"}}`,
 	} {
 		if got := readFile(t, p); got != want {
 			t.Errorf("%s = %q, want %q", p, got, want)
@@ -147,7 +148,7 @@ func TestAgentImport(t *testing.T) {
 	if !strings.Contains(cj, `"theme": "dark"`) || strings.Contains(cj, "projects") || strings.Contains(cj, "sk-x") {
 		t.Errorf(".claude.json's copy = %s", cj)
 	}
-	if m := mode(t, filepath.Join(claude, ".claude/skills/s/run.sh")); m != 0o755 {
+	if m := mode(t, filepath.Join(share, ".claude/skills/s/run.sh")); m != 0o755 {
 		t.Errorf("a script's mode = %o", m)
 	}
 	for _, a := range []string{"claude", "codex", "opencode"} {
@@ -212,7 +213,7 @@ func TestAgentImportLinks(t *testing.T) {
 	if err := im.Run(t.Context(), []string{"claude"}, false); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	store := filepath.Join(agentStore(im.Dirs, "claude"), ".claude/skills")
+	store := filepath.Join(agentShare(im.Dirs, "claude"), ".claude/skills")
 	if got := readFile(t, filepath.Join(store, "inside")); got != "notes" {
 		t.Errorf("a link to a file inside = %q", got)
 	}
@@ -276,7 +277,7 @@ func TestAgentImportLinksInsideToSettingsOnly(t *testing.T) {
 	if err := im.Run(t.Context(), []string{"claude"}, false); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	store := filepath.Join(agentStore(im.Dirs, "claude"), ".claude")
+	store := filepath.Join(agentShare(im.Dirs, "claude"), ".claude")
 	if got := readFile(t, filepath.Join(store, "skills/s/notes.md")); got != "notes" {
 		t.Errorf("a link to a settings file = %q", got)
 	}
@@ -341,7 +342,7 @@ func TestAgentImportSwappedAfterListing(t *testing.T) {
 		}
 		err = im.save(t.Context(), []*hostAgent{h})
 		h.close()
-		store := filepath.Join(agentStore(im.Dirs, "claude"), ".claude/skills/vm")
+		store := filepath.Join(agentShare(im.Dirs, "claude"), ".claude/skills/vm")
 		if !swap {
 			if err != nil || readFile(t, filepath.Join(store, "x.md")) != "notes" || readFile(t, filepath.Join(store, "a.md")) != "a" {
 				t.Errorf("nothing swapped: %v", err)
@@ -455,7 +456,7 @@ func TestAgentImportReplaces(t *testing.T) {
 	if err := im.Run(t.Context(), nil, false); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	skills := filepath.Join(agentStore(im.Dirs, "claude"), ".claude/skills")
+	skills := filepath.Join(agentShare(im.Dirs, "claude"), ".claude/skills")
 	before, err := os.Stat(skills)
 	if err != nil {
 		t.Fatal(err)
@@ -514,7 +515,7 @@ func TestAgentImportReplaces(t *testing.T) {
 // link leads to keeps what it has, and the store has none of the import,
 // a settings file above a linked settings folder included.
 func TestAgentImportLinkedStore(t *testing.T) {
-	for _, at := range []string{"agents", "agents/claude", "agents/claude/.claude", "agents/claude/.claude/skills", "agents/claude/.claude/skills/s"} {
+	for _, at := range []string{"agents", "agents/claude", "agents/claude/.claude", "agents/claude/dirs", "agents/claude/dirs/.claude/skills", "agents/claude/dirs/.claude/skills/s"} {
 		im := newImporter(t)
 		home := im.Dirs.Home
 		write(t, home, map[string]string{".claude/skills/s/SKILL.md": "# s", ".claude/settings.json": "{}"})
@@ -778,14 +779,14 @@ func TestAgentImportPluginsGrow(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		grown := len(filepath.Join(agentStore(im.Dirs, "claude"), ".claude")) - len(filepath.Join(home, ".claude"))
+		grown := len(filepath.Join(agentShare(im.Dirs, "claude"), ".claude")) - len(filepath.Join(home, ".claude"))
 		if grown <= 0 {
 			t.Fatalf("the store's path is no longer than the home folder's: %d", grown)
 		}
 		h.read = saveMaxBytes - int64(len(rec)+grown-over)
 		err = im.save(t.Context(), []*hostAgent{h})
 		h.close()
-		store := filepath.Join(agentStore(im.Dirs, "claude"), ".claude", "plugins", "known_marketplaces.json")
+		store := filepath.Join(agentShare(im.Dirs, "claude"), ".claude", "plugins", "known_marketplaces.json")
 		if over == 0 {
 			if err != nil || !strings.Contains(readFile(t, store), agentStore(im.Dirs, "claude")) {
 				t.Errorf("exactly what's left: %v", msg.NamesOf(err))
@@ -924,7 +925,7 @@ func TestAgentImportFailsWhole(t *testing.T) {
 	for _, change := range []bool{false, true} {
 		im := newImporter(t)
 		home, store := im.Dirs.Home, agentStore(im.Dirs, "claude")
-		write(t, store, map[string]string{".claude/CLAUDE.md": "old", ".claude/skills/old.md": "old"})
+		write(t, store, map[string]string{".claude/CLAUDE.md": "old", "dirs/.claude/skills/old.md": "old"})
 		write(t, home, map[string]string{".claude/CLAUDE.md": "new", ".claude/skills/a.md": "a"})
 		h, err := im.read(t.Context(), "claude", nil)
 		if err != nil {
@@ -952,9 +953,9 @@ func TestAgentImportFailsWhole(t *testing.T) {
 			}
 			return nil
 		})
-		want := []string{".claude", ".claude/CLAUDE.md=new", ".claude/skills", ".claude/skills/a.md=a"}
+		want := []string{".claude", ".claude/CLAUDE.md=new", "dirs", "dirs/.claude", "dirs/.claude/skills", "dirs/.claude/skills/a.md=a"}
 		if change {
-			want = []string{".claude", ".claude/CLAUDE.md=old", ".claude/skills", ".claude/skills/old.md=old"}
+			want = []string{".claude", ".claude/CLAUDE.md=old", "dirs", "dirs/.claude", "dirs/.claude/skills", "dirs/.claude/skills/old.md=old"}
 			if msg.IDOf(err) != "agent_import_read_failed" {
 				t.Errorf("changed: %v", msg.NamesOf(err))
 			}

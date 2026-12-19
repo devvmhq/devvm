@@ -66,7 +66,7 @@ devvm keeps the agents' settings and logins on this machine in a store of its ow
 
 The store has two folders for each agent, and each one holds the agent's files at the same paths below it as the agent keeps them in a home folder:
 
-- **Settings** go in `~/.config/devvm/agents/<agent>/`, such as `~/.config/devvm/agents/claude/.claude/settings.json` and `~/.config/devvm/agents/claude/.claude/skills`. You can edit these files and make or delete these folders yourself, and a VM gets the change on its next launch, as [mounts](#mounts) and [copies](#copies) describe. Keep every folder from `~/.config/devvm/agents` down a real folder, because `devvm agent import` and `devvm agent save` never write the store through a link. When a link is on the path to what they'd write, they fail and name it before they change anything. A settings file in the store must be a file of its own too, because a VM doesn't get one that's a link, and each launch names it.
+- **Settings** go in `~/.config/devvm/agents/<agent>/`. The settings files are in that folder, such as `~/.config/devvm/agents/claude/.claude/settings.json`, and the settings folders are in its `dirs/`, such as `~/.config/devvm/agents/claude/dirs/.claude/skills`. You can edit these files and make or delete these folders yourself, and a VM gets the change on its next launch, as [mounts](#mounts) and [copies](#copies) describe. Keep only the folders in `dirs/`, because VMs read everything in it. Keep every folder from `~/.config/devvm/agents` down a real folder, because `devvm agent import` and `devvm agent save` never write the store through a link. When a link is on the path to what they'd write, they fail and name it before they change anything. A settings file in the store must be a file of its own too, because a VM doesn't get one that's a link, and each launch names it.
 - **Logins** go in `~/.local/share/devvm/logins/<agent>/`, such as `~/.local/share/devvm/logins/codex/.codex/auth.json` and `~/.local/share/devvm/logins/claude/.claude.json`, and so does a login that you make inside a VM, such as Codex's ([Codex and opencode logins](#codex-and-opencode-logins)) or Claude Code's in `~/.local/share/devvm/logins/claude/.claude/.credentials.json` ([Claude Code login](#claude-code-login)). Only you can read them, because devvm makes each agent's logins folder yours alone (mode 700) and each login file mode 600. On macOS, devvm keeps each agent's logins folder out of Time Machine's backups.
 
 Each VM gets its agents' settings and logins from the store, but never your history. Transcripts, sessions and databases aren't in the store, and each VM's own stay in that VM. Before you leave an agent running unattended, read [staying safe](../safety/_index.md#the-habits) and [rogue agents](../safety/attack-vectors.md#rogue-agents).
@@ -93,7 +93,7 @@ flowchart TD
   export -. "devvm history import,<br>or yes when a new VM<br>offers it" .-> own
 ```
 
-Each row lists the agent's paths in the VM's home, and the store keeps each one at the same path below the agent's settings or logins folder:
+Each row lists the agent's paths in the VM's home. The store keeps each folder at the same path below the agent's `dirs/`, and each file at the same path below the agent's settings or logins folder:
 
 <!-- the store's paths, generated from internal/agents by mise run cli-docs -->
 
@@ -193,17 +193,37 @@ Then devvm says that every VM with these agents runs the hooks, the MCP servers'
 
 ## Mounts
 
-devvm mounts the store's settings folders that exist when it creates the VM read-only, at the same path as in the store on this machine, and links them from the VM's home. This machine enforces read-only, so even root in the VM can't write to them ([links and paths in them](../internals/agents.md#mounts)).
+Each agent's settings folders reach a VM as one read-only folder, the agent's `dirs/` in the store, and devvm links each folder in it from the VM's home. To give every VM with Claude Code a skill, for example, put it there:
 
+```sh
+mkdir -p ~/.config/devvm/agents/claude/dirs/.claude/skills/my-skill
+cp SKILL.md ~/.config/devvm/agents/claude/dirs/.claude/skills/my-skill/
+```
+
+This machine enforces read-only, so even root in the VM can't write to the folders ([links and paths in them](../internals/agents.md#mounts)).
+
+- The settings files, whose copies in a VM have their secrets taken out, are never in the folder that a VM mounts. When `dirs/` holds anything but the agent's settings folders, such as a `settings.json` you put there, devvm doesn't mount it at a VM's next start and names what to take out. A VM that's running already reads whatever you put there at once, until it restarts.
 - devvm mounts each folder whole, whatever the VM's network tier, so the VM reads every file in it, a `.env` or a key file in a plugin's folder included, and the git config of a private plugin marketplace whose URL holds a password. devvm takes no secrets out of these folders, because they hold plugins, skills and their scripts that the agent runs as they are. So keep secrets out of these folders, as you keep them out of the project folder ([why devvm mounts them whole](../internals/network.md#what-stays-in-the-vms-copies)).
 - When `devvm agent import` or `devvm agent save` copies a Claude Code marketplace that has a password or an access token in its clone's git config, or in its source in `known_marketplaces.json`, it copies it as it is and warns, naming the marketplace, the store's file and the keys that hold it, never the credential ([what it checks](../internals/agents.md#mounts)). Take the credential out of that file and of the marketplace on this machine, and keep it in a credential helper instead.
-- devvm doesn't mount a folder whose path has a comma, on any backend, and it warns you.
+- devvm doesn't mount an agent's folder whose path in the store has a comma, on any backend, or that's a link or below one, and it warns you.
 
-When you make or delete one of these folders in the store later, by hand or with `devvm agent import`, devvm notices on the VM's next launch and names the folder. A VM's mounts change only when it starts, so a stopped VM gets the new mounts as the launch starts it. For a running VM, devvm asks in a terminal whether to restart it now, which stops anything running in it, in the one question that covers every change waiting for the VM's next start, and because the mounts are among those changes, the default answer is yes ([restarting](vms.md#restarting-and-stopping)). If you answer no, or there's no terminal, or you pass `--no-input`, the mounts change when the VM next starts, for example with `devvm restart`:
+What you change in the store later reaches a running VM like this:
+
+- **A file** that you add to one of these folders is in the VM at once. On a Linux host, the VM can keep reading what it already read of a file you change until it next starts.
+- **A folder** that you add, such as another of opencode's, is in the VM's mount at once, and the VM's next launch links it into its home.
+- **An agent** changes the VM's mounts, when you import its settings for the first time, or add or remove it with `devvm tools`. devvm names the agent's folder on the VM's next launch.
+
+A VM's mounts change only when it starts, so a stopped VM gets the new mounts as the launch starts it. For a running VM, devvm asks in a terminal whether to restart it now, which stops anything running in it, in the one question that covers every change waiting for the VM's next start, and because the mounts are among those changes, the default answer is yes ([restarting](vms.md#restarting-and-stopping)). If you answer no, or there's no terminal, or you pass `--no-input`, the mounts change when the VM next starts, for example with `devvm restart`:
 
 ```sh
 devvm restart   # give a running VM the store's new folders now
 ```
+
+devvm 0.2.1 and older kept the settings folders beside the settings files, such as `~/.config/devvm/agents/claude/.claude/skills`, and mounted each one. The first launch copies them into `dirs/`, and once no running VM mounts an old folder, a launch or `devvm gc` deletes it ([how](../internals/agents.md#folders-an-older-devvm-kept)):
+
+- A VM that runs since before that launch keeps reading the old folders, without later changes, until you run `devvm restart` in its folder.
+- A folder that you put in the old place later, or that an older devvm does, is copied into `dirs/` when `dirs/` lacks it. When `dirs/` has another version, VMs keep getting that one, and devvm names both, so copy what you want and delete the old folder.
+- devvm doesn't follow a link in the old place, so when a settings folder there is a link, put a folder of its own in `dirs/` and delete the link.
 
 ### Claude Code's plugins
 

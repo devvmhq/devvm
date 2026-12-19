@@ -27,6 +27,7 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 5. On a Linux host, for each `--clone` VM whose folder is in `/tmp` or `/var/tmp`, fetch its work, then run `devvm rm` and `devvm --clone` in its folder, because its clone stays at the folder's path in the VM, where a restart or weeks unused deletes it, and each start warns until you do ([a folder in /tmp](https://devvm.dev/docs/using/clone/#a-folder-in-tmp), [details](https://devvm.dev/docs/releases/0.2.2/#a-clone-of-a-folder-in-tmp), [5d64221](https://github.com/devvmhq/devvm/commit/5d64221d152f3380a1c562111d8c8e8413926841)).
 6. If you want new VMs to keep getting 100 GiB disks, run `devvm size -g --disk 100`, because a new VM now gets 20 GiB unless you set its size. The VMs you have keep their disks ([choosing new VMs' size](https://devvm.dev/docs/using/ports-size/#choosing-new-vms-size), [details](https://devvm.dev/docs/releases/0.2.2/#small-vm-disks)).
 7. If you use `devvm agent import`, and a link in one of your agents' skills or settings folders leads to a settings file with API keys, run `devvm agent import` again. If you've used that agent in a VM you don't trust, make new keys too ([details](https://devvm.dev/docs/releases/0.2.2/#settings-files-behind-links)).
+8. Your coding agents' settings folders reach each VM as one shared folder per agent now. A VM that's running when you first run devvm 0.2.2 sees later changes to those folders after its next restart, and a VM made before 0.2.1 or with `--from` gets new ssh host keys once, at that restart. devvm's own ssh config takes them in for you ([mounts](https://devvm.dev/docs/using/coding-agents/#mounts), [details](https://devvm.dev/docs/releases/0.2.2/#one-mount-for-each-agent)).
 
 ### Fixed
 
@@ -45,6 +46,13 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 
 - `[mirrors]` in `config.toml` sends devvm's own downloads on this machine to your mirrors, such as a company's Nexus: its published base and kernels, Ubuntu's cloud image and snapshot, and `devvm upgrade` ([your own mirrors](https://devvm.dev/docs/using/settings/#your-own-mirrors), [details](https://devvm.dev/docs/releases/0.2.2/#downloads-through-your-own-mirrors)).
 - `devvm upgrade` and the release check now go through the company proxy in `config.toml`, and trust the CAs in `~/.config/devvm/ca`, as devvm's other downloads do ([details](https://devvm.dev/docs/releases/0.2.2/#downloads-through-your-own-mirrors)).
+
+</details>
+
+<details><summary>If you use coding agents or devvm's agent store</summary>
+
+- The agents' settings folders in devvm's store are now in each agent's `dirs/`, such as `~/.config/devvm/agents/claude/dirs/.claude/skills`, and a folder you add there reaches a VM started since at its next launch ([devvm's agent store](https://devvm.dev/docs/using/coding-agents/#devvms-agent-store), [details](https://devvm.dev/docs/releases/0.2.2/#one-mount-for-each-agent)).
+- A settings folder in the store that's a link no longer reaches VMs, so replace it with a folder of its own, as each launch says ([mounts](https://devvm.dev/docs/using/coding-agents/#mounts), [details](https://devvm.dev/docs/releases/0.2.2/#one-mount-for-each-agent)).
 
 </details>
 

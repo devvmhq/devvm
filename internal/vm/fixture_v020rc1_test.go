@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/agentlogin"
+	"github.com/devvmhq/devvm/internal/agents"
 	"github.com/devvmhq/devvm/internal/gitprotect"
 	"github.com/devvmhq/devvm/internal/netpolicy"
 	"github.com/devvmhq/devvm/internal/paths"
@@ -148,10 +149,7 @@ func checkV020rc1Defaults(t *testing.T, def settings.Defaults) {
 func checkV020rc1Agents(t *testing.T, d paths.Dirs) {
 	t.Helper()
 	// app's tools and web's.
-	dirs, comma := agentMounts(d, append([]string{"node", "claude", "codex", "cursor"}, "go", "opencode", "pi"))
-	if want := []string{filepath.Join(d.AgentSettings("claude"), ".claude", "skills")}; !slices.Equal(dirs, want) || comma != nil {
-		t.Errorf("mounts %q (comma %q), want %q", dirs, comma, want)
-	}
+	checkMovedStore(t, d, agents.Names()...)
 	for _, f := range []string{
 		filepath.Join(d.AgentSettings("claude"), ".claude", "settings.json"),
 		filepath.Join(d.AgentSettings("codex"), ".codex", "config.toml"),

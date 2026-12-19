@@ -192,6 +192,7 @@ In the data folder, each VM has a folder of its own, `vms/<hash>/` ([a VM's fold
 
 - `settings.json` holds the defaults devvm's commands save, below `config.toml`'s ([where a default comes from](../using/settings.md#where-a-default-comes-from)).
 - `ssh_config` is the [ssh config](security.md#ssh-into-vms) for running VMs, and each entry checks its VM against the host keys in the VM's own folder.
+- `agents-moved.json` holds, while an agent's settings folders are still where an older devvm kept them, a hash of what each one held when devvm copied it ([how](agents.md#folders-an-older-devvm-kept)).
 - `agent-keys.json` lists the keys added to [devvm's own SSH agent](../using/ssh.md#devvms-own-agent), with each one's file, fingerprint, `confirm` and `lifetime`, and `agent.sock` is that agent's socket.
 - `secrets/` holds each [secret](network.md#where-secrets-are-saved) in a file of its own, on hosts without a Keychain.
 - `custom-secrets.json` holds the definitions of [your own secrets](network.md#where-secrets-are-saved), their hosts, headers, variables and prefixes, never their values.
@@ -288,7 +289,7 @@ Every lock devvm takes is an OS file lock on an open file, which the system lets
 | `tools.lock` | a devvm [writing to the share](images.md#building-tools) or swapping the tools lock |
 | `making.lock` | each devvm making a VM or giving one new shared tools, shared, and `devvm gc --tool-images --force`, alone ([cleaning up](images.md#listing-and-cleaning-up)) |
 | `groups.lock` | a devvm [joining or leaving a group](../contributing/design.md#groups), or working its links out again |
-| `agents.lock` | a devvm writing the agent store: [an import, a save, or a start cleaning Claude Code's plugins](agents.md#importing) |
+| `agents.lock` | a devvm writing the agent store: [an import, a save, a start cleaning Claude Code's plugins](agents.md#importing), or a start or gc [moving the folders an older devvm kept](agents.md#folders-an-older-devvm-kept) |
 | `custom-secrets.lock` | a devvm [saving or deleting a secret of yours, or binding a VM to one](network.md#where-secrets-are-saved) |
 | `retention.lock` | the devvm applying the [retention settings](../using/settings.md#retention) |
 

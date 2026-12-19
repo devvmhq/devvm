@@ -176,7 +176,10 @@ func TestAgentImportApplyFailsWhole(t *testing.T) {
 		im := newImporter(t)
 		home, claude, codex := im.Dirs.Home, agentStore(im.Dirs, "claude"), agentStore(im.Dirs, "codex")
 		// The store's d a file, and swap.md a folder, which the home folder has the other way round.
-		write(t, claude, map[string]string{".claude/CLAUDE.md": "old", ".claude/skills/old.md": "old", ".claude/skills/d": "old", ".claude/skills/swap.md/in": "old"})
+		write(t, claude, map[string]string{
+			".claude/CLAUDE.md": "old", "dirs/.claude/skills/old.md": "old", "dirs/.claude/skills/d": "old", "dirs/.claude/skills/swap.md/in": "old",
+		})
+		mkdirs(t, codex, "dirs")
 		write(t, codex, map[string]string{".codex/config.toml": "old"})
 		for _, a := range []string{"claude", "codex"} {
 			if err := im.Secrets.SaveLogin(t.Context(), a, []byte(`{"old": "`+a+`"}`)); err != nil {
@@ -220,8 +223,8 @@ func TestAgentImportApplyFailsWhole(t *testing.T) {
 		}
 		old := []string{`{"old": "claude"}`, `{"old": "codex"}`}
 		want := []string{
-			"claude/.claude", "claude/.claude/CLAUDE.md=new", "claude/.claude/skills", "claude/.claude/skills/a.md=a",
-			"claude/.claude/skills/d", "claude/.claude/skills/d/f.md=f", "claude/.claude/skills/swap.md=new", "codex/.codex", "codex/.codex/config.toml=new",
+			"claude/.claude", "claude/.claude/CLAUDE.md=new", "claude/dirs", "claude/dirs/.claude", "claude/dirs/.claude/skills", "claude/dirs/.claude/skills/a.md=a",
+			"claude/dirs/.claude/skills/d", "claude/dirs/.claude/skills/d/f.md=f", "claude/dirs/.claude/skills/swap.md=new", "codex/.codex", "codex/.codex/config.toml=new", "codex/dirs",
 		}
 		if fail == "" {
 			if err != nil || slices.ContainsFunc(logins, func(l string) bool { return slices.Contains(old, l) }) {
@@ -229,8 +232,9 @@ func TestAgentImportApplyFailsWhole(t *testing.T) {
 			}
 		} else {
 			want = []string{
-				"claude/.claude", "claude/.claude/CLAUDE.md=old", "claude/.claude/skills", "claude/.claude/skills/d=old", "claude/.claude/skills/old.md=old",
-				"claude/.claude/skills/swap.md", "claude/.claude/skills/swap.md/in=old", "codex/.codex", "codex/.codex/config.toml=old",
+				"claude/.claude", "claude/.claude/CLAUDE.md=old", "claude/dirs", "claude/dirs/.claude", "claude/dirs/.claude/skills", "claude/dirs/.claude/skills/d=old",
+				"claude/dirs/.claude/skills/old.md=old", "claude/dirs/.claude/skills/swap.md", "claude/dirs/.claude/skills/swap.md/in=old",
+				"codex/.codex", "codex/.codex/config.toml=old", "codex/dirs",
 			}
 			if err == nil || !slices.Equal(logins, old) {
 				t.Errorf("%s fails: %v, logins %q, want %q", fail, err, logins, old)
@@ -275,7 +279,7 @@ func TestAgentImportUndoFails(t *testing.T) {
 	}
 	im := newImporter(t)
 	claude, codex := agentStore(im.Dirs, "claude"), agentStore(im.Dirs, "codex")
-	write(t, claude, map[string]string{".claude/CLAUDE.md": "old", ".claude/skills/old.md": "old"})
+	write(t, claude, map[string]string{".claude/CLAUDE.md": "old", "dirs/.claude/skills/old.md": "old"})
 	write(t, codex, map[string]string{".codex/config.toml": "old"})
 	write(t, im.Dirs.Home, map[string]string{
 		".claude/CLAUDE.md": "new", ".claude/skills/a.md": "a", ".codex/config.toml": "new", ".codex/auth.json": `{"OPENAI_API_KEY": "k"}`,
@@ -293,7 +297,7 @@ func TestAgentImportUndoFails(t *testing.T) {
 	if msg.IDOf(err) != "agent_import_undo_failed" || !strings.Contains(msg.NamesOf(err), " stores="+codex+" ") {
 		t.Fatalf("undo failed: %v", msg.NamesOf(err))
 	}
-	if got, want := storeTree(t, claude), []string{"claude/.claude", "claude/.claude/CLAUDE.md=old", "claude/.claude/skills", "claude/.claude/skills/old.md=old"}; !slices.Equal(got, want) {
+	if got, want := storeTree(t, claude), []string{"claude/.claude", "claude/.claude/CLAUDE.md=old", "claude/dirs", "claude/dirs/.claude", "claude/dirs/.claude/skills", "claude/dirs/.claude/skills/old.md=old"}; !slices.Equal(got, want) {
 		t.Errorf("Claude Code's store %q, want it put back, %q", got, want)
 	}
 	kept, _ := filepath.Glob(filepath.Join(codex, stagePrefix+"*"))
@@ -323,7 +327,7 @@ func newFailingSave(t *testing.T) (st *saveTest, plans []agentPlan) {
 		te{name: saveOwn + "/claude.json", data: `{"theme": "light"}`},
 		te{name: ".codex/AGENTS.md", data: "new"},
 	), "claude", "codex")
-	write(t, st.store("claude"), map[string]string{".claude/CLAUDE.md": "old", ".claude/skills/old.md": "old"})
+	write(t, st.store("claude"), map[string]string{".claude/CLAUDE.md": "old", "dirs/.claude/skills/old.md": "old"})
 	write(t, st.store("codex"), map[string]string{".codex/AGENTS.md": "old"})
 	if err := st.Proxy.Secrets.SaveLogin(t.Context(), agents.Claude, []byte(`{"theme": "dark"}`)); err != nil {
 		t.Fatal(err)
@@ -342,7 +346,10 @@ const saveOldLogin = `{"theme": "dark"}`
 // saveOldStores are the stores a failed save leaves (newFailingSave), as
 // storeTree lists them: as they were before it.
 func saveOldStores() []string {
-	return []string{"claude/.claude", "claude/.claude/CLAUDE.md=old", "claude/.claude/skills", "claude/.claude/skills/old.md=old", "codex/.codex", "codex/.codex/AGENTS.md=old"}
+	return []string{
+		"claude/.claude", "claude/.claude/CLAUDE.md=old", "claude/dirs", "claude/dirs/.claude", "claude/dirs/.claude/skills", "claude/dirs/.claude/skills/old.md=old",
+		"codex/.codex", "codex/.codex/AGENTS.md=old",
+	}
 }
 
 // A save whose store can't take what it staged, at a file's rename (Codex's,
@@ -370,7 +377,10 @@ func TestAgentSaveApplyFailsWhole(t *testing.T) {
 		err := st.applyAll(t.Context(), plans)
 		_ = os.Chmod(locked, 0o700) //nolint:gosec // G302: a folder, writable again
 		login := readFile(t, secrets.LoginFile(st.Dirs, agents.Claude))
-		want := []string{"claude/.claude", "claude/.claude/CLAUDE.md=new", "claude/.claude/skills", "claude/.claude/skills/a.md=a", "codex/.codex", "codex/.codex/AGENTS.md=new"}
+		want := []string{
+			"claude/.claude", "claude/.claude/CLAUDE.md=new", "claude/dirs", "claude/dirs/.claude", "claude/dirs/.claude/skills", "claude/dirs/.claude/skills/a.md=a",
+			"codex/.codex", "codex/.codex/AGENTS.md=new",
+		}
 		if fail == "" {
 			if err != nil || login == saveOldLogin {
 				t.Errorf("nothing fails: %v, login %s", msg.NamesOf(err), login)
@@ -398,7 +408,10 @@ func TestAgentSaveKindChanged(t *testing.T) {
 	}{
 		{have: nil},
 		{have: map[string]string{".claude/CLAUDE.md/mine": "store's"}, id: "agent_save_store_folder", under: ".claude/CLAUDE.md"},
+		{have: map[string]string{"dirs/.claude/skills": "store's"}, id: "agent_save_store_file", under: "dirs/.claude/skills"},
+		// The folder's place and the file's are two in the store, and one in a VM's home.
 		{have: map[string]string{".claude/skills": "store's"}, id: "agent_save_store_file", under: ".claude/skills"},
+		{have: map[string]string{"dirs/.claude/CLAUDE.md/mine": "store's"}, id: "agent_save_store_folder", under: "dirs/.claude/CLAUDE.md"},
 	} {
 		have := c.have
 		st := newSaveTest(t, saveTar(t, true,
@@ -452,7 +465,7 @@ func TestAgentSaveUndoFails(t *testing.T) {
 	if msg.IDOf(err) != "agent_save_undo_failed" || !strings.Contains(msg.NamesOf(err), " stores="+codex+" ") || !strings.Contains(msg.NamesOf(err), " vm=vm ") {
 		t.Fatalf("undo failed: %v", msg.NamesOf(err))
 	}
-	if got, want := storeTree(t, claude), saveOldStores()[:4]; !slices.Equal(got, want) {
+	if got, want := storeTree(t, claude), saveOldStores()[:6]; !slices.Equal(got, want) {
 		t.Errorf("Claude Code's store %q, want it put back, %q", got, want)
 	}
 	kept, _ := filepath.Glob(filepath.Join(codex, stagePrefix+"*"))
@@ -543,7 +556,7 @@ func TestAgentSaveCaseOnly(t *testing.T) {
 		te{name: ".claude/skills/ph.md", data: "devvm-redacted"}, // left out, so the store keeps its PH.md
 	), "claude")
 	store := st.store("claude")
-	write(t, store, map[string]string{".claude/skills/Foo.md": "old", ".claude/skills/Sub/a.md": "a", ".claude/skills/Sub/gone.md": "gone", ".claude/skills/PH.md": "the store's"})
+	write(t, filepath.Join(store, "dirs"), map[string]string{".claude/skills/Foo.md": "old", ".claude/skills/Sub/a.md": "a", ".claude/skills/Sub/gone.md": "gone", ".claude/skills/PH.md": "the store's"})
 	plans, err := st.plans([]string{"claude"})
 	if err != nil || len(plans) != 1 || len(plans[0].folders) != 1 {
 		t.Fatalf("plans = %+v, %v", plans, err)
@@ -556,8 +569,8 @@ func TestAgentSaveCaseOnly(t *testing.T) {
 		t.Fatal(msg.NamesOf(err))
 	}
 	want := []string{
-		"claude/.claude", "claude/.claude/skills", "claude/.claude/skills/Foo.md=new", "claude/.claude/skills/PH.md=the store's",
-		"claude/.claude/skills/Sub", "claude/.claude/skills/Sub/a.md=a2",
+		"claude/dirs", "claude/dirs/.claude", "claude/dirs/.claude/skills", "claude/dirs/.claude/skills/Foo.md=new", "claude/dirs/.claude/skills/PH.md=the store's",
+		"claude/dirs/.claude/skills/Sub", "claude/dirs/.claude/skills/Sub/a.md=a2",
 	}
 	if got := storeTree(t, store); !slices.Equal(got, want) {
 		t.Errorf("the store has %q, want %q", got, want)
@@ -577,8 +590,8 @@ func TestAgentSaveCaseOnlyHardLink(t *testing.T) {
 	foldsCase(t)
 	st := newSaveTest(t, saveTar(t, true, te{name: ".claude/skills/"}, te{name: ".claude/skills/foo.md", data: "new"}), "claude")
 	store := st.store("claude")
-	write(t, store, map[string]string{".claude/skills/Foo.md": "old"})
-	if err := os.Link(filepath.Join(store, ".claude/skills/Foo.md"), filepath.Join(store, ".claude/skills/Zed.md")); err != nil {
+	write(t, store, map[string]string{"dirs/.claude/skills/Foo.md": "old"})
+	if err := os.Link(filepath.Join(store, "dirs/.claude/skills/Foo.md"), filepath.Join(store, "dirs/.claude/skills/Zed.md")); err != nil {
 		t.Fatal(err)
 	}
 	plans, err := st.plans([]string{"claude"})
@@ -592,7 +605,7 @@ func TestAgentSaveCaseOnlyHardLink(t *testing.T) {
 	if err := st.applyAll(t.Context(), plans); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	if got, want := storeTree(t, store), []string{"claude/.claude", "claude/.claude/skills", "claude/.claude/skills/Foo.md=new"}; !slices.Equal(got, want) {
+	if got, want := storeTree(t, store), []string{"claude/dirs", "claude/dirs/.claude", "claude/dirs/.claude/skills", "claude/dirs/.claude/skills/Foo.md=new"}; !slices.Equal(got, want) {
 		t.Errorf("the store has %q, want %q", got, want)
 	}
 }
@@ -613,7 +626,7 @@ func TestAgentSaveNamesCollide(t *testing.T) {
 	} {
 		st := newSaveTest(t, saveTar(t, true, append([]te{{name: ".claude/skills/"}}, c.es...)...), "claude")
 		store := st.store("claude")
-		write(t, store, map[string]string{".claude/skills/F.md": "the store's", ".claude/skills/a.md": "the store's"})
+		write(t, store, map[string]string{"dirs/.claude/skills/F.md": "the store's", "dirs/.claude/skills/a.md": "the store's"})
 		before := storeTree(t, store)
 		plans, err := st.plans([]string{"claude"})
 		if err != nil {
@@ -636,12 +649,12 @@ func TestAgentImportCaseOnly(t *testing.T) {
 	foldsCase(t)
 	im := newImporter(t)
 	store := agentStore(im.Dirs, "claude")
-	write(t, store, map[string]string{".claude/skills/Foo.md": "old", ".claude/skills/Sub/a.md": "a", ".claude/skills/gone.md": "gone"})
+	write(t, filepath.Join(store, "dirs"), map[string]string{".claude/skills/Foo.md": "old", ".claude/skills/Sub/a.md": "a", ".claude/skills/gone.md": "gone"})
 	write(t, im.Dirs.Home, map[string]string{".claude/skills/foo.md": "new", ".claude/skills/sub/a.md": "a2"})
 	if err := im.Run(t.Context(), []string{"claude"}, true); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	want := []string{"claude/.claude", "claude/.claude/skills", "claude/.claude/skills/Foo.md=new", "claude/.claude/skills/Sub", "claude/.claude/skills/Sub/a.md=a2"}
+	want := []string{"claude/dirs", "claude/dirs/.claude", "claude/dirs/.claude/skills", "claude/dirs/.claude/skills/Foo.md=new", "claude/dirs/.claude/skills/Sub", "claude/dirs/.claude/skills/Sub/a.md=a2"}
 	if got := storeTree(t, store); !slices.Equal(got, want) {
 		t.Errorf("the store has %q, want %q", got, want)
 	}
@@ -696,7 +709,7 @@ func TestAgentImportNamesCollide(t *testing.T) {
 // the other goes, as the save's diff shows it (storeFiles).
 func TestStoreNamesByWhatTheyAre(t *testing.T) {
 	im := newImporter(t)
-	s, err := newStage(im.Reporter, im.Dirs.Config, agentStore(im.Dirs, "claude"), "claude")
+	s, err := newStage(im.Reporter, im.Dirs.Config, agentStore(im.Dirs, "claude"), "claude", stagePrefix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -731,7 +744,7 @@ func TestStoreNamesByWhatTheyAre(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pruneIn(folder, map[string]bool{"d": true, "d/x": true}, "", func(p string) error { taken = append(taken, p); return nil }); err != nil {
+	if err := pruneIn(folder, map[string]bool{"d": true, "d/x": true}, nil, func(p string) error { taken = append(taken, p); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(taken, []string{"d/y", "e"}) {

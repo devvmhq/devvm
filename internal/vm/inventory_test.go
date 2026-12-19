@@ -244,12 +244,10 @@ func TestInventoryTwoBackends(t *testing.T) {
 
 // Mounts are what the states have, whether the VM runs or not, and no
 // backend is asked: each VM's project folder (not a --clone VM's), its
-// agents' folders that exist in devvm's store, and the share.
+// agents' stores whole, as one running since an older devvm mounts folders
+// all over them, and the share.
 func TestInventoryMounts(t *testing.T) {
 	d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir()}
-	if err := os.MkdirAll(filepath.Join(agentStore(d, "claude"), ".claude", "skills"), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	const web, cl = "devvm-web-0123456789abc1", "devvm-cl-0123456789abc2"
 	vmState(t, d, web, withTools("node", "claude"))
 	vmState(t, d, cl, func(st *state.VM) error { return setField(st, KeyMode, ModeClone) })
@@ -261,16 +259,13 @@ func TestInventoryMounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agents, _ := agentMounts(d, []string{"claude"})
-	if len(agents) != 1 || agents[0] != filepath.Join(d.Config, "agents", "claude", ".claude", "skills") {
-		t.Fatalf("agent folders %q", agents)
-	}
 	share := d.Tools()
-	want := []sshagent.Mount{{VM: cl, Dir: share}, {VM: web, Dir: "/p"}}
-	for _, a := range agents {
-		want = append(want, sshagent.Mount{VM: web, Dir: a})
+	want := []sshagent.Mount{
+		{VM: cl, Dir: share},
+		{VM: web, Dir: "/p"},
+		{VM: web, Dir: filepath.Join(d.Config, "agents", "claude")},
+		{VM: web, Dir: share},
 	}
-	want = append(want, sshagent.Mount{VM: web, Dir: share})
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Mounts =\n%+v\nwant\n%+v", got, want)
 	}

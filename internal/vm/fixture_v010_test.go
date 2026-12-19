@@ -156,10 +156,7 @@ func checkV010Defaults(t *testing.T, def settings.Defaults) {
 // are what a VM mounts, and the logins are where devvm reads them.
 func checkV010Agents(t *testing.T, d paths.Dirs) {
 	t.Helper()
-	dirs, comma := agentMounts(d, []string{"node", "claude", "codex"})
-	if want := []string{filepath.Join(d.AgentSettings("claude"), ".claude", "skills")}; !slices.Equal(dirs, want) || comma != nil {
-		t.Errorf("mounts %q (comma %q), want %q", dirs, comma, want)
-	}
+	checkMovedStore(t, d, "claude", "codex")
 	for _, f := range []string{
 		filepath.Join(d.AgentSettings("claude"), ".claude", "settings.json"),
 		filepath.Join(d.AgentSettings("codex"), ".codex", "config.toml"),

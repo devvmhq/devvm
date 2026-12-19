@@ -53,8 +53,9 @@ func TestOpencodeServiceNotImported(t *testing.T) {
 			t.Errorf("a message names %s: %q", n, im.got)
 		}
 	}
-	for _, n := range []string{"opencode.json", "agent/reviewer.md", "service-notes/notes.md"} {
-		if _, err := os.Stat(filepath.Join(store, n)); err != nil {
+	share := filepath.Join(agentShare(im.Dirs, agents.Opencode), agents.OpencodeConfig)
+	for _, n := range []string{filepath.Join(store, "opencode.json"), filepath.Join(share, "agent/reviewer.md"), filepath.Join(share, "service-notes/notes.md")} {
+		if _, err := os.Stat(n); err != nil {
 			t.Errorf("%s not copied: %v", n, err)
 		}
 	}

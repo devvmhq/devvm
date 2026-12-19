@@ -9,8 +9,8 @@
 # its defaults with every feature chosen, its agent store and every
 # agent's login. The read-only commands change no file, each --json has
 # all that 0.2.1's had, and a launch starts each VM as it is, its disks
-# made again from base's root and the bundle's modules, with no Lima
-# edit. Then today's commands work on app as 0.2.1 left it: a secret of
+# made again from base's root and the bundle's modules, with one Lima
+# edit, to one mount per agent. Then today's commands work on app as 0.2.1 left it: a secret of
 # your own set again, devvm stop and devvm rm on a VM named from another
 # folder, and devvm rm.
 [!darwin] [!linux] skip 'a fixture for macOS and Linux only'
@@ -138,19 +138,21 @@ exec diff -r $WORK/before/config $CFG
 grep '\A2\n\z' $DATA/version
 grep '\A2\n\z' $CFG/version
 
-# A launch: app starts as it is, its Lima config unchanged (an edit would
-# give it new host keys), its disks made again from base's root and its
-# kernel bundle's modules as at every start, its .git locked again on
-# macOS. What an upgrade says: the tools may be newer than the VM's,
-# Codex's login has a field devvm doesn't know, which the VM doesn't get,
-# and the link's target is stopped. Nothing about its layout, its kernel
-# or base's root.
+# A launch: app starts as it is, its Lima config changed in one edit of
+# its mounts alone, from a mount for each of its agents' folders to one
+# for each agent, its disks made again from base's root and its kernel
+# bundle's modules as at every start, its .git locked again on macOS. What
+# an upgrade says: its agents' folders are one mount each now, the tools
+# may be newer than the VM's, Codex's login has a field devvm doesn't
+# know, which the VM doesn't get, and the link's target is stopped.
+# Nothing about its layout, its kernel or base's root.
 cd $HOME/src/app
 cp $APP_dir/vm.json $WORK/app-before.json
 cp $APP_dir/run/secrets.json $WORK/app-secrets.json
 stub_reset
 exec devvm
 stdout '^==> starting what=devvm-app-[0-9a-f]{14}$'
+stdout -count=1 '^==> agent_dirs_one_mount vm=devvm-app-[0-9a-f]{14}$'
 ! stdout 'slim_base_new|kernel_|image_ready|base_download'
 stderr '^devvm: login_fields_withheld agent=Codex file=auth\.json keys=extra_field$'
 stderr '^devvm: link_target_stopped target=devvm-db-[0-9a-f]{14} vm=devvm-app-[0-9a-f]{14}$'
@@ -160,7 +162,8 @@ stderr '^devvm: link_target_stopped target=devvm-db-[0-9a-f]{14} vm=devvm-app-[0
 cmp $APP_dir/run/secrets.json $WORK/app-secrets.json
 stub_calls
 stdout '^limactl start --tty=false devvm-app-[0-9a-f]{14}$'
-! stdout 'limactl edit'
+stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.mounts = \[\{.*\},\{"location":"\S*/data/devvm/tools","mountPoint":"/mnt/devvm-tools","writable":false\},\{"location":"\S*/agents/claude/dirs","writable":false\},\{"location":"\S*/agents/codex/dirs","writable":false\},\{"location":"\S*/agents/cursor/dirs","writable":false\}\]$'
+! stdout '(?s)limactl edit .*limactl edit'
 ! stdout 'limactl (create|clone|delete) '
 [darwin] stdout '^limactl disk delete --tty=false --force devvm-[0-9a-f]{14}-[0-9a-f]{8}-root devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods\nlimactl disk import --tty=false devvm-[0-9a-f]{14}-[0-9a-f]{8}-root \S+/images/[0-9a-f]{12}/root\.erofs\nlimactl disk import --tty=false devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods \S+/images/kernels/[0-9a-f]{12}/modules\.erofs\n'
 [linux] stdout '^limactl disk delete --tty=false --force devvm-[0-9a-f]{14}-[0-9a-f]{8}-root devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods\nqemu-img create -q -f qcow2 -b \S+/images/[0-9a-f]{12}/root\.erofs -F raw \S+\nlimactl disk import '
@@ -169,6 +172,18 @@ stdout '^limactl shell --start=false --workdir \S*/home/src/app devvm-app-[0-9a-
 # Transparent mode stays off, as 0.2.1 set it.
 exec tar -xOf $STUB_DIR/sync.tar vm
 ! stdout 'DEVVM_TRANSPARENT_ADDR=''198'
+
+# What VMs mount of every agent in 0.2.1's store is its folders alone: the
+# one skill, as 0.2.1 kept it, and no settings file or login of any. The
+# settings files are where they were, as they were, and the folder 0.2.1
+# kept beside them is gone, as no VM runs on it.
+exec sh -c 'cd "$CFG/agents" && ls && find */dirs ! -type d'
+stdout '\Aclaude\ncodex\ncursor\nopencode\npi\nclaude/dirs/\.claude/skills/review/SKILL\.md\n\z'
+cmp $CFG/agents/claude/dirs/.claude/skills/review/SKILL.md $WORK/before/config/agents/claude/.claude/skills/review/SKILL.md
+! exists $CFG/agents/claude/.claude/skills
+exec diff -r -x dirs -x skills $WORK/before/config/agents $CFG/agents
+exec tar -xOf $STUB_DIR/sync.tar links
+stdout '^\.claude/skills\n\S*/agents/claude/dirs/\.claude/skills$'
 
 # The launch kept every field 0.2.1 wrote, but the start it records, and
 # app is still slim on the kernel bundle and root it had.
@@ -180,9 +195,9 @@ exec sh -c 'sed -n "/\"kernel\"/,/}/p;/\"root\"/,/}/p" "$1"' sh $APP_dir/vm.json
 cmp stdout $WORK/app-kernel-before
 grep '\A2\n\z' $DATA/version
 
-# scratch, on its layer foo, and web start too, each Lima config
-# unchanged but scratch's, which gets the one edit its SSH agent's mode,
-# set after its last start, was waiting for.
+# scratch, on its layer foo, and web start too, each with one edit: to one
+# mount per agent, and for scratch the SSH agent's mode too, set after its
+# last start.
 cd $HOME/src/scratch
 stub_reset
 exec devvm
@@ -190,7 +205,7 @@ stdout '^==> starting what=devvm-scratch-[0-9a-f]{14}$'
 ! stdout 'image_ready|building_image|base_download'
 ! stderr 'unreadable|corrupt|layout_|moved|replaced|refused|failed|kernel_|slim_|mount_cache_unchosen'
 stub_calls
-stdout '^limactl edit --tty=false devvm-scratch-[0-9a-f]{14} --set \.ssh\.forwardAgent=true$'
+stdout '^limactl edit --tty=false devvm-scratch-[0-9a-f]{14} --set \.mounts = \S.*/agents/claude/dirs","writable":false\}\] --set \.ssh\.forwardAgent=true$'
 ! stdout '(?s)limactl edit .*limactl edit'
 ! stdout 'limactl (create|clone|delete) '
 vm_state $SCRATCH_dir/vm.json
@@ -202,7 +217,16 @@ exec devvm
 stdout '^==> starting what=devvm-web-[0-9a-f]{14}$'
 ! stderr 'unreadable|corrupt|layout_|moved|replaced|refused|failed|kernel_|slim_|mount_cache_unchosen'
 stub_calls
-! stdout 'limactl (edit|create|clone|delete) '
+stdout '^limactl edit --tty=false devvm-web-[0-9a-f]{14} --set \.mounts = \S.*/agents/claude/dirs","writable":false\},\{"location":"\S*/agents/opencode/dirs","writable":false\},\{"location":"\S*/agents/pi/dirs","writable":false\}\]$'
+! stdout '(?s)limactl edit .*limactl edit'
+! stdout 'limactl (create|clone|delete) '
+# The next start of each changes nothing more.
+exec devvm stop
+stub_reset
+exec devvm
+! stdout agent_dirs_
+stub_calls
+! stdout 'limactl edit'
 
 # The root section 0.2.1 wrote still guards a start: with other bytes for
 # base's root in its record, db is refused, naming it, and nothing of

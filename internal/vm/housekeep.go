@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/agents"
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/build"
 	"github.com/devvmhq/devvm/internal/from"
@@ -225,6 +226,9 @@ type GCPlan struct {
 	// work.
 	Temp StaleTemp
 	Nix  NixCachePlan
+	// AgentDirs are the agents' settings folders where an older devvm kept
+	// them, copied since, that no VM mounts (agentFolders.unused).
+	AgentDirs []string
 	// Slim is what gc keeps and deletes of the slim layout: the stale
 	// slim images it keeps, already out of Images, and the kernel bundles
 	// it deletes.
@@ -240,6 +244,7 @@ type GCPlan struct {
 	cache     build.Images
 	share     tools.Share
 	exports   Exports
+	agents    agentFolders
 }
 
 // LockGC holds the share's lock, so no build moves a tool image in and no
@@ -288,7 +293,7 @@ func (h Housekeeping) DeleteToolsLeft(ctx context.Context) []vmname.VM {
 // PlanGC gathers what gc deletes, by one inventory: the VMs' states,
 // and with --orphans the lists of the backends they name.
 func (h Housekeeping) PlanGC(ctx context.Context, b *build.Env, o GCOpts) (GCPlan, error) {
-	p := GCPlan{share: tools.Share{Env: b.Tools}, exports: Exports{Dirs: b.Dirs}, leftovers: h.leftovers, cache: build.Images{Env: b}}
+	p := GCPlan{share: tools.Share{Env: b.Tools}, exports: Exports{Dirs: b.Dirs}, leftovers: h.leftovers, cache: build.Images{Env: b}, agents: agentFolders(h)}
 	inv, err := h.gcInventory(ctx, o.Orphans)
 	if err != nil {
 		return p, err
@@ -335,8 +340,27 @@ func (h Housekeeping) PlanGC(ctx context.Context, b *build.Env, o GCOpts) (GCPla
 	if p.Temp, err = FindStaleTemp(b.Dirs, time.Now()); err != nil {
 		return p, err
 	}
-	p.Nix, err = p.planNixCache(b.Dirs, o.NixCache)
-	return p, err
+	if p.Nix, err = p.planNixCache(b.Dirs, o.NixCache); err != nil {
+		return p, err
+	}
+	p.planAgentDirs(ctx)
+	return p, nil
+}
+
+// planAgentDirs reads which of the agents' old folders can go. Failing, as
+// when a backend can't list its VMs, keeps them all, and gc goes on, as a
+// launch or the next gc finds them again: it's a line in the run log. One
+// it can't read is a warning.
+func (p *GCPlan) planAgentDirs(ctx context.Context) {
+	u, err := p.agents.unused(ctx)
+	p.Warnings = append(p.Warnings, u.unread...)
+	if err != nil {
+		logLine(p.agents, "keeping the old agent folders: "+err.Error())
+		return
+	}
+	for _, a := range agents.Names() {
+		p.AgentDirs = append(p.AgentDirs, u.dirs[a]...)
+	}
 }
 
 // gcInventory is the inventory gc plans by: the states alone, or with
@@ -405,7 +429,7 @@ func (p *GCPlan) planNixCache(d paths.Dirs, all bool) (NixCachePlan, error) {
 // keeps while a VM is being made aren't any.
 func (p GCPlan) Empty() bool {
 	return len(p.Images)+len(p.Tools)+len(p.Current)+len(p.Exports)+len(p.Orphans.Orphans)+len(p.Mise) == 0 &&
-		len(p.Orphans.Links)+len(p.Orphans.Sockets)+len(p.Packages.Sets)+len(p.Packages.Files)+len(p.Unnamed)+len(p.Downloads.Paths)+len(p.Temp.Paths) == 0 &&
+		len(p.Orphans.Links)+len(p.Orphans.Sockets)+len(p.Packages.Sets)+len(p.Packages.Files)+len(p.Unnamed)+len(p.Downloads.Paths)+len(p.Temp.Paths)+len(p.AgentDirs) == 0 &&
 		!p.Nix.Any() && !p.Slim.Kernels.Any()
 }
 
@@ -429,6 +453,7 @@ type GCDone struct {
 	Temp            int // the temporary files and folders killed runs left
 	// TempKept are why each of those that couldn't be deleted stays.
 	TempKept  []msg.M
+	AgentDirs int // the agents' old settings folders
 	History   int // exports
 	Tools     int // unused tool images
 	ToolsNoVM int // current tool images no VM has
@@ -449,7 +474,8 @@ type DeletedImage struct {
 // orphans' state, the dead links and sockets, the stale images, the
 // kernel bundles and full sets of modules no VM uses, old mise versions,
 // the package cache's files, what downloads of the published base left,
-// what killed runs left of their temporary work, the exports, the tool
+// what killed runs left of their temporary work, the agents' old settings
+// folders, the exports, the tool
 // images and the Nix cache's files. It returns what it deleted up to a
 // failure too.
 func (p GCPlan) Apply(ctx context.Context) (GCDone, error) {
@@ -479,6 +505,17 @@ func (p GCPlan) Apply(ctx context.Context) (GCDone, error) {
 	}
 	if done.Temp, done.TempKept, err = p.Temp.remove(ctx); err != nil {
 		return done, err
+	}
+	if len(p.AgentDirs) > 0 {
+		// One that can't go, or all of them, never ends gc.
+		gone, kept, err := p.agents.retire(ctx)
+		done.AgentDirs, done.TempKept = len(gone), append(done.TempKept, kept...)
+		if ctx.Err() != nil {
+			return done, ctx.Err()
+		}
+		if err != nil {
+			logLine(p.agents, "deleting the old agent folders: "+err.Error())
+		}
 	}
 	if err := p.exports.Delete(p.Exports); err != nil {
 		return done, err

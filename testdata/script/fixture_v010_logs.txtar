@@ -27,7 +27,7 @@ stub_reset
 exec devvm
 stdout '^==> starting what=devvm-app-[0-9a-f]{14}$'
 stub_calls
-stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.ssh\.localPort=[0-9]+$'
+stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.mounts = \S.* --set \.ssh\.localPort=[0-9]+$'
 ! stdout '(?s)limactl edit .*limactl edit'
 
 # Each log under its cap, its rest in a .1, the password in neither.

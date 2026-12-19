@@ -1444,8 +1444,16 @@ other = "{{.count}} temporary files and folders that a killed devvm left are at 
 one = "deleted {{.count}} temporary file or folder that a killed devvm left"
 other = "deleted {{.count}} temporary files and folders that a killed devvm left"
 
+[gc_agent_dirs]
+one = "{{.count}} agent settings folder is where an older devvm kept it, and no running VM uses it."
+other = "{{.count}} agent settings folders are where an older devvm kept them, and no running VM uses them."
+
+[deleted_agent_dirs]
+one = "deleted {{.count}} agent settings folder that an older devvm kept"
+other = "deleted {{.count}} agent settings folders that an older devvm kept"
+
 [temp_kept]
-description = "path is a folder or file of devvm's temporary work that's no longer needed, which a --from conversion or devvm gc couldn't delete; reason is why"
+description = "path is a folder or file of devvm's temporary work that's no longer needed, or an agent settings folder that an older devvm kept, which a --from conversion or devvm gc couldn't delete; reason is why"
 other = "Deleting {{.path}}, which devvm no longer needs, failed: {{.reason}}. Delete it yourself."
 
 [deleted_packages]
@@ -3951,6 +3959,48 @@ other = "devvm's agent store has new folders for {{.vm}}: {{.dirs}}."
 [agent_dirs_removed]
 description = "dirs is a comma-separated list of folders"
 other = "These agent folders for {{.vm}} are gone from devvm's agent store: {{.dirs}}."
+
+[agent_dirs_one_mount]
+other = "{{.vm}}'s agents read their settings folders from one shared folder per agent now."
+
+[agent_dirs_one_mount_later]
+other = "{{.vm}}'s agents read their settings folders from one shared folder per agent once it restarts. Until then, the VM doesn't see later changes to those folders."
+
+[agent_dirs_link]
+description = "link is a link in devvm's agent store, on the way to a folder VMs would mount"
+other = "{{.link}} is a link, so no VM gets the agent folders it leads to. Replace the link with a folder of its own."
+
+[agent_dirs_unread]
+description = "dir is the folder of devvm's agent store that a VM mounts for one agent; why is the error"
+other = "{{.dir}} couldn't be read ({{.why}}), so it isn't mounted."
+
+[agent_dirs_stray]
+description = "dir is the folder of devvm's agent store that a VM mounts for one agent, such as Claude Code; entries are paths in it, comma-separated"
+other = "{{.dir}} isn't mounted, because {{.entries}} in it would reach VMs with any secrets it holds. Keep only {{.agent}}'s settings folders there."
+
+[agent_dirs_older]
+description = "dir is an agent's settings folder in devvm's agent store, and old the same folder where devvm 0.2.1 and older kept it"
+other = "{{.old}} differs from {{.dir}}, which is the folder VMs get. Copy what you want from it there, then delete it."
+
+[agent_dirs_old_unread]
+description = "old is an agent's settings folder in devvm's agent store where devvm 0.2.1 and older kept it; why is the error"
+other = "{{.old}} couldn't be read ({{.why}}), so devvm can't tell whether VMs get all that's in it. Make it readable, or delete it if you don't need it."
+
+[agent_dirs_store_unread]
+description = "dir is an agent's folder in devvm's agent store, with its settings files and folders; why is the error, which names the folder in it that couldn't be read"
+other = "devvm couldn't read all of {{.dir}} ({{.why}}), so it can't tell which old folders there can go. Make it readable, and keep it: it holds the agent's settings."
+
+[agent_dirs_moving]
+description = "a status step: devvm copies each agent's settings folders in its agent store into the one folder a VM mounts"
+other = "moving the agents' settings folders into one folder per agent"
+
+[agent_dirs_checking]
+description = "a status step: devvm checks whether any VM still uses an agent settings folder that an older devvm kept, before it deletes it"
+other = "checking the agent folders an older devvm kept"
+
+[agent_dirs_move_failed]
+description = "dir is the folder of devvm's agent store that a VM mounts for agent, such as Claude Code; why is the error"
+other = "Copying {{.agent}}'s settings folders into {{.dir}} failed: {{.why}}. Fix that, then run the command again."
 
 [agent_seed_cleaned]
 description = "entries are the names of the entries devvm took out of the folder dir, comma-separated; agent is the agent's name, such as Claude Code"

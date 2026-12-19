@@ -31,7 +31,7 @@ func TestClaudePluginsSeed(t *testing.T) {
 		}
 	}
 	d := paths.Dirs{Config: t.TempDir()}
-	store := agentStore(d, agents.Claude)
+	store := agentShare(d, agents.Claude)
 	mkdirs(t, store, ".claude/plugins", ".claude/skills")
 	s := &stage{}
 	links, err := (syncer{Env: &Env{Dirs: d}}).stageAgents(s, []string{"claude"})
@@ -118,7 +118,7 @@ func TestAgentImportClaudePlugins(t *testing.T) {
 		if err := im.Run(t.Context(), []string{"claude"}, false); err != nil {
 			t.Fatal(msg.NamesOf(err))
 		}
-		plugins := filepath.Join(agentStore(im.Dirs, "claude"), ".claude/plugins")
+		plugins := filepath.Join(agentShare(im.Dirs, "claude"), ".claude/plugins")
 		var got []string
 		err := filepath.WalkDir(plugins, func(p string, d os.DirEntry, err error) error {
 			if err == nil && !d.IsDir() {
@@ -345,7 +345,7 @@ func TestAgentSaveClaudePlugins(t *testing.T) {
 		te{name: ".claude/plugins/cache/v/SKILL.md", data: "# v"},
 	)
 	st := newSaveTest(t, stream, "claude")
-	store := st.store("claude")
+	store := st.share("claude")
 	plugins := filepath.Join(store, ".claude/plugins")
 	write(t, store, map[string]string{
 		".claude/plugins/known_marketplaces.json":  `{"m": {"installLocation": "` + plugins + `/marketplaces/m"}}`,
@@ -387,7 +387,7 @@ func TestAgentSaveClaudePlugins(t *testing.T) {
 	}
 
 	bad := newSaveTest(t, saveTar(t, true, te{name: ".claude/plugins/"}, te{name: ".claude/plugins/known_marketplaces.json", data: "{"}), "claude")
-	write(t, bad.store("claude"), map[string]string{".claude/plugins/known_marketplaces.json": "{}"})
+	write(t, bad.share("claude"), map[string]string{".claude/plugins/known_marketplaces.json": "{}"})
 	p, err = bad.plan("claude")
 	if err != nil {
 		t.Fatal(err)

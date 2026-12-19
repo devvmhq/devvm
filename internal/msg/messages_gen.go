@@ -73,9 +73,64 @@ func AgentDirsAdded(dirs string, vm vmname.VM) M {
 	return M{id: "agent_dirs_added", vals: []val{{"dirs", dirs}, {"vm", string(vm)}}}
 }
 
+// AgentDirsChecking is [agent_dirs_checking]: "checking the agent folders an older devvm kept"
+func AgentDirsChecking() M {
+	return M{id: "agent_dirs_checking"}
+}
+
+// AgentDirsLink is [agent_dirs_link]: "{{.link}} is a link, so no VM gets the agent folders it leads to. Replace the link with a folder of its own."
+func AgentDirsLink(link string) M {
+	return M{id: "agent_dirs_link", vals: []val{{"link", link}}}
+}
+
+// AgentDirsMoveFailed is [agent_dirs_move_failed]: "Copying {{.agent}}'s settings folders into {{.dir}} failed: {{.why}}. Fix that, then run the command again."
+func AgentDirsMoveFailed(agent string, dir string, why string) M {
+	return M{id: "agent_dirs_move_failed", vals: []val{{"agent", agent}, {"dir", dir}, {"why", why}}}
+}
+
+// AgentDirsMoving is [agent_dirs_moving]: "moving the agents' settings folders into one folder per agent"
+func AgentDirsMoving() M {
+	return M{id: "agent_dirs_moving"}
+}
+
+// AgentDirsOldUnread is [agent_dirs_old_unread]: "{{.old}} couldn't be read ({{.why}}), so devvm can't tell whether VMs get all that's in it. Make it readable, or delete it if you don't need it."
+func AgentDirsOldUnread(old string, why string) M {
+	return M{id: "agent_dirs_old_unread", vals: []val{{"old", old}, {"why", why}}}
+}
+
+// AgentDirsOlder is [agent_dirs_older]: "{{.old}} differs from {{.dir}}, which is the folder VMs get. Copy what you want from it there, then delete it."
+func AgentDirsOlder(dir string, old string) M {
+	return M{id: "agent_dirs_older", vals: []val{{"dir", dir}, {"old", old}}}
+}
+
+// AgentDirsOneMount is [agent_dirs_one_mount]: "{{.vm}}'s agents read their settings folders from one shared folder per agent now."
+func AgentDirsOneMount(vm vmname.VM) M {
+	return M{id: "agent_dirs_one_mount", vals: []val{{"vm", string(vm)}}}
+}
+
+// AgentDirsOneMountLater is [agent_dirs_one_mount_later]: "{{.vm}}'s agents read their settings folders from one shared folder per agent once it restarts. Until then, the VM doesn't see later changes to those folders."
+func AgentDirsOneMountLater(vm vmname.VM) M {
+	return M{id: "agent_dirs_one_mount_later", vals: []val{{"vm", string(vm)}}}
+}
+
 // AgentDirsRemoved is [agent_dirs_removed]: "These agent folders for {{.vm}} are gone from devvm's agent store: {{.dirs}}."
 func AgentDirsRemoved(dirs string, vm vmname.VM) M {
 	return M{id: "agent_dirs_removed", vals: []val{{"dirs", dirs}, {"vm", string(vm)}}}
+}
+
+// AgentDirsStoreUnread is [agent_dirs_store_unread]: "devvm couldn't read all of {{.dir}} ({{.why}}), so it can't tell which old folders there can go. Make it readable, and keep it: it holds the agent's settings."
+func AgentDirsStoreUnread(dir string, why string) M {
+	return M{id: "agent_dirs_store_unread", vals: []val{{"dir", dir}, {"why", why}}}
+}
+
+// AgentDirsStray is [agent_dirs_stray]: "{{.dir}} isn't mounted, because {{.entries}} in it would reach VMs with any secrets it holds. Keep only {{.agent}}'s settings folders there."
+func AgentDirsStray(agent string, dir string, entries string) M {
+	return M{id: "agent_dirs_stray", vals: []val{{"agent", agent}, {"dir", dir}, {"entries", entries}}}
+}
+
+// AgentDirsUnread is [agent_dirs_unread]: "{{.dir}} couldn't be read ({{.why}}), so it isn't mounted."
+func AgentDirsUnread(dir string, why string) M {
+	return M{id: "agent_dirs_unread", vals: []val{{"dir", dir}, {"why", why}}}
 }
 
 // AgentHolds is [agent_holds]: "devvm's SSH agent holds: {{.keys}}"
@@ -1648,6 +1703,11 @@ func Deleted(vm vmname.VM) M {
 	return M{id: "deleted", vals: []val{{"vm", string(vm)}}}
 }
 
+// DeletedAgentDirs is [deleted_agent_dirs]: "deleted {{.count}} agent settings folders that an older devvm kept"
+func DeletedAgentDirs(count int) M {
+	return M{id: "deleted_agent_dirs", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
+}
+
 // DeletedCache is [deleted_cache]: "deleted {{.count}} entries of {{.backend}}'s cache"
 func DeletedCache(backend string, count int) M {
 	return M{id: "deleted_cache", plural: true, count: count, vals: []val{{"backend", backend}, {"count", strconv.Itoa(count)}}}
@@ -2146,6 +2206,11 @@ func FromNotFound(from string, host string) M {
 // FromUnreachable is [from_unreachable]: "{{.host}} didn't answer when devvm looked up {{.from}}. Check that you're online."
 func FromUnreachable(from string, host string) M {
 	return M{id: "from_unreachable", vals: []val{{"from", from}, {"host", host}}}
+}
+
+// GCAgentDirs is [gc_agent_dirs]: "{{.count}} agent settings folders are where an older devvm kept them, and no running VM uses them."
+func GCAgentDirs(count int) M {
+	return M{id: "gc_agent_dirs", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
 }
 
 // GCBackendSkipped is [gc_backend_skipped]: "The {{.backend}} backend can't list its images, so devvm gc leaves its images, shared tools, leftovers and caches alone. Run devvm doctor to see why."
@@ -6643,7 +6708,18 @@ var specs = map[string]spec{
 	"agent_devvm_risk":                 {fields: []string{"vm"}},
 	"agent_dir_comma":                  {fields: []string{"path"}},
 	"agent_dirs_added":                 {fields: []string{"dirs", "vm"}},
+	"agent_dirs_checking":              {},
+	"agent_dirs_link":                  {fields: []string{"link"}},
+	"agent_dirs_move_failed":           {fields: []string{"agent", "dir", "why"}},
+	"agent_dirs_moving":                {},
+	"agent_dirs_old_unread":            {fields: []string{"old", "why"}},
+	"agent_dirs_older":                 {fields: []string{"dir", "old"}},
+	"agent_dirs_one_mount":             {fields: []string{"vm"}},
+	"agent_dirs_one_mount_later":       {fields: []string{"vm"}},
 	"agent_dirs_removed":               {fields: []string{"dirs", "vm"}},
+	"agent_dirs_store_unread":          {fields: []string{"dir", "why"}},
+	"agent_dirs_stray":                 {fields: []string{"agent", "dir", "entries"}},
+	"agent_dirs_unread":                {fields: []string{"dir", "why"}},
 	"agent_holds":                      {fields: []string{"keys"}},
 	"agent_holds_note":                 {},
 	"agent_import_failed":              {fields: []string{"reason"}},
@@ -6958,6 +7034,7 @@ var specs = map[string]spec{
 	"delete_other_folder_vm":           {fields: []string{"vm", "was"}},
 	"delete_parent_vm":                 {fields: []string{"dir", "vm"}},
 	"deleted":                          {fields: []string{"vm"}},
+	"deleted_agent_dirs":               {plural: true, fields: []string{"count"}},
 	"deleted_cache":                    {plural: true, fields: []string{"backend", "count"}},
 	"deleted_downloads":                {plural: true, fields: []string{"count"}},
 	"deleted_full_sets":                {plural: true, fields: []string{"count"}},
@@ -7058,6 +7135,7 @@ var specs = map[string]spec{
 	"from_cached_unreachable":          {fields: []string{"from", "host"}},
 	"from_not_found":                   {fields: []string{"from", "host"}},
 	"from_unreachable":                 {fields: []string{"from", "host"}},
+	"gc_agent_dirs":                    {plural: true, fields: []string{"count"}},
 	"gc_backend_skipped":               {fields: []string{"backend"}},
 	"gc_cache":                         {plural: true, fields: []string{"backend", "count", "size"}},
 	"gc_cache_confirm":                 {fields: []string{"backend"}},

@@ -514,14 +514,15 @@ func versionFiles() []byte {
 // below one, as only a hand-made store has, could lead to any file of this
 // machine's, so the VM doesn't get it, with a warning
 // (agent_store_file_link). It returns the setup's links file: two lines
-// for each folder, its path in the VM's home (agentLink) and its mount's
-// path.
+// for each folder, its path in the VM's home (agentLink) and its path in
+// the agent's one mount (agentShare), which a VM that still runs with an
+// older devvm's mounts hasn't, so guest/sync.sh leaves its link as it is.
 func (e syncer) stageAgents(s *stage, names []string) ([]byte, error) {
 	var links, own bytes.Buffer
 	for _, a := range image.AgentsOf(names) {
-		store := agentStore(e.Dirs, a)
-		for _, rel := range agentDirs(store, a) {
-			links.WriteString(agentLink(rel) + "\n" + filepath.Join(store, rel) + "\n")
+		store, share := agentStore(e.Dirs, a), agentShare(e.Dirs, a)
+		for _, rel := range agentDirs(share, a) {
+			links.WriteString(agentLink(rel) + "\n" + filepath.Join(share, rel) + "\n")
 		}
 		for _, sd := range agents.Of(a).Seeds {
 			own.WriteString(sd.Rel + "\n")

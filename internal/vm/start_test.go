@@ -309,7 +309,7 @@ func TestOpenAsksToRestart(t *testing.T) {
 			e, f := startEnv(t, allNative())
 			st := existingVM(t, e, Options{Network: "allowlist", Toolchains: &[]string{}, Agents: &[]string{"claude"}})
 			vm := st.Name()
-			skills := filepath.Join(agentStore(e.Dirs, "claude"), ".claude", "skills")
+			claude := agentShare(e.Dirs, "claude")
 			v := startVM{t, e, f, st}
 			named := map[string]string{
 				"size": "next_start_size", "agent": "next_start_agent", "mounts": "next_start_mounts", "net": "next_start_net_off",
@@ -365,7 +365,7 @@ func TestOpenAsksToRestart(t *testing.T) {
 			}
 			if restarted && slices.Equal(tc.changes, all) {
 				w, _ := f.Calls()[before+start].Args[1].(backend.Want)
-				if w.Size.CPUs != 2 || !w.AgentForwarding || !slices.Equal(w.AgentDirs, []string{skills}) || run.net != backend.NetDirect {
+				if w.Size.CPUs != 2 || !w.AgentForwarding || !slices.Equal(w.AgentDirs, []string{claude}) || run.net != backend.NetDirect {
 					t.Errorf("started wanting %+v on %v", w, run.net)
 				}
 			}

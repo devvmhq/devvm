@@ -152,8 +152,8 @@ func TestAgentImportKeepsKeysOutThroughChains(t *testing.T) {
 			t.Errorf("%s not named: %q", name, im.got)
 		}
 	}
-	store := filepath.Join(agentStore(im.Dirs, "claude"), ".claude")
-	if readFile(t, filepath.Join(store, "skills/s/SKILL.md")) != "# s" || readFile(t, filepath.Join(store, "skills/s/ok.md")) != "notes" ||
+	store, share := filepath.Join(agentStore(im.Dirs, "claude"), ".claude"), filepath.Join(agentShare(im.Dirs, "claude"), ".claude")
+	if readFile(t, filepath.Join(share, "skills/s/SKILL.md")) != "# s" || readFile(t, filepath.Join(share, "skills/s/ok.md")) != "notes" ||
 		!strings.Contains(readFile(t, filepath.Join(store, "settings.json")), testKey) {
 		t.Error("the import left out what it copies")
 	}
@@ -339,7 +339,7 @@ func TestAgentImportLinkChosenInLinkedFolder(t *testing.T) {
 		if err := im.Run(t.Context(), []string{"claude"}, true); err != nil {
 			t.Fatal(msg.NamesOf(err))
 		}
-		skill := filepath.Join(agentStore(im.Dirs, "claude"), ".claude/skills/x")
+		skill := filepath.Join(agentShare(im.Dirs, "claude"), ".claude/skills/x")
 		planted := filepath.Join(paths.Physical(home), "dotfiles/claude/skills/x/l.md")
 		if isFile(filepath.Join(skill, "l.md")) == vm || !isFile(filepath.Join(skill, "in.md")) || im.said("agent_import_link_via_vm", planted) != vm {
 			t.Errorf("with a VM there %v: said %q", vm, im.got)
@@ -998,6 +998,10 @@ func TestCleanStoreLeavesLinks(t *testing.T) {
 		{".claude/CLAUDE.md", "settings.json"},
 		{".claude/skills", ""},
 		{".codex/skills", "../.claude"}, // settings.json once more, through another agent's folder
+		{"dirs/.claude/skills", "../../.claude"},
+		{"dirs/.claude/skills", "OWN"},
+		{"dirs/.claude", ""},
+		{"dirs", ""},
 	} {
 		e, said, store := storeCopy(t, map[string]string{".claude/settings.json": settings})
 		own := t.TempDir()
@@ -1013,6 +1017,88 @@ func TestCleanStoreLeavesLinks(t *testing.T) {
 		if !isFile(filepath.Join(store, ".claude/settings.json")) || !isFile(filepath.Join(own, "x.json")) {
 			t.Errorf("%v: a file went", c)
 		}
+	}
+}
+
+// The copies go from both places that a VM mounts, where an older devvm
+// kept the folders and where they are now, and the move to the new place
+// names each file that isn't a copy but holds a key, a CLAUDE.md included,
+// once, and leaves it: whichever agent the VM has, whether the move makes
+// dirs/ or adds to one that's there, and past a file it can't read.
+func TestMoveNamesHeldKeys(t *testing.T) {
+	settings := keyFilesOf()[".claude/settings.json"]
+	changed := strings.Replace(settings, "{", `{"model": "opus", `, 1)
+	for _, c := range []struct {
+		has    string
+		dirs   bool
+		unread bool
+	}{{"claude", false, false}, {"codex", false, false}, {"claude", true, false}, {"claude", false, true}} {
+		if c.unread && os.Geteuid() == 0 {
+			continue // root reads what it can't
+		}
+		d := moverDirs(t)
+		store := agentStore(d, "claude")
+		write(t, store, map[string]string{
+			".claude/settings.json": changed, ".claude/skills/a/old.json": settings, ".claude/CLAUDE.md": "use " + testKey,
+			".claude/skills/a/copy.json": changed, ".claude/skills/a/SKILL.md": "# a",
+		})
+		if c.dirs {
+			mkdirs(t, store, "dirs")
+		}
+		md := filepath.Join(store, ".claude/CLAUDE.md")
+		if c.unread {
+			if err := os.Chmod(md, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e, _, said := moverEnv(t, d)
+		for range 2 {
+			if err := e.cleanStore(t.Context(), []string{c.has}); err != nil {
+				t.Fatal(msg.NamesOf(err))
+			}
+			if err := (agentFolders{e}).move(t.Context(), []string{c.has}); err != nil {
+				t.Fatal(msg.NamesOf(err))
+			}
+		}
+		skill := filepath.Join(agentShare(d, "claude"), ".claude/skills/a")
+		count, files := "count=2", filepath.Join(skill, "old.json")+", "+md
+		if c.unread {
+			count, files = "count=1", filepath.Join(skill, "old.json")
+		}
+		if !slices.Equal(said.IDs(), []string{"agent_key_copy_removed", "agent_key_held"}) || !strings.Contains(said.Names()[1], count) ||
+			!strings.Contains(said.Names()[1], files) {
+			t.Errorf("%v: said %q", c, said.Names())
+		}
+		if isFile(filepath.Join(skill, "copy.json")) || readFile(t, filepath.Join(skill, "old.json")) != settings {
+			t.Errorf("%v: dirs/ has %v", c, treeFiles(t, skill))
+		}
+		write(t, skill, map[string]string{"again.json": changed})
+		if err := e.cleanStore(t.Context(), []string{c.has}); err != nil || isFile(filepath.Join(skill, "again.json")) {
+			t.Errorf("%v: a copy in dirs/ stays: %v", c, msg.NamesOf(err))
+		}
+	}
+}
+
+// A file or a folder that can't be read, met before the one that holds a
+// key, keeps it from being named no more than one met after.
+func TestHeldKeysPastWhatItCantRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads what it can't")
+	}
+	e, said, store := storeCopy(t, map[string]string{
+		".claude/settings.json": keyFilesOf()[".claude/settings.json"], "dirs/.claude/skills/a/file": "", "dirs/.claude/skills/b/in/x": "",
+		"dirs/.claude/skills/c/key": testKey,
+	})
+	for _, p := range []string{"a/file", "b/in"} {
+		at := filepath.Join(store, "dirs/.claude/skills", p)
+		if err := os.Chmod(at, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(at, 0o700) }) //nolint:gosec // G302: readable again for its cleanup
+	}
+	if err := warnHeldKeys(t.Context(), e.Dirs, e.Reporter, "claude"); err != nil || len(said.Names()) != 1 ||
+		!strings.Contains(said.Names()[0], filepath.Join(store, "dirs/.claude/skills/c/key")) {
+		t.Errorf("%v, said %q", err, said.Names())
 	}
 }
 

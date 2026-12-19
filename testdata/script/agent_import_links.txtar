@@ -22,7 +22,7 @@ stderr '^devvm: agent_import_link_not_followed path=\S*/home/\.claude/skills/x t
 stdout '^==> agent_settings_imported agent=claude '
 exists $CFG/agents/claude/.claude/settings.json
 ! exists $CFG/agents/claude/.claude/CLAUDE.md
-! exists $CFG/agents/claude/.claude/skills/x
+! exists $CFG/agents/claude/dirs/.claude/skills/x
 
 # In a terminal, devvm names each link and asks: no leaves them out.
 ttyin -stdin $WORK/no
@@ -39,7 +39,7 @@ exec devvm agent import --force
 stdout '^==> agent_import_link_followed path=\S*/home/\.claude/CLAUDE\.md target=\S*/home/dotfiles/CLAUDE\.md$'
 stdout '^==> agent_import_link_followed path=\S*/home/\.claude/skills/x target=\S*/home/dotfiles/skills/x$'
 cmp $CFG/agents/claude/.claude/CLAUDE.md $WORK/notes.md
-cmp $CFG/agents/claude/.claude/skills/x/SKILL.md $WORK/skill.md
+cmp $CFG/agents/claude/dirs/.claude/skills/x/SKILL.md $WORK/skill.md
 exec sh -c 'find "$CFG/agents" -type l | wc -l'
 stdout '^\s*0$'
 
@@ -48,7 +48,7 @@ rm $CFG/agents
 exec devvm agent import --follow-links
 ! stderr agent_import_follow
 stdout '^==> agent_import_link_followed path=\S*/home/\.claude/skills/x '
-cmp $CFG/agents/claude/.claude/skills/x/SKILL.md $WORK/skill.md
+cmp $CFG/agents/claude/dirs/.claude/skills/x/SKILL.md $WORK/skill.md
 
 # config.toml's follow-links: followed without asking or the flag.
 rm $CFG/agents

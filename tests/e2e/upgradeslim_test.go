@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/devvmhq/devvm/internal/image"
@@ -22,12 +23,15 @@ import (
 // its home folder and Claude Code's; web is a --clone VM with work in its
 // clone; scratch is on a layer of the user's own.
 //
-// Today's devvm then starts each without a Lima edit, gives app and web
-// base's ~/.bashrc, whose oh-my-bash follows the choice of features, and
-// leaves scratch's, which its user changed (switches). It refuses app
-// while base's root has other bytes than the one app's root names.
-// devvm update leaves app on today's base with its home folder, its
-// agent's files and its settings, refuses web, whose clone's work stays,
+// Today's devvm then goes into app as r's devvm left it running, which
+// keeps reading Claude Code's folders where r kept them, and starts each
+// VM, app with one Lima edit, to its agent's one mount, with the same ssh
+// host keys, and the others with none. It gives app and web base's
+// ~/.bashrc, whose oh-my-bash follows the choice of features, and leaves
+// scratch's, which its user changed (switches). It refuses app while base's
+// root has other bytes than the one app's root names. devvm update leaves
+// app on today's base with its home folder, its agent's files and its
+// settings, refuses web, whose clone's work stays,
 // and builds scratch's layer again once it changed, moving scratch to it.
 // devvm gc then keeps every kernel bundle a VM boots, and each VM still
 // starts.
@@ -56,7 +60,8 @@ func upgradeFromSlim(s *S, r oldRelease) {
 		}
 		return v.make(old)
 	}, Builds(), Tail(20))
-	s.Check("today's devvm starts each "+from+" VM without a Lima edit, still slim, warning on Linux of web's clone left in /var/tmp", v.start, Tail(20))
+	s.Check("a running "+from+" VM keeps its agent's folders where "+from+" kept them, and today's devvm says it sees later changes once it restarts", func() error { return v.running(old) }, Tail(20))
+	s.Check("today's devvm starts each "+from+" VM, its agent's folders one mount and nothing else of its Lima config changed, still slim, warning on Linux of web's clone left in /var/tmp", v.start, Tail(20))
 	s.Check("a "+from+" VM's oh-my-bash follows the choice of features from its next launch, and one whose ~/.bashrc the user changed keeps it, said once", v.switches, Tail(20))
 	s.Check("today's devvm refuses to start a "+from+" VM while base's root isn't the one the VM names, then starts it", v.rootChanged, Tail(20))
 	s.Check("devvm update leaves a "+from+" VM on today's base, keeping its home folder, its agent's files and its settings", v.update, Builds(), Tail(20))
@@ -87,16 +92,17 @@ func (v *slimUpgrade) all() []upVM { return []upVM{v.app, v.web, v.scratch} }
 const slimLayer = "e2efoo"
 
 // slimHome writes the home folder a slim release's devvm runs in: Claude
-// Code's settings, which devvm agent import copies into the agent store,
-// and a git identity.
+// Code's settings and a skill, which devvm agent import copies into the
+// agent store, and a git identity.
 func (u *upgrader) slimHome() error {
 	h := u.home()
-	if err := os.MkdirAll(filepath.Join(h, ".claude"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(h, ".claude", "skills", "e2e"), 0o700); err != nil {
 		return err
 	}
 	for f, body := range map[string]string{
-		".claude/settings.json": `{"theme":"e2e-slim-settings"}` + "\n",
-		".gitconfig":            "[user]\n\tname = E2E User\n\temail = e2e@example.com\n",
+		".claude/settings.json":       `{"theme":"e2e-slim-settings"}` + "\n",
+		".claude/skills/e2e/SKILL.md": "e2e-slim-skill\n",
+		".gitconfig":                  "[user]\n\tname = E2E User\n\temail = e2e@example.com\n",
 	} {
 		if err := os.WriteFile(filepath.Join(h, f), []byte(body), 0o600); err != nil {
 			return err
@@ -261,9 +267,94 @@ func (v *slimUpgrade) switches() (err error) {
 	return nil
 }
 
-// start starts each VM with today's devvm and stops it: its Lima config
-// stays as the release left it, nothing says new VMs get the slim layout,
-// its state stays slim, and only scratch's ~/.bashrc is said to be the
+// agentStore is Claude Code's folder in the section's agent store, where
+// the release kept its settings folders and files alike.
+func (u *upgrader) agentStore() string {
+	return filepath.Join(u.root, "config", "devvm", "agents", "claude")
+}
+
+// skillInVM reads the agent's skill through the VM's own link, and where
+// the link leads.
+const skillInVM = `echo "skill=$(cat ~/.claude/skills/e2e/SKILL.md) at=$(readlink ~/.claude/skills)"` + "\nexit\n"
+
+// running has the release's devvm at old start app, then goes into it with
+// today's: app keeps running on the mounts it has, so its skill is still
+// where the release kept it, which stays there beside the copy VMs mount
+// from now on, and the launch says that app sees later changes once it
+// restarts. Today's devvm then stops it.
+func (v *slimUpgrade) running(old string) error {
+	u := v.u
+	if v.app.vm == "" || old == "" {
+		return errNo
+	}
+	if r, err := u.run(old, v.app.dir, "exit\n"); err != nil {
+		return fmt.Errorf("%w\n%s", err, lastLines(r.Out, 20))
+	}
+	config := filepath.Join(u.lima, v.app.vm, "lima.yaml")
+	before := readText(config)
+	r, err := u.run(u.s.sb.devvm, v.app.dir, skillInVM)
+	if err != nil {
+		return fmt.Errorf("%w\n%s", err, lastLines(r.Out, 20))
+	}
+	kept := filepath.Join(u.agentStore(), ".claude", "skills")
+	switch {
+	case !strings.Contains(r.Out, "agent_dirs_one_mount_later vm="+v.app.vm):
+		return fmt.Errorf("the launch didn't say it:\n%s", lastLines(r.Out, 20))
+	case !strings.Contains(strings.ReplaceAll(r.Out, "\r", ""), "skill=e2e-slim-skill at="+kept):
+		return fmt.Errorf("its skill isn't where it mounts it:\n%s", lastLines(r.Out, 20))
+	case before == "" || readText(config) != before:
+		return errors.New("its Lima config changed while it ran")
+	case !Exists(filepath.Join(kept, "e2e", "SKILL.md")) || !Exists(filepath.Join(u.agentStore(), "dirs", ".claude", "skills", "e2e", "SKILL.md")):
+		return errors.New("the store lacks the folder it mounts, or the copy of it")
+	}
+	if r, err := u.run(u.s.sb.devvm, v.app.dir, "", "stop"); err != nil {
+		return fmt.Errorf("%w\n%s", err, lastLines(r.Out, 10))
+	}
+	return nil
+}
+
+// oneMount checks app's start by today's devvm, whose output is out: its
+// Lima config, before the start, differs only in the agent's mount, its
+// skill is read through it, the folder the release kept is gone, no
+// settings file is in what it mounts, and its ssh host keys are those it
+// had (keys).
+func (v *slimUpgrade) oneMount(out, before, keys string) error {
+	u := v.u
+	share := filepath.Join(u.agentStore(), "dirs")
+	kept := filepath.Join(u.agentStore(), ".claude", "skills")
+	after := readText(filepath.Join(u.lima, v.app.vm, "lima.yaml"))
+	switch {
+	case !strings.Contains(out, "agent_dirs_one_mount vm="+v.app.vm):
+		return fmt.Errorf("the launch didn't say it:\n%s", lastLines(out, 20))
+	case !strings.Contains(strings.ReplaceAll(out, "\r", ""), "skill=e2e-slim-skill at="+filepath.Join(share, ".claude", "skills")):
+		return fmt.Errorf("its skill isn't in the one mount:\n%s", lastLines(out, 20))
+	case !strings.Contains(before, kept) || strings.Contains(after, kept) || strings.Count(after, u.agentStore()) != strings.Count(before, u.agentStore()):
+		return fmt.Errorf("its mounts aren't one for its agent:\n%s", after)
+	case Exists(kept) || !Exists(filepath.Join(u.agentStore(), ".claude", "settings.json")) || Exists(filepath.Join(share, ".claude", "settings.json")):
+		return errors.New("the folder the release kept stays, or the settings file isn't beside what VMs mount")
+	case keys == "" || v.hostKeys() != keys:
+		return errors.New("its ssh host keys changed")
+	}
+	return nil
+}
+
+// hostKeys are app's pinned ssh host keys, without the line that names its
+// start.
+func (v *slimUpgrade) hostKeys() string {
+	var keys []string
+	for l := range strings.Lines(readText(filepath.Join(v.u.paths().VMDir(v.app.vm), "run", "known_hosts"))) {
+		if strings.HasPrefix(l, v.app.vm+" ") {
+			keys = append(keys, l)
+		}
+	}
+	slices.Sort(keys)
+	return strings.Join(keys, "")
+}
+
+// start starts each VM with today's devvm and stops it: app's agent's
+// folders are one mount from now on (oneMount), the others' Lima configs
+// stay as the release left them, nothing says new VMs get the slim layout,
+// each state stays slim, and only scratch's ~/.bashrc is said to be the
 // user's own (bashrc_own). On Linux, web's clone, which r made at its
 // folder's path in /var/tmp, is left there with a warning
 // (clone_in_emptied).
@@ -274,8 +365,11 @@ func (v *slimUpgrade) start() error {
 	}
 	for _, m := range v.all() {
 		config := filepath.Join(u.lima, m.vm, "lima.yaml")
-		before := readText(config)
-		r, err := u.run(u.s.sb.devvm, m.dir, "exit\n")
+		before, keys, input := readText(config), v.hostKeys(), "exit\n"
+		if m.vm == v.app.vm {
+			input = skillInVM
+		}
+		r, err := u.run(u.s.sb.devvm, m.dir, input)
 		switch {
 		case err != nil:
 			return fmt.Errorf("%s: %w\n%s", m.vm, err, lastLines(r.Out, 20))
@@ -285,10 +379,15 @@ func (v *slimUpgrade) start() error {
 			return fmt.Errorf("%s: bashrc_own said of a ~/.bashrc as %s wrote it, or not of one its user changed:\n%s", m.vm, u.rel.version, lastLines(r.Out, 20))
 		case runtime.GOOS == "linux" && m.vm == v.web.vm && !strings.Contains(r.Out, "clone_in_emptied "):
 			return fmt.Errorf("%s: its clone in /var/tmp wasn't warned of:\n%s", m.vm, lastLines(r.Out, 20))
-		case before == "" || readText(config) != before:
+		case before == "" || m.vm != v.app.vm && readText(config) != before:
 			return fmt.Errorf("%s's Lima config changed", m.vm)
 		case u.paths().State(m.vm)["layout"] != "slim":
 			return fmt.Errorf("%s isn't slim any more", m.vm)
+		}
+		if m.vm == v.app.vm {
+			if err := v.oneMount(r.Out, before, keys); err != nil {
+				return fmt.Errorf("%s: %w", m.vm, err)
+			}
 		}
 		if r, err := u.run(u.s.sb.devvm, m.dir, "", "stop"); err != nil {
 			return fmt.Errorf("%w\n%s", err, lastLines(r.Out, 10))

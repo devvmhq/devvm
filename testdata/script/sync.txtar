@@ -36,7 +36,7 @@ exec devvm --network open --no-git-protect --agents claude,codex
 stderr '^config_redacted file=\S*/agents/claude/\.claude/settings\.json keys=env\.ANTHROPIC_API_KEY vm=devvm-plain-[0-9a-f]{14}$'
 stderr '^devvm: config_not_copied file=\S*/agents/codex/\.codex/config\.toml vm=devvm-plain-[0-9a-f]{14}$'
 stub_calls
-stdout '^limactl clone --tty=false \S+ devvm-plain-[0-9a-f]{14} --mount-none --set \.mounts = \[\{"location":"\S*/plain","writable":true(,"9p":\{"cache":"none"\})?\},\{"location":"\S*/config/devvm/agents/claude/\.claude/skills","writable":false\},\{"location":"\S*/config/devvm/agents/codex/\.codex/prompts","writable":false\},\{"location":"\S*/data/devvm/tools","mountPoint":"/mnt/devvm-tools","writable":false\}\]'
+stdout '^limactl clone --tty=false \S+ devvm-plain-[0-9a-f]{14} --mount-none --set \.mounts = \[\{"location":"\S*/plain","writable":true(,"9p":\{"cache":"none"\})?\},\{"location":"\S*/config/devvm/agents/claude/dirs","writable":false\},\{"location":"\S*/config/devvm/agents/codex/dirs","writable":false\},\{"location":"\S*/data/devvm/tools","mountPoint":"/mnt/devvm-tools","writable":false\}\]'
 exec tar -tf $STUB_DIR/sync.tar
 stdout '^home/\.claude/settings\.json$'
 stdout '^home/\.codex/auth\.json$'
@@ -58,11 +58,11 @@ exec tar -xOf $STUB_DIR/sync.tar claude.json
 stdout '"theme": *"dark"'
 stdout '"API_KEY": *"devvm-redacted"'
 ! stdout 'testfake|primaryApiKey|customApiKeyResponses|projects'
-# Each folder to link: its path in the VM's home, then its mount's. Claude Code's plugins are its
+# Each folder to link: its path in the VM's home, then in its agent's one mount. Claude Code's plugins are its
 # seed, linked beside the VM's own plugins folder, which Claude Code writes, and which a link
 # from before is replaced by (own-dirs); its environment names both.
 exec tar -xOf $STUB_DIR/sync.tar links
-stdout '^\.claude/skills\n\S+/config/devvm/agents/claude/\.claude/skills\n\.claude/agents\n\S+/agents/claude/\.claude/agents\n\.claude/commands\n\S+/agents/claude/\.claude/commands\n\.claude/output-styles\n\S+/agents/claude/\.claude/output-styles\n\.claude/plugins-seed\n\S+/agents/claude/\.claude/plugins\n\.codex/prompts\n\S+/config/devvm/agents/codex/\.codex/prompts\n\.codex/skills\n\S+/agents/codex/\.codex/skills\n\z'
+stdout '^\.claude/skills\n\S+/config/devvm/agents/claude/dirs/\.claude/skills\n\.claude/agents\n\S+/agents/claude/dirs/\.claude/agents\n\.claude/commands\n\S+/agents/claude/dirs/\.claude/commands\n\.claude/output-styles\n\S+/agents/claude/dirs/\.claude/output-styles\n\.claude/plugins-seed\n\S+/agents/claude/dirs/\.claude/plugins\n\.codex/prompts\n\S+/config/devvm/agents/codex/dirs/\.codex/prompts\n\.codex/skills\n\S+/agents/codex/dirs/\.codex/skills\n\z'
 exec tar -xOf $STUB_DIR/sync.tar own-dirs
 stdout '\A\.claude/plugins\n\z'
 exec tar -xOf $STUB_DIR/sync.tar agent-env

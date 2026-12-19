@@ -449,6 +449,11 @@ func (d Dirs) RetentionLock() string { return filepath.Join(d.Data, "retention.l
 // turns.
 func (d Dirs) GroupsLock() string { return filepath.Join(d.Data, "groups.lock") }
 
+// AgentsMoved records, for each agent whose folders devvm copied into
+// AgentDirs, what each of the folders an older devvm kept held then, so
+// devvm deletes one only while it holds nothing newer.
+func (d Dirs) AgentsMoved() string { return filepath.Join(d.Data, "agents-moved.json") }
+
 // AgentStoreLock is the lock file each devvm writing the agent store
 // (AgentSettings, and the logins devvm agent import saves with them)
 // holds while it writes, so that they take turns.
@@ -465,10 +470,22 @@ func (d Dirs) Policy() string { return filepath.Join(d.Config, "policy") }
 func (d Dirs) TrustedCAs() string { return filepath.Join(d.Config, "ca") }
 
 // AgentSettings is devvm's store of an agent's settings, laid out as the
-// agent's files are in the home folder (claude's .claude/settings.json,
-// .claude/skills…), which every VM with the agent gets: its folders
-// mounted read-only, its files copied in. devvm agent import fills it.
+// agent's files are in the home folder (claude's .claude/settings.json),
+// but its folders, which are in AgentDirs. Every VM with the agent gets
+// its files copied in, with their secrets taken out, so no VM ever mounts
+// this folder. devvm agent import fills it.
 func (d Dirs) AgentSettings(agent string) string { return filepath.Join(d.Config, "agents", agent) }
+
+// AgentDirsName is the folder of AgentSettings that AgentDirs is.
+const AgentDirsName = "dirs"
+
+// AgentDirs holds the folders of an agent's settings, laid out as they are
+// in the home folder (claude's .claude/skills), and nothing else: the one
+// folder of the agent's that every VM with it mounts, read-only, so it
+// never holds a settings file or a login.
+func (d Dirs) AgentDirs(agent string) string {
+	return filepath.Join(d.AgentSettings(agent), AgentDirsName)
+}
 
 // AgentLogins is devvm's store of an agent's logins, laid out as they are
 // in the home folder (codex's .codex/auth.json, claude's .claude.json),

@@ -37,14 +37,15 @@ stub_calls
 vm_state $APP_dir/vm.json
 ! stdout '^agent\.made\.relayed='
 
-# devvm restart gives it the relay, with no edit but its ssh port's.
+# devvm restart gives it the relay, with one edit, of its ssh port and to
+# one mount per agent.
 # (Its new start's hostagent: hostagent's, which lasts.)
 cp $WORK/hostagent.pid $STUB_DIR/hostagent
 stub_reset
 exec devvm restart
 ! stderr agent_raw_old
 stub_calls
-stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.ssh\.localPort=[0-9]+$'
+stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.mounts = \S.* --set \.ssh\.localPort=[0-9]+$'
 ! stdout '(?s)limactl edit .*limactl edit'
 vm_state $APP_dir/vm.json
 stdout '^agent\.made\.relayed=true$'

@@ -177,8 +177,8 @@ func ownerDocs() []ownerDoc {
 			elsewhere: "`internal/state`, and tests",
 		},
 		{
-			check:     "the structure test's `owners`, `paths.Dirs.AgentSettings` and `paths.Dirs.AgentLogins`",
-			owner:     "devvm's agent store: `agentStore` in `internal/vm/agents.go` for the agents' settings, which the mounts, the setup's copies, a remake's home and `devvm agent import` take, and `secrets.LoginFile` in `internal/secrets/secrets.go` for their logins, which the setup's copies and the proxy read, so nothing reads an agent's files from the home folder but `vm.AgentImport`",
+			check:     "the structure test's `owners`, `paths.Dirs.AgentSettings`, `paths.Dirs.AgentDirs` and `paths.Dirs.AgentLogins`",
+			owner:     "devvm's agent store, in `internal/vm/agents.go`: `agentStore` for the agents' settings files, which the setup's copies and `devvm agent import` take, and `agentShare` for their settings folders, the one folder of each agent's that a VM mounts. `storeRel` says which of the two a path goes in, and every write of the store asks it, as a second writer could put a settings file's secrets where a VM reads them. `agentMounts` in `internal/vm/agentdirs.go` is the one list of what VMs mount of it. `secrets.LoginFile` in `internal/secrets/secrets.go` is the store of their logins, which the setup's copies and the proxy read, so nothing reads an agent's files from the home folder but `vm.AgentImport`",
 			elsewhere: "`internal/paths`, and tests",
 		},
 		{

@@ -50,41 +50,37 @@ func mkdirs(t *testing.T, home string, rels ...string) {
 	}
 }
 
-// A VM mounts its agents' folders that exist in devvm's store, each in
-// its agent's store, one per entry, names with spaces kept whole;
-// opencode's are its config folder's subfolders but node_modules. The
-// home folder's are never mounted. A path with a comma is left out, with
-// a warning.
+// A VM mounts one folder for each of its agents that devvm's store has
+// (agentShare), whatever folders are in it, none included, and none for an
+// agent the store doesn't have. The home folder's are never mounted. A
+// path with a comma is left out, with a warning.
 func TestAgentMounts(t *testing.T) {
 	home := t.TempDir()
 	e := &Env{Dirs: paths.Dirs{Home: home, Config: t.TempDir()}}
 	got := printed(t, e, false)
-	claude, opencode := agentStore(e.Dirs, "claude"), agentStore(e.Dirs, "opencode")
-	mkdirs(t, opencode, ".config/opencode/my agents", ".config/opencode/node_modules", ".config/opencode/a\nb")
+	claude, opencode, pi := agentShare(e.Dirs, "claude"), agentShare(e.Dirs, "opencode"), agentShare(e.Dirs, "pi")
+	mkdirs(t, opencode, ".config/opencode/my agents")
 	mkdirs(t, claude, ".claude/skills", ".claude/agents")
-	mkdirs(t, agentStore(e.Dirs, "codex"), ".codex/prompts")
-	pi := agentStore(e.Dirs, "pi")
-	mkdirs(t, pi, ".pi/agent/skills", ".pi/agent/extensions", ".pi/agent/sessions")
-	mkdirs(t, home, ".claude/commands", ".config/opencode/yours", ".pi/agent/prompts")
-	if err := os.WriteFile(filepath.Join(claude, ".claude", "commands"), nil, 0o600); err != nil {
+	mkdirs(t, agentShare(e.Dirs, "codex"), ".codex/prompts")
+	if err := os.MkdirAll(pi, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{
-		filepath.Join(claude, ".claude/skills"), filepath.Join(claude, ".claude/agents"), filepath.Join(opencode, ".config/opencode/my agents"),
-		filepath.Join(pi, ".pi/agent/extensions"), filepath.Join(pi, ".pi/agent/skills"),
-	}
-	if ms := (Launch{e}).AgentMounts([]string{"node", "claude", "opencode", "pi"}); !slices.Equal(ms, want) {
+	mkdirs(t, home, ".claude/commands", ".config/opencode/yours", ".pi/agent/prompts", ".cursor/rules")
+	// Finder's own file shows nothing of the user's.
+	write(t, claude, map[string]string{".DS_Store": "", ".claude/.DS_Store": ""})
+	want := []string{claude, opencode, pi}
+	if ms := (Launch{e}).AgentMounts([]string{"node", "claude", "opencode", "pi", "cursor"}); !slices.Equal(ms, want) {
 		t.Errorf("AgentMounts = %q, want %q", ms, want)
 	}
 	if ms := (Launch{e}).AgentMounts([]string{"node"}); ms != nil {
 		t.Errorf("AgentMounts without agents = %q", ms)
 	}
 	e.Dirs.Config = filepath.Join(t.TempDir(), "a,b")
-	mkdirs(t, agentStore(e.Dirs, "codex"), ".codex/prompts")
+	mkdirs(t, agentShare(e.Dirs, "codex"), ".codex/prompts")
 	if ms := (Launch{e}).AgentMounts([]string{"codex"}); ms != nil {
 		t.Errorf("AgentMounts with a comma = %q", ms)
 	}
-	if !slices.Equal(*got, []string{"agent_dir_comma path=" + filepath.Join(agentStore(e.Dirs, "codex"), ".codex/prompts")}) {
+	if !slices.Equal(*got, []string{"agent_dir_comma path=" + agentShare(e.Dirs, "codex")}) {
 		t.Errorf("printed %q", *got)
 	}
 }
@@ -103,9 +99,10 @@ func agentVM(t *testing.T, tools string, status backend.Status, dirs ...string) 
 
 func TestUpdateAgentDirs(t *testing.T) {
 	d := paths.Dirs{Config: t.TempDir()}
-	home := agentStore(d, "claude")
-	skills, mine, commands := filepath.Join(home, ".claude/skills"), filepath.Join(home, ".claude/agents"), filepath.Join(home, ".claude/commands")
-	mkdirs(t, home, ".claude/skills")
+	claude, codex := agentShare(d, "claude"), agentShare(d, "codex")
+	skills, commands := filepath.Join(agentStore(d, "claude"), ".claude/skills"), filepath.Join(agentStore(d, "claude"), ".claude/commands")
+	mkdirs(t, claude, ".claude/skills")
+	mkdirs(t, codex, ".codex/prompts")
 	vm := "devvm-p-00000000000000"
 	for _, tc := range []struct {
 		name    string
@@ -120,29 +117,36 @@ func TestUpdateAgentDirs(t *testing.T) {
 	}{
 		{
 			name: "nothing changed, nothing edited", tools: "node claude", status: backend.StatusStopped,
-			have: []string{skills}, methods: []string{"Inspect"},
+			have: []string{claude}, methods: []string{"Inspect"},
 		},
 		{
-			name: "a stopped VM gets new folders and loses gone ones", tools: "node claude", status: backend.StatusStopped,
+			name: "a stopped VM gets a new agent's folder and loses a gone one's", tools: "node claude", status: backend.StatusStopped,
+			have: []string{codex}, methods: []string{"Inspect"},
+			printed: []string{"agent_dirs_added dirs=" + claude + " vm=" + vm, "agent_dirs_removed dirs=" + codex + " vm=" + vm, "mounts_updated vm=" + vm},
+		},
+		{
+			name: "a running VM changes at its next start, without a question", tools: "node claude codex", status: backend.StatusRunning,
+			have: []string{claude}, methods: []string{"Inspect"}, printed: []string{"agent_dirs_added dirs=" + codex + " vm=" + vm}, later: true,
+		},
+		{
+			name: "a stopped VM with an older devvm's mounts is told once, naming none", tools: "node claude codex", status: backend.StatusStopped,
 			have: []string{skills, commands}, methods: []string{"Inspect"},
-			printed: []string{"agent_dirs_added dirs=" + mine + " vm=" + vm, "agent_dirs_removed dirs=" + commands + " vm=" + vm, "mounts_updated vm=" + vm},
+			printed: []string{"agent_dirs_one_mount vm=" + vm, "mounts_updated vm=" + vm},
 		},
 		{
-			name: "a running VM changes at its next start, without a question", tools: "node claude", status: backend.StatusRunning,
-			have: []string{skills}, methods: []string{"Inspect"}, printed: []string{"agent_dirs_added dirs=" + mine + " vm=" + vm}, later: true,
+			name: "a running one hears that it sees later changes once it restarts", tools: "node claude codex", status: backend.StatusRunning,
+			have: []string{skills, commands}, methods: []string{"Inspect"},
+			printed: []string{"agent_dirs_one_mount_later vm=" + vm}, later: true,
 		},
 		{
 			name: "a VM without agents drops leftover agent mounts", tools: "node", status: backend.StatusStopped,
-			have: []string{filepath.Join(home, ".codex/prompts")}, methods: []string{"Inspect"},
-			printed: []string{"agent_dirs_removed dirs=" + filepath.Join(home, ".codex/prompts") + " vm=" + vm, "mounts_updated vm=" + vm},
+			have: []string{skills}, methods: []string{"Inspect"},
+			printed: []string{"agent_dirs_removed dirs=" + skills + " vm=" + vm, "mounts_updated vm=" + vm},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := &Env{Dirs: d}
 			got := printed(t, e, true)
-			if tc.name != "nothing changed, nothing edited" {
-				mkdirs(t, home, ".claude/agents")
-			}
 			f, st := agentVM(t, tc.tools, tc.status, tc.have...)
 			in, err := f.Inspect(t.Context(), st.Name())
 			if err != nil {
@@ -157,7 +161,6 @@ func TestUpdateAgentDirs(t *testing.T) {
 			if !slices.Equal(*got, tc.printed) {
 				t.Errorf("printed %q, want %q", *got, tc.printed)
 			}
-			_ = os.Remove(mine)
 		})
 	}
 }

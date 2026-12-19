@@ -498,8 +498,8 @@ func (e creation) create(ctx context.Context, o Options, f project.Folder, b bac
 // machineSpec is the machine of f's VM as devvm makes it, new
 // (creation.plan) or again (remaking.spec): the project folder mounted,
 // or with clone its clone's place; its agents' folders on the host
-// (those of names, its shared tools), read-only; the tools share,
-// read-only, from which a tool added later is mounted; its SSH agent
+// (those of names, its shared tools, once agentFolders.move ran),
+// read-only; the tools share, read-only, from which a tool added later is mounted; its SSH agent
 // forwarded or not, its size; and, where b lets devvm ssh-agent change
 // that later (an emulation once it's reviewed), made ready for it,
 // otherwise fixed as it's made. Its ssh port is set as it's made
@@ -650,6 +650,13 @@ func (e creation) plan(ctx context.Context, o Options, f project.Folder, b backe
 	// The size as choose left it: the customizing questions can change it.
 	machine, err := n.size.Backend()
 	if err != nil {
+		return newVM{}, err
+	}
+	// Cleaned first, as every start does, so the move copies nothing that goes.
+	if err := e.cleanStore(ctx, image.AgentsOf(n.tools)); err != nil {
+		return newVM{}, err
+	}
+	if err := (agentFolders{e.Env}).move(ctx, image.AgentsOf(n.tools)); err != nil {
 		return newVM{}, err
 	}
 	n.spec = e.machineSpec(b, f, n.tools, o.SSHAgent, machine, o.Clone)

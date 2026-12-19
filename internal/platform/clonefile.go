@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 )
 
 // CloneFile makes dst, which mustn't exist, a copy of src, a regular file,
@@ -21,6 +22,39 @@ func CloneFile(src, dst string, perm os.FileMode) error {
 		return os.Chmod(dst, perm)
 	}
 	return copyFile(src, dst, perm)
+}
+
+// CloneFileIn is CloneFile for src, an open regular file, and name, a path
+// in root that mustn't exist, reached only through root, so no link leads
+// the write out of root's folder. A copy, which shares no blocks with src,
+// is on the disk when it returns, so src can go.
+func CloneFileIn(root *os.Root, name string, src *os.File, perm os.FileMode) error {
+	if fi, err := src.Stat(); err != nil {
+		return err
+	} else if !fi.Mode().IsRegular() {
+		return errors.New(src.Name() + " isn't a regular file")
+	}
+	dir, err := root.Open(filepath.Dir(name))
+	if err != nil {
+		return err
+	}
+	err = cloneFileAt(src, dir, filepath.Base(name))
+	_ = dir.Close() // only read
+	if err == nil {
+		return root.Chmod(name, perm)
+	}
+	out, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, src)
+	if err == nil {
+		err = out.Chmod(perm)
+	}
+	if err == nil {
+		err = out.Sync()
+	}
+	return errors.Join(err, out.Close())
 }
 
 // copyFile copies src, a regular file that isn't a link, into dst, a new

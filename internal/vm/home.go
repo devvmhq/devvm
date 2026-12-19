@@ -50,7 +50,7 @@ func homeSkips(d paths.Dirs, toolNames []string) []string {
 	skips = append(skips, agents.LoginFiles()...)
 	for _, a := range image.AgentsOf(toolNames) {
 		store := agentStore(d, a)
-		for _, rel := range agentDirs(store, a) {
+		for _, rel := range agentDirs(agentShare(d, a), a) {
 			skips = append(skips, agentLink(rel))
 		}
 		skips = append(skips, agentFiles(store, a)...)

@@ -87,7 +87,7 @@ func TestMarketplaceSecrets(t *testing.T) {
 	if err := im.Run(t.Context(), []string{"claude"}, false); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	store := agentStore(im.Dirs, "claude")
+	store := agentShare(im.Dirs, "claude")
 	secrets, unchecked := got(im.got)
 	if !slices.Equal(secrets, want(store)) {
 		t.Errorf("import warned\n%q, want\n%q", secrets, want(store))
@@ -115,7 +115,7 @@ func TestMarketplaceSecrets(t *testing.T) {
 		t.Fatal(msg.NamesOf(err))
 	}
 	saved, _ := got(st.got)
-	tok := "marketplace_secret file=" + filepath.Join(st.store("claude"), ".claude/plugins/marketplaces/tok/.git/config") + " name=tok why=remote.origin.url"
+	tok := "marketplace_secret file=" + filepath.Join(st.share("claude"), ".claude/plugins/marketplaces/tok/.git/config") + " name=tok why=remote.origin.url"
 	if !slices.Equal(saved, []string{tok}) {
 		t.Errorf("save warned %q", saved)
 	}

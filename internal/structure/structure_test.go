@@ -34,7 +34,7 @@ func devvm() rules {
 		// fake's own types each implement.
 		maxMethods: 24,
 		largeTypes: map[string]large{
-			"internal/paths.Dirs": {88, "one method per folder or file devvm uses: a list (a VM's own files are paths.VM's)"},
+			"internal/paths.Dirs": {90, "one method per folder or file devvm uses: a list (a VM's own files are paths.VM's)"},
 			"internal/ui.UI":      {48, "the one terminal: messages and where they go, as text or names, the logo, errors with the caller's exit code, prompts and their refusals, whether the picker shows, status line and a phase's numbered steps, tables, run log and how many are kept, cleanups, signals and what waits for them"},
 		},
 		allowedVars: devvmVars(),
@@ -66,7 +66,9 @@ func devvm() rules {
 		// shares its one failure policy.
 		// devvm's agent store alone holds what VMs get of the agents:
 		// agentStore its settings, secrets.LoginFile its logins, so
-		// nothing reads them from the home folder.
+		// nothing reads them from the home folder. agentShare alone is
+		// what VMs mount of it, beside which storeRel puts every settings
+		// file, so no other writer puts a secret where a VM reads it.
 		// The start alone walks a project folder, once per check.
 		callers: map[string]string{
 			"internal/hostsafety.Walk":          "internal/vm/start.go",
@@ -74,6 +76,7 @@ func devvm() rules {
 			"internal/project.Parents":          "internal/vm/finder.go",
 			"internal/state.ReadAll":            "internal/vm/inventory.go",
 			"internal/paths.Dirs.AgentSettings": "internal/vm/agents.go",
+			"internal/paths.Dirs.AgentDirs":     "internal/vm/agents.go",
 			"internal/paths.Dirs.AgentLogins":   "internal/secrets/secrets.go",
 		},
 		// readOverrides reads a test build's stand-ins, and a release
@@ -554,10 +557,12 @@ func devvmStatusSites() map[string]string {
 		"internal/upgrade/source.go: Source.Latest":               release,
 		"internal/upgrade/upgrade.go: runs":                       "under the upgrade's status line (upgrade_installing)",
 		"internal/upgrade/upgrade.go: Upgrader.prune":             "under the upgrade's status line (upgrade_installing)",
+		"internal/vm/agentdirs.go: eachEntry":                     "under a start's status lines (checking_vm, agent_dirs_moving, agent_dirs_checking), gc's (agent_dirs_checking) or " + imported,
 		"internal/vm/agentimport.go: AgentImport.opencode":        imported,
 		"internal/vm/agentimport.go: AgentImport.readSettings":    imported,
 		"internal/vm/agentimport.go: pruneIn":                     imported + ", or devvm agent save's (agent_store_saving)",
 		"internal/vm/agentkeys.go: takeKeyCopies":                 "cleanStore's, under a start's status line (checking_vm)",
+		"internal/vm/agentkeys.go: warnHeldKeys":                  "the agents' folders' move, under its status line (agent_dirs_moving)",
 		"internal/vm/agentlinks.go: follower.copy":                imported,
 		"internal/vm/agentsave.go: storeFiles":                    saved,
 		"internal/vm/clone.go: clones.gitSSH":                     clone,

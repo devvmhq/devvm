@@ -165,7 +165,7 @@ func (sv saver) applyAll(ctx context.Context, plans []agentPlan) error {
 				written = append(written, f.rel)
 			}
 		}
-		warnMarketplaceSecrets(ctx, sv, p.store, written)
+		warnMarketplaceSecrets(ctx, sv, p.share, written)
 	}
 	return nil
 }
@@ -251,12 +251,13 @@ type saver struct {
 }
 
 // agentPlan is what a save changes of one agent's settings in its store
-// (store): its settings files, its folders, and for claude its
+// (store): its settings files, its folders, in share (agentShare), and for claude its
 // .claude.json's subset (claude), with what the store of its logins has
 // (claudeOld, in claudeFile).
 type agentPlan struct {
 	agent      string
 	store      string
+	share      string
 	files      []planFile
 	folders    []planFolder
 	claude     []byte
@@ -295,7 +296,7 @@ type planFolder struct {
 
 // plan returns what a save changes of an agent's settings.
 func (sv saver) plan(agent string) (agentPlan, error) {
-	p := agentPlan{agent: agent, store: agentStore(sv.Dirs, agent)}
+	p := agentPlan{agent: agent, store: agentStore(sv.Dirs, agent), share: agentShare(sv.Dirs, agent)}
 	names := sv.s.names(agent)
 	in := map[string][]string{} // each folder's entries, sorted
 	for _, n := range names {
@@ -309,12 +310,14 @@ func (sv saver) plan(agent string) (agentPlan, error) {
 			continue // planFolder's
 		}
 		switch {
-		case e.kind == 'l' && e.folder && e.link == filepath.Join(p.store, filepath.FromSlash(n)):
-			// The store's own folder, mounted: nothing of the VM's.
+		case e.kind == 'l' && e.folder && slices.Contains([]string{filepath.Join(p.share, filepath.FromSlash(n)), filepath.Join(p.store, filepath.FromSlash(n))}, e.link):
+			// The store's own folder, mounted, where it is or where an
+			// older devvm kept it, as the VM has run since: nothing of the
+			// VM's.
 		case e.kind == 'l':
 			sv.Warn(msg.AgentSaveLinkLeftOut(n, sv.s.vm))
 		case e.kind == 'd' && e.folder:
-			f, err := sv.folder(p.store, n, in[n])
+			f, err := sv.folder(p.share, n, in[n])
 			if err != nil {
 				return p, err
 			}
@@ -410,8 +413,8 @@ func (sv saver) claudeJSON(agent string, p *agentPlan) {
 	}
 }
 
-// folder is a settings folder the store gets whole, at rel, from the
-// stream's entries in it (names, sorted): its folders,
+// folder is a settings folder the store (agentShare) gets whole, at rel,
+// from the stream's entries in it (names, sorted): its folders,
 // its files, and the links in it that lead to a file inside it, as
 // copies of that file (sent.resolve). Any other link, any other kind of
 // file and any file with a placeholder are left out with a warning, and
@@ -619,13 +622,13 @@ func fileMode(exec bool) os.FileMode {
 // (agent_save_names_collide): in the store, one would replace the other.
 func (sv saver) stage(p agentPlan) (_ *storeStage, err error) {
 	config := sv.Dirs.Config
-	if err := sweepStages(config, p.store); err != nil {
+	if err := sweepStages(config, p.store, stagePrefix); err != nil {
 		return nil, err
 	}
 	if len(p.files) == 0 && len(p.folders) == 0 {
 		return nil, nil
 	}
-	s, err := newStage(sv.Reporter, config, p.store, p.agent)
+	s, err := newStage(sv.Reporter, config, p.store, p.agent, stagePrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -640,33 +643,35 @@ func (sv saver) stage(p agentPlan) (_ *storeStage, err error) {
 	claim := func(rel string, write bool) error {
 		err := s.claim(rel, write)
 		if c, ok := errors.AsType[nameClash](err); ok {
-			return msg.AgentSaveNamesCollide(c.a, c.b, sv.s.vm).Because(err)
+			return msg.AgentSaveNamesCollide(homeRel(c.a), homeRel(c.b), sv.s.vm).Because(err)
 		}
 		return err
 	}
 	files := slices.Clone(p.files)
 	for _, d := range p.folders {
 		for _, dir := range append([]string{d.rel}, d.dirs...) {
-			if err := claim(dir, true); err != nil {
+			rel := storeRel(p.agent, dir, true)
+			if err := claim(rel, true); err != nil {
 				return nil, err
 			}
-			if err := s.root.MkdirAll(filepath.Join(s.tmp, filepath.FromSlash(dir)), 0o700); err != nil {
+			if err := s.root.MkdirAll(filepath.Join(s.tmp, filepath.FromSlash(rel)), 0o700); err != nil {
 				return nil, err
 			}
 		}
 		files = append(files, d.files...)
 	}
 	for _, f := range files {
-		if err := claim(f.rel, true); err != nil {
+		rel := storeRel(p.agent, f.rel, false)
+		if err := claim(rel, true); err != nil {
 			return nil, err
 		}
-		if err := state.WriteFileIn(s.root, filepath.Join(s.tmp, filepath.FromSlash(f.rel)), f.data, fileMode(f.exec)); err != nil {
+		if err := state.WriteFileIn(s.root, filepath.Join(s.tmp, filepath.FromSlash(rel)), f.data, fileMode(f.exec)); err != nil {
 			return nil, err
 		}
 	}
 	for _, d := range p.folders {
 		for _, k := range d.kept {
-			if err := claim(k, false); err != nil {
+			if err := claim(storeRel(p.agent, k, false), false); err != nil {
 				return nil, err
 			}
 		}
@@ -689,6 +694,7 @@ func applyPlan(s *storeStage, p agentPlan) error {
 		return err
 	}
 	put := func(rel string) error {
+		rel = storeRel(p.agent, rel, false)
 		if err := s.clearKind(rel, false); err != nil {
 			return err
 		}
@@ -698,6 +704,7 @@ func applyPlan(s *storeStage, p agentPlan) error {
 		return s.replace(path.Join(s.tmp, rel), rel)
 	}
 	dir := func(rel string) error {
+		rel = storeRel(p.agent, rel, true)
 		if err := s.clearKind(rel, true); err != nil {
 			return err
 		}
@@ -732,7 +739,7 @@ func applyPlan(s *storeStage, p agentPlan) error {
 		if d.seed {
 			continue
 		}
-		if err := s.pruneFolder(d.rel, keep); err != nil {
+		if err := s.pruneFolder(storeRel(p.agent, d.rel, true), keep); err != nil {
 			return err
 		}
 	}
@@ -744,24 +751,35 @@ func applyPlan(s *storeStage, p agentPlan) error {
 // checks every plan's first, before it applies any. vm is the VM whose
 // settings p saves.
 func checkPlan(g *storeGuard, p agentPlan, vm vmname.VM) error {
-	in := func(rel string) string { return filepath.Join(p.store, filepath.FromSlash(rel)) }
+	in := func(rel string, dir bool) string {
+		return filepath.Join(p.store, filepath.FromSlash(storeRel(p.agent, rel, dir)))
+	}
 	file := func(rel string) error {
-		if err := g.file(in(rel)); err != nil {
+		if err := g.file(in(rel, false)); err != nil {
 			return err
 		}
-		return sameKind(in(rel), false, vm)
+		return sameKind(in(rel, false), false, vm)
 	}
+	// A settings file and a settings folder of one name, which a
+	// WholeFolder agent's can be, are in two places in the store, and one
+	// in a VM's home.
 	for _, f := range p.files {
 		if err := file(f.rel); err != nil {
 			return err
 		}
+		if err := sameKind(filepath.Join(p.share, filepath.FromSlash(f.rel)), false, vm); err != nil {
+			return err
+		}
 	}
 	for _, d := range p.folders {
+		if err := sameKind(filepath.Join(p.store, filepath.FromSlash(d.rel)), true, vm); err != nil {
+			return err
+		}
 		for _, dir := range append([]string{d.rel}, d.dirs...) {
-			if err := g.folder(in(dir)); err != nil {
+			if err := g.folder(in(dir, true)); err != nil {
 				return err
 			}
-			if err := sameKind(in(dir), true, vm); err != nil {
+			if err := sameKind(in(dir, true), true, vm); err != nil {
 				return err
 			}
 		}
@@ -805,7 +823,7 @@ func showPlans(w io.Writer, vm vmname.VM, plans []agentPlan) error {
 			lines = append(lines, fileDiff(p.claudeFile, vm, planFile{rel: agents.ClaudeJSON, data: p.claude, old: p.claudeOld})...)
 		}
 		for _, d := range p.folders {
-			lines = append(lines, folderDiff(p.store, vm, d)...)
+			lines = append(lines, folderDiff(p.share, vm, d)...)
 		}
 	}
 	if n := len(lines) - diffShowMax; n > 0 {

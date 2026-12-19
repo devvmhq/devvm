@@ -10,6 +10,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/gitprotect"
+	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
@@ -313,7 +314,8 @@ func (inv *Inventory) ToolsInUse() (map[string]int, error) {
 
 // Mounts are the host folders project VMs mount, as their states have
 // them, the VM running or not: its project folder (not a --clone VM's),
-// its agents' folders in devvm's store, and the tools share. A state
+// its agents' stores (agentStore), whole, as one running since an older
+// devvm mounts folders beside agentShare, and the tools share. A state
 // that can't be read fails it: its VM may mount any folder.
 func (inv *Inventory) Mounts(d paths.Dirs) ([]sshagent.Mount, error) {
 	if err := inv.unreadable(); err != nil {
@@ -325,10 +327,10 @@ func (inv *Inventory) Mounts(d paths.Dirs) ([]sshagent.Mount, error) {
 		if st.Dir != "" && !isClone(st) {
 			ms = append(ms, sshagent.Mount{VM: vm, Dir: st.Dir})
 		}
-		dirs, _ := agentMounts(d, tools.Names(st))
-		for _, dir := range append(dirs, d.Tools()) {
-			ms = append(ms, sshagent.Mount{VM: vm, Dir: dir})
+		for _, a := range image.AgentsOf(tools.Names(st)) {
+			ms = append(ms, sshagent.Mount{VM: vm, Dir: agentStore(d, a)})
 		}
+		ms = append(ms, sshagent.Mount{VM: vm, Dir: d.Tools()})
 	}
 	return ms, nil
 }

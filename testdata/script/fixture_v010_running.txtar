@@ -4,8 +4,9 @@
 # which devvm doctor names. A launch goes into it as it runs: no stop,
 # start or edit, its ssh port warned of, its proxy started again as two
 # processes, sandboxed, the bindings file and host keys as they were, and
-# no relay recorded. Its next start moves the ssh port, in one edit, and
-# pins the new start's keys.
+# no relay recorded, and its agents' folders stay where it mounts them.
+# Its next start moves the ssh port and the mounts, in one edit, and pins
+# the new start's keys.
 [!darwin] [!linux] skip 'a fixture for macOS and Linux only'
 env GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mkdir $HOME/src/db $HOME/src/app $HOME/src/web $HOME/src/scratch
@@ -40,8 +41,20 @@ exec devvm
 ! stdout starting
 stderr '^devvm: ports_ssh_old vms=devvm-app-[0-9a-f]{14}$'
 ! stderr 'unreadable|corrupt|layout_|replaced|refused|failed|unenforced|agent_raw_old'
+# It keeps its mounts, a folder of the agent store each, until it restarts:
+# the launch says so, and that folder stays where 0.1.0 put it, beside the
+# copy that VMs mount from now on. The setup's links name the copy, which
+# this VM lacks, so the guest leaves its own links.
+stderr '^devvm: agent_dirs_one_mount_later vm=devvm-app-[0-9a-f]{14}$'
+stderr '^devvm: next_start_mounts vm=devvm-app-[0-9a-f]{14}$'
+exists $CFG/agents/claude/.claude/skills/review/SKILL.md
+cmp $CFG/agents/claude/dirs/.claude/skills/review/SKILL.md $CFG/agents/claude/.claude/skills/review/SKILL.md
 stub_calls
 ! stdout 'limactl (stop|start|edit|create|clone|delete)'
+# gc keeps it too, while the VM runs on it.
+exec devvm gc --force
+! stdout agent_dirs
+exists $CFG/agents/claude/.claude/skills/review/SKILL.md
 # Its proxy runs again as broker and child, sandboxed as this host
 # allows, and 0.1.0's is gone.
 ! cmp $APP_dir/run/proxy.pid $WORK/old.pid
@@ -55,15 +68,21 @@ vm_state $APP_dir/vm.json
 exec devvm doctor
 ! stderr proxy_old
 
-# Its next start moves its ssh port, in that one edit, and pins the new
+# Once it's stopped, gc takes the old folder out, and its next start moves
+# its ssh port and its agents' mounts, in one edit, and pins the new
 # start's keys.
 exec devvm stop
+exec devvm gc --force
+stdout '^gc_agent_dirs count=1$'
+stdout '^==> deleted_agent_dirs count=1$'
+! exists $CFG/agents/claude/.claude/skills
+exists $CFG/agents/claude/.claude/settings.json
 stub_reset
 exec devvm
 stdout '^==> starting what=devvm-app-[0-9a-f]{14}$'
 ! stderr ports_ssh_old
 stub_calls
-stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.ssh\.localPort=[0-9]+$'
+stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.mounts = \S.*/agents/claude/dirs","writable":false\},\{"location":"\S*/agents/codex/dirs","writable":false\}\] --set \.ssh\.localPort=[0-9]+$'
 ! stdout '(?s)limactl edit .*limactl edit'
 ! cmp $APP_dir/run/known_hosts $WORK/app-known_hosts
 grep '^devvm-app-[0-9a-f]{14} ssh-ed25519 ' $APP_dir/run/known_hosts

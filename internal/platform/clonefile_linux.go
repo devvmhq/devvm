@@ -29,3 +29,22 @@ func cloneFile(src, dst string) error {
 	}
 	return out.Close()
 }
+
+// cloneFileAt clones the open file src to name, a new file in the open
+// folder dir, with FICLONE, as cloneFile does, leaving no name when it
+// fails.
+func cloneFileAt(src, dir *os.File, name string) error {
+	at := int(dir.Fd())
+	fd, err := unix.Openat(at, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return err
+	}
+	err = unix.IoctlFileClone(fd, int(src.Fd()))
+	if cerr := unix.Close(fd); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return errors.Join(err, unix.Unlinkat(at, name, 0))
+	}
+	return nil
+}
