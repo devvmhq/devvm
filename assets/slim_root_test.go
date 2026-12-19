@@ -606,6 +606,8 @@ func TestSlimSeal(t *testing.T) {
 		"skel's keys":      {"etc/skel/.ssh/authorized_keys", "ssh-ed25519 x", "/etc/skel/.ssh"},
 		"a CA's link":      {"etc/ssl/certs/devvm-extra-1.pem", "x", "/etc/ssl/certs"},
 		"ca.sh's copy":     {"var/lib/devvm-ca/bundle", "x", "/var/lib/devvm-ca"},
+		"a random seed":    {"var/lib/systemd/random-seed", "r", "random seed"},
+		"a credential key": {"var/lib/systemd/credential.secret", "k", "credentials key"},
 		"a VM's ID":        {"var/lib/devvm/vm-id", "0123\n", "VM's ID"},
 	} {
 		dir := sealRoot(t)
