@@ -360,6 +360,29 @@ func TestSeedRoomWorktree(t *testing.T) {
 	if got := msg.NamesOf(seedRoom(t.Context(), tg, wt, data)); got != want {
 		t.Errorf("a 3 MB file: %q, want %q", got, want)
 	}
+	// Room for the files, but not for the pack too.
+	df = dfHead + "/dev/vda 4046848 4042752 4096 99% /home\n"
+	want = "clone_disk_small free=4 MB grow=8 need=6 MB vm=" + vm.String()
+	if got := msg.NamesOf(seedRoom(t.Context(), tg, wt, data)); got != want {
+		t.Errorf("room for its files alone: %q, want %q", got, want)
+	}
+	// With no index, as git clone --no-checkout leaves, its head's files
+	// count.
+	if got := msg.NamesOf(seedRoom(t.Context(), tg, wt, seedData{head: data.head})); got != want {
+		t.Errorf("no index: %q, want %q", got, want)
+	}
+	// A VM that has files of an earlier try goes ahead.
+	begun := diskVM(vm, &df, 4)
+	dfOf := begun.ExecFunc
+	begun.ExecFunc = func(v vmname.VM, argv []string, o backend.ExecOpts) error {
+		if strings.Contains(strings.Join(argv, " "), "devvm-seeded-refs") {
+			return nil
+		}
+		return dfOf(v, argv, o)
+	}
+	if err := seedRoom(t.Context(), &target{b: begun, f: tg.f}, wt, data); err != nil {
+		t.Errorf("a try again: %v", msg.NamesOf(err))
+	}
 	// 30 MB of zeros, whose object is tiny, with room for the git folder
 	// many times over; then changed, and so staged and put in place.
 	if err := os.WriteFile(filepath.Join(wt, "big"), make([]byte, 30_000_000), 0o600); err != nil {

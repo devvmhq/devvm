@@ -532,7 +532,7 @@ func (sv kernelRun) snapshotDown(dir, vm string) {
 		failed := "the full set wasn't built"
 		set, err := sv.bundleSet()
 		if err != nil {
-			return fmt.Errorf("%s: %w\n%s", failed, err, lastLines(res.Out, 20))
+			failed += ": " + err.Error()
 		}
 		if why := notTaken(out, set, func(p state.Package) bool {
 			return Exists(filepath.Join(s.Paths.Devvm, "packages", p.SHA256+".deb"))

@@ -211,9 +211,10 @@ func diskFull(ctx context.Context, b backend.Backend, vm vmname.VM, agent string
 // folder here, its common dir as readSeed reads it (a linked worktree's is
 // its repo's), so a disk with room for that and the files goes ahead
 // without packSize's walk of the repo. A VM that doesn't say what it has
-// free, whose size the backend can't say, or a repo whose sizes git
-// can't, is let through; a full disk then fails the seed as vm_disk_full,
-// as one full before it starts is.
+// free, whose size the backend can't say, or that has some of the files
+// from an earlier try (seedBegun), or a repo whose sizes git can't say, is
+// let through; a full disk then fails the seed as vm_disk_full, as one
+// full before it starts is.
 func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 	_, common, err := gitprotect.OwnRepo(dir)
 	if err != nil {
@@ -236,23 +237,45 @@ func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 	}
 	pack, ok := packSize(ctx, dir, data)
 	need := files + pack
-	if !ok || d.free >= need {
+	if !ok || d.free >= need || seedBegun(ctx, t, dir) {
 		return nil
 	}
 	grow := max(growGiB(disk), math.Ceil(disk+float64(need-d.free)/(1<<30)+1))
 	return msg.CloneDiskSmall(spaceText(d.free), gibNumber(grow), spaceText(need), t.f.Name)
 }
 
+// seedBegun reports whether an earlier try of the seed into the clone at
+// dir in t's VM got as far as its refs (seedApply's devvm-seeded-refs), so
+// its disk can hold files that this try won't write again, and what's
+// free can't be held against all of them. The VM answers, which only
+// chooses between a refusal and a copy that its full disk fails.
+func seedBegun(ctx context.Context, t *target, dir string) bool {
+	ctx, cancel := context.WithTimeout(ctx, diskSpaceWait)
+	defer cancel()
+	return t.exec(ctx, []string{"sh", "-c", `[ -f "$1/.git/devvm-seeded-refs" ]`, "sh", dir},
+		backend.ExecOpts{Stdout: io.Discard, Stderr: io.Discard}) == nil
+}
+
 // seedFiles is about the bytes of the files that the seed of data, the
 // repo's at dir, writes to the VM's disk beside its pack: those of the
-// working tree (seedTree.size), and each LFS object twice, the object and
-// the file it's checked out as. ok is false when git here can't say.
+// working tree (seedTree.size), or of the head a repo with no index is
+// checked out at, and each LFS object twice, the object and the file it's
+// checked out as. ok is false when git here can't say.
 func seedFiles(ctx context.Context, dir string, data seedData) (n uint64, ok bool) {
 	for _, o := range data.lfs.objs {
 		n += uint64(max(o.size, 0)) * 2
 	}
 	if data.tree == nil {
-		return n, true
+		// Each line is a file's mode, type, object and size, then its path.
+		out, err := hostGit(ctx, dir, "ls-tree", "-r", "-l", data.head)
+		for line := range strings.Lines(out) {
+			if f := strings.Fields(line); len(f) > 3 {
+				if size, err := strconv.ParseUint(f[3], 10, 64); err == nil {
+					n += size
+				}
+			}
+		}
+		return n, err == nil
 	}
 	files, err := data.tree.size(ctx, dir)
 	return n + files, err == nil

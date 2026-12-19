@@ -114,7 +114,8 @@ func (l *lima) shell() int {
 
 // cloneGit reports whether line is a --clone VM's git: git -C DIR, the
 // script that makes its clone's repos, the seed's that applies its pack
-// (git index-pack), the one that reads them for the clone check, devvm
+// (git index-pack), the one that asks whether an earlier try of it set any
+// ref (devvm-seeded-refs), the one that reads them for the clone check, devvm
 // clone fetch's of a detached HEAD (rev-list … --not --branches), a
 // tar read from stdin (a seed's, or a workspace clone's copy of the
 // folder's files), or the read of Git LFS objects (devvm-lfs-send).
@@ -125,7 +126,7 @@ func (g *guest) cloneGit(line string) bool {
 	return strings.HasPrefix(line, shellPrefix+"'sh' '-c' ") &&
 		(strings.Contains(line, "receive.denyCurrentBranch") || strings.Contains(line, "status --porcelain") ||
 			strings.Contains(line, "--no-same-owner") || strings.Contains(line, "index-pack") ||
-			strings.Contains(line, "--not --branches") || strings.Contains(line, "devvm-lfs-send"))
+			strings.Contains(line, "devvm-seeded-refs") || strings.Contains(line, "--not --branches") || strings.Contains(line, "devvm-lfs-send"))
 }
 
 // vmfs is the guest's files on the host, under the stubs' folder.
