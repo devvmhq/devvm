@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bufio"
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"io/fs"
@@ -72,11 +73,15 @@ const seedConfigMarker = "devvm-seeded-config"
 // seeded (seedMarker done, or none and a commit) is left as it is, and
 // printed as landed; only a done seed's own files go, which one cut short
 // as it deleted them left (seedApply), and any that stay just take space.
-// One of another object format with no commit is printed as format, or
-// with remake made again; a git before 2.29 has only SHA-1, and its
-// rev-parse prints --show-object-format back, so any answer but sha1 or
-// sha256 is sha1. Otherwise it's made, unless
-// it's there (git 2.54's git init of a reftable repo drops its
+// So do a pending one's stage and git's part of its pack, before devvm
+// asks what the VM has free (seedRoom). A git folder that git can't read,
+// where git would find the repo above it instead, is what a git init cut
+// short left, and git init runs over it, unless it holds an object, a ref
+// or an index, which fails. One of another object format with no commit
+// is printed as format, or with remake made again; a git before 2.29 has
+// only SHA-1, and its rev-parse prints --show-object-format back, so any
+// answer but sha1 or sha256 is sha1. Otherwise it's made, unless it's
+// there (git 2.54's git init of a reftable repo drops its
 // extensions.refStorage, which breaks it), taking pushes to its
 // checked-out branch and shallow updates, as the user's own git push
 // devvm BRANCH needs, and marked pending. --object-format is passed only
@@ -88,11 +93,23 @@ git() { command git -c core.hooksPath=/dev/null "$@"; }
 sudo mkdir -p -- "$ws" && sudo chown -- "$(id -u):$(id -g)" "$ws" || exit 1
 while [ "$#" -ge 3 ]; do
   p=$1 fmt=$2 how=$3; shift 3
-  d=$ws/$p; g=$ws/$p/.git
+  d=$ws/$p; g=$ws/$p/.git; new=
   if [ -e "$g" ]; then
     m=$(cat -- "$g/` + seedMarker + `" 2>/dev/null) || m=
-    if [ "$m" = 'done' ]; then rm -rf -- "$g/devvm-seed" "$g/devvm-seeded-refs"; fi
-    if [ "$m" = 'done' ] || { [ -z "$m" ] && git -C "$d" rev-parse -q --verify HEAD >/dev/null 2>&1; }; then
+    if [ "$m" = 'done' ]; then
+      rm -rf -- "$g/devvm-seed" "$g/devvm-seeded-refs"
+      printf 'landed %s\n' "$p"; continue
+    fi
+    if [ -n "$m" ]; then rm -rf -- "$g/devvm-seed" "$g"/objects/pack/tmp_*; fi
+    if [ -d "$g" ] && ! git --git-dir="$g" rev-parse --git-dir >/dev/null 2>&1; then
+      if [ -n "$(find "$g/objects" "$g/refs" "$g/reftable" "$g/packed-refs" "$g/index" -type f 2>/dev/null | head -n 1)" ]; then
+        printf 'git cannot read %s\n' "$g" >&2; exit 1
+      fi
+      new=1
+    fi
+  fi
+  if [ -z "$new" ] && [ -e "$g" ]; then
+    if [ -z "$m" ] && git -C "$d" rev-parse -q --verify HEAD >/dev/null 2>&1; then
       printf 'landed %s\n' "$p"; continue
     fi
     have=$(git -C "$d" rev-parse --show-object-format 2>/dev/null) || have=sha1
@@ -105,7 +122,7 @@ while [ "$#" -ge 3 ]; do
     fi
   fi
   mkdir -p -- "$d" || exit 1
-  if [ -e "$g" ]; then
+  if [ -z "$new" ] && [ -e "$g" ]; then
     :
   elif [ "$fmt" = sha256 ]; then
     git -C "$d" init -q --object-format=sha256 || { printf 'oldgit %s\n' "$(git --version | head -n 1)"; exit 3; }
@@ -121,10 +138,11 @@ fi`
 
 // seedStage is the script that unpacks a seed's tar, on stdin, into the
 // repo at $1's git dir (devvm-seed), never /tmp, which can be in memory,
-// once its init marked it.
-const seedStage = `s=$1/.git/devvm-seed
+// once its init marked it: in a folder of this try's own ($2), any other
+// try's gone, so one that still runs in the VM fails (seedApply).
+const seedStage = `s=$1/.git/devvm-seed/$2
 [ -f "$1/.git/` + seedMarker + `" ] || exit 1
-rm -rf -- "$s" && mkdir -- "$s" && exec tar -x -f - --no-same-owner -C "$s"`
+rm -rf -- "$1/.git/devvm-seed" && mkdir -p -- "$s" && exec tar -x -f - --no-same-owner -C "$s"`
 
 // seedApply is the script that applies a staged seed (seedStage) to the
 // repo at $1, the pack on stdin: git index-pack reads it into the repo
@@ -133,9 +151,12 @@ rm -rf -- "$s" && mkdir -- "$s" && exec tar -x -f - --no-same-owner -C "$s"`
 // the settings name as their promisor, then the shallow file, the refs,
 // HEAD and the checkout, then the settings, then the repo is marked done
 // and, last, the stage goes: a seed cut short in between is whole, so no
-// later one runs over it, and initRepos deletes what's left. Its git
-// runs no hook (core.hooksPath=/dev/null), the VM's own or one the seed
-// brings, so none can fail a try or a try again.
+// later one runs over it, and initRepos deletes what's left. The stage is
+// this try's own ($2), and one that's gone, as a later try's stage takes
+// its place, fails the seed, never marked done. Its git runs no hook
+// (core.hooksPath=/dev/null), the VM's own or one the seed brings, so
+// none can fail a try or a try again. devvm-seeded-refs is there once the
+// pack is in (seedBegun).
 // It never moves a ref the VM moved: a ref is set when it's missing, at
 // the host's value already, or at a value an earlier try of this seed set
 // (devvm-seeded-refs); any other is left and printed (kept-ref). A symref
@@ -180,15 +201,17 @@ rm -rf -- "$s" && mkdir -- "$s" && exec tar -x -f - --no-same-owner -C "$s"`
 // try again sets them again only when the first didn't finish. What the
 // copy set the refs to (devvm-seeded-refs) is kept as devvm-seed-tips,
 // where the walk for the VM's own LFS objects stops (vmLFS.only).
-const seedApply = `d=$1; g=$1/.git; s=$1/.git/devvm-seed
+const seedApply = `d=$1; g=$1/.git; s=$1/.git/devvm-seed/$2
 git() { command git -c core.hooksPath=/dev/null "$@"; }
-[ -f "$s/HEAD" ] && [ -f "$s/refs" ] || exit 1
+[ -f "$s/HEAD" ] && [ -f "$s/refs" ] && head=$(cat -- "$s/HEAD") && [ -n "$head" ] || exit 1
+tree=; if [ -f "$s/index" ]; then tree=1; fi
 unborn=; git -C "$d" rev-parse -q --verify HEAD >/dev/null 2>&1 || unborn=1
 if [ -f "$s/partial" ]; then
   git -C "$d" index-pack --stdin --promisor >/dev/null || exit 1
 else
   git -C "$d" index-pack --stdin >/dev/null || exit 1
 fi
+[ -d "$s" ] && : >> "$g/devvm-seeded-refs" || exit 1
 if [ -d "$s/lfs" ]; then
   for f in "$s/lfs"/*; do
     [ -f "$f" ] || continue
@@ -199,7 +222,7 @@ if [ -d "$s/lfs" ]; then
 fi
 if command -v git-lfs >/dev/null 2>&1; then git -C "$d" lfs install --local --skip-repo >/dev/null 2>&1 || printf 'lfs-setup-failed\n'; fi
 if [ -f "$s/shallow" ]; then cp -- "$s/shallow" "$g/shallow" || exit 1; fi
-: >> "$g/devvm-seeded-refs" && : > "$s/update" || exit 1
+: > "$s/update" || exit 1
 while read -r sha ref; do
   cur=$(git -C "$d" rev-parse -q --verify "$ref") || cur=
   if [ -z "$cur" ] || [ "$cur" = "$sha" ] || grep -qxF -- "$cur $ref" "$g/devvm-seeded-refs"; then
@@ -222,7 +245,7 @@ if [ -f "$s/stash" ]; then
     git -C "$d" stash store -m "$m" "$sha" && printf '%s\n' "$sha" >> "$g/` + seedStashRecord + `" || exit 1
   done < "$s/stash"
 fi
-head=$(cat -- "$s/HEAD"); on=$(git -C "$d" symbolic-ref -q HEAD) || on=
+on=$(git -C "$d" symbolic-ref -q HEAD) || on=
 set=
 case $head in
 refs/heads/*)
@@ -242,7 +265,7 @@ refs/heads/*)
   fi ;;
 esac
 list=
-if [ -n "$set" ] && [ -f "$s/index" ]; then
+if [ -n "$set" ] && [ -n "$tree" ]; then
   cp -- "$s/index" "$g/index" || exit 1
   cat -- "$s/changed.list" "$s/gone.list" | xargs -0 sh -c 'd=$1; shift
     for p; do
@@ -291,10 +314,10 @@ if [ -f "$s/config" ] && [ ! -f "$g/` + seedConfigMarker + `" ]; then
       cp -p -- "$f" "$g/hooks/${f##*/}" || exit 1
     done
   fi
-  : > "$g/` + seedConfigMarker + `" || exit 1
+  [ -d "$s" ] && : > "$g/` + seedConfigMarker + `" || exit 1
 fi
-{ [ ! -f "$g/devvm-seeded-refs" ] || cp -- "$g/devvm-seeded-refs" "$g/devvm-seed-tips"; } &&
-echo 'done' > "$g/` + seedMarker + `" && rm -rf -- "$s" "$g/devvm-seeded-refs"`
+{ [ ! -f "$g/devvm-seeded-refs" ] || cp -- "$g/devvm-seeded-refs" "$g/devvm-seed-tips"; } && [ -d "$s" ] &&
+echo 'done' > "$g/` + seedMarker + `" && rm -rf -- "$g/devvm-seed" "$g/devvm-seeded-refs"`
 
 // shallowMax is the most of a repo's shallow file the seed sends: a line
 // of at most 65 bytes for each shallow commit.
@@ -819,10 +842,11 @@ func (e seeder) seed(ctx context.Context, t *target, s repoSeed, step msg.M) err
 	if err := seedRoom(ctx, t, s.dir, data); err != nil {
 		return err
 	}
-	if err := e.sendTar(ctx, t, s.dir, data); err != nil {
+	try := rand.Text()
+	if err := e.sendTar(ctx, t, s.dir, try, data); err != nil {
 		return diskFull(ctx, t.b, t.f.Name, t.agent, err)
 	}
-	out, err := e.sendPack(ctx, t, s.dir, data)
+	out, err := e.sendPack(ctx, t, s.dir, try, data)
 	if err != nil {
 		return diskFull(ctx, t.b, t.f.Name, t.agent, err)
 	}
@@ -893,12 +917,12 @@ func (e seeder) sayKept(dir string, tree *seedTree, kept seedKept) {
 }
 
 // sendTar sends data's tar into the clone at dir in t's VM (seedStage),
-// written as the VM reads it.
-func (e seeder) sendTar(ctx context.Context, t *target, dir string, data seedData) error {
+// as the stage of try, written as the VM reads it.
+func (e seeder) sendTar(ctx context.Context, t *target, dir, try string, data seedData) error {
 	pr, pw := io.Pipe()
 	go func() { _ = pw.CloseWithError(data.writeTar(pw)) }()
 	log := e.vmLog()
-	err := t.exec(ctx, []string{"sh", "-c", seedStage, "sh", dir}, backend.ExecOpts{Stdin: pr, Stdout: log, Stderr: log})
+	err := t.exec(ctx, []string{"sh", "-c", seedStage, "sh", dir, try}, backend.ExecOpts{Stdin: pr, Stdout: log, Stderr: log})
 	_ = pr.Close()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -1004,10 +1028,10 @@ func (p *packStream) finish() (packErr, listErr error) {
 }
 
 // sendPack sends the pack of data's commits into the clone at dir in t's
-// VM and applies the seed there (seedApply): git pack-objects' output is
-// the command's input, as it's made, and it stops once the command ends
-// (packStream.finish). It returns what the VM printed.
-func (e seeder) sendPack(ctx context.Context, t *target, dir string, data seedData) (string, error) {
+// VM and applies the seed of try there (seedApply): git pack-objects'
+// output is the command's input, as it's made, and it stops once the
+// command ends (packStream.finish). It returns what the VM printed.
+func (e seeder) sendPack(ctx context.Context, t *target, dir, try string, data seedData) (string, error) {
 	vm := t.f.Name
 	stderr := &bounded{max: packErrMax}
 	cmd, list, err := packCmd(ctx, dir, data, stderr, e.LogWriter())
@@ -1019,7 +1043,7 @@ func (e seeder) sendPack(ctx context.Context, t *target, dir string, data seedDa
 		return "", msg.CloneSeedFailed(vm).Because(err)
 	}
 	out := &bounded{max: cloneOutMax}
-	err = t.exec(ctx, []string{"sh", "-c", seedApply, "sh", dir}, backend.ExecOpts{Stdin: pack, Stdout: out, Stderr: e.vmLog()})
+	err = t.exec(ctx, []string{"sh", "-c", seedApply, "sh", dir, try}, backend.ExecOpts{Stdin: pack, Stdout: out, Stderr: e.vmLog()})
 	werr, lerr := pack.finish()
 	_, _ = io.WriteString(e.LogWriter(), redact.String(stderr.String()))
 	switch {

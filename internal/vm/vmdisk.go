@@ -209,11 +209,11 @@ func diskFull(ctx context.Context, b backend.Backend, vm vmname.VM, agent string
 // (packSize) and its files (seedFiles). The pack is at most the repo's git
 // folder here, its common dir as readSeed reads it (a linked worktree's is
 // its repo's), so a disk with room for that and the files goes ahead
-// without making the pack twice. A VM that doesn't say what it has free,
-// whose size the backend can't say, or that an earlier try was cut short
-// in (seedBegun), or a repo whose sizes git can't say, is let through; a
-// full disk then fails the seed as vm_disk_full, as one full before it
-// starts is.
+// without making the pack twice. In a VM that has an earlier try's pack
+// (seedBegun), only the pack counts. A VM that doesn't say what it has
+// free, or whose size the backend can't say, or a repo whose sizes git
+// can't say, is let through; a full disk then fails the seed as
+// vm_disk_full, as one full before it starts is.
 func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 	_, common, err := gitprotect.OwnRepo(dir)
 	if err != nil {
@@ -231,15 +231,21 @@ func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 		return fullMsg(d, disk, t.f.Name)
 	}
 	files, ok := seedFiles(ctx, dir, data)
-	if !ok || d.free >= files+uint64(max(platform.Du(common), 0)) {
+	if !ok {
 		return nil
 	}
-	if seedBegun(ctx, t, dir) {
+	// A folder it can't read whole, as while git gc runs, is no bound.
+	if most, err := platform.DiskUsage(common); err == nil && d.free >= files+uint64(max(most, 0)) {
 		return nil
 	}
-	pack, ok := packSize(ctx, dir, data)
-	need := files + pack
-	if !ok || d.free >= need {
+	need, ok := packSize(ctx, dir, data)
+	if !ok {
+		return nil
+	}
+	if !seedBegun(ctx, t, dir) {
+		need += files
+	}
+	if d.free >= need {
 		return nil
 	}
 	grow := max(growGiB(disk), math.Ceil(disk+float64(need-d.free)/(1<<30)+1))
@@ -247,16 +253,17 @@ func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 }
 
 // seedBegun reports whether an earlier try of the seed into the clone at
-// dir in t's VM, whose repo isn't marked done (initRepos), was cut short:
-// its stage (seedStage) is there from the tar's first byte until the
-// repo is done. The VM's disk then holds the stage, which this try
-// deletes first, and perhaps files it won't write again, so what's free
-// can't be held against all that the seed writes. The VM answers, which
-// only chooses between a refusal and a copy that its full disk fails.
+// dir in t's VM, whose repo isn't marked done (initRepos), was cut short
+// once its pack was in (seedApply's devvm-seeded-refs). The VM's disk can
+// then hold files that this try won't write again, so what's free is held
+// only against the pack, which git there writes whole before it finds it
+// has it. What a try cut short before then left is gone (initRepos). The
+// VM answers, which only chooses between a refusal and a copy that its
+// full disk fails.
 func seedBegun(ctx context.Context, t *target, dir string) bool {
 	ctx, cancel := context.WithTimeout(ctx, diskSpaceWait)
 	defer cancel()
-	return t.exec(ctx, []string{"sh", "-c", `[ -d "$1/.git/devvm-seed" ]`, "sh", dir},
+	return t.exec(ctx, []string{"sh", "-c", `[ -f "$1/.git/devvm-seeded-refs" ]`, "sh", dir},
 		backend.ExecOpts{Stdout: io.Discard, Stderr: io.Discard}) == nil
 }
 

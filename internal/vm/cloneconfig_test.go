@@ -364,7 +364,7 @@ func TestSeedConfigRetry(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(vm, ".git", seedMarker), []byte("pending\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := runSeedScript(t, seedStage, &tb, vm); err != nil {
+		if _, err := runSeedScript(t, seedStage, &tb, vm, "1"); err != nil {
 			t.Fatalf("stage: %v", err)
 		}
 		pack := hostgit.Command(t.Context(), "-C", dir, "pack-objects", "--revs", "--stdout", "-q")
@@ -373,7 +373,7 @@ func TestSeedConfigRetry(t *testing.T) {
 		if err != nil {
 			t.Fatalf("pack: %v", err)
 		}
-		if out, err := runSeedScript(t, seedApply, bytes.NewReader(p), vm); err != nil {
+		if out, err := runSeedScript(t, seedApply, bytes.NewReader(p), vm, "1"); err != nil {
 			t.Fatalf("apply: %v (%q)", err, out)
 		}
 	}

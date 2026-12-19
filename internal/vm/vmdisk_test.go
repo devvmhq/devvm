@@ -371,17 +371,36 @@ func TestSeedRoomWorktree(t *testing.T) {
 	if got := msg.NamesOf(seedRoom(t.Context(), tg, wt, seedData{head: data.head})); got != want {
 		t.Errorf("no index: %q, want %q", got, want)
 	}
-	// A VM that an earlier try was cut short in goes ahead.
+	// A git folder whose size can't be read is no bound on the pack.
+	locked := filepath.Join(repo, ".git", "locked")
+	if err := os.Mkdir(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := msg.NamesOf(seedRoom(t.Context(), tg, wt, data)); got != want {
+		t.Errorf("a git folder it can't read: %q, want %q", got, want)
+	}
+	if err := os.Remove(locked); err != nil {
+		t.Fatal(err)
+	}
+	// A VM that has an earlier try's pack can have the files too, so it
+	// goes ahead with room for the pack alone, which git there writes
+	// whole again, and is refused with less.
 	begun := diskVM(vm, &df, 4)
 	dfOf := begun.ExecFunc
 	begun.ExecFunc = func(v vmname.VM, argv []string, o backend.ExecOpts) error {
-		if strings.Contains(strings.Join(argv, " "), "/.git/devvm-seed\" ]") {
+		if strings.Contains(strings.Join(argv, " "), "/.git/devvm-seeded-refs\" ]") {
 			return nil
 		}
 		return dfOf(v, argv, o)
 	}
-	if err := seedRoom(t.Context(), &target{b: begun, f: tg.f}, wt, data); err != nil {
+	again := &target{b: begun, f: tg.f}
+	if err := seedRoom(t.Context(), again, wt, data); err != nil {
 		t.Errorf("a try again: %v", msg.NamesOf(err))
+	}
+	df = small
+	want = "clone_disk_small free=2 MB grow=8 need=3 MB vm=" + vm.String()
+	if got := msg.NamesOf(seedRoom(t.Context(), again, wt, data)); got != want {
+		t.Errorf("a try again with no room for the pack: %q, want %q", got, want)
 	}
 	// 30 MB of zeros, whose object is tiny, with room for the git folder
 	// many times over; then changed, and so staged and put in place.

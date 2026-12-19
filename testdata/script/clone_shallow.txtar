@@ -41,16 +41,22 @@ stderr '^devvm: vm_disk_full disk=20 grow=40 vm=devvm-web-[0-9a-f]{14}$'
 rm $STUB_DIR/vm-disk
 # With room, the copy fails as the VM applies it, its stage left; the VM,
 # as an agent might, writes a file its clone tracks. The next launch
-# copies again, though what's free is then less than the whole copy
-# needs: the clone has the one commit, shallow as here, the VM's file
-# kept and named, and nothing pushed.
+# deletes the stage, and refuses the copy while what's free is less than
+# it needs. Once the VM has an earlier copy's pack, it can have the files
+# too, so room for the pack is enough: the clone has the one commit,
+# shallow as here, the VM's file kept and named, and nothing pushed.
 exec sh -c 'echo index-pack > "$STUB_DIR/shell-fails-on"'
 ! exec devvm
 stderr '^devvm: clone_seed_failed vm=devvm-web-[0-9a-f]{14}$'
 ! exec git remote get-url devvm
 rm $STUB_DIR/shell-fails-on
-cp $WORK/df-tiny $STUB_DIR/vm-disk
+exec sh -c 'test -d "$STUB_DIR/vmfs$(pwd -P)/.git/devvm-seed"'
 exec sh -c 'echo the-vms > "$STUB_DIR/vmfs$(pwd -P)/f1"'
+cp $WORK/df-pack $STUB_DIR/vm-disk
+! exec devvm
+stderr '^devvm: clone_disk_small free=4 MB grow=40 need=6 MB vm=devvm-web-[0-9a-f]{14}$'
+! exec sh -c 'test -e "$STUB_DIR/vmfs$(pwd -P)/.git/devvm-seed"'
+exec sh -c ': > "$STUB_DIR/vmfs$(pwd -P)/.git/devvm-seeded-refs"'
 stub_reset
 exec devvm
 stdout '^==> copying_branches$'
@@ -145,6 +151,9 @@ n
 -- df-tiny --
 Filesystem     1024-blocks      Used Available Capacity Mounted on
 /dev/vda          20971520  20969472      2048     100% /home
+-- df-pack --
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/vda          20971520  20967424      4096     100% /home
 -- df-full --
 Filesystem     1024-blocks      Used Available Capacity Mounted on
 /dev/vda          20971520  20971520         0     100% /home

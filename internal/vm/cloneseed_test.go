@@ -77,7 +77,7 @@ func seedTreeInto(t *testing.T, dir, vm string) (string, *seedTree, error) {
 	if err := data.writeTar(&tb); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runSeedScript(t, seedStage, &tb, vm); err != nil {
+	if _, err := runSeedScript(t, seedStage, &tb, vm, "1"); err != nil {
 		t.Fatalf("stage: %v", err)
 	}
 	// As sendPack makes it (packCmd).
@@ -86,7 +86,7 @@ func seedTreeInto(t *testing.T, dir, vm string) (string, *seedTree, error) {
 	if err != nil {
 		t.Fatalf("pack: %v\n%s", err, stderr.String())
 	}
-	out, err := runSeedScript(t, seedApply, bytes.NewReader(p), vm)
+	out, err := runSeedScript(t, seedApply, bytes.NewReader(p), vm, "1")
 	return out, data.tree, err
 }
 
@@ -442,6 +442,171 @@ func TestSeedCutAtEnd(t *testing.T) {
 		if _, err := os.Lstat(filepath.Join(vm, ".git", f)); err == nil {
 			t.Errorf("%s left", f)
 		}
+	}
+}
+
+// stagedSeed is the seed of the repo at dir, its repo made in vm: its
+// data, its tar and its pack.
+func stagedSeed(t *testing.T, dir, vm string) (data seedData, tarball, pack []byte) {
+	t.Helper()
+	s, err := planSeed(t.Context(), ".", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runSeedScript(t, initRepos, nil, vm, "-", ".", s.format, "-"); err != nil || out != "" {
+		t.Fatalf("init: %q, %v", out, err)
+	}
+	if data, err = readSeedState(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if data.tree, err = readTree(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(data.tree.close)
+	var tb bytes.Buffer
+	if err := data.writeTar(&tb); err != nil {
+		t.Fatal(err)
+	}
+	if pack, err = packOutput(t, dir, data, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	return data, tb.Bytes(), pack
+}
+
+// A seed cut short during its pack leaves git's part of the pack and its
+// stage, which the next launch's init deletes, before devvm asks what the
+// VM has free, and the next try succeeds.
+func TestSeedCutInPack(t *testing.T) {
+	gitEnv(t)
+	root := t.TempDir()
+	host, vm := filepath.Join(root, "host"), filepath.Join(root, "vm")
+	gitIn(t, root, "init", "-q", "-b", "main", host)
+	writeIn(t, host, "a", strings.Repeat("one\n", 100))
+	gitIn(t, host, "add", ".")
+	gitIn(t, host, "commit", "-q", "-m", "one")
+	_, tarball, pack := stagedSeed(t, host, vm)
+	if _, err := runSeedScript(t, seedStage, bytes.NewReader(tarball), vm, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runSeedScript(t, seedApply, bytes.NewReader(pack[:len(pack)/2]), vm, "1"); err == nil {
+		t.Fatal("the seed wasn't cut short")
+	}
+	left := func() []string {
+		t.Helper()
+		tmp, err := filepath.Glob(filepath.Join(vm, ".git", "objects", "pack", "tmp_*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if exists(filepath.Join(vm, ".git", "devvm-seed")) {
+			tmp = append(tmp, "devvm-seed")
+		}
+		return tmp
+	}
+	if l := left(); len(l) < 2 {
+		t.Fatalf("a cut seed left only %q", l)
+	}
+	if out, err := runSeedScript(t, initRepos, nil, vm, "-", ".", "sha1", "-"); err != nil || out != "" {
+		t.Fatalf("init: %q, %v", out, err)
+	}
+	if l := left(); len(l) > 0 {
+		t.Errorf("init left %q", l)
+	}
+	if _, err := seedInto(t, host, vm); err != nil {
+		t.Fatal(err)
+	}
+	if m := seedMark(t, vm); m != "done" {
+		t.Errorf("marker %q", m)
+	}
+}
+
+// firstRead is r, calling first before its first read.
+type firstRead struct {
+	io.Reader
+	first func()
+}
+
+func (f *firstRead) Read(p []byte) (int, error) {
+	if f.first != nil {
+		f.first()
+		f.first = nil
+	}
+	return f.Reader.Read(p)
+}
+
+// A seed that still runs in the VM when the next one starts, as after an
+// interrupt, never applies the next one's stage, of which only a part may
+// be there, and never marks the repo done: it fails.
+func TestSeedOverlap(t *testing.T) {
+	gitEnv(t)
+	root := t.TempDir()
+	host, vm := filepath.Join(root, "host"), filepath.Join(root, "vm")
+	gitIn(t, root, "init", "-q", "-b", "main", host)
+	writeIn(t, host, "a", "one\n")
+	gitIn(t, host, "add", ".")
+	gitIn(t, host, "commit", "-q", "-m", "one")
+	writeIn(t, host, "a", "changed\n")
+	data, tarball, pack := stagedSeed(t, host, vm)
+	// The next one's tar, with no working tree yet.
+	data.tree = nil
+	var part bytes.Buffer
+	if err := data.writeTar(&part); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runSeedScript(t, seedStage, bytes.NewReader(tarball), vm, "1"); err != nil {
+		t.Fatal(err)
+	}
+	in := &firstRead{Reader: bytes.NewReader(pack), first: func() {
+		if _, err := runSeedScript(t, seedStage, &part, vm, "2"); err != nil {
+			t.Errorf("the next stage: %v", err)
+		}
+	}}
+	if out, err := runSeedScript(t, seedApply, in, vm, "1"); err == nil {
+		t.Errorf("the first seed applied the next one's stage: %q", out)
+	}
+	if m := seedMark(t, vm); m != "pending" {
+		t.Errorf("marker %q", m)
+	}
+	if !exists(filepath.Join(vm, ".git", "devvm-seed", "2", "HEAD")) {
+		t.Error("the next seed's stage is gone")
+	}
+	if _, err := seedInto(t, host, vm); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(vm, "a")); string(b) != "changed\n" { //nolint:gosec // the test's own files
+		t.Errorf("a = %q", b)
+	}
+}
+
+// A repo whose git init was cut short, below another repo, is made, not
+// taken for the repo above it, which stays as it is; a git folder that git
+// can't read but that holds objects is nobody's to make again, and fails.
+func TestInitReposCutInit(t *testing.T) {
+	gitEnv(t)
+	ws := t.TempDir()
+	gitIn(t, ws, "init", "-q", "-b", "main")
+	gitIn(t, ws, "commit", "-q", "--allow-empty", "-m", "one")
+	writeIn(t, ws, "a", "staged\n")
+	gitIn(t, ws, "add", "a")
+	writeIn(t, ws, "sub/.git/info/exclude", "x\n")
+	if out, err := runSeedScript(t, initRepos, nil, ws, "-", "sub", "sha1", "-"); err != nil || out != "" {
+		t.Fatalf("init: %q, %v", out, err)
+	}
+	sub := filepath.Join(ws, "sub")
+	if top := gitIn(t, sub, "rev-parse", "--show-prefix"); top != "" {
+		t.Errorf("sub is in a repo above it, at %s", top)
+	}
+	if m := seedMark(t, sub); m != "pending" {
+		t.Errorf("marker %q", m)
+	}
+	if got := gitIn(t, ws, "diff", "--cached", "--name-only"); got != "a" {
+		t.Errorf("the repo above has %q staged", got)
+	}
+	writeIn(t, ws, "broken/.git/objects/ab/cdef", "x")
+	if out, err := runSeedScript(t, initRepos, nil, ws, "-", "broken", "sha1", "-"); err == nil {
+		t.Errorf("a broken repo with objects: %q", out)
+	}
+	if exists(filepath.Join(ws, "broken", ".git", seedMarker)) {
+		t.Error("a broken repo with objects is marked")
 	}
 }
 
