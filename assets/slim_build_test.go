@@ -3,6 +3,7 @@ package assets
 import (
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -59,6 +60,21 @@ func TestSlimInstall(t *testing.T) {
 		"etc/systemd/system/sysinit.target.wants/devvm-init.service":         fs.ModeSymlink | 0o777,
 		"etc/systemd/system/multi-user.target.wants/devvm-lima-boot.service": fs.ModeSymlink | 0o777,
 		"etc/systemd/system/multi-user.target.wants/devvm-kmod.service":      fs.ModeSymlink | 0o777,
+		"usr/lib/devvm/devvm-nix-layers":                                     0o755,
+		"usr/lib/systemd/system/devvm-nix-layers.service":                    0o644,
+		"var/lib/devvm/carried":                                              fs.ModeDir | 0o755,
+	}
+	// The unit that registers the layers' store paths, which Nix's daemon needs.
+	nixLinks := []string{"sockets.target.wants", "nix-daemon.socket.requires", "nix-daemon.service.requires"}
+	for _, d := range nixLinks {
+		want["etc/systemd/system/"+d+"/devvm-nix-layers.service"] = fs.ModeSymlink | 0o777
+	}
+	// A layer's mount points, then a carry's and a layer's pack's.
+	for i := range 16 {
+		want[fmt.Sprintf("usr/lib/devvm/mnt/layer%d", i+1)] = fs.ModeDir | 0o755
+	}
+	for _, d := range []string{"carry", "carry-older", "carry-image", "pack-disk", "pack-work", "pack-lowers", "pack-image"} {
+		want["usr/lib/devvm/mnt/"+d] = fs.ModeDir | 0o755
 	}
 	got := map[string]fs.FileMode{}
 	must(t, filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
@@ -89,16 +105,20 @@ func TestSlimInstall(t *testing.T) {
 			t.Errorf("installed %s, which isn't the guest's", p)
 		}
 	}
-	for link, to := range map[string]string{
+	links := map[string]string{
 		"etc/systemd/system/sysinit.target.wants/devvm-init.service":         "/usr/lib/systemd/system/devvm-init.service",
 		"etc/systemd/system/multi-user.target.wants/devvm-kmod.service":      "/usr/lib/systemd/system/devvm-kmod.service",
 		"etc/systemd/system/multi-user.target.wants/devvm-lima-boot.service": "/usr/lib/systemd/system/devvm-lima-boot.service",
-	} {
+	}
+	for _, d := range nixLinks {
+		links["etc/systemd/system/"+d+"/devvm-nix-layers.service"] = "/usr/lib/systemd/system/devvm-nix-layers.service"
+	}
+	for link, to := range links {
 		if l, _ := os.Readlink(filepath.Join(root, link)); l != to {
 			t.Errorf("%s links to %q, want %q", link, l, to)
 		}
 	}
-	for _, f := range []string{"overlay-init", "devvm-init", "devvm-kmod"} {
+	for _, f := range []string{"overlay-init", "devvm-init", "devvm-kmod", "devvm-nix-layers"} {
 		a, _ := os.ReadFile(filepath.Join(src, f))                   //nolint:gosec // G304: the test's own folder
 		b, _ := os.ReadFile(filepath.Join(root, "usr/lib/devvm", f)) //nolint:gosec // G304: the test's own folder
 		if !bytes.Equal(a, b) {

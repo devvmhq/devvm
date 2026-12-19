@@ -11,6 +11,13 @@
 # this boot is marked for devvm-kmod. It loads virtio_rng, so sshd and resolved don't wait for
 # entropy, moves /dev, /proc and /sys into the overlay and runs systemd in it.
 #
+# When the command line's devvm.layers= names layers, up to 16, they come from one more disk (EROFS,
+# labelled devvm-layer by its bottom layer), each a part of it. Their root/ folders go between the
+# VM's own system layer and the root, and their meta/nix/ folders under an overlay of /nix's own, and
+# the topmost one with Docker data (meta/seed/) gives it to a new VM. The VM's system layer is
+# stamped with its stack and refused on any other. The booted system reads the stack's parts, and
+# the root alone, under /run/devvm.
+#
 # It never formats a disk. A missing or damaged disk, a missing modules disk or one for another
 # kernel, and every other failure write the reason to the console, which Lima keeps in the VM's
 # serial log, and power the VM off: PID 1 must never exit, which would panic the kernel and leave
@@ -30,6 +37,10 @@ m=$R/usr/lib/devvm/mnt
 D=$m/disk N=$m/root M=$m/mods
 num='^[0-9]+$'
 name='^[A-Za-z0-9][A-Za-z0-9.+~_-]*$'
+# A layer on the command line: its key, and its part of the layers disk, an offset and a size in MiB.
+part='[0-9a-f]{12}@(0|[1-9][0-9]{0,7})[+][1-9][0-9]{0,7}'
+stamp='^[A-Za-z0-9][A-Za-z0-9.+~_-]*( [0-9a-f]{12})*$' # a stack's keys, as its stamp holds them
+max_layers=16 # the root's mount points for them, layer1 to layer16 (install.sh)
 
 log() { echo "devvm-shim: $*" >&2; }
 die() {
@@ -41,6 +52,38 @@ die() {
   echo o > "$R/proc/sysrq-trigger"
   while :; do sleep 60; done
 }
+
+# read_cmdline: what the kernel's command line says of this boot: layers, the stack's layers, top
+# first, as <key>@<offset>+<size>,…, or nothing; stack, the stack's keys as a system layer's stamp
+# holds them, the root's, which the initrd matched with the root's own, then each layer's, top
+# first, with a space between; and carry, whether a carry brings the VM its Docker data.
+read_cmdline() {
+  local line='' w named='' base='' n=0 IFS=$' \t\n'
+  layers='' carry=''
+  IFS= read -r line < "$R/proc/cmdline" || [[ -n $line ]] || die "can't read the kernel command line"
+  set -f
+  for w in $line; do
+    case $w in
+    devvm.base=*) base=${w#devvm.base=} ;;
+    devvm.layers=*)
+      [[ -z $named ]] || die "the kernel command line has two devvm.layers="
+      named=1 layers=${w#devvm.layers=}
+      [[ $layers =~ ^$part(,$part)*$ ]] || die "the kernel command line's devvm.layers= isn't a list of layers"
+      ;;
+    devvm.carry=*) carry=1 ;;
+    esac
+  done
+  set +f
+  [[ $base =~ $name ]] || die "the kernel command line has no devvm.base= key it can use"
+  stack=$base IFS=,
+  for w in $layers; do
+    w=${w%%@*}
+    (((n += 1) <= max_layers)) || die "the kernel command line names more than $max_layers layers"
+    [[ " ${stack#* } " != *" $w "* || $n == 1 ]] || die "the kernel command line names the layer $w twice"
+    stack+=" $w"
+  done
+}
+read_cmdline
 
 # probe DISK: TYPE:LABEL of the file system blkid finds in DISK's superblock, with no cache.
 probe() {
@@ -55,10 +98,11 @@ probe() {
   printf '%s:%s' "$t" "$l"
 }
 
-# find_disks: the VM's disk and the modules disk, each the one disk of its kind.
+# find_disks: the VM's disk, the modules disk and, when the command line names layers, the layers
+# disk, which its bottom layer's superblock labels, each the one disk of its kind.
 find_disks() {
   local d
-  disk='' mods=''
+  disk='' mods='' stacked=''
   for d in "$R"/dev/vd[a-z]; do
     [[ -e $d ]] || continue
     case $(probe "$d") in
@@ -69,6 +113,11 @@ find_disks() {
     erofs:devvm-mods)
       [[ -z $mods ]] || die "two disks labelled devvm-mods, $mods and $d"
       mods=$d
+      ;;
+    erofs:devvm-layer)
+      [[ -n $layers ]] || continue
+      [[ -z $stacked ]] || die "two disks labelled devvm-layer, $stacked and $d"
+      stacked=$d
       ;;
     esac
   done
@@ -83,10 +132,11 @@ while :; do
     seen=$now
     find_disks
   fi
-  [[ -n $disk && -n $mods ]] && break
+  [[ -n $disk && -n $mods && ( -z $layers || -n $stacked ) ]] && break
   if ((waited >= 5000)); then
     [[ -n $disk ]] || die "no ext4 file system labelled devvm-disk on any disk: the VM's disk is missing or damaged, and devvm never formats it"
-    die "no EROFS file system labelled devvm-mods on any disk: the kernel's modules are missing"
+    [[ -n $mods ]] || die "no EROFS file system labelled devvm-mods on any disk: the kernel's modules are missing"
+    die "no EROFS file system labelled devvm-layer on any disk: the layers the command line names are missing"
   fi
   sleep "$((step / 1000)).$(printf '%03d' $((step % 1000)))"
   ((waited += step, step = step < 640 ? step * 2 : step))
@@ -122,17 +172,226 @@ if ((bytes / size > count)); then
 fi
 
 mount -t ext4 -o noinit_itable,discard "$disk" "$D" || die "can't mount the VM's disk $disk"
-mkdir -p "$D/system/upper" "$D/system/work" "$D/home" "$D/docker" "$D/containerd" "$D/nix" "$D/kmod" ||
+
+# full: whether the VM's disk has no room left, root's share included, or for no more files. devvm
+# reads the line a full disk stops the boot with on the console, so it doesn't blame a new kernel.
+full() {
+  local free files
+  free=$(LC_ALL=C df -P -k "$D" 2>/dev/null | { read -r _ && read -r _ _ _ a _ && echo "$a"; }) || free=''
+  files=$(LC_ALL=C df -P -i "$D" 2>/dev/null | { read -r _ && read -r _ n _ a _ && [[ $n =~ $num ]] && ((n > 0)) && echo "$a"; }) || files=''
+  { [[ $free =~ $num ]] && ((free < 1024)); } || { [[ $files =~ $num ]] && ((files < 256)); }
+}
+
+# booted: whether the VM's system layer has a VM's ID, which devvm-init writes at its first boot.
+booted() {
+  local id=$D/system/upper/var/lib/devvm/vm-id
+  [[ -e $id || -L $id ]]
+}
+
+# check_stamp: overlayfs leaves a changed lower layer under a kept upper one undefined, and an upper
+# that has booted hides a new layer's accounts, so a system layer only ever mounts on the stack its
+# stamp, system/stack, names. A disk whose system layer has neither a stamp nor a VM's ID is new
+# (unstamped). Any other is refused, with the stack its stamp names. The VM's root can write the
+# stamp, so it's read only when it's a file, to a length no stack reaches, and shown only when it's
+# keys.
+unstamped=''
+check_stamp() {
+  local f=$D/system/stack was=''
+  if [[ -f $f && ! -L $f ]]; then
+    IFS= read -r -n 1024 was < "$f" || true
+    [[ $was != "$stack" ]] || return 0
+  elif [[ ! -e $f && ! -L $f ]] && ! booted; then
+    unstamped=1
+    return 0
+  fi
+  [[ $was =~ $stamp ]] || was=unknown
+  die "slim_vm_stack_changed $was: the VM's system was made on another stack than this boot's, $stack"
+}
+check_stamp
+
+mkdir -p "$D/system/upper" "$D/system/work" "$D/home" "$D/docker" "$D/containerd" "$D/nix" "$D/kmod" "$D/carried" ||
   die "can't make the VM's folders on $disk"
-mount -t overlay overlay -o "lowerdir=$R/,upperdir=$D/system/upper,workdir=$D/system/work,redirect_dir=on,index=off,metacopy=off" "$N" ||
+
+# mount_layers: each layer the command line names, its part of the layers disk through a read-only
+# loop device, with direct I/O so its pages are cached once, mounted at mnt/layer<N>, N from 1 at
+# the top, and its meta/key checked. It sets keys, the layers' keys by N, and lower and nixlower, the
+# lower folders they give the root's overlay and /nix's, each with a colon after it.
+keys=() lower='' nixlower=''
+mount_layers() {
+  local l k at size bytes loop='' on was='' n=0 IFS=,
+  [[ -n $layers ]] || return 0
+  bytes=$(blockdev --getsize64 "$stacked") && [[ $bytes =~ $num ]] || die "can't read the size of $stacked"
+  for l in $layers; do
+    n=$((n + 1)) k=${l%%@*} at=${l#*@} size=${l#*+}
+    at=${at%+*}
+    # A layer's size is its image's in whole MiB, so the last may end up to one MiB past the disk.
+    (((at + size - 1) * 1048576 < bytes)) || die "the layer $k isn't all on the layers disk $stacked"
+    on=$m/layer$n
+    loop=$(losetup -r --direct-io=on -f --show -o "$((at * 1048576))" --sizelimit "$((size * 1048576))" "$stacked") && [[ -n $loop ]] ||
+      die "can't make a loop device for the layer $k"
+    mount -t erofs -o ro "$loop" "$on" || die "can't mount the layer $k"
+    mountpoint -q "$on" || die "the layer $k isn't a mount point"
+    was=''
+    IFS= read -r was < "$on/meta/key" || [[ -n $was ]] || die "the layer $k has no meta/key"
+    [[ $was == "$k" ]] || die "the layers disk has another layer where the command line names $k"
+    [[ -d $on/root && ! -L $on/root ]] || die "the layer $k has no root"
+    keys[n]=$k
+    lower+=$on/root:
+    [[ ! -d $on/meta/nix || -L $on/meta/nix ]] || nixlower+=$on/meta/nix:
+  done
+}
+mount_layers
+
+# write_stamp: a new disk's stamp, once its stack is mounted, so a stack that can't be leaves the
+# disk new. Its bytes are on the disk before its name is, so no stop leaves an empty one.
+write_stamp() {
+  local f=$D/system/stack
+  if ! { rm -rf "$f.new" && printf '%s\n' "$stack" > "$f.new" && sync "$f.new" && mv "$f.new" "$f"; }; then
+    ! full || die "the VM's disk is full, so it can't record the VM's stack. On the host, grow it with devvm size --disk."
+    die "can't record the VM's stack in $f"
+  fi
+}
+[[ -z $unstamped ]] || write_stamp
+
+# empty DIR: whether DIR, a folder, holds nothing.
+empty() {
+  local f
+  [[ -d $1 && ! -L $1 ]] || return 1
+  for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+    [[ ! -e $f && ! -L $f ]] || return 1
+  done
+}
+
+# copy_data FROM TO: the folder FROM's whole contents into TO, a new folder, with every attribute,
+# ACL and sparse file kept, and owners by number, as they're a daemon's own data: its overlays'
+# whiteouts and opaque marks too. GNU tar only warns of an attribute it can't set, so any line of
+# tar's is a failure, but for a file's time being ahead of this VM's clock or before 1970, which it
+# keeps all the same and isn't asked to say. Sockets stay out: their servers make them again.
+copy_data() {
+  local out
+  mkdir "$2" || return 1
+  out=$(
+    set -o pipefail
+    {
+      (cd "$1" && find -P . ! -type s -print0) |
+        tar -c -C "$1" --xattrs --acls --sparse --numeric-owner --null --no-recursion -T - |
+        tar -x -C "$2" --xattrs --xattrs-include='*' --acls --numeric-owner --warning=no-timestamp
+    } 2>&1
+  ) && [[ -z $out ]] && return 0
+  log "copying $1: ${out%%$'\n'*}"
+  return 1
+}
+
+# seed_docker: at a VM's first boot, the Docker and containerd data the stack's topmost layer with
+# any brings, copied into the VM's, when both of its own are empty and no carry brings it others. A
+# layer's seed is its build's whole state, its parents' in it, so the topmost is the only one
+# copied. Both copies are on the disk before seed.copied says so, and only then is each put in the
+# place of the empty folder, so a boot that stops anywhere is finished by the next: without the
+# mark it copies again, and with it puts in place what's left. Data that's there is never replaced.
+seed_docker() {
+  local n d from='' done=$D/seed.copied
+  if [[ ! -e $done ]]; then
+    rm -rf "$D/docker.seed.tmp" "$D/containerd.seed.tmp" || die "can't delete a half-made copy of the layers' Docker data"
+    if [[ -n $carry ]] || booted || ! empty "$D/docker" || ! empty "$D/containerd"; then
+      return 0
+    fi
+    for n in ${keys[@]+"${!keys[@]}"}; do
+      if [[ -d $m/layer$n/meta/seed ]]; then
+        from=$m/layer$n/meta/seed
+        break
+      fi
+    done
+    [[ -n $from ]] || return 0
+    log "copying the layers' Docker data to the VM's disk"
+    for d in docker containerd; do
+      [[ -d $from/$d ]] || continue
+      if ! copy_data "$from/$d" "$D/$d.seed.tmp"; then
+        ! full || die "the VM's disk is full, so it can't hold the Docker data of its layers. On the host, grow it with devvm size --disk."
+        die "can't copy the layers' $d data"
+      fi
+    done
+    if ! { sync && : > "$done" && sync "$done"; }; then
+      die "can't record the copy of the layers' Docker data"
+    fi
+  fi
+  for d in docker containerd; do
+    [[ -d $D/$d.seed.tmp ]] || continue
+    if empty "$D/$d"; then
+      if ! { rmdir "$D/$d" && mv "$D/$d.seed.tmp" "$D/$d"; }; then
+        die "can't put the layers' $d data in place"
+      fi
+    else
+      log "the VM has $d data of its own, so the layers' isn't put there"
+      rm -rf "$D/$d.seed.tmp" || die "can't delete the layers' $d data"
+    fi
+  done
+  sync
+  rm -f "$done" || die "can't delete $done"
+}
+seed_docker
+
+mount -t overlay overlay -o "lowerdir=$lower$R/,upperdir=$D/system/upper,workdir=$D/system/work,redirect_dir=on,index=off,metacopy=off" "$N" ||
   die "can't mount the root overlay"
 mountpoint -q "$N" || die "the root overlay isn't a mount point"
+
+# mount_nix: the layers' Nix files under an overlay of /nix's own, with the options under which
+# overlayfs allows other lower layers under a kept upper one. Its folders are in the disk's nix/,
+# which holds nothing else then: a store there would be hidden, so the boot stops.
+mount_nix() {
+  local f
+  for f in "$D"/nix/* "$D"/nix/.[!.]* "$D"/nix/..?*; do
+    [[ ! -e $f && ! -L $f || ${f##*/} == upper || ${f##*/} == work ]] ||
+      die "the VM's disk has Nix files of its own, which its layers' would hide"
+  done
+  mkdir -p "$D/nix/upper" "$D/nix/work" || die "can't make the folders of /nix's overlay"
+  mount -t overlay overlay -o "lowerdir=${nixlower%:},upperdir=$D/nix/upper,workdir=$D/nix/work,redirect_dir=off,index=off,metacopy=off,xino=off" "$N/nix" ||
+    die "can't mount /nix's overlay"
+}
 for b in home:/home docker:/var/lib/docker containerd:/var/lib/containerd nix:/nix; do
   to=${b#*:}
   mkdir -p "$N$to" || die "can't make $to"
-  mount --bind "$D/${b%%:*}" "$N$to" || die "can't bind $to from the VM's disk"
+  if [[ $to == /nix && -n $nixlower ]]; then
+    mount_nix
+  else
+    mount --bind "$D/${b%%:*}" "$N$to" || die "can't bind $to from the VM's disk"
+  fi
   mountpoint -q "$N$to" || die "$to isn't a mount point after its bind"
 done
+
+# bind OPTIONS FROM TO: FROM bound at TO in the VM's root, nosuid, nodev and with OPTIONS (",ro" or
+# nothing): what's there is kept, not run, or is another view of the stack, so an old version of a
+# set-user-ID program that an upgrade replaced gives nobody its user.
+bind() {
+  mkdir -p "$N$3" || die "can't make $3"
+  mount --bind -o "nosuid,nodev$1" "$2" "$N$3" || die "can't bind $3"
+  mountpoint -q "$N$3" || die "$3 isn't a mount point after its bind"
+}
+# The VM's own files that have no place in its system, kept on the disk and outside every system
+# layer, so they outlive each one.
+bind '' "$D/carried" /var/lib/devvm/carried
+
+# mount_run: the VM's /run, with systemd's own options, which systemd leaves as it is when it finds
+# it mounted. The layers' mounts can't be reached by path once the overlay is /, so the booted
+# system reads the stack here, read-only: each layer's meta/ in /run/devvm/layers/<key>, the stack
+# without the VM's own changes at /run/devvm/lowers, and the root alone at /run/devvm/root.
+mount_run() {
+  local n
+  mkdir -p "$N/run" || die "can't make /run"
+  mount -t tmpfs -o mode=0755,size=20%,nr_inodes=800k,nosuid,nodev,strictatime tmpfs "$N/run" || die "can't mount /run"
+  mountpoint -q "$N/run" || die "/run isn't a mount point"
+  bind ,ro "$R/" /run/devvm/root
+  if [[ -z $lower ]]; then
+    bind ,ro "$R/" /run/devvm/lowers
+    return 0
+  fi
+  mkdir "$N/run/devvm/lowers" || die "can't make /run/devvm/lowers"
+  mount -t overlay overlay -o "ro,nosuid,nodev,lowerdir=$lower$R/" "$N/run/devvm/lowers" || die "can't mount /run/devvm/lowers"
+  mountpoint -q "$N/run/devvm/lowers" || die "/run/devvm/lowers isn't a mount point"
+  for n in "${!keys[@]}"; do
+    bind ,ro "$m/layer$n/meta" "/run/devvm/layers/${keys[n]}"
+  done
+}
+mount_run
 
 # meta VAR FILE: VAR set to the modules image's devvm/FILE, which must be a name fit for a path.
 meta() {
@@ -154,14 +413,9 @@ meta key key
 k=$D/kmod/$pv-$key
 if [[ ! -d $k ]]; then
   if ! { rm -rf "$k.new" && mkdir -p "$k.new/upper" "$k.new/work" && : > "$k.new/upper/.devvm-kmod-new" && mv "$k.new" "$k"; }; then
-    # A disk with no room left, root's share included, or for no more files, can't take the new
-    # kernel's folder. devvm reads this line on the console, starts the VM on the kernel it had
-    # without blaming this one, and devvm size --disk grows it.
-    free=$(LC_ALL=C df -P -k "$D" 2>/dev/null | { read -r _ && read -r _ _ _ a _ && echo "$a"; }) || free=''
-    files=$(LC_ALL=C df -P -i "$D" 2>/dev/null | { read -r _ && read -r _ n _ a _ && [[ $n =~ $num ]] && ((n > 0)) && echo "$a"; }) || files=''
-    if { [[ $free =~ $num ]] && ((free < 1024)); } || { [[ $files =~ $num ]] && ((files < 256)); }; then
-      die "the VM's disk is full, so it can't make the modules folder $k for this kernel. On the host, grow it with devvm size --disk."
-    fi
+    # devvm reads the first line on the console, starts the VM on the kernel it had without blaming
+    # this one, and devvm size --disk grows it.
+    ! full || die "the VM's disk is full, so it can't make the modules folder $k for this kernel. On the host, grow it with devvm size --disk."
     die "can't make the modules folder $k"
   fi
 fi

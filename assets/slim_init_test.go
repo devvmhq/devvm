@@ -140,6 +140,7 @@ func initHarness(t *testing.T, variant string) *slimHarness {
 		"36 23 252:0 /home /home rw,relatime shared:1 - ext4 /dev/vda rw\n")
 	h.put(t, "proc/sys/kernel/hostname", "localhost\n")
 	h.put(t, "etc/passwd", "root:x:0:0:root:/root:/bin/bash\n")
+	h.put(t, "etc/group", "root:x:0:\n")
 	h.put(t, "etc/fstab", "# the root's own line\n# devvm-init begin\nold /old 9p ro 0 0\n# devvm-init end\n")
 	h.put(t, "etc/ssh/ssh_host_ed25519_key", "the template's\n")
 	h.put(t, "usr/share/zoneinfo/Europe/Dublin", "TZif")
@@ -228,6 +229,42 @@ func TestDevvmInitEscapesFstab(t *testing.T) {
 		want := "lima-9cf5fa26c68f7d7c /tmp/a\\134b\\011c\\040d virtiofs rw,nofail 0 0\n"
 		if !ok || !strings.Contains(h.read(t, "etc/fstab"), want) || !slices.Contains(h.calls(t), "mount -t virtiofs -o rw,nofail lima-9cf5fa26c68f7d7c "+h.root+odd) {
 			t.Errorf("%s: ok %v, fstab:\n%s\nwant the line %q:\n%s", bash, ok, h.read(t, "etc/fstab"), want, out)
+		}
+	}
+}
+
+// The VM's user is made in every group its layers give it, each once,
+// and a layer's name that isn't a group here, or isn't a name, is left
+// out and named. A VM with no layer, or whose layers give none, makes
+// its user in no group of theirs.
+func TestDevvmInitLayerGroups(t *testing.T) {
+	group := "root:x:0:\nadm:x:4:\ndocker:x:990:\nnixbld:x:30000:\n"
+	for name, tc := range map[string]struct {
+		layers map[string]string // each layer's groups file, by key
+		groups string            // useradd's -G
+		says   string
+	}{
+		"no layer":            {nil, "", ""},
+		"a layer with none":   {map[string]string{"aaaaaaaaaaaa": ""}, "", ""},
+		"two layers":          {map[string]string{"aaaaaaaaaaaa": "docker\nadm\n", "bbbbbbbbbbbb": "docker\nnixbld"}, "docker,adm,nixbld", ""},
+		"no such group":       {map[string]string{"aaaaaaaaaaaa": "gone\ndocker\n"}, "docker", "no group gone here"},
+		"a name that isn't":   {map[string]string{"aaaaaaaaaaaa": "adm,root\n-o\n\ndocker\n"}, "docker", "no group adm,root here"},
+		"a name with a space": {map[string]string{"aaaaaaaaaaaa": "adm docker\n"}, "", "no group adm docker here"},
+	} {
+		for _, bash := range bashes(t) {
+			h := initHarness(t, "virtiofs")
+			h.put(t, "etc/group", group)
+			for key, g := range tc.layers {
+				h.put(t, "run/devvm/layers/"+key+"/groups", g)
+			}
+			out, ok := h.run(t, bash, "devvm-init")
+			want := "useradd -m -U -u 501 -d /home/devvm.linux -s /bin/bash -c devvm's user devvm"
+			if tc.groups != "" {
+				want = "useradd -m -U -u 501 -d /home/devvm.linux -s /bin/bash -c devvm's user -G " + tc.groups + " devvm"
+			}
+			if !ok || !slices.Contains(h.calls(t), want) || !strings.Contains(out, tc.says) || tc.says == "" && strings.Contains(out, "no group") {
+				t.Errorf("%s with %s: ok %v, want %q and the console saying %q:\n%s\n%s", name, bash, ok, want, tc.says, strings.Join(h.calls(t), "\n"), out)
+			}
 		}
 	}
 }

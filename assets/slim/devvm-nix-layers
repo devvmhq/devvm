@@ -1,0 +1,108 @@
+#!/bin/bash
+# devvm-nix-layers, at /usr/lib/devvm/devvm-nix-layers: devvm-nix-layers.service runs it as root
+# before Nix's daemon. A layer's store paths reach a VM through /nix's overlay, but Nix only knows
+# the paths its database, which is the VM's own, registers, and its garbage collector deletes the
+# rest. So at the first boot on a stack it loads each layer's registrations
+# (/run/devvm/layers/<key>/nix-registrations), the bottom layer's first, as a layer's paths refer to
+# its parents', and then has nix-store --verify, which repairs nothing, drop the registrations of
+# paths that are gone, such as another stack's.
+#
+# devvm-loaded holds the keys of the stack it last did that for, top first. It says "unfinished" from
+# before that work until it's done, so a boot that stops halfway does it again, whichever stack the
+# next is on. No file means that the database has no layer's paths: there's none once a stack
+# without any is done. Loading a path that's registered changes nothing. The file is in the
+# database's own folder, /nix/var/nix/db, as it says what that database holds: a layer ships neither,
+# and deleting the folder deletes both. An older copy of the database can still be put back beside
+# it, so it counts only while every path of the layers that's in the store is registered.
+#
+# DEVVM_SLIM_TEST is the tests' harness: its root/ stands for / and its bin/ is the whole PATH.
+set -euo pipefail
+if [[ -n ${DEVVM_SLIM_TEST-} ]]; then
+  R=$DEVVM_SLIM_TEST/root PATH=$DEVVM_SLIM_TEST/bin
+else
+  R='' PATH=/usr/sbin:/usr/bin
+fi
+export PATH
+# The stack's own Nix, or the one the VM's user put in its place.
+nix=$R/nix/var/nix/profiles/default/bin/nix-store
+loaded=$R/nix/var/nix/db/devvm-loaded
+layer='^[0-9a-f]{12}@[0-9]+[+][0-9]+$'
+
+fail() {
+  echo "devvm-nix-layers: $*" >&2
+  exit 1
+}
+
+# The registrations of the stack's layers, bottom first, and every layer's key, top first, as the
+# record holds them, or nothing when none has registrations. A layer without any can still hide a
+# path of one below it, so its key counts.
+IFS= read -r line < "$R/proc/cmdline" || [[ -n $line ]] || fail "can't read the kernel command line"
+files=() keys=''
+set -f
+for w in $line; do
+  [[ $w == devvm.layers=* ]] || continue
+  IFS=,
+  for l in ${w#devvm.layers=}; do
+    [[ $l =~ $layer ]] || fail "the kernel command line's devvm.layers= isn't a list of layers"
+    keys+="${keys:+ }${l%%@*}"
+    f=$R/run/devvm/layers/${l%%@*}/nix-registrations
+    [[ ! -f $f || ! -s $f ]] || files=("$f" ${files[@]+"${files[@]}"})
+  done
+  unset IFS
+done
+set +f
+[[ ${#files[@]} != 0 ]] || keys=''
+
+# record TEXT: TEXT as the record, its bytes on the disk before its name is.
+record() {
+  printf '%s\n' "$1" > "$loaded.new"
+  sync "$loaded.new"
+  mv -f "$loaded.new" "$loaded"
+}
+
+if [[ ! -x $nix ]]; then
+  # A stack without Nix, or a VM whose user deleted it. A database that's still here may hold another
+  # stack's paths, so it's left unfinished for the next Nix here.
+  [[ -z $keys ]] || echo "devvm-nix-layers: no $nix, so the layers' store paths aren't registered" >&2
+  [[ ! -d ${loaded%/*} ]] || record unfinished
+  exit 0
+fi
+
+# paths: the store paths the layers register, one a line, from records of nix-store --dump-db's
+# form: a path, its hash, its size, its deriver or an empty line, how many references it has, and
+# each of them.
+paths() {
+  [[ ${#files[@]} == 0 ]] || awk 'refs > 0 { refs--; next } { field++ } field == 1 { print }
+    field == 5 { refs = $0; field = 0 }' "${files[@]}"
+}
+# registered: whether Nix's database has each of them that's in the store. One that isn't, as a layer
+# above hides it or a collection deleted it, can't be registered.
+registered() {
+  local list path in_store=()
+  list=$(paths) || return 1
+  while IFS= read -r path; do
+    [[ $path != /nix/store/* || ! -e $R$path && ! -L $R$path ]] || in_store+=("$path")
+  done < <(printf '%s\n' "$list")
+  [[ ${#in_store[@]} == 0 ]] || printf '%s\0' "${in_store[@]}" | xargs -0 "$nix" --query --hash >/dev/null 2>&1
+}
+was=''
+if [[ -f $loaded ]]; then
+  IFS= read -r -n 1024 was < "$loaded" || true
+  # An empty one isn't the stack without registrations that no record stands for.
+  was=${was:-unfinished}
+fi
+if [[ $was == "$keys" ]] && registered; then
+  exit 0
+fi
+
+mkdir -p "${loaded%/*}"
+record unfinished
+for f in ${files[@]+"${files[@]}"}; do
+  "$nix" --load-db < "$f" || fail "can't load $f"
+done
+"$nix" --verify || fail "nix-store --verify failed"
+if [[ -n $keys ]]; then
+  record "$keys"
+else
+  rm -f "$loaded"
+fi

@@ -36,6 +36,8 @@ unzip
 jq
 ripgrep
 erofs-utils
+# getfattr and setfattr, which read and clear overlayfs's marks in a layer
+attr
 sqlite3
 fd-find
 dnsmasq-base

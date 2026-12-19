@@ -28,9 +28,10 @@ done
 for p in AcceptCutText SendCutText; do [ "$(DISPLAY=:1 XAUTHORITY="$HOME/.Xauthority" vncconfig -get "$p")" = off ]; done`
 
 // desktopSecret: the password, read from the input, is in no file of the
-// VM's (run as root there), its fixed folders searched. Never on a
-// command line: sudo would log it in the VM's journal.
-const desktopSecret = `read -r pw && [ -n "$pw" ] && ! grep -rlsF -D skip -- "$pw" /home /root /etc /run /tmp /var/log /usr/local` //nolint:gosec // a script that looks for the password, not one
+// VM's (run as root there), its fixed folders searched, but for /run's
+// read-only views of the whole root, which nothing in the VM can write.
+// Never on a command line: sudo would log it in the VM's journal.
+const desktopSecret = `read -r pw && [ -n "$pw" ] && ! { grep -rlsF -D skip -- "$pw" /home /root /etc /tmp /var/log /usr/local; find /run \( -path /run/devvm/root -o -path /run/devvm/lowers \) -prune -o -type f -exec grep -lsF -- "$pw" {} +; } | grep .` //nolint:gosec // a script that looks for the password, not one
 
 // fakeRFB is root's own server in the desktop's place: no password, its
 // socket anyone's, everything that reaches it recorded in

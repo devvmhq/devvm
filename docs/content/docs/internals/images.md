@@ -305,6 +305,16 @@ A slim layer's recipe ends with `layer-check.sh`, which runs as root in its buil
 
 It names each one it finds and exits 77, which Lima reports as `layer_kernel_output` for that step alone, so any other step's 77 has failed as a script fails. DKMS belongs in the project's VM, whose own kernel builds it.
 
+### The root as a slim VM sees it
+
+Each slim VM has two read-only views of base beside its own file system. `/run/devvm/root` is base's root, and `/run/devvm/lowers` is everything the VM's own disk sits on, which is the same root. Neither shows what the VM has changed, so you can compare a file with base's. What a layer installed is on the VM's disk too ([slim layers](#slim-layers)), so it isn't in either view:
+
+```sh
+diff /run/devvm/root/etc/ssh/sshd_config /etc/ssh/sshd_config   # in the VM
+```
+
+The views take no space. A search as root that starts at `/` or `/run` walks them too, so it finds base's files twice more and takes longer, unless it leaves `/run/devvm` out or stays on one file system, as `find / -xdev` does. Programs there can't gain another user's rights, and device files do nothing, since both are mounted `nosuid` and `nodev` ([how the shim makes them](../contributing/design.md#stacking-layers-from-one-disk)).
+
 ### Slim layers
 
 A slim layer builds in a clone of its parent's image that devvm makes a slim VM of its own, as it makes a project VM ([a slim VM's disks](lima.md#a-slim-vms-disks)). The clone gets an ID of its own and a root and a modules disk named for it, `devvm-build-<random>-root` and `-mods`, with `build` where a project VM's name has its hash. Its disk grows from the template's 4 GiB to 100 GiB, which every VM made from the layer keeps as its smallest disk, as a legacy layer's VMs keep base's. On Linux its disk is an overlay of its parent's, `-F raw` on base and `-F qcow2` on another layer, so the layer's disk is a qcow2 overlay that devvm made, and a VM made from the layer gets an overlay of that, `-F qcow2`. Before it starts, its disks are made from base's root and the current kernel bundle, as before every slim VM's start: the bundle's subset, or its full set when a layer of the image declares an option that only the full set builds ([the kernel's modules](#the-kernels-modules)), which devvm builds first. devvm-init makes Lima's user in it as in any slim VM, so the layer's script runs as that user, which is this machine's user, as a legacy layer's does.

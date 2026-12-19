@@ -1,0 +1,23 @@
+# The VM's layers' store paths in Nix's database (/usr/lib/devvm/devvm-nix-layers), before anything
+# can ask Nix's daemon for them or have it collect them. Only on a VM with such a layer, or that had
+# one. The daemon needs it, so it doesn't run while the layers' paths aren't registered, and this
+# unit's log says why. Root's own nix commands can open the database without the daemon. It doesn't
+# remain active, so a Nix installed since the boot has the paths registered as its daemon starts, and
+# it has no start limit, as each start of the daemon is one of its own too.
+[Unit]
+Description=The layers' store paths in Nix's database
+DefaultDependencies=no
+After=local-fs.target devvm-init.service
+Before=nix-daemon.socket nix-daemon.service shutdown.target
+Conflicts=shutdown.target
+StartLimitIntervalSec=0
+ConditionPathExistsGlob=|/run/devvm/layers/*/nix-registrations
+ConditionPathExists=|/nix/var/nix/db/devvm-loaded
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/devvm/devvm-nix-layers
+
+[Install]
+WantedBy=sockets.target
+RequiredBy=nix-daemon.socket nix-daemon.service

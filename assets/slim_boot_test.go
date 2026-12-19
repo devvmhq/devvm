@@ -142,6 +142,12 @@ const (
 	modsKey     = "0a1b2c3d4e5f"
 )
 
+// The root's key, and the command line of a VM with no layer.
+const (
+	rootKey     = "abc123abc123"
+	shimCmdline = "console=hvc0 quiet devvm.base=" + rootKey + " devvm.image=def456def456"
+)
+
 // shimHarness is the shim's machine: four disks (the VM's own ext4
 // disk, the root, the modules and cidata) as blkid reads them, the
 // VM's disk as large as its file system, and fakes for every command
@@ -166,6 +172,7 @@ func shimHarness(t *testing.T) *slimHarness {
 	for _, d := range []string{"dev", "proc", "sys", "usr/lib/devvm/mnt/disk", "usr/lib/devvm/mnt/root", "usr/lib/devvm/mnt/mods"} {
 		must(t, os.MkdirAll(filepath.Join(h.root, d), 0o750))
 	}
+	h.put(t, "proc/cmdline", shimCmdline+"\n")
 	h.put(t, "dev/vda", "")
 	h.put(t, "dev/vda.blkid", "TYPE=ext4\nLABEL=devvm-disk\n")
 	h.put(t, "dev/vda.size", strconv.Itoa(100<<30))
@@ -195,12 +202,14 @@ func runShim(t *testing.T, setup func() *slimHarness, check func(h *slimHarness,
 	}
 }
 
-// The shim checks the VM's disk, mounts it, puts the root overlay on it,
-// binds the data folders from it and checks each bind, mounts the
-// modules under an overlay whose upper folder is keyed by the image's
-// package version and key and marked new for devvm-kmod, loads
-// virtio_rng, and hands over to systemd, in that order. It never formats
-// a disk, and never grows a file system that fills its disk.
+// With no layer, the shim checks the VM's disk, mounts it, stamps it, as
+// it's new, puts the root overlay on it, with the root alone below,
+// binds the data folders from it and checks each bind, mounts /run with
+// the root's views in it, mounts the modules under an overlay whose
+// upper folder is keyed by the image's package version and key and
+// marked new for devvm-kmod, loads virtio_rng, and hands over to
+// systemd, in that order. It never formats a disk, never grows a file
+// system that fills its disk, and makes no loop device.
 func TestShimBoots(t *testing.T) {
 	runShim(t, func() *slimHarness { return shimHarness(t) }, func(h *slimHarness, out string, ok bool) {
 		if !ok {
@@ -212,6 +221,7 @@ func TestShimBoots(t *testing.T) {
 		want := []string{
 			"e2fsck -p " + r + "/dev/vda",
 			"mount -t ext4 -o noinit_itable,discard " + r + "/dev/vda " + m + "/disk",
+			"sync " + m + "/disk/system/stack.new",
 			"mount -t overlay overlay -o lowerdir=" + r + "/,upperdir=" + m + "/disk/system/upper,workdir=" + m + "/disk/system/work,redirect_dir=on,index=off,metacopy=off " + m + "/root",
 			"mountpoint -q " + m + "/root",
 			"mount --bind " + m + "/disk/home " + m + "/root/home",
@@ -222,6 +232,14 @@ func TestShimBoots(t *testing.T) {
 			"mountpoint -q " + m + "/root/var/lib/containerd",
 			"mount --bind " + m + "/disk/nix " + m + "/root/nix",
 			"mountpoint -q " + m + "/root/nix",
+			"mount --bind -o nosuid,nodev " + m + "/disk/carried " + m + "/root/var/lib/devvm/carried",
+			"mountpoint -q " + m + "/root/var/lib/devvm/carried",
+			"mount -t tmpfs -o mode=0755,size=20%,nr_inodes=800k,nosuid,nodev,strictatime tmpfs " + m + "/root/run",
+			"mountpoint -q " + m + "/root/run",
+			"mount --bind -o nosuid,nodev,ro " + r + "/ " + m + "/root/run/devvm/root",
+			"mountpoint -q " + m + "/root/run/devvm/root",
+			"mount --bind -o nosuid,nodev,ro " + r + "/ " + m + "/root/run/devvm/lowers",
+			"mountpoint -q " + m + "/root/run/devvm/lowers",
 			"mount -t erofs -o ro " + r + "/dev/vdc " + m + "/mods",
 			"mount -t overlay overlay -o lowerdir=" + m + "/mods,upperdir=" + k + "/upper,workdir=" + k + "/work " + m + "/root/usr/lib/modules/" + modsRelease,
 			"mountpoint -q " + m + "/root/usr/lib/modules/" + modsRelease,
