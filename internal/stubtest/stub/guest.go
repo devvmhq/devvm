@@ -27,6 +27,7 @@ import (
 // import's script $STUB_DIR/history-import.sh. Its
 // switches, in $STUB_DIR:
 //
+//	guest-profile       what the VM's ~/.profile prints before each command whose output devvm reads
 //	shell-fails         every shell fails
 //	shell-fails-on      a shell whose arguments, or script on its input, hold its text fails (a home folder's copy and
 //	                    a --clone VM's git too)
@@ -88,6 +89,27 @@ func (g *guest) mentions(name string) bool {
 // shellPrefix starts the command line Exec gives limactl shell: the
 // folder, then the words, each quoted.
 const shellPrefix = "cd '/' && exec "
+
+// answerMark starts a command whose output devvm reads: it prints a mark,
+// another each time, before the rest runs (the Lima backend's inGuest).
+var answerMark = regexp.MustCompile(`^echo (devvm-answer-[A-Z0-9]+) && `)
+
+// loginShell is what limactl shell prints before a command whose output
+// devvm reads: what the guest's ~/.profile does ($STUB_DIR/guest-profile),
+// then the command's mark, which it takes out of the arguments, so the
+// log and the stub's answers have the command alone.
+func loginShell(c *call) {
+	if c.arg(0) != "shell" {
+		return
+	}
+	m := answerMark.FindStringSubmatch(c.last())
+	if m == nil {
+		return
+	}
+	c.args = slices.Clone(c.args)
+	c.args[len(c.args)-1] = strings.TrimPrefix(c.last(), m[0])
+	c.print(string(c.raw("guest-profile", "")) + m[1] + "\n")
+}
 
 // shell is limactl shell: a command run in the guest.
 func (l *lima) shell() int {

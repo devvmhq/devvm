@@ -273,6 +273,26 @@ func TestGuestBashrcReport(t *testing.T) {
 	check("guestagent.sh alone", alone, "")
 }
 
+// A command whose output devvm reads prints what the guest's ~/.profile
+// does ($STUB_DIR/guest-profile), then its own mark, then its answer, and
+// the log has the command without the mark; one without a mark prints its
+// answer alone.
+func TestGuestProfile(t *testing.T) {
+	s := newSandbox(t)
+	s.ok("", "limactl", "create", "--name=a", "--tty=false", "-")
+	s.write("guest-profile", "hello")
+	read := "cd '/' && exec 'sh' '-c' 'dkms status'"
+	if out := s.ok("", "limactl", "shell", "--workdir", "/", "a", "sh", "-c", "echo devvm-answer-AB2 && "+read); out != "hellodevvm-answer-AB2\ndevvm-no-dkms\n" {
+		t.Errorf("with a mark: %q", out)
+	}
+	if out := s.ok("", "limactl", "shell", "--workdir", "/", "a", "sh", "-c", read); out != "devvm-no-dkms\n" {
+		t.Errorf("without: %q", out)
+	}
+	if log, err := os.ReadFile(s.env["STUB_LOG"]); err != nil || strings.Contains(string(log), "devvm-answer-") || strings.Count(string(log), read) != 2 {
+		t.Errorf("logged %q, %v", log, err)
+	}
+}
+
 // The guest's mountinfo line for the project folder has its 9p options as
 // its mount has them: cache=0x5 for mmap, Lima's default, none for none;
 // and with mount-unmounted, devvm's check's word for a folder not mounted.

@@ -13,8 +13,8 @@ import (
 	"github.com/devvmhq/devvm/internal/vmname"
 )
 
-// A VM's word on its ~/.bashrc counts only as a whole line, wherever the
-// user's login files print around it, and only in output that devvm reads
+// A VM's word on its ~/.bashrc counts only as a whole line, wherever other
+// output sits around it, and only in output that devvm reads
 // to its end.
 func TestSaidBashrcOwn(t *testing.T) {
 	for out, want := range map[string]bool{

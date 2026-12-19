@@ -71,6 +71,7 @@ import (
 //
 // Everything else succeeds.
 func limactl(c *call) int {
+	loginShell(c)
 	c.log()
 	cwd, _ := os.Getwd()
 	if p, err := filepath.EvalSymlinks(cwd); err == nil {

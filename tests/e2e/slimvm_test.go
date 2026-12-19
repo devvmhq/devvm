@@ -79,6 +79,7 @@ func slimSection(s *S) {
 	sv.features(dir, vm)
 	sv.coldStart(dir, vm)
 	sv.clock(dir, vm)
+	sv.profilePrints(dir, vm)
 	sv.kernelChecks(vm)
 	sv.port(vm)
 	sv.docker()
@@ -135,6 +136,42 @@ func (sv *slimVMs) devvm(dir string, args ...string) (Res, error) {
 // ending at once.
 func (sv *slimVMs) relaunch(dir string) (Res, error) {
 	return sv.s.Run(Cmd{Args: []string{sv.s.sb.devvm}, Dir: dir, Stdin: "exit\n", Env: sv.env})
+}
+
+// profilePrints checks that a running VM whose ~/.profile prints, with no
+// line break at its end, still opens, though each command devvm runs in
+// it goes through a login shell that prints that first, and that the
+// check's own good answer printed there doesn't pass for it: with the
+// project folder unmounted, the launch is refused. The folder is mounted
+// again by the restart the refusal names.
+func (sv *slimVMs) profilePrints(dir, vm string) {
+	s := sv.s
+	s.Check("a running VM whose ~/.profile prints opens, and one whose folder isn't mounted is refused whatever it prints", func() error {
+		if vm == "" {
+			return errNo
+		}
+		if r, err := s.InVM(vm, `cp -p ~/.profile ~/.profile.e2e && printf '%s\n' 'printf "devvm-mounted\nhello"' >> ~/.profile`); err != nil {
+			return errors.New(r.Out)
+		}
+		defer func() { _, _ = s.InVM(vm, "mv -f ~/.profile.e2e ~/.profile") }()
+		if r, err := sv.relaunch(dir); err != nil {
+			return fmt.Errorf("it doesn't open: %w\n%s", err, lastLines(r.Out, 10))
+		}
+		if r, err := s.InVM(vm, "cd / && sudo umount -l "+shell.Quote(dir)); err != nil {
+			return errors.New("unmounting: " + r.Out)
+		}
+		if r, err := sv.relaunch(dir); err == nil || !strings.Contains(r.Out, "project_unmounted vm="+vm) {
+			return fmt.Errorf("its folder isn't mounted: %w\n%s", err, lastLines(r.Out, 10))
+		}
+		if r, err := sv.devvm(dir, "restart"); err != nil {
+			return fmt.Errorf("devvm restart: %w\n%s", err, lastLines(r.Out, 10))
+		}
+		r, err := sv.relaunch(dir)
+		if err != nil {
+			return fmt.Errorf("after the restart: %w\n%s", err, lastLines(r.Out, 10))
+		}
+		return nil
+	})
 }
 
 // features checks that vm's base has every feature's software, whichever

@@ -84,8 +84,10 @@ func (e syncer) sync(ctx context.Context, b backend.Backend, st *state.VM, slug 
 	err = b.Exec(ctx, vm, []string{"bash", "-c", syncCmd}, backend.ExecOpts{Stdin: bytes.NewReader(data), Stdout: out, Stderr: log, Agent: conf.AgentSocket})
 	r := parseGuestReport(out, time.Now())
 	r.bashrcOwn = saidBashrcOwn(out)
-	// The log gets stdout too, once both streams have ended: the report,
-	// and what the VM's login files print, which can say why a setup failed.
+	// The log gets stdout too, once both streams have ended: the report and
+	// what sync.sh has for devvm. What the VM's login files print before the
+	// setup, which can say why it failed, the backend puts in the run log
+	// itself (Lima's inGuest), so it never passes for the report.
 	_, _ = log.Write(out.Bytes()) // the run log's own failure fails no setup
 	if err != nil {
 		if ctx.Err() != nil {

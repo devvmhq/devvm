@@ -30,6 +30,7 @@ func TestOpencodeRefused(t *testing.T) {
 		{"", nil},
 		{"Imported 1 credential\n", nil},
 		{"devvm-opencode-failed openai\nnoise\ndevvm-opencode-failed openrouter\r\n", []string{"openai", "openrouter"}},
+		{"hellodevvm-opencode-failed openai\n", []string{"openai"}},
 		{"devvm-opencode-failed \n", nil},
 		{"devvm-opencode-failed a\x1bb\n", []string{msg.Printable("a\x1bb")}},
 	} {

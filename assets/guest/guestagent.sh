@@ -13,5 +13,5 @@ if [ -d /run/systemd/system ]; then
 elif sudo -n rc-service lima-guestagent status && pgrep -x lima-guestagent; then
   agent=up
 fi >/dev/null 2>&1 </dev/null
-# A line of its own, even after a ~/.profile that printed without ending its line.
+# A line of its own, even after output that didn't end its line.
 printf '\nagent=%s init=%s time=%s\n' "$agent" "$init" "$(date +%s)"

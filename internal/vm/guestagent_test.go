@@ -29,7 +29,7 @@ func guestLine(agent string, ahead time.Duration) string {
 }
 
 // A VM's report is guestagent.sh's whole line, the last one, after
-// whatever the user's login files print: any other last line, or more than
+// whatever else the output holds: any other last line, or more than
 // devvm reads, says nothing. The clock is off past 30 seconds, ahead or
 // behind, however far the VM says it is.
 func TestParseGuestReport(t *testing.T) {
@@ -174,7 +174,9 @@ func TestClockWait(t *testing.T) {
 }
 
 // A setup's stdout goes into the run log after its stderr, whether it
-// worked or failed: what the VM's login files print can say why.
+// worked or failed: its report and what sync.sh has for devvm can say
+// why. What the VM's login files print first is the backend's to log
+// (lima's TestExecProfileLogged).
 func TestSyncLogsStdout(t *testing.T) {
 	e, f, _ := upEnv(t, allNative())
 	st := existingVM(t, e, Options{Network: "open"})
@@ -185,12 +187,12 @@ func TestSyncLogsStdout(t *testing.T) {
 			if argv[len(argv)-1] != syncCmd {
 				return nil
 			}
-			_, _ = io.WriteString(o.Stdout, "from the profile\n")
+			_, _ = io.WriteString(o.Stdout, "from the setup's stdout\n")
 			_, _ = io.WriteString(o.Stderr, "from the setup\n")
 			return fails
 		}
 		_, err := e.syncer.sync(t.Context(), f, st, "web", nil, backend.Confinement{})
-		if (err != nil) != (fails != nil) || log.String() != "from the setup\nfrom the profile\n" {
+		if (err != nil) != (fails != nil) || log.String() != "from the setup\nfrom the setup's stdout\n" {
 			t.Errorf("failing with %v: %v, logged %q", fails, err, log.String())
 		}
 	}
@@ -419,7 +421,7 @@ func TestGuestAgentScript(t *testing.T) {
 				run = dir
 			}
 			writeProgram(t, filepath.Join(dir, "date"), `[ "$*" = +%s ] && echo 1800000000`)
-			// A ~/.profile that printed first, without ending its line.
+			// Something printed first, without ending its line.
 			cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", "printf hello\n"+strings.Replace(string(src), booted, run, 1)) //nolint:gosec // devvm's own script, on the test's files
 			cmd.Env = []string{"PATH=" + dir}
 			cmd.Stdin = strings.NewReader(" input\n") // which the service manager doesn't get

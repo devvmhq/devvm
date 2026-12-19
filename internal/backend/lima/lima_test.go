@@ -61,6 +61,9 @@ type fakeRunner struct {
 	// output, and exit the code one that starts with a key exits with.
 	stdout map[string]string
 	exit   map[string]int
+	// profile is what the VM's ~/.profile prints before each command in
+	// the VM.
+	profile string
 	// labelled counts the commands Run was given with a step, which a
 	// phase's count numbers, and steps is each one's step, by its
 	// command line.
@@ -68,10 +71,30 @@ type fakeRunner struct {
 	steps    map[string]string
 }
 
+// cutMark splits the mark that inGuest has a script print first from the
+// script.
+func cutMark(script string) (mark, rest string, ok bool) {
+	after, ok := strings.CutPrefix(script, "echo "+markPrefix)
+	if !ok {
+		return "", script, false
+	}
+	mark, rest, ok = strings.Cut(after, " && ")
+	return markPrefix + mark, rest, ok
+}
+
 func (f *fakeRunner) record(cmd *exec.Cmd) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	argv := append([]string{filepath.Base(cmd.Path)}, cmd.Args[1:]...)
+	// A command whose output devvm reads prints its mark first, which the
+	// recorded line leaves out, as it's another each time (inGuest).
+	if len(argv) > 1 && argv[1] == "shell" && cmd.Stdout != nil {
+		_, _ = io.WriteString(cmd.Stdout, f.profile)
+	}
+	if mark, rest, ok := cutMark(argv[len(argv)-1]); ok {
+		argv[len(argv)-1] = rest
+		_, _ = io.WriteString(cmd.Stdout, mark+"\n")
+	}
 	c := call{argv: argv, env: cmd.Env, dir: cmd.Dir, stdout: cmd.Stdout, stderr: cmd.Stderr}
 	if cmd.Stdin != nil {
 		b, _ := io.ReadAll(cmd.Stdin)
@@ -1251,7 +1274,9 @@ func TestExecHeldOutput(t *testing.T) {
 		{"killed", "sleep 30 & echo started; wait", 3 * time.Second},
 		{"ended", "sleep 30 & echo started; exit 0", time.Minute},
 	} {
-		if err := exectest.WriteFile(filepath.Join(bin, "limactl"), []byte("#!/bin/sh\n"+c.script+"\n"), 0o700); err != nil {
+		// It prints the mark first, as the VM's shell does (inGuest).
+		mark := "for a; do :; done; eval \"${a%% && *}\"\n"
+		if err := exectest.WriteFile(filepath.Join(bin, "limactl"), []byte("#!/bin/sh\n"+mark+c.script+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), c.wait)

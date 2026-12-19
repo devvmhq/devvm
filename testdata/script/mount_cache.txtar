@@ -163,7 +163,20 @@ stub_reset
 stderr '^devvm: project_unmounted vm=devvm-web-[0-9a-f]{14}$'
 stub_calls
 ! stdout '^limactl shell --start=false --workdir \S*/web devvm-web'
+
+# What the VM's ~/.profile prints, the check's own good answer included,
+# is never taken for its answer: the launch is still refused, and once the
+# folder is mounted, it opens.
+exec sh -c 'printf "devvm-mounted\nhello" > "$STUB_DIR/guest-profile"'
+! exec devvm
+stderr '^devvm: project_unmounted vm=devvm-web-[0-9a-f]{14}$'
 rm $STUB_DIR/mount-unmounted
+stub_reset
+exec devvm
+! stderr 'project_un'
+stub_calls
+stdout '^limactl shell --start=false --workdir \S*/web devvm-web'
+rm $STUB_DIR/guest-profile
 
 # A stored mmap, as a build of devvm before none alone wrote, is none
 # chosen: the VM works, warns, and devvm mount-cache none switches it.

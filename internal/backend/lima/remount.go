@@ -142,10 +142,8 @@ func mountedCache(ctx context.Context, l *machines, vm vmname.VM, dir string) (s
 	d := shell.Quote(dir)
 	check := "if mountpoint -q " + d + "; then P=" + shell.Quote(mountinfoPath(dir)) + " " + lastMount +
 		" /proc/self/mountinfo; else echo " + notMounted + "; fi"
-	cmd := bounded(l.limactl(ctx, "shell", "--workdir", "/", vm.String(), "sh", "-c", check))
 	out := &capped{max: maxCheckOutput}
-	cmd.Stdout = out
-	if err := l.Runner.Attach(cmd); err != nil {
+	if err := inGuest(ctx, l, vm, check, backend.ExecOpts{Stdout: out}); err != nil {
 		return "", err
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")

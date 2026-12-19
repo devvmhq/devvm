@@ -19,7 +19,7 @@ import (
 const guestAgentScript = "guestagent.sh"
 
 // guestReportMax caps how much devvm reads when it runs guestAgentScript
-// again: its line, after what the VM's login files print. A setup's
+// again: its line, after whatever else a backend passes on. A setup's
 // report ends its stdout, which the run log gets too, and has the log's
 // cap (vmLogMax).
 const guestReportMax = 16 << 10
@@ -62,9 +62,10 @@ func (r guestReport) restartCommand() string {
 	return "sudo systemctl restart lima-guestagent"
 }
 
-// guestReportLine is guestAgentScript's line, the last of the output: a
-// login shell runs each command in a VM, and its user's ~/.profile may
-// print first.
+// guestReportLine is guestAgentScript's line, the last of the output and
+// a whole line, as a backend that doesn't keep a login shell's output
+// apart from the command's may pass it on first. Lima's keeps it apart
+// (inGuest).
 var guestReportLine = regexp.MustCompile(`(?:\A|\n)agent=(up|down) init=(systemd|openrc) time=([0-9]{1,12})\n\z`)
 
 // parseGuestReport reads guestAgentScript's line at the end of out, the

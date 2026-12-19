@@ -85,11 +85,13 @@ func (e AgentLogin) importLogins(ctx context.Context, t *target, agent string, v
 }
 
 // opencodeRefused is the providers opencodeScript's output names as
-// refused by opencode's import, its "devvm-opencode-failed PROVIDER" lines.
+// refused by opencode's import, its "devvm-opencode-failed PROVIDER"
+// lines, the first of which may follow what the VM's ~/.profile printed
+// without a line break, as the script runs in a login shell of its own.
 func opencodeRefused(out string) []string {
 	var failed []string
 	for line := range strings.Lines(out) {
-		if p, ok := strings.CutPrefix(strings.TrimSpace(line), "devvm-opencode-failed "); ok && p != "" {
+		if _, p, _ := strings.Cut(strings.TrimSpace(line), "devvm-opencode-failed "); p != "" {
 			failed = append(failed, msg.Printable(p))
 		}
 	}
