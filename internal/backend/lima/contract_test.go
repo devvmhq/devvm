@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/backend"
@@ -169,15 +170,28 @@ func TestLimactlStubContract(t *testing.T) {
 }
 
 // The stub's limactl disk is a contract with real Lima's, as slim VMs use
-// it: an import copies the file, keeping its mode (0444 here) on macOS
-// and not on Linux, and fails
+// it: an import copies the file, keeping its mode (0444 here) on macOS,
+// and as a new file of the umask's on Linux, and fails
 // on a name that's there; a delete skips a disk that isn't there, and
 // without --force one an instance names, exiting 0; with --force it
-// deletes that one too.
+// deletes that one too. Both run under each common umask, whatever the
+// host's is. Not parallel: the umask is the process's.
 func TestLimactlStubDiskContract(t *testing.T) {
 	if _, err := exec.LookPath("limactl"); err != nil {
 		t.Skip("limactl isn't on PATH: this test runs real Lima")
 	}
+	for _, umask := range []int{0o022, 0o002, 0o077} {
+		t.Run(fmt.Sprintf("umask %03o", umask), func(t *testing.T) {
+			old := syscall.Umask(umask)
+			t.Cleanup(func() { syscall.Umask(old) })
+			diskContract(t)
+		})
+	}
+}
+
+// diskContract is TestLimactlStubDiskContract's, under the umask it set.
+func diskContract(t *testing.T) {
+	t.Helper()
 	var got [2][]string
 	for i, side := range []string{"lima", "stub"} {
 		t.Run(side, func(t *testing.T) {

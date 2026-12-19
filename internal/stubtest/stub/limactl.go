@@ -504,7 +504,7 @@ func (l *lima) slimDisk(st *stubstate.State, name string) error {
 // disk is limactl disk's import, delete, list --json and unlock, on the
 // disks in $LIMA_HOME/_disks/<name>/datadisk, as Lima keeps them. import
 // copies the file, keeping its mode on macOS as Lima's APFS clone does
-// (on Linux Lima's copy gets the umask's 0644), and fails
+// (on Linux Lima's copy is a new file, 0666 less the umask), and fails
 // on a name that's there; delete deletes each disk, skipping one that
 // isn't there, and without --force one an instance's additionalDisks
 // name, exiting 0 as Lima does; list --json lists them; unlock does
@@ -524,12 +524,16 @@ func (l *lima) disk() int {
 		}
 		data, err := readFile(names[1])
 		if err == nil {
-			err = writeFile(filepath.Join(dir(names[0]), "datadisk"), data)
+			err = mkdir(dir(names[0]))
+		}
+		to := filepath.Join(dir(names[0]), "datadisk")
+		if err == nil {
+			err = os.WriteFile(to, data, 0o666) //nolint:gosec // as Lima makes it: the umask decides
 		}
 		// macOS's APFS clone keeps the file's mode; Linux's copy is a new
 		// file of the umask's.
 		if err == nil && runtime.GOOS == "darwin" {
-			err = os.Chmod(filepath.Join(dir(names[0]), "datadisk"), fi.Mode().Perm())
+			err = os.Chmod(to, fi.Mode().Perm())
 		}
 		return l.status(err)
 	case "delete":

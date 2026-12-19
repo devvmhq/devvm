@@ -5,14 +5,18 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
 
 // limactl disk: import copies a file (its mode kept on macOS) and fails
 // on a name that's there or with disk-import-fails; list --json lists
 // the disks; delete skips one an instance names without --force, and a
-// missing one, and fails with disk-delete-fails; unlock does nothing.
+// missing one, and fails with disk-delete-fails; unlock does nothing. Not
+// parallel: the umask is the process's.
 func TestStubDisk(t *testing.T) {
+	old := syscall.Umask(0o002) // a copy's mode on Linux, whatever the host's
+	t.Cleanup(func() { syscall.Umask(old) })
 	s := newSandbox(t)
 	src := filepath.Join(s.dir, "src.raw")
 	if err := os.WriteFile(src, []byte("disk"), 0o444); err != nil { //nolint:gosec // read-only, as devvm keeps a slim base's files
@@ -29,7 +33,7 @@ func TestStubDisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[bool]os.FileMode{true: 0o444, false: 0o644}[runtime.GOOS == "darwin"]; fi.Mode().Perm() != want {
+	if want := map[bool]os.FileMode{true: 0o444, false: 0o664}[runtime.GOOS == "darwin"]; fi.Mode().Perm() != want {
 		t.Errorf("mode %v, want %v", fi.Mode().Perm(), want)
 	}
 	if out := s.ok("", "limactl", "disk", "list", "--json"); strings.Count(out, `"name"`) != 2 || !strings.Contains(out, `"name":"loose","size":4`) {
