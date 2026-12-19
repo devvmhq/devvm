@@ -144,10 +144,10 @@ A row that's greyed out, such as a part a flag gave or a VM's layers in `devvm t
 
 `base` is the image that every other image is built on. It is Ubuntu 26.04 with git, git-lfs, build-essential, ripgrep, jq, sqlite3 and mise added, followed by optional [features](customizing.md#base-image-features), such as oh-my-bash and fzf, which you enable or disable in your VMs. Docker comes as a [layer of devvm's](#built-in-layers), so you choose it when you customize a new VM, or give `devvm --layers docker`. With `--from`, base starts from a container image instead of Ubuntu's ([details](from.md)). A VM made from base gets 4 CPUs, 8 GiB of memory and a 20 GiB disk unless you give it another size, and on a small machine it gets fewer CPUs and less memory ([size and ports](ports-size.md#size-and-ports)).
 
-Your VMs use Ubuntu's live archive, and base keeps no package lists, so run `sudo apt update` in a VM before you install a package, and `apt upgrade` then gets the current updates:
+Your VMs use Ubuntu's live archive, and neither base nor an image with layers keeps package lists, so run `sudo apt update` in a VM before you install a package, and `apt upgrade` then gets the current updates:
 
 ```sh
-sudo apt update && sudo apt install PACKAGE   # in the VM: fetch the lists first, as base keeps none
+sudo apt update && sudo apt install PACKAGE   # in the VM: fetch the lists first, as images keep none
 sudo apt upgrade                              # the current updates
 ```
 

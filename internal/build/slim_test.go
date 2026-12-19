@@ -204,7 +204,7 @@ func TestSlimPlan(t *testing.T) {
 		"slim/build.sh root " + st.s.At + " (root)", "slim/build.sh enter (root)",
 		"base.sh in " + backend.SlimRoot, "fzf.sh in " + backend.SlimRoot,
 		"slim/build.sh bundle " + st.s.At + " (root)", "slim/build.sh finish (root)", "slim/build.sh leave " + url + " (root)",
-		"apt.sh end (root)", "slim/build.sh seal (root)", "slim/build.sh image 4 (root)",
+		"apt.sh end " + backend.SlimRoot + " (root)", "slim/build.sh seal (root)", "slim/build.sh image 4 (root)",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("steps:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

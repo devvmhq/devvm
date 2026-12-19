@@ -461,6 +461,9 @@ func TestBuildSlimLayerKernel(t *testing.T) {
 		}
 		layer := built[len(built)-1]
 		steps := layer.Recipe.Steps
+		if closing := steps[len(steps)-3]; closing.Name != "apt.sh" || !slices.Equal(closing.Args, []string{"close"}) || !closing.Root {
+			t.Errorf("%s: its step before the check %s %q, not apt.sh close", name, closing.Name, closing.Args)
+		}
 		if check := steps[len(steps)-2]; check.Name != backend.SlimLayerCheck || !check.Root {
 			t.Errorf("%s: its step before the seal %s", name, check.Name)
 		}

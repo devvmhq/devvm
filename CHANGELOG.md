@@ -49,6 +49,12 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 
 </details>
 
+<details><summary>If you use layers</summary>
+
+- A new VM on a layer, such as `docker`, now starts without apt's package lists, as one on base does, so run `sudo apt update` in it before you install a package ([base](https://devvm.dev/docs/using/images/#base), [details](https://devvm.dev/docs/releases/0.2.2/#an-images-own-package-list)).
+
+</details>
+
 <details><summary>If you use a data folder of your own</summary>
 
 - With a long path to devvm's data folder, such as a custom `XDG_DATA_HOME`, a VM now forwards its ports, and a forwarder that can't start says why in its warning ([details](https://devvm.dev/docs/releases/0.2.2/#forwarded-ports-with-a-long-data-folder), [f8bd338](https://github.com/devvmhq/devvm/commit/f8bd3387b207489a938d0df551333a81a34f57a8)).

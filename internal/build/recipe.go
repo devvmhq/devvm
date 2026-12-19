@@ -94,9 +94,10 @@ func (b *Env) plan(in inputs, name image.Name) ([]planned, error) {
 	if err != nil && len(layers) > 0 {
 		return nil, err
 	}
-	// Each layer's script runs with package lists, which base keeps none
-	// of (packages.go).
+	// Each layer's script runs with package lists, which images keep none
+	// of (packages.go), and then the layer's own package list is written.
 	lists := image.Step{Name: "apt.sh", Data: apt, Args: []string{"lists"}, Root: true}
+	closing := image.Step{Name: "apt.sh", Data: apt, Args: []string{"close"}, Root: true}
 	// A slim layer's ends with the check that it left nothing of the
 	// kernel's in the image (assets/slim/layer-check.sh), then the seal
 	// of its disk (assets/slim/build.sh seal-layer).
@@ -122,7 +123,7 @@ func (b *Env) plan(in inputs, name image.Name) ([]planned, error) {
 		case err != nil:
 			return nil, fmt.Errorf("reading the %s layer's script: %w", layer, err)
 		default:
-			p.Recipe.Steps = slices.Concat([]image.Step{lists, {Name: layer + ".sh", Data: data}}, check)
+			p.Recipe.Steps = slices.Concat([]image.Step{lists, {Name: layer + ".sh", Data: data}, closing}, check)
 		}
 		plans = append(plans, b.keyed(in, p))
 	}

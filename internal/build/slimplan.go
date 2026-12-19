@@ -36,8 +36,8 @@ type slimRecipe struct{ b *Env }
 // root: files.sh with devvm's files after it, apt.sh begin, build.sh
 // sources (the snapshot at in's, its time; none before it's pinned),
 // tools, root and enter, base.sh, every feature, build.sh bundle, finish
-// and leave, apt.sh end, then build.sh seal and image (the template's
-// size).
+// and leave, apt.sh end (of that root, whose package list it writes),
+// then build.sh seal and image (the template's size).
 func (r slimRecipe) plan(p planned, in inputs) (planned, error) {
 	b := r.b
 	files, err := r.files()
@@ -88,7 +88,7 @@ func (r slimRecipe) plan(p planned, in inputs) (planned, error) {
 	}
 	steps = append(steps,
 		step("bundle", in.snapshot), step("finish"), step("leave", url),
-		image.Step{Name: "apt.sh", Data: apt, Args: []string{"end"}, Root: true},
+		image.Step{Name: "apt.sh", Data: apt, Args: []string{"end", backend.SlimRoot}, Root: true},
 		step("seal"), step("image", strconv.Itoa(backend.SlimTemplateGiB)))
 	p.Recipe.Steps = steps
 	p.Root = rootKey(archOf(b.Arch), steps, url, in.snapshot)

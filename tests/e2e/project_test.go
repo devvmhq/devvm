@@ -95,6 +95,8 @@ func projectBase(s *S) *webVM {
 		}
 		return nil
 	})
+	// A legacy base's too, with --legacy.
+	s.Check("base's image has its own package list", func() error { return ownPackages(s, vm, "ripgrep ") })
 	projectColorTerm(s, w)
 	// devvm in a subfolder opens the folder's VM there, says so, and makes none.
 	_ = os.MkdirAll(filepath.Join(p, "src", "lib"), 0o755) //nolint:gosec // a project's folder, as its user's mkdir makes it

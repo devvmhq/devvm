@@ -123,7 +123,8 @@ func imagesSlimLayer(s *S, slim []string) {
 	layer := "e2eslimid"
 	s.Check("a slim layer builds in a slim build VM, its seal last, its disks gone after it", func() error {
 		// A line of its own each run, so it builds and seals every time.
-		if _, err := s.Layer(layer+".sh", fmt.Sprintf("#!/bin/bash\n# run %d\necho slim layer\n", time.Now().UnixNano())); err != nil {
+		// It installs a package that base doesn't have, for the check of its package list.
+		if _, err := s.Layer(layer+".sh", fmt.Sprintf("#!/bin/bash\n# run %d\nset -e\nsudo apt-get install -y hello\n", time.Now().UnixNano())); err != nil {
 			return err
 		}
 		// Build VMs' disks there before, such as a failed build's kept VM's.
@@ -180,6 +181,7 @@ func imagesSlimLayer(s *S, slim []string) {
 		return nil
 	})
 	var ids [2]string
+	lists := errNo // what the first VM's package lists showed
 	s.Check("two VMs from one slim layer each have their own host keys, machine ID and UUID, and one boot's journal", func() error {
 		if key == "" {
 			return errNo
@@ -205,6 +207,9 @@ echo "boots $(sudo journalctl --list-boots -q --no-pager | wc -l)"`)
 			if !HasLine(ids[i], "boots 1") {
 				return fmt.Errorf("%s's journal: %q", vm, ids[i])
 			}
+			if i == 0 {
+				lists = errors.Join(ownPackages(s, vm, "hello "), slimRootPackages(s, vm, "hello "))
+			}
 			_, _ = s.Devvm(dir, "rm", "--force", "--no-export")
 		}
 		a, b := strings.Split(ids[0], "\n"), strings.Split(ids[1], "\n")
@@ -218,6 +223,7 @@ echo "boots $(sudo journalctl --list-boots -q --no-pager | wc -l)"`)
 		}
 		return nil
 	})
+	s.Check("the slim layer's image and base's root each have their own package list, the layer's package in the layer's alone", func() error { return lists })
 }
 
 // slimKey is the key of the slim base this host has, from its record,

@@ -268,12 +268,12 @@ func TestUserLayerGetsThePrelude(t *testing.T) {
 	foo := plans[1]
 	without := foo.Input
 	without.Recipe.Steps = slices.Clone(foo.Recipe.Steps)
-	last := &without.Recipe.Steps[len(without.Recipe.Steps)-1]
-	data, ok := strings.CutPrefix(string(last.Data), testPreludeLine)
-	if last.Name != "foo.sh" || !ok {
-		t.Fatalf("foo's last step %s: %q", last.Name, last.Data)
+	own := &without.Recipe.Steps[1] // after apt.sh lists
+	data, ok := strings.CutPrefix(string(own.Data), testPreludeLine)
+	if own.Name != "foo.sh" || !ok {
+		t.Fatalf("foo's own step %s: %q", own.Name, own.Data)
 	}
-	last.Data = []byte("#!/bin/bash\n" + data) // the user's file, as it was run
+	own.Data = []byte("#!/bin/bash\n" + data) // the user's file, as it was run
 	if without.Key() == foo.Key() {
 		t.Error("an image of foo built without the prelude isn't outdated")
 	}
@@ -283,13 +283,41 @@ func TestUserLayerGetsThePrelude(t *testing.T) {
 	}
 }
 
-// devvm's own files, embedded, give base and every built-in layer a key.
+// devvm's own files, embedded, give base and every built-in layer a key,
+// and each recipe ends its image's packages with the step that writes
+// their list, which the key hashes: base's apt.sh end, and a layer's
+// apt.sh close, straight after its own script.
 func TestKeyOfTheRealFiles(t *testing.T) {
 	b, _ := testEnv(t)
 	b.Assets = assets.FS
+	in, err := b.inputs()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range append([]string{image.Base}, image.Builtins...) {
 		if key, err := b.Key(image.Name(name)); err != nil || !image.IsKey(key) {
 			t.Errorf("%s: key %q, %v", name, key, err)
+		}
+		plans, err := b.plan(in, image.Name(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := plans[len(plans)-1]
+		steps, want := p.Recipe.Steps, "end"
+		if name != image.Base {
+			want = "close"
+			if own := steps[len(steps)-2]; own.Name != name+".sh" {
+				t.Errorf("%s: the step before its last is %s, not its script", name, own.Name)
+			}
+		}
+		last := steps[len(steps)-1]
+		if last.Name != "apt.sh" || !slices.Equal(last.Args, []string{want}) || !last.Root {
+			t.Errorf("%s: its last step is %s %q, not apt.sh %s as root", name, last.Name, last.Args, want)
+		}
+		without := p.Input
+		without.Recipe.Steps = steps[:len(steps)-1]
+		if without.Key() == p.Key() {
+			t.Errorf("%s: its key doesn't hash apt.sh %s", name, want)
 		}
 	}
 }

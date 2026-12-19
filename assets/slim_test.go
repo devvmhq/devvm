@@ -91,9 +91,16 @@ func (h *slimHarness) run(t *testing.T, shell, name string, args ...string) (str
 // exit is run, with the script's exit code.
 func (h *slimHarness) exit(t *testing.T, shell, name string, args ...string) (string, int) {
 	t.Helper()
-	b, err := fs.ReadFile(FS, "slim/"+name)
+	return h.exitOf(t, shell, "slim/"+name, args...)
+}
+
+// exitOf is exit of the script at path among devvm's files, one outside
+// slim/ included.
+func (h *slimHarness) exitOf(t *testing.T, shell, path string, args ...string) (string, int) {
+	t.Helper()
+	b, err := fs.ReadFile(FS, path)
 	must(t, err)
-	script := filepath.Join(h.dir, name)
+	script := filepath.Join(h.dir, filepath.Base(path))
 	must(t, os.WriteFile(script, b, 0o755))                                              //nolint:gosec // G306: the script under test, which runs itself again
 	cmd := exec.CommandContext(t.Context(), shell, append([]string{script}, args...)...) //nolint:gosec // G204: devvm's own embedded script, with the test's arguments
 	cmd.Env = append([]string{"DEVVM_SLIM_TEST=" + h.dir, "PATH=" + h.bin, "HOME=" + h.dir}, h.env...)

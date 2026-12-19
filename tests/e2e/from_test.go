@@ -218,6 +218,7 @@ func fromDebian(s *S, nd []string) {
 		}
 		s.r.out.line("        glibc: %s needs %s", f, n)
 	}
+	s.Check("its image has its own package list, the docker layer's packages in it", func() error { return ownPackages(s, vm, "docker-ce ") })
 	fromDebianRuns(s, vm)
 	// Its generic kernel's nftables, systemd-resolved over networkd, and Debian 12's dnsmasq and
 	// socat, confined for one start.
@@ -276,6 +277,7 @@ func fromAlpineVM(s *S, nd []string) {
 		return nil
 	})
 	alog := NewestLog(s.Paths)
+	s.Check("its image has its own package list, the docker layer's packages in it, and apk's world beside it", func() error { return ownPackages(s, vm, "docker-[0-9]") })
 	s.Check("its musl tool images built in its own base, and are keyed and recorded by that base's digest", func() error {
 		b := fromRecord(s.Paths, fromAlpine)
 		d := s.Paths.Record(b, "digest")

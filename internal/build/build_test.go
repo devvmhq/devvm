@@ -134,18 +134,20 @@ func script(name, data string) image.Step {
 	return image.Step{Name: name, Data: []byte(ran(data))}
 }
 
-// layerSteps is a layer's steps: testEnv's apt.sh lists as root, then s.
-func layerSteps(s image.Step) []image.Step {
-	return []image.Step{{Name: "apt.sh", Data: []byte(ran("#!/bin/bash\n# apt\n")), Args: []string{"lists"}, Root: true}, s}
+// aptStep is testEnv's apt.sh arg, as root.
+func aptStep(arg string) image.Step {
+	return image.Step{Name: "apt.sh", Data: []byte(ran("#!/bin/bash\n# apt\n")), Args: []string{arg}, Root: true}
 }
 
-// aptSteps is base's steps around steps: testEnv's apt.sh begin, then
-// steps, then apt.sh end, both as root.
+// layerSteps is a layer's steps: apt.sh lists, then s, then apt.sh close.
+func layerSteps(s image.Step) []image.Step {
+	return []image.Step{aptStep("lists"), s, aptStep("close")}
+}
+
+// aptSteps is base's steps around steps: apt.sh begin, then steps, then
+// apt.sh end.
 func aptSteps(steps ...image.Step) []image.Step {
-	apt := func(arg string) image.Step {
-		return image.Step{Name: "apt.sh", Data: []byte(ran("#!/bin/bash\n# apt\n")), Args: []string{arg}, Root: true}
-	}
-	return slices.Concat([]image.Step{apt("begin")}, steps, []image.Step{apt("end")})
+	return slices.Concat([]image.Step{aptStep("begin")}, steps, []image.Step{aptStep("end")})
 }
 
 // sameScripts reports whether two lists of steps have the same names,
