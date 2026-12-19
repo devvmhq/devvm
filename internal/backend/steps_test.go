@@ -181,8 +181,10 @@ func TestTakeSlim(t *testing.T) {
 }
 
 // procSteps runs Exec as a real process that writes "files" and ends, or
-// runs script, with the short grace for its output after it ends that a
-// backend gives (Lima's is a second), and closes ran once it has.
+// runs script, with the grace for its output after it ends that Lima's
+// Exec gives, a second, and closes ran once it has. A shorter one fails a
+// script whose child hasn't yet let go of the error output it was started
+// with, as on a busy machine.
 type procSteps struct {
 	fakeSteps
 	ran    chan struct{}
@@ -196,7 +198,7 @@ func (p *procSteps) Exec(ctx context.Context, _ []string, o ExecOpts) error {
 		script = "printf files"
 	}
 	cmd := exec.CommandContext(ctx, "sh", "-c", script) //nolint:gosec // the test's own scripts
-	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = o.Stdout, o.Stderr, time.Millisecond
+	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = o.Stdout, o.Stderr, time.Second
 	return cmd.Run()
 }
 
