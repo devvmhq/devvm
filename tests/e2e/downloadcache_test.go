@@ -127,10 +127,16 @@ func droppedFrom(text string, set []state.Package, gone func([]state.Package) ([
 			held = append(held, name)
 		}
 	}
-	if len(held) > 0 {
-		return "", errors.New("Ubuntu's archive no longer lists " + strings.Join(held, ", ") + ", which devvm's package cache holds, and the build didn't take it from there")
+	them := func(of []string) string {
+		if len(of) == 1 {
+			return "it"
+		}
+		return "them"
 	}
-	return "Ubuntu's archive no longer lists " + strings.Join(names, ", ") + ", and devvm's package cache doesn't hold it", nil
+	if len(held) > 0 {
+		return "", errors.New("Ubuntu's archive no longer lists " + strings.Join(held, ", ") + ", which devvm's package cache holds, and the build didn't take " + them(held) + " from there")
+	}
+	return "Ubuntu's archive no longer lists " + strings.Join(names, ", ") + ", and devvm's package cache doesn't hold " + them(names), nil
 }
 
 // staleRecord says why the cached base whose record is at record is

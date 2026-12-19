@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -407,17 +408,24 @@ func TestHarnessDroppedFrom(t *testing.T) {
 	for _, tc := range []struct {
 		name, text string
 		gone       func([]state.Package) ([]state.Package, error)
-		cached     string
+		cached     []string
 		want       string
 		wantErr    string
 	}{
 		{name: "no failed download", text: "E: Unable to locate package nope", gone: goneAll},
-		{name: "every failed one gone", gone: goneAll, text: both + "\n" + both, want: "Ubuntu's archive no longer lists perl-base 5.40.1-7ubuntu0.6 (arm64), libperl5.40 5.40.1-7ubuntu0.6 (arm64)" + cacheless},
+		{
+			name: "every failed one gone", gone: goneAll, text: both + "\n" + both,
+			want: "Ubuntu's archive no longer lists perl-base 5.40.1-7ubuntu0.6 (arm64), libperl5.40 5.40.1-7ubuntu0.6 (arm64), and devvm's package cache doesn't hold them",
+		},
 		{name: "an epoch", gone: goneAll, text: fetch("pool/main/s/shadow/passwd_4.17.4-2ubuntu3.2_arm64.deb"), want: "Ubuntu's archive no longer lists passwd 1:4.17.4-2ubuntu3.2 (arm64)" + cacheless},
 		{name: "a name apt escapes", gone: goneAll, text: fetch("pool/main/g/gcc-15/libstdc%2b%2b6_15.2.0-4ubuntu1_arm64.deb"), want: "Ubuntu's archive no longer lists libstdc++6 15.2.0-4ubuntu1 (arm64)" + cacheless},
 		{
-			name: "one devvm's cache holds", gone: goneAll, text: both, cached: "libperl5.40",
+			name: "one devvm's cache holds", gone: goneAll, text: both, cached: []string{"libperl5.40"},
 			wantErr: "Ubuntu's archive no longer lists libperl5.40 5.40.1-7ubuntu0.6 (arm64), which devvm's package cache holds, and the build didn't take it from there",
+		},
+		{
+			name: "two devvm's cache holds", gone: goneAll, text: both, cached: []string{"perl-base", "libperl5.40"},
+			wantErr: "Ubuntu's archive no longer lists perl-base 5.40.1-7ubuntu0.6 (arm64), libperl5.40 5.40.1-7ubuntu0.6 (arm64), which devvm's package cache holds, and the build didn't take them from there",
 		},
 		{name: "one the archive still lists", gone: goneBut("libperl5.40"), text: both},
 		{name: "one the set doesn't hold", gone: goneAll, text: fetch("pool/main/p/perl/perl-base_5.40.1-7ubuntu0.7_arm64.deb")},
@@ -425,7 +433,7 @@ func TestHarnessDroppedFrom(t *testing.T) {
 		{name: "a list beside a dropped package", gone: goneAll, text: both + "\n" + list},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := droppedFrom(tc.text, set, tc.gone, func(p state.Package) bool { return p.Name == tc.cached })
+			got, err := droppedFrom(tc.text, set, tc.gone, func(p state.Package) bool { return slices.Contains(tc.cached, p.Name) })
 			switch {
 			case tc.wantErr != "":
 				if err == nil || err.Error() != tc.wantErr || got != "" {
