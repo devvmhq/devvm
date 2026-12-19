@@ -12,18 +12,30 @@ weight: 1
 {{< os-tab name="macOS" >}}
 
 - macOS 13 or newer, on arm64 or x86_64.
-- Lima 2.2 or newer, with `limactl` on your `PATH`. Install it with Homebrew, `brew install lima`, or see [Lima's install guide](https://lima-vm.io/docs/installation/).
+- Lima 2.3 or newer, with `limactl` on your `PATH`. Install it with Homebrew, `brew install lima`, or see [Lima's install guide](https://lima-vm.io/docs/installation/).
 
 {{< /os-tab >}}
 {{< os-tab name="Linux" >}}
 
 - Linux on arm64 or x86_64.
-- Lima 2.2 or newer, with `limactl` on your `PATH`. Install it with Homebrew, `brew install lima`, or see [Lima's install guide](https://lima-vm.io/docs/installation/).
+- Lima 2.3 or newer, with `limactl` on your `PATH`. Install it with Homebrew, `brew install lima`, or see [Lima's install guide](https://lima-vm.io/docs/installation/).
 - QEMU from your package manager: `qemu-system-aarch64` (or `qemu-system-x86_64`) and `qemu-img`.
 - Read and write access to `/dev/kvm`. That means virtualization is turned on in the firmware (or nested virtualization, in a VM), and your user is in the `kvm` group.
 
 {{< /os-tab >}}
 {{< /os-tabs >}}
+
+> [!WARNING]
+> devvm 0.2.1's own check also accepts Lima 2.2, but a new VM doesn't start on it, so check Lima's version yourself ([an older Lima](../releases/0.2.1.md#lima-22-or-newer)).
+
+Check which Lima you have, and upgrade it when it's older:
+
+```sh
+limactl --version    # 2.3.0 or newer
+brew upgrade lima    # when Homebrew installed it
+```
+
+If you installed Lima with another package manager, upgrade it with that. Otherwise, run the commands for Lima's latest release in [its install guide](https://lima-vm.io/docs/installation/) again, which replace the Lima in `/usr/local`. When `command -v limactl` prints `.local/bin/limactl` in your home folder, devvm's install script put it there, so change `/usr/local` in those commands to `~/.local`.
 
 Every command that needs Lima checks these first and stops at the first one that's missing. `devvm doctor` lists them all, each with the command that installs it where there's one to run. That's Homebrew's command for Lima when you have Homebrew, your package manager's for QEMU (apt, dnf, pacman or zypper), and `sudo usermod -aG kvm $USER` for `/dev/kvm`, after which you log in again. devvm never runs them itself ([details](../getting-started/install.md#checking-what-devvm-needs)).
 
