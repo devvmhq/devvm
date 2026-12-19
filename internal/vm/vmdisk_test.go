@@ -307,7 +307,8 @@ func TestWarnDiskLow(t *testing.T) {
 }
 
 // A --clone seed's room is what it writes: the objects its refs reach,
-// the files it checks out and each LFS object twice, for a linked
+// the files it checks out, also ones that take far more than their
+// objects, and each LFS object and changed file twice, for a linked
 // worktree too, and nothing else in its repo's git folder, such as
 // objects no ref reaches.
 func TestSeedRoomWorktree(t *testing.T) {
@@ -358,6 +359,22 @@ func TestSeedRoomWorktree(t *testing.T) {
 	want = "clone_disk_small free=2 MB grow=8 need=6 MB vm=" + vm.String()
 	if got := msg.NamesOf(seedRoom(t.Context(), tg, wt, data)); got != want {
 		t.Errorf("a 3 MB file: %q, want %q", got, want)
+	}
+	// 30 MB of zeros, whose object is tiny, with room for the git folder
+	// many times over; then changed, and so staged and put in place.
+	if err := os.WriteFile(filepath.Join(wt, "big"), make([]byte, 30_000_000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	df = dfHead + "/dev/vda 4046848 4026368 20480 99% /home\n"
+	want = "clone_disk_small free=20 MB grow=8 need=63 MB vm=" + vm.String()
+	if got := msg.NamesOf(seedRoom(t.Context(), tg, wt, seedOf())); got != want {
+		t.Errorf("a changed file: %q, want %q", got, want)
+	}
+	gitIn(t, wt, "commit", "-q", "-a", "-m", "zeros")
+	data = seedOf()
+	want = "clone_disk_small free=20 MB grow=8 need=33 MB vm=" + vm.String()
+	if got := msg.NamesOf(seedRoom(t.Context(), tg, wt, data)); got != want {
+		t.Errorf("a file that compresses: %q, want %q", got, want)
 	}
 	// With room, a need git can't say, or a size the backend can't, it
 	// goes ahead.

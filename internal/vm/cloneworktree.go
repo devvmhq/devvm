@@ -277,10 +277,12 @@ func (t *seedTree) entries(ctx context.Context, dir string) (map[string]indexEnt
 	return entries, paths, nil
 }
 
-// checkoutSize is the bytes of the files the VM checks out from t's index
-// (checkout), each as its blob in the repo at dir has it; a blob a
-// partial clone lacks counts nothing.
-func (t *seedTree) checkoutSize(ctx context.Context, dir string) (uint64, error) {
+// size is the bytes the VM's disk takes for t's files: those checked out
+// from its index (checkout), each as its blob in the repo at dir has it,
+// and those whose working copies go as they are (changed) twice, staged
+// and then put in place. A blob a partial clone lacks, or a file that's
+// gone since, counts nothing.
+func (t *seedTree) size(ctx context.Context, dir string) (uint64, error) {
 	var ids strings.Builder
 	for p := range strings.SplitSeq(string(t.checkout), "\x00") {
 		if s := t.stages[p]; len(s) > 0 && s[0].mode != "160000" {
@@ -297,6 +299,11 @@ func (t *seedTree) checkoutSize(ctx context.Context, dir string) (uint64, error)
 	for line := range strings.Lines(string(out)) {
 		if size, err := strconv.ParseUint(strings.TrimSpace(line), 10, 64); err == nil {
 			n += size
+		}
+	}
+	for _, c := range t.changed {
+		if fi, err := t.root.Lstat(c.path); err == nil {
+			n += uint64(max(fi.Size(), 0)) * 2
 		}
 	}
 	return n, nil

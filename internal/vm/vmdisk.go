@@ -206,11 +206,12 @@ func diskFull(ctx context.Context, b backend.Backend, vm vmname.VM, agent string
 }
 
 // seedRoom refuses a --clone seed of data, the repo's at dir, into t's VM
-// that its own disk has no room for (clone_disk_small, by seedNeed). A
-// disk with twice the repo's git folder on this machine free, its common
-// dir as readSeed reads it (a linked worktree's is its repo's), goes
-// ahead without seedNeed's walk of the repo. A VM that doesn't say what
-// it has free, whose size the backend can't say, or a repo whose need git
+// that its own disk has no room for (clone_disk_small): its pack
+// (packSize) and its files (seedFiles). The pack is at most the repo's git
+// folder here, its common dir as readSeed reads it (a linked worktree's is
+// its repo's), so a disk with room for that and the files goes ahead
+// without packSize's walk of the repo. A VM that doesn't say what it has
+// free, whose size the backend can't say, or a repo whose sizes git
 // can't, is let through; a full disk then fails the seed as vm_disk_full,
 // as one full before it starts is.
 func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
@@ -219,7 +220,7 @@ func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 		return msg.CloneSeedFailed(t.f.Name).Because(err)
 	}
 	d, ok := readDiskSpace(ctx, t.b, t.f.Name, t.agent, diskSpaceWait)
-	if !ok || !d.full() && d.free >= uint64(max(platform.Du(common), 0))*2 {
+	if !ok {
 		return nil
 	}
 	disk, ok := diskGiB(ctx, t.b, t.f.Name)
@@ -229,7 +230,12 @@ func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 	case d.full():
 		return fullMsg(d, disk, t.f.Name)
 	}
-	need, ok := seedNeed(ctx, dir, data)
+	files, ok := seedFiles(ctx, dir, data)
+	if !ok || d.free >= files+uint64(max(platform.Du(common), 0)) {
+		return nil
+	}
+	pack, ok := packSize(ctx, dir, data)
+	need := files + pack
 	if !ok || d.free >= need {
 		return nil
 	}
@@ -237,13 +243,27 @@ func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 	return msg.CloneDiskSmall(spaceText(d.free), gibNumber(grow), spaceText(need), t.f.Name)
 }
 
-// seedNeed is about the bytes the seed of data, the repo's at dir, writes
-// to the VM's disk: its pack, by what the objects it carries take here
-// (git rev-list --disk-usage), so nothing else in the git folder counts,
-// such as objects no ref reaches; each LFS object twice, the object and
-// the file it's checked out as; and the files checked out from the index
-// (checkoutSize). ok is false when git here can't say.
-func seedNeed(ctx context.Context, dir string, data seedData) (need uint64, ok bool) {
+// seedFiles is about the bytes of the files that the seed of data, the
+// repo's at dir, writes to the VM's disk beside its pack: those of the
+// working tree (seedTree.size), and each LFS object twice, the object and
+// the file it's checked out as. ok is false when git here can't say.
+func seedFiles(ctx context.Context, dir string, data seedData) (n uint64, ok bool) {
+	for _, o := range data.lfs.objs {
+		n += uint64(max(o.size, 0)) * 2
+	}
+	if data.tree == nil {
+		return n, true
+	}
+	files, err := data.tree.size(ctx, dir)
+	return n + files, err == nil
+}
+
+// packSize is about the bytes of the pack of data, the repo's at dir: what
+// the objects it carries take here (git rev-list --disk-usage), so nothing
+// else in the git folder counts, such as objects no ref reaches. Loose
+// objects can take more here than in the pack. ok is false when git here
+// can't say.
+func packSize(ctx context.Context, dir string, data seedData) (n uint64, ok bool) {
 	args := []string{"-C", dir, "rev-list", "--objects", "--disk-usage", "--stdin"}
 	if data.partial {
 		args = append(args, "--missing=allow-promisor")
@@ -254,17 +274,8 @@ func seedNeed(ctx context.Context, dir string, data seedData) (need uint64, ok b
 	if err != nil {
 		return 0, false
 	}
-	if need, err = strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64); err != nil {
-		return 0, false
-	}
-	for _, o := range data.lfs.objs {
-		need += uint64(max(o.size, 0)) * 2
-	}
-	if data.tree == nil {
-		return need, true
-	}
-	files, err := data.tree.checkoutSize(ctx, dir)
-	return need + files, err == nil
+	n, err = strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
+	return n, err == nil
 }
 
 // warnDiskLow warns through r when vm's own disk is low on space
