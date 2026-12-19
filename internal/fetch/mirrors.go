@@ -223,11 +223,16 @@ func MirrorLacks(err error) (at string, ok bool) {
 
 // served is where resp, the answer a request for address ended at, came
 // from, as failures name it: the last mirror on the way (mirrored), which
-// may have sent the request on to storage of its own, as Shown shows it,
-// and address itself when none was.
+// may have sent the request on to storage of its own, and address itself
+// when none was. A mirror asked first is named whole, as its address is
+// the user's own, and one a redirect led to as Shown shows it.
 func (c *Client) served(address string, resp *http.Response) (at string, mirrored bool) {
 	for r := resp; r != nil && r.Request != nil; r = r.Request.Response { // each redirect back
-		if c.net.is(r.Request.URL) {
+		switch {
+		case !c.net.is(r.Request.URL):
+		case r.Request.Response == nil:
+			return r.Request.URL.String(), true
+		default:
 			return shown(r.Request.URL), true
 		}
 	}
@@ -247,27 +252,63 @@ func (c *Client) statusError(address string, resp *http.Response) *StatusError {
 func Shown(address string) string {
 	u, err := url.Parse(address)
 	if err != nil {
-		return "another address"
+		return anotherAddress
 	}
 	return shown(u)
 }
 
-// shown is Shown's, of u, which stays as it is. An address with a scheme
-// and no host, such as https:/me:secret@host/x, keeps its scheme alone, as
-// what follows may hold a user.
+const anotherAddress = "another address"
+
+// shown is Shown's, of u, which stays as it is. An address written wrong
+// can hold its user elsewhere, so one with a scheme and no host, such as
+// https:/me:secret@host/x, keeps its scheme alone, one whose scheme may be
+// a user (shownScheme) is another address, and a path with an @, such as
+// ///me:secret@host/x gives, starts at its last one. A password with a #
+// or a ? puts the @ in the fragment or the query, and then no path is
+// shown. What reads as a host is always shown, as it's where the request
+// went.
 func shown(u *url.URL) string {
-	if u.Scheme != "" && u.Host == "" {
+	switch {
+	case u.Scheme != "" && shownScheme(u) != u.Scheme:
+		return anotherAddress
+	case u.Scheme != "" && u.Host == "":
 		return u.Scheme + ":"
 	}
-	s := url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}
+	s := url.URL{Scheme: u.Scheme, Host: u.Host}
+	if lastAt(u.RawQuery) >= 0 || lastAt(u.EscapedFragment()) >= 0 {
+		return s.String() + "/..."
+	}
+	path := u.EscapedPath()
+	if at := lastAt(path); at >= 0 {
+		return s.String() + "/..." + path[at:]
+	}
+	s.Path, s.RawPath = u.Path, u.RawPath
 	return s.String()
+}
+
+// lastAt is where the last @ of part of an address starts, escaped or not,
+// and -1 for none.
+func lastAt(part string) int {
+	return max(strings.LastIndex(part, "@"), strings.LastIndex(part, "%40"))
+}
+
+// shownScheme is u's scheme as a failure names it: one that isn't of the
+// kinds devvm asks for is "another scheme", as me:secret@host/x has the
+// user where a scheme goes.
+func shownScheme(u *url.URL) string {
+	switch u.Scheme {
+	case "https", "http", "file":
+		return u.Scheme
+	}
+	return "another scheme"
 }
 
 // unsigned is err, a request for asked that failed, without what an
 // address that a redirect gave may hold of a secret (Shown). A redirect to
 // what isn't an address is ErrRedirect in place of net/http's error, which
 // quotes it whole, and so does its error for a header that isn't one, such
-// as a Location with a control character.
+// as a Location with a control character. Nothing in that error says
+// whether the server sent the header or a proxy did.
 func unsigned(err error, asked *url.URL) error {
 	ue, ok := errors.AsType[*url.Error](err)
 	if !ok {
@@ -276,7 +317,7 @@ func unsigned(err error, asked *url.URL) error {
 	if strings.HasPrefix(ue.Err.Error(), "failed to parse Location header") {
 		ue.Err = fmt.Errorf("%w: to what isn't an address", ErrRedirect)
 	} else if _, malformed := errors.AsType[textproto.ProtocolError](ue.Err); malformed {
-		ue.Err = errors.New("the server's answer has a header that isn't one")
+		ue.Err = errors.New("the server, or a proxy on the way to it, sent a header that isn't one")
 	}
 	u, perr := url.Parse(ue.URL)
 	switch {

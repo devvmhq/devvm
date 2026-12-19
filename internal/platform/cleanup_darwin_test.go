@@ -12,7 +12,7 @@ import (
 
 // macOS's own commands that a cleanup runs, such as the chflags that
 // unlocks a project's .git as its VM is undone, or the security that reads
-// a secret as another VM's links are put back, run out of devvm's process
+// a secret as another VM's links are updated, run out of devvm's process
 // group in a cleanup, and in it otherwise.
 func TestCommandsInCleanup(t *testing.T) {
 	dir := t.TempDir()

@@ -36,6 +36,7 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 - On a Linux host, a new `--clone` VM of a folder in `/tmp` keeps its clone, and the work in it, when it restarts, where it used to lose them ([details](https://devvm.dev/docs/releases/0.2.2/#a-clone-of-a-folder-in-tmp), [5d64221](https://github.com/devvmhq/devvm/commit/5d64221d152f3380a1c562111d8c8e8413926841), [48e0a24](https://github.com/devvmhq/devvm/commit/48e0a243ab5ae6105de7e0a643987be956aef92d)).
 - On Linux, the shared tools' daily check and `--from` builds no longer fill a small `/tmp`, which is often in memory, because devvm works in its data folder, or in `TMPDIR` if set ([temporary work](https://devvm.dev/docs/using/space/#temporary-work), [details](https://devvm.dev/docs/releases/0.2.2/#temporary-work-out-of-tmp)).
 - Ctrl+C while a `--from` build waits for another devvm's no longer deletes that one's build VM, which made it fail, and a second Ctrl+C no longer cuts a cleanup short ([details](https://devvm.dev/docs/releases/0.2.2/#ctrlc-while-a-from-build-waits)).
+- A download that fails after a redirect no longer shows a user, password or signature from the redirect's address, and a redirect to an address with no host fails at once, saying so ([details](https://devvm.dev/docs/releases/0.2.2/#downloads-that-fail-after-a-redirect)).
 
 <details><summary>If you use mirrors or a company proxy</summary>
 

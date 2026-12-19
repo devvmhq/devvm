@@ -125,7 +125,8 @@ func (c *Client) Trust(roots *x509.CertPool) {
 // one it follows to its host's mirror when it has one. The policy judges
 // the address the server gave; the mirror's is the user's own choice, but
 // an HTTPSOnly client takes no http:// one. A mirror on http:// may send a
-// SameScheme client on to https, which is never a step down.
+// SameScheme client on to https, which is never a step down. An address
+// with no host is refused, but for a file:// one, which has none.
 func (c *Client) redirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
 		// net/http names the redirect as it was given, maybe with no host.
@@ -134,9 +135,13 @@ func (c *Client) redirect(req *http.Request, via []*http.Request) error {
 	from, to := via[len(via)-1].URL, req.URL.Scheme
 	switch {
 	case c.r == HTTPSOnly && to != "https":
-		return fmt.Errorf("%w: to %s", ErrRedirect, to)
+		return fmt.Errorf("%w: to %s", ErrRedirect, shownScheme(req.URL))
 	case c.r == SameScheme && to != from.Scheme && (to != "https" || from.Scheme != "http" || !c.net.is(from)):
-		return fmt.Errorf("%w: from %s to %s", ErrRedirect, from.Scheme, to)
+		return fmt.Errorf("%w: from %s to %s", ErrRedirect, from.Scheme, shownScheme(req.URL))
+	case to != "file" && req.URL.Hostname() == "":
+		// net/http would fail it as a request to try again, and dial this
+		// machine for one that has a port.
+		return fmt.Errorf("%w: from %s to an address with no host", ErrRedirect, shown(from))
 	}
 	if c.net.m == nil {
 		return nil

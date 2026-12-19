@@ -295,6 +295,165 @@ func TestMirrorFailures(t *testing.T) {
 	}
 }
 
+// badHeader answers a request with a header net/http can't read, whose
+// text its error would quote.
+func badHeader(t *testing.T) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nX-Bad: secret\x01\r\nContent-Length: 0\r\n\r\n")
+		_ = conn.Close()
+	}
+}
+
+// A redirect written wrong, so that its user and password land in the
+// path or the scheme, shows neither, however the request fails: refused,
+// answered by a mirror with a 404, cut, or sent round, whatever redirects
+// the client follows.
+func TestRedirectHidesUser(t *testing.T) {
+	t.Parallel()
+	for _, to := range []string{
+		"///me:secret@host.example/x", "///me:pa@sec@host.example/x", "///me:sec/ret@host.example/x", "///me:secret%40host.example/x", "/\\me:secret@host.example/x",
+		"///me:sec#ret@host.example/x", "///me:sec?ret@host.example/x", "///me:sec?ret%40host.example/x", "///me:secret#@host.example/x",
+		"me:secret@host.example/x", "me://secret@host.example/x", "https:me:secret@host.example/x", "https:/me:secret@host.example/x",
+	} {
+		for how, then := range map[string]http.HandlerFunc{
+			"a 404": http.NotFound,
+			"cut":   func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+			"round": func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Location", to)
+				w.WriteHeader(http.StatusFound)
+			},
+		} {
+			srv := newRecorder(t, true, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/start" {
+					then(w, r)
+					return
+				}
+				w.Header().Set("Location", to)
+				w.WriteHeader(http.StatusFound)
+			})
+			for _, r := range []Redirects{HTTPSOnly, SameScheme} {
+				c := NewClient(netOf(t, map[string]string{"github.com": srv.URL}), time.Minute, r)
+				onlyHere(t, c)
+				_, err := Get(t.Context(), c, "https://github.com/start", 10)
+				if err == nil || strings.Contains(err.Error(), "me:") || strings.Contains(err.Error(), "sec") || strings.Contains(err.Error(), "to me") {
+					t.Errorf("a redirect to %s, %s, with the policy %d: %v, want a failure without its user", to, how, r, err)
+				}
+			}
+		}
+	}
+	for in, want := range map[string]string{ //nolint:gosec // G101: made-up users, which Shown leaves out
+		"https://host.example/me:secret@other.example/x":   "https://host.example/...@other.example/x",
+		"https://host.example/me:pa@ss@other.example/x":    "https://host.example/...@other.example/x",
+		"https://host.example/me:secret%40other.example/x": "https://host.example/...%40other.example/x",
+		"https://host.example/me:sec?ret@other.example/x":  "https://host.example/...",
+		"https://host.example/me:sec#ret@other.example/x":  "https://host.example/...",
+		"///me:secret@other.example/x":                     "/...@other.example/x",
+		"me:secret@host.example/x":                         "another address",
+		"https:///me:secret@host.example/x":                "https:",
+		"https://host.example/a%2Fb":                       "https://host.example/a%2Fb",
+	} {
+		if got := Shown(in); got != want {
+			t.Errorf("Shown(%s) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+// A mirror asked first is named at its whole address, an @ in its path
+// included, which a user's may have.
+func TestMirrorNamedWhole(t *testing.T) {
+	t.Parallel()
+	mirror := newRecorder(t, true, http.NotFound)
+	c := NewClient(netOf(t, map[string]string{"github.com": mirror.URL + "/repos/@infra/github"}), time.Minute, HTTPSOnly)
+	onlyHere(t, c)
+	want, _ := c.At("https://github.com/f")
+	_, err := Get(t.Context(), c, "https://github.com/f", 10)
+	if at, ok := MirrorLacks(err); !ok || at != want || at != mirror.URL+"/repos/@infra/github/f" {
+		t.Errorf("%v, lacked by %q, want %q", err, at, want)
+	}
+}
+
+// A redirect to an address with no host, a port alone included, which
+// would be this machine's, is refused, saying so and naming the server
+// that gave it, without what its own address may hold of a secret, and
+// isn't tried again.
+func TestRedirectNoHost(t *testing.T) {
+	t.Parallel()
+	for to, r := range map[string]Redirects{"https:/x": HTTPSOnly, "https:///x": HTTPSOnly, "https:x": HTTPSOnly, "https://:1/x": HTTPSOnly, "http:///x": SameScheme} {
+		srv := newRecorder(t, r == HTTPSOnly, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Location", to)
+			w.WriteHeader(http.StatusFound)
+		})
+		c := NewClient(Net{}, time.Minute, r)
+		dialed := onlyHere(t, c)
+		_, err := Get(t.Context(), c, srv.URL+"/start", 10)
+		if !errors.Is(err, ErrRedirect) || Transient(err) || !strings.Contains(err.Error(), "no host") || !strings.Contains(err.Error(), srv.URL+"/start") {
+			t.Errorf("a redirect to %s: %v, want it refused for having no host", to, err)
+		}
+		if got := dialed(); len(got) != 0 {
+			t.Errorf("a redirect to %s: dialed %q", to, got)
+		}
+	}
+	// From an address that a redirect gave, signed and with a user in its path.
+	signed := newRecorder(t, true, func(w http.ResponseWriter, r *http.Request) {
+		to := "https:///x"
+		if r.URL.Path == "/start" {
+			to = "/me:secret@host.example/x?sig=x"
+		}
+		w.Header().Set("Location", to)
+		w.WriteHeader(http.StatusFound)
+	})
+	hops := NewClient(Net{}, time.Minute, HTTPSOnly)
+	onlyHere(t, hops)
+	if _, err := Get(t.Context(), hops, signed.URL+"/start", 10); !errors.Is(err, ErrRedirect) || !strings.Contains(err.Error(), "from "+signed.URL+"/...@host.example/x to") || strings.Contains(err.Error(), "sig=") {
+		t.Errorf("a signed address's redirect to no host: %v", err)
+	}
+	// The control: a file:// address has no host, and net/http's file
+	// server redirects a folder's name to the same name with a slash.
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", "index.html"), []byte("here"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := NewClient(Net{}, time.Minute, SameScheme)
+	c.Transport().RegisterProtocol("file", http.NewFileTransport(http.Dir(dir)))
+	if body, err := Get(t.Context(), c, "file:///sub", 10); err != nil || string(body) != "here" {
+		t.Errorf("a file's redirect: %q, %v", body, err)
+	}
+}
+
+// A header net/http can't read may be the server's or a company proxy's,
+// and the failure names both, and doesn't quote the header.
+func TestBadHeader(t *testing.T) {
+	t.Parallel()
+	srv := newRecorder(t, true, badHeader(t))
+	proxy := newRecorder(t, false, badHeader(t))
+	for name, via := range map[string]string{"the server's": "", "the proxy's": proxy.URL} {
+		c := NewClient(Net{}, time.Minute, HTTPSOnly)
+		onlyHere(t, c)
+		if via != "" {
+			u, err := url.Parse(via)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.Transport().Proxy = http.ProxyURL(u)
+		}
+		_, err := Get(t.Context(), c, srv.URL+"/x", 10)
+		if err == nil || strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), "the server, or a proxy on the way to it") {
+			t.Errorf("%s bad header: %v", name, err)
+		}
+	}
+	if got := proxy.log(); len(got) != 1 || !strings.HasPrefix(got[0], "CONNECT ") {
+		t.Errorf("the proxy got %q, want one CONNECT", got)
+	}
+}
+
 // A Resumable download goes to the mirror too, and asks it for the rest.
 func TestMirrorResume(t *testing.T) {
 	t.Parallel()

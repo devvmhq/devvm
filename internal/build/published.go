@@ -23,8 +23,9 @@ import (
 // devvm's published base is a slim base's root and kernel bundle that CI
 // and the co-signer both built, published as a release of its own with an
 // index (internal/baseindex) that two of three base keys sign.
-// PublishedBases.Newest finds the newest and checks it, and nothing
-// downloads its files yet.
+// PublishedBases.Newest finds the newest and checks it. Its files are
+// downloaded in download.go, and a kernel bundle alone in
+// kerneldownload.go.
 
 // PublishedBases are devvm's published bases, at Env's BaseURL, checked
 // with its BaseKeys.
