@@ -3,7 +3,6 @@
 package e2e
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -64,9 +63,9 @@ func Needs(fs ...backend.Feature) CheckOpt {
 }
 
 // Check runs one check, title its label, fn what it checks: it passes when
-// fn returns nil, and is skipped when fn returns Skipped. Its title is its
-// key in the timings, so a changed title starts its times again. A check
-// that fails prints fn's error, then the last lines its commands printed.
+// fn returns nil. Its title is its key in the timings, so a changed title
+// starts its times again. A check that fails prints fn's error, then
+// the last lines its commands printed.
 func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 	c := checkOpts{needs: slices.Clip(s.needs)}
 	for _, o := range opts {
@@ -89,7 +88,7 @@ func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 	again := ""
 	if late, ok := timedOut(r.window()); ok {
 		err = fmt.Errorf("%s", late)
-	} else if log, err = r.attempt(lim, fn); err != nil && c.flaky != "" && !errors.As(err, new(skipped)) {
+	} else if log, err = r.attempt(lim, fn); err != nil && c.flaky != "" {
 		again = "retried"
 		r.retried = append(r.retried, title)
 		r.out.line("  RETRY [%d/%s] %s: its first run failed", r.n+1, r.total, title)
@@ -97,50 +96,37 @@ func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 		log, err = r.attempt(lim, fn)
 	}
 	r.open(limitBuild, "setup")
-	if sk := (skipped{}); errors.As(err, &sk) {
-		r.result(title, "SKIP", again, sk.why)
-		return
-	}
-	word := "PASS"
-	if err != nil {
-		word = "FAIL"
-	}
-	r.result(title, word, again, "")
+	r.result(title, err == nil, again)
 	if err != nil {
 		r.tail(err, log, c.tail)
 	}
 }
 
-// attempt runs fn in a window of lim; past it, fn fails, the reason last,
-// even when it skipped. It's fn's error and what its commands printed.
+// attempt runs fn in a window of lim; past it, fn fails, the reason last.
+// It's fn's error and what its commands printed.
 func (r *runner) attempt(lim time.Duration, fn func() error) (string, error) {
 	w := r.open(lim, "check")
 	r.began = time.Now()
 	err := fn()
 	log, _ := os.ReadFile(r.sb.logFile())
 	if why, ok := timedOut(w); ok {
-		switch {
-		case err == nil:
+		if err == nil {
 			return string(log), fmt.Errorf("%s", why)
-		case errors.As(err, new(skipped)):
-			return string(log), fmt.Errorf("%v\n%s", err, why) //nolint:errorlint // a skip past its limit fails: not wrapped, so Check doesn't skip it
 		}
 		return string(log), fmt.Errorf("%w\n%s", err, why)
 	}
 	return string(log), err
 }
 
-// result counts a check that ran and prints its line: [n/N], its word
-// (PASS, FAIL, or SKIP with why, for a check that skipped itself once it
-// ran), its time since the previous check (so the steps before it
-// count), the run's time and the time left.
-func (r *runner) result(title, word, again, why string) {
-	switch word {
-	case "PASS":
+// result counts a check and prints its line: [n/N], its time since the
+// previous check (so the steps before it count), the run's time and the
+// time left.
+func (r *runner) result(title string, pass bool, again string) {
+	word := "PASS"
+	if pass {
 		r.pass++
-	case "SKIP":
-		r.skipped++
-	default:
+	} else {
+		word = "FAIL"
 		r.fail++
 		r.failed = append(r.failed, title)
 	}
@@ -164,9 +150,6 @@ func (r *runner) result(title, word, again, why string) {
 	}
 	if again != "" {
 		extra += "; retried once"
-	}
-	if why != "" {
-		extra += "; " + why
 	}
 	r.out.line("  %s  [%d/%s] %s (%s; %s in%s)", word, r.n, r.total, title, mins(dur), mins(now.Sub(r.started)), extra)
 }
@@ -230,16 +213,6 @@ func keepProxyLogs(sb *sandbox, out *output, dir string, since time.Time) {
 		out.line("        the proxy logs are kept in %s", dir)
 	}
 }
-
-// skipped is a check's error that skips it: what it checks turned out,
-// once it ran, to be something this run can't prove, such as a package
-// Ubuntu's archive no longer lists.
-type skipped struct{ why string }
-
-func (e skipped) Error() string { return "skipped: " + e.why }
-
-// Skipped is fn's error for a check that skips itself, why saying so.
-func Skipped(why string) error { return skipped{why: why} }
 
 // Skip counts a check this run has nothing for, why saying so, so runs
 // compare their counts.

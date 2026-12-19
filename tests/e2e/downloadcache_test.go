@@ -11,7 +11,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"hash"
 	"io"
 	"io/fs"
@@ -19,7 +18,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -72,71 +70,35 @@ func snapshotFetches(text string) string {
 	return strings.Join(re.FindAllString(text, -1), "\n")
 }
 
-// failedPool is the packages of set whose download from the snapshot
-// service at the address atRecord gives it, where nothing answers, failed
-// in text, each once, by its pool file: the path apt asked for after
-// pool/, its escapes undone, is the Filename its entry names, which
-// leaves out an epoch. ok is false when any download from that address
-// failed (E: or W:) for a file that isn't a package of set, such as a
-// list, which a build reads from devvm's copies, never the service.
-func failedPool(text string, set []state.Package) (failed []state.Package, ok bool) {
-	re := regexp.MustCompile(`Failed to fetch http://127\.0\.0\.1:9/(\S*)`)
-	for _, m := range re.FindAllStringSubmatch(text, -1) {
-		_, file, found := strings.Cut(m[1], "/pool/")
-		if !found {
-			return nil, false
-		}
+// notTaken says which packages of set, those an earlier build of the same
+// snapshot recorded, apt failed in text to download from the snapshot
+// service at the address where nothing answers, though devvm's own
+// package cache holds them (cached), each once: a build could take one
+// from there, by its SHA-256. "" for none. A package is its pool file:
+// the path apt asked for after pool/, its escapes undone, is the Filename
+// its entry names, which leaves out an epoch.
+func notTaken(text string, set []state.Package, cached func(state.Package) bool) string {
+	var names []string
+	for _, m := range regexp.MustCompile(`Failed to fetch http://127\.0\.0\.1:9/\S*/pool/(\S+)`).FindAllStringSubmatch(text, -1) {
+		file := m[1]
 		if u, err := url.PathUnescape(file); err == nil {
 			file = u
 		}
 		i := slices.IndexFunc(set, func(p state.Package) bool { return HasLine(p.Entry, "Filename: pool/"+file) })
-		if i < 0 {
-			return nil, false
+		if i < 0 || !cached(set[i]) {
+			continue
 		}
-		if !slices.Contains(failed, set[i]) {
-			failed = append(failed, set[i])
-		}
-	}
-	return failed, true
-}
-
-// droppedFrom says why a build whose output is text failed for packages
-// only the snapshot service gives: some download from the unreachable
-// service failed, every one for a package of set, the packages a build
-// of the same snapshot recorded (failedPool), and gone, given them, says
-// each is one apt can't get from Ubuntu's archive, and cached says none
-// is in devvm's own package cache either. "" when none failed, or one
-// failed that isn't such a package: then the build failed for another
-// reason. One devvm's cache holds is an error: a build could have taken
-// it from there, by its SHA-256, so nothing excuses the failure.
-func droppedFrom(text string, set []state.Package, gone func([]state.Package) ([]state.Package, error), cached func(state.Package) bool) (string, error) {
-	failed, ok := failedPool(text, set)
-	if !ok || len(failed) == 0 {
-		return "", nil
-	}
-	dropped, err := gone(failed)
-	if err != nil || len(dropped) != len(failed) {
-		return "", err
-	}
-	names := make([]string, 0, len(dropped))
-	var held []string
-	for _, p := range dropped {
-		name := p.Name + " " + p.Version + " (" + p.Arch + ")"
-		names = append(names, name)
-		if cached(p) {
-			held = append(held, name)
+		if name := set[i].Name + " " + set[i].Version + " (" + set[i].Arch + ")"; !slices.Contains(names, name) {
+			names = append(names, name)
 		}
 	}
-	them := func(of []string) string {
-		if len(of) == 1 {
-			return "it"
-		}
-		return "them"
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return names[0] + " is in devvm's package cache, and the build didn't take it from there"
 	}
-	if len(held) > 0 {
-		return "", errors.New("Ubuntu's archive no longer lists " + strings.Join(held, ", ") + ", which devvm's package cache holds, and the build didn't take " + them(held) + " from there")
-	}
-	return "Ubuntu's archive no longer lists " + strings.Join(names, ", ") + ", and devvm's package cache doesn't hold " + them(names), nil
+	return strings.Join(names, ", ") + " are in devvm's package cache, and the build didn't take them from there"
 }
 
 // staleRecord says why the cached base whose record is at record is
@@ -149,14 +111,6 @@ func staleRecord(ctx context.Context, f *ubuntu.Finder, record, archive string) 
 	if err != nil {
 		return "its record can't be read: " + err.Error(), nil //nolint:nilerr // a broken cache: build again
 	}
-	return goneLive(ctx, f, set, changing, archive)
-}
-
-// goneLive says which package of set that changing, the SHA-256s of the
-// packages a snapshot's lists of -updates and -security name, holds the
-// live archive at archive, as f reads it, no longer lists, so that apt
-// could get it only from the snapshot service; "" when it lists them all.
-func goneLive(ctx context.Context, f *ubuntu.Finder, set []state.Package, changing map[string]bool, archive string) (string, error) {
 	live, err := liveLists(ctx, f, archive)
 	if err != nil {
 		return "", err
@@ -165,121 +119,6 @@ func goneLive(ctx context.Context, f *ubuntu.Finder, set []state.Package, changi
 		return "Ubuntu's archive no longer lists " + p.Name + " " + p.Version + " (" + p.Arch + ")", nil
 	}
 	return "", nil
-}
-
-// staleSnapshot says why set, packages a build at the snapshot at
-// recorded, can't all come from the live archive at archive, as f reads
-// it: Ubuntu's archive no longer lists one that the snapshot's -updates
-// or -security listed, by devvm's own copies of its files in images
-// (storedLists). "" when it lists them all.
-func staleSnapshot(ctx context.Context, f *ubuntu.Finder, images, at string, set []state.Package, archive string) (string, error) {
-	gone, err := snapshotDropped(ctx, f, images, at, set, archive)
-	if len(gone) == 0 || err != nil {
-		return "", err
-	}
-	p := gone[0]
-	return "Ubuntu's archive no longer lists " + p.Name + " " + p.Version + " (" + p.Arch + ")", nil
-}
-
-// snapshotDropped is every package of set, packages a build at the
-// snapshot at recorded, that the snapshot's -updates or -security listed,
-// by devvm's own copies of its files in images (storedLists), and the
-// live archive at archive, as f reads it once, no longer lists.
-func snapshotDropped(ctx context.Context, f *ubuntu.Finder, images, at string, set []state.Package, archive string) ([]state.Package, error) {
-	releases, lists, err := storedLists(f, images, at)
-	if err != nil {
-		return nil, fmt.Errorf("devvm's copies of the snapshot %s: %w", at, err)
-	}
-	changed, err := changing(state.PackageSet{Packages: set}, releases, lists)
-	if err != nil {
-		return nil, err
-	}
-	live, err := liveLists(ctx, f, archive)
-	if err != nil {
-		return nil, err
-	}
-	var gone []state.Package
-	for _, p := range set {
-		if changed[p.SHA256] && !live[p.SHA256] {
-			gone = append(gone, p)
-		}
-	}
-	return gone, nil
-}
-
-// storedLists reads devvm's own copies of the files of the snapshot at,
-// kept in the snapshots folder of images: the InRelease files of every
-// pocket its record (at.json) names, each by its SHA-256 and signed by
-// Ubuntu's archive key (f's assets) at f's now, and the package lists of
-// f's architecture that those of -updates and -security name, each by its
-// SHA-256 and size. devvm keeps each one in gzip under the SHA-256 of the
-// file unpacked.
-func storedLists(f *ubuntu.Finder, images, at string) ([]ubuntu.Release, []pkgList, error) {
-	dir := filepath.Join(images, "snapshots")
-	b, err := os.ReadFile(filepath.Join(dir, at+".json"))
-	if err != nil {
-		return nil, nil, err
-	}
-	var pin state.SnapshotPin
-	if err := json.Unmarshal(b, &pin); err != nil {
-		return nil, nil, err
-	}
-	open := func(sum string) (*gzip.Reader, func(), error) {
-		file, err := os.Open(filepath.Join(dir, sum+".gz"))
-		if err != nil {
-			return nil, nil, err
-		}
-		zr, err := gzip.NewReader(file)
-		if err != nil {
-			_ = file.Close()
-			return nil, nil, err
-		}
-		return zr, func() { _ = file.Close() }, nil
-	}
-	var releases []ubuntu.Release
-	var lists []pkgList
-	for _, suite := range slices.Sorted(maps.Keys(pin.InRelease)) {
-		sum := pin.InRelease[suite]
-		zr, done, err := open(sum)
-		if err != nil {
-			return nil, nil, err
-		}
-		b, err := fetch.ReadCapped(zr, inReleaseMax)
-		done()
-		if err != nil {
-			return nil, nil, err
-		}
-		if h := sha256.Sum256(b); hex.EncodeToString(h[:]) != sum {
-			return nil, nil, errors.New("the copy of " + suite + "'s InRelease isn't the file of its SHA-256")
-		}
-		r, err := ubuntu.VerifyRelease(f.Assets, b, f.Now())
-		if err != nil {
-			return nil, nil, err
-		}
-		releases = append(releases, r)
-		if !slices.Contains(ubuntu.RequiredSuites(), suite) {
-			continue
-		}
-		for _, want := range r.ListsFor(f.Arch) {
-			if want.Size == 0 {
-				continue
-			}
-			zr, done, err := open(want.SHA256)
-			if err != nil {
-				return nil, nil, err
-			}
-			l, err := readList(zr)
-			done()
-			if err != nil {
-				return nil, nil, err
-			}
-			if l.sum != want.SHA256 || l.size != want.Size {
-				return nil, nil, errors.New("the copy of " + suite + "/" + want.Path + " isn't the list its InRelease names")
-			}
-			lists = append(lists, l)
-		}
-	}
-	return releases, lists, nil
 }
 
 // pkgList is a package list read: its SHA-256 and size, and the SHA-256

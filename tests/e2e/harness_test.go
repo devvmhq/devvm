@@ -5,7 +5,6 @@ package e2e
 import (
 	"errors"
 	"flag"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -311,46 +310,6 @@ func TestHarnessNeeds(t *testing.T) {
 	}
 	if ran != 1 || r.skipped != 2 || r.pass != 1 {
 		t.Errorf("ran %d, skipped %d, passed %d: want 1, 2, 1", ran, r.skipped, r.pass)
-	}
-}
-
-// A check whose function returns Skipped, wrapped or not, is skipped,
-// titled and counted with its reason and the time it ran, neither passed
-// nor failed, and a flaky one isn't run again; any other error fails it.
-func TestHarnessSkipped(t *testing.T) {
-	sb := &sandbox{work: t.TempDir(), env: os.Environ()}
-	var b strings.Builder
-	r := &runner{ctx: t.Context(), out: newOutput(&b), sb: sb, mark: time.Now().Add(-3 * time.Second), total: "?", started: time.Now()}
-	r.open(time.Hour, "setup")
-	s := &S{r: r, sb: sb}
-	ran := 0
-	s.Check("a build that needs a dropped package", func() error { ran++; return Skipped("perl-base is gone") }, Flaky("it flakes"))
-	s.Check("a wrapped skip", func() error { return fmt.Errorf("built again: %w", Skipped("apt is gone")) })
-	s.Check("a failure", func() error { return errors.New("skipped: no") })
-	for _, want := range []string{
-		"SKIP  [1/?] a build that needs a dropped package (0m03s; ",
-		"; perl-base is gone)",
-		"SKIP  [2/?] a wrapped skip (",
-		"; apt is gone)",
-		"FAIL  [3/?] a failure",
-	} {
-		if !strings.Contains(b.String(), want) {
-			t.Errorf("output: want %q in\n%s", want, b.String())
-		}
-	}
-	if strings.Contains(b.String(), "RETRY") || ran != 1 || len(r.retried) != 0 {
-		t.Errorf("a flaky check that skipped: ran %d, retried %v, want once and none\n%s", ran, r.retried, b.String())
-	}
-	if r.skipped != 2 || r.pass != 0 || r.fail != 1 {
-		t.Errorf("skipped %d, passed %d, failed %d: want 2, 0, 1", r.skipped, r.pass, r.fail)
-	}
-	if len(r.timings) == 0 || r.timings[0] != "a build that needs a dropped package\t3" {
-		t.Errorf("timings %q: want the skipped check's 3 seconds under its title", r.timings)
-	}
-	// One that skips past its window's limit fails, saying it ran out.
-	_, err := r.attempt(10*time.Millisecond, func() error { time.Sleep(50 * time.Millisecond); return Skipped("late") })
-	if err == nil || errors.As(err, new(skipped)) || !strings.Contains(err.Error(), "ran past its limit") {
-		t.Errorf("a skip past its limit: got %v, want a failure saying it ran out", err)
 	}
 }
 

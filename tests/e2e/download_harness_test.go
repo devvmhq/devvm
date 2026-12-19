@@ -5,7 +5,6 @@ package e2e
 import (
 	"archive/tar"
 	"bytes"
-	"cmp"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,7 +13,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -259,123 +257,10 @@ func TestHarnessDownloadStaleRecord(t *testing.T) {
 	}
 }
 
-// A build at a snapshot with the snapshot service unreachable can't get
-// its packages exactly when the live archive's -updates or -security no
-// longer lists one of them that the snapshot's lists of those pockets
-// named, read from devvm's own copies of the snapshot's files; a package
-// of the release pocket stays. Copies that aren't what the snapshot's
-// record names fail the check.
-func TestHarnessStaleSnapshot(t *testing.T) {
-	const list = "main/binary-arm64/Packages"
-	const at = "20261216T200000Z"
-	key := ubuntutest.NewKey()
-	assets := fstest.MapFS{ubuntu.ArchiveKeyring: {Data: key.Keyring}}
-	now := time.Now().UTC()
-	release, updates, security := ubuntu.Series, ubuntu.Series+"-updates", ubuntu.Series+"-security"
-	bash, apt := stalePkg("bash", "5.3-1"), stalePkg("apt", "3.2.2")
-	perl, perlNew := stalePkg("perl-base", "5.40.1-7ubuntu0.6"), stalePkg("perl-base", "5.40.1-7ubuntu0.7")
-	snap := map[string][]byte{release: staleList(bash), updates: staleList(apt, perl), security: staleList(perl)}
-	set := []state.Package{bash, apt, perl}
-	sumOf := func(b []byte) string {
-		s := sha256.Sum256(b)
-		return hex.EncodeToString(s[:])
-	}
-	// copies writes devvm's copies of the snapshot in a new images folder:
-	// its record and each file in gzip under the SHA-256 of the file, as
-	// edit leaves them.
-	copies := func(edit func(pin *state.SnapshotPin, files map[string][]byte)) string {
-		images := t.TempDir()
-		dir := filepath.Join(images, "snapshots")
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		pin := state.SnapshotPin{Time: at, InRelease: map[string]string{}}
-		files := map[string][]byte{}
-		for suite, l := range snap {
-			rel := key.InRelease(suite, now.Add(-48*time.Hour), map[string][]byte{list: l})
-			pin.InRelease[suite] = sumOf(rel)
-			files[sumOf(rel)], files[sumOf(l)] = rel, l
-		}
-		if edit != nil {
-			edit(&pin, files)
-		}
-		for sum, b := range files {
-			if err := os.WriteFile(filepath.Join(dir, sum+".gz"), gzipped(t, b), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		b, err := json.Marshal(pin)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, at+".json"), b, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return images
-	}
-	moved, sec := []state.Package{apt, perl}, []state.Package{perl}
-
-	for _, tc := range []struct {
-		name              string
-		updates, security []state.Package
-		edit              func(pin *state.SnapshotPin, files map[string][]byte)
-		at                string
-		want, wantErr     string
-	}{
-		{name: "nothing has moved", updates: moved, security: sec},
-		{name: "a newer version beside the old", updates: []state.Package{apt, perl, perlNew}, security: sec},
-		{name: "replaced in one pocket, listed in the other", updates: []state.Package{apt, perlNew}, security: sec},
-		{
-			name: "replaced in both pockets", updates: []state.Package{apt, perlNew}, security: []state.Package{perlNew},
-			want: "Ubuntu's archive no longer lists perl-base 5.40.1-7ubuntu0.6 (arm64)",
-		},
-		{name: "no copies of the snapshot", updates: moved, security: sec, at: "20261101T000000Z", wantErr: "devvm's copies of the snapshot 20261101T000000Z: open "},
-		{
-			name: "a copy that isn't its InRelease", updates: moved, security: sec, wantErr: "the copy of " + updates + "'s InRelease isn't the file of its SHA-256",
-			edit: func(pin *state.SnapshotPin, files map[string][]byte) {
-				files[pin.InRelease[updates]] = []byte("another file")
-			},
-		},
-		{
-			name: "a copy that isn't its list", updates: moved, security: sec, wantErr: "the copy of " + security + "/" + list + " isn't the list its InRelease names",
-			edit: func(_ *state.SnapshotPin, files map[string][]byte) { files[sumOf(snap[security])] = staleList(apt) },
-		},
-		{
-			name: "a record without security's InRelease", updates: moved, security: sec, wantErr: "the record has no InRelease of " + security,
-			edit: func(pin *state.SnapshotPin, _ map[string][]byte) { delete(pin.InRelease, security) },
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			served := map[string][]byte{}
-			for suite, pkgs := range map[string][]state.Package{updates: tc.updates, security: tc.security} {
-				l := staleList(pkgs...)
-				gz := gzipped(t, l)
-				served["/dists/"+suite+"/InRelease"] = key.InRelease(suite, now.Add(-time.Hour), map[string][]byte{list: l, list + ".gz": gz})
-				served["/dists/"+suite+"/"+list+".gz"] = gz
-			}
-			f := &ubuntu.Finder{Arch: "arm64", Assets: assets, Client: ubuntu.NewClient(), Now: func() time.Time { return now }}
-			got, err := staleSnapshot(t.Context(), f, copies(tc.edit), cmp.Or(tc.at, at), set, serveFiles(t, served))
-			switch {
-			case tc.wantErr != "":
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("err = %v, want one with %q", err, tc.wantErr)
-				}
-			case err != nil:
-				t.Fatal(err)
-			case got != tc.want:
-				t.Fatalf("stale = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-// A build at the unreachable snapshot service is blamed on the archive
-// only when every package whose download from it failed is one the
-// recorded set holds at that version and the archive no longer lists,
-// and none is in devvm's package cache, which fails it.
-func TestHarnessDroppedFrom(t *testing.T) {
-	// fetch is apt's line for a download from the unreachable snapshot
-	// service: the pool path its lists' Filename names.
+// A build that failed at the unreachable snapshot service names each
+// package of the recorded set it couldn't download though devvm's cache
+// holds it, by the pool file its entry names, and nothing else.
+func TestHarnessNotTaken(t *testing.T) {
 	fetch := func(path string) string {
 		return "E: Failed to fetch http://127.0.0.1:9/20261217T160000Z/" + path + "  Unable to connect to 127.0.0.1:9:"
 	}
@@ -384,63 +269,35 @@ func TestHarnessDroppedFrom(t *testing.T) {
 		p.Entry += "Filename: " + filename + "\n"
 		return p
 	}
-	perl := pkg("perl-base", "5.40.1-7ubuntu0.6", "pool/main/p/perl/perl-base_5.40.1-7ubuntu0.6_arm64.deb")
-	libperl := pkg("libperl5.40", "5.40.1-7ubuntu0.6", "pool/main/p/perl/libperl5.40_5.40.1-7ubuntu0.6_arm64.deb")
-	// An epoch is in the version, never in the pool's file name.
-	passwd := pkg("passwd", "1:4.17.4-2ubuntu3.2", "pool/main/s/shadow/passwd_4.17.4-2ubuntu3.2_arm64.deb")
-	libstdcxx := pkg("libstdc++6", "15.2.0-4ubuntu1", "pool/main/g/gcc-15/libstdc++6_15.2.0-4ubuntu1_arm64.deb")
-	set := []state.Package{perl, libperl, passwd, libstdcxx}
-	goneAll := func(failed []state.Package) ([]state.Package, error) { return failed, nil }
-	goneBut := func(name string) func([]state.Package) ([]state.Package, error) {
-		return func(failed []state.Package) ([]state.Package, error) {
-			var gone []state.Package
-			for _, p := range failed {
-				if p.Name != name {
-					gone = append(gone, p)
-				}
-			}
-			return gone, nil
-		}
+	const (
+		perlFile  = "pool/main/p/perl/perl-base_5.40.1-7ubuntu0.6_arm64.deb"
+		shadow    = "pool/main/s/shadow/passwd_4.17.4-2ubuntu3.2_arm64.deb"
+		libstdcxx = "pool/main/g/gcc-15/libstdc++6_15.2.0-4ubuntu1_arm64.deb"
+	)
+	set := []state.Package{
+		pkg("perl-base", "5.40.1-7ubuntu0.6", perlFile),
+		// An epoch is in the version, never in the pool's file name.
+		pkg("passwd", "1:4.17.4-2ubuntu3.2", shadow),
+		pkg("libstdc++6", "15.2.0-4ubuntu1", libstdcxx),
 	}
-	both := fetch("pool/main/p/perl/perl-base_5.40.1-7ubuntu0.6_arm64.deb") + "\n" + fetch("pool/main/p/perl/libperl5.40_5.40.1-7ubuntu0.6_arm64.deb")
-	list := "W: Failed to fetch http://127.0.0.1:9/20261217T160000Z/dists/resolute-updates/InRelease  Unable to connect to 127.0.0.1:9:"
-	const cacheless = ", and devvm's package cache doesn't hold it"
-	for _, tc := range []struct {
-		name, text string
-		gone       func([]state.Package) ([]state.Package, error)
-		cached     []string
-		want       string
-		wantErr    string
-	}{
-		{name: "no failed download", text: "E: Unable to locate package nope", gone: goneAll},
+	const one = " is in devvm's package cache, and the build didn't take it from there"
+	for _, tc := range []struct{ name, text, uncached, want string }{
+		{name: "no failed download", text: "E: Unable to locate package nope"},
+		{name: "one, said twice", text: fetch(perlFile) + "\n" + fetch(perlFile), want: "perl-base 5.40.1-7ubuntu0.6 (arm64)" + one},
+		{name: "an epoch", text: fetch(shadow), want: "passwd 1:4.17.4-2ubuntu3.2 (arm64)" + one},
+		{name: "a name apt escapes", text: fetch(strings.ReplaceAll(libstdcxx, "+", "%2b")), want: "libstdc++6 15.2.0-4ubuntu1 (arm64)" + one},
 		{
-			name: "every failed one gone", gone: goneAll, text: both + "\n" + both,
-			want: "Ubuntu's archive no longer lists perl-base 5.40.1-7ubuntu0.6 (arm64), libperl5.40 5.40.1-7ubuntu0.6 (arm64), and devvm's package cache doesn't hold them",
+			name: "two", text: fetch(perlFile) + "\n" + fetch(shadow),
+			want: "perl-base 5.40.1-7ubuntu0.6 (arm64), passwd 1:4.17.4-2ubuntu3.2 (arm64) are in devvm's package cache, and the build didn't take them from there",
 		},
-		{name: "an epoch", gone: goneAll, text: fetch("pool/main/s/shadow/passwd_4.17.4-2ubuntu3.2_arm64.deb"), want: "Ubuntu's archive no longer lists passwd 1:4.17.4-2ubuntu3.2 (arm64)" + cacheless},
-		{name: "a name apt escapes", gone: goneAll, text: fetch("pool/main/g/gcc-15/libstdc%2b%2b6_15.2.0-4ubuntu1_arm64.deb"), want: "Ubuntu's archive no longer lists libstdc++6 15.2.0-4ubuntu1 (arm64)" + cacheless},
-		{
-			name: "one devvm's cache holds", gone: goneAll, text: both, cached: []string{"libperl5.40"},
-			wantErr: "Ubuntu's archive no longer lists libperl5.40 5.40.1-7ubuntu0.6 (arm64), which devvm's package cache holds, and the build didn't take it from there",
-		},
-		{
-			name: "two devvm's cache holds", gone: goneAll, text: both, cached: []string{"perl-base", "libperl5.40"},
-			wantErr: "Ubuntu's archive no longer lists perl-base 5.40.1-7ubuntu0.6 (arm64), libperl5.40 5.40.1-7ubuntu0.6 (arm64), which devvm's package cache holds, and the build didn't take them from there",
-		},
-		{name: "one the archive still lists", gone: goneBut("libperl5.40"), text: both},
-		{name: "one the set doesn't hold", gone: goneAll, text: fetch("pool/main/p/perl/perl-base_5.40.1-7ubuntu0.7_arm64.deb")},
-		{name: "a list alone", gone: goneAll, text: list},
-		{name: "a list beside a dropped package", gone: goneAll, text: both + "\n" + list},
+		{name: "one the cache lacks", text: fetch(perlFile), uncached: "perl-base"},
+		{name: "one the set doesn't hold", text: fetch("pool/main/p/perl/perl-base_5.40.1-7ubuntu0.7_arm64.deb")},
+		{name: "a list", text: fetch("dists/resolute-updates/InRelease")},
+		{name: "another server's", text: "E: Failed to fetch http://ports.ubuntu.com/ubuntu-ports/" + perlFile + "  404"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := droppedFrom(tc.text, set, tc.gone, func(p state.Package) bool { return slices.Contains(tc.cached, p.Name) })
-			switch {
-			case tc.wantErr != "":
-				if err == nil || err.Error() != tc.wantErr || got != "" {
-					t.Errorf("droppedFrom = %q, %v; want the error %q", got, err, tc.wantErr)
-				}
-			case err != nil || got != tc.want:
-				t.Errorf("droppedFrom = %q, %v; want %q", got, err, tc.want)
+			if got := notTaken(tc.text, set, func(p state.Package) bool { return p.Name != tc.uncached }); got != tc.want {
+				t.Errorf("notTaken = %q, want %q", got, tc.want)
 			}
 		})
 	}
