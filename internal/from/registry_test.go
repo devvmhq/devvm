@@ -374,6 +374,43 @@ func TestDigestRetries(t *testing.T) {
 	}
 }
 
+// The registry chooses its token service's address, which may hold a user,
+// a password or a signature: no failure to get a token shows them, and
+// each still names the service.
+func TestDigestHidesTokenAddress(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/denied":
+			w.WriteHeader(http.StatusForbidden)
+		case "/down":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case "/large":
+			_, _ = w.Write(make([]byte, maxToken+1))
+		case "/plain":
+			w.Header().Set("Location", "http://me:secret@plain.example/x?sig=secret")
+			w.WriteHeader(http.StatusFound)
+		default:
+			panic(http.ErrAbortHandler)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	host := strings.TrimPrefix(srv.URL, "https://")
+	for path, want := range map[string]error{"/denied": ErrNotFound, "/down": ErrUnreachable, "/large": ErrNotFound, "/plain": ErrNotFound, "/cut": ErrUnreachable} {
+		f := newFakeRegistry(t)
+		f.realm = "https://me:secret@" + host + path + "?sig=secret"
+		reg := f.registry()
+		reg.Client = trusting(srv)
+		_, err := reg.Digest(t.Context(), "node:24")
+		if !errors.Is(err, want) || strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "me:") {
+			t.Errorf("%s: %v, want %v without the address's user or query", path, err, want)
+		}
+		if path != "/plain" && (err == nil || !strings.Contains(err.Error(), srv.URL+path)) {
+			t.Errorf("%s: %v doesn't name the service", path, err)
+		}
+	}
+}
+
 // A registry can't point devvm's token request at a host file or a plain
 // http address: the realm must be https.
 func TestDigestRealmMustBeHTTPS(t *testing.T) {

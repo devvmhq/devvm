@@ -256,7 +256,7 @@ func (r *Registry) token(ctx context.Context, p Ref, challenge string) (string, 
 
 	var token string
 	err = r.retry(ctx, func() (bool, error) {
-		body, err := fetch.Get(ctx, r.Client, realm.String(), maxToken)
+		body, err := fetch.GetGiven(ctx, r.Client, realm.String(), maxToken)
 		if err != nil {
 			if !fetch.Transient(err) {
 				return false, fmt.Errorf("%w: no token: %w", ErrNotFound, err)

@@ -96,7 +96,7 @@ func (c *Client) Do(req *http.Request) (*http.Response, error) {
 		}
 	}
 	resp, err := c.hc.Do(req)
-	return resp, unsigned(err, req.URL)
+	return resp, unsigned(err, req)
 }
 
 // Transport is the client's own transport, which a caller may change
@@ -121,13 +121,29 @@ func (c *Client) Trust(roots *x509.CertPool) {
 	c.t.TLSClientConfig.RootCAs = roots
 }
 
-// redirect is the client's policy for req, a redirect after via, and sends
+// redirect is what net/http asks before it follows req, a redirect after
+// via: whether to (follow), once nothing that the addresses before it hold
+// goes on with it but what marked says of them.
+func (c *Client) redirect(req *http.Request, via []*http.Request) error {
+	// net/http names the page before: a mirror's address is the user's
+	// network's own, and one GitHub signed is good for anyone who has it.
+	req.Header.Del("Referer")
+	if marked(req, via) {
+		req.URL.Fragment, req.URL.RawFragment = "@", ""
+	}
+	if err := c.follow(req, via); err != nil {
+		return &refusedError{shown(req.URL), err}
+	}
+	return nil
+}
+
+// follow is the client's policy for req, a redirect after via, and sends
 // one it follows to its host's mirror when it has one. The policy judges
 // the address the server gave; the mirror's is the user's own choice, but
 // an HTTPSOnly client takes no http:// one. A mirror on http:// may send a
 // SameScheme client on to https, which is never a step down. An address
 // with no host is refused, but for a file:// one, which has none.
-func (c *Client) redirect(req *http.Request, via []*http.Request) error {
+func (c *Client) follow(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
 		// net/http names the redirect as it was given, maybe with no host.
 		return fmt.Errorf("%w: too many, the last from %s", ErrRedirect, shown(via[len(via)-1].URL))
@@ -143,14 +159,18 @@ func (c *Client) redirect(req *http.Request, via []*http.Request) error {
 		// machine for one that has a port.
 		return fmt.Errorf("%w: from %s to an address with no host", ErrRedirect, shown(from))
 	}
-	if c.net.m == nil {
-		return nil
-	}
-	// net/http names the page before: a mirror's address is the user's
-	// network's own, and one GitHub signed is good for anyone who has it.
-	req.Header.Del("Referer")
 	return c.net.route(req, c.r)
 }
+
+// refusedError is a redirect that the client refused, with its address as
+// a failure may name it, as net/http names it as the server wrote it.
+type refusedError struct {
+	to  string
+	err error
+}
+
+func (e *refusedError) Error() string { return e.err.Error() }
+func (e *refusedError) Unwrap() error { return e.err }
 
 // StatusError is an answer other than 200 OK.
 type StatusError struct {
@@ -295,8 +315,12 @@ func Open(ctx context.Context, c *Client, url string) (io.ReadCloser, error) {
 
 // open is Open, with where the answer came from (served).
 func open(ctx context.Context, c *Client, url string) (body io.ReadCloser, at string, err error) {
+	name, gave := named(ctx, url)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
+		if gave { // net/url's error quotes the address
+			return nil, "", fmt.Errorf("%w: for %s", errRequest, name)
+		}
 		return nil, "", fmt.Errorf("%w: %w", errRequest, err)
 	}
 	resp, err := c.Do(req)
@@ -305,16 +329,17 @@ func open(ctx context.Context, c *Client, url string) (body io.ReadCloser, at st
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
-		return nil, "", c.statusError(url, resp)
+		return nil, "", c.statusError(name, resp)
 	}
-	at, _ = c.served(url, resp)
+	at, _ = c.served(name, resp)
 	return resp.Body, at, nil
 }
 
 // Resolve returns the address a HEAD of url ends at once the client has
 // followed its redirects, as GitHub's releases/latest goes to its newest
 // release's page, when the answer there is 200 OK; any other answer is a
-// *StatusError.
+// *StatusError. A server gave that address, so a message shows it as Shown
+// does, which needs it whole, its fragment included (marked).
 func Resolve(ctx context.Context, c *Client, url string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, http.NoBody)
 	if err != nil {
@@ -336,6 +361,13 @@ func Resolve(ctx context.Context, c *Client, url string) (string, error) {
 func Get(ctx context.Context, c *Client, url string, limit int64) ([]byte, error) {
 	data, _, err := GetFrom(ctx, c, url, limit)
 	return data, err
+}
+
+// GetGiven is Get of an address that a server gave, such as a registry's
+// token service, rather than the caller: it may hold a user, a password or
+// a signature, so every failure names it as Shown shows it.
+func GetGiven(ctx context.Context, c *Client, url string, limit int64) ([]byte, error) {
+	return Get(context.WithValue(ctx, givenKey{}, true), c, url, limit)
 }
 
 // GetFrom is Get, with where the body came from, for a failure to name

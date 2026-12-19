@@ -243,11 +243,13 @@ bashrc_system() {
 }
 
 # bashrc_kind FILE: FILE's type and permissions, as ls -l has them first, then those of what it leads to
-# when it's a link, which a chmod of the link changes: none for a link to nothing.
+# when it's a link, which a chmod of the link changes: none for a link to nothing. Any other file's are
+# its own again, from the same look, as the file may be away at a second.
 bashrc_kind() {
   local own to
   own=$(ls -ld "$1") || return 1
-  to=$(ls -ldL "$1" 2>/dev/null) || to=
+  to=$own
+  if [[ $own == l* ]]; then to=$(ls -ldL "$1" 2>/dev/null) || to=; fi
   echo "${own%% *} ${to%% *}"
 }
 
@@ -257,25 +259,35 @@ bashrc_same() {
   [[ $(bashrc_kind "$1") == "$3" ]] && cmp -s "$2" "$1" && [[ $(bashrc_kind "$1") == "$3" ]]
 }
 
-# bashrc_put FILE DEST [WAS KIND]: FILE as DEST, written whole beside it, with ~/.bashrc's mode when
-# there's one, and on the disk before it takes DEST's name, so a VM that dies meanwhile has the old file
-# or the new one. What the user did to DEST while this wrote stays, and it returns 1:
-# - With WAS, the copy of DEST that FILE was made from, and KIND, DEST's bashrc_kind before that copy, it
-#   looks right before the rename whether both still hold (bashrc_same). Of what's in the file and its
-#   permissions, only a change between that look and the rename is lost, and what a program that has the
-#   old file open writes to it later.
-# - Without them, DEST is to be new. link never takes a name that's there, which mv -n can on Alpine.
+# bashrc_perms MODE: the permissions of MODE, a file's as ls -l has them, as chmod takes them.
+bashrc_perms() {
+  local p="u=${1:1:3},g=${1:4:3},o=${1:7:3}"
+  p=${p//[-ST]/}
+  echo "${p//[st]/x}"
+}
+
+# bashrc_put FILE DEST KIND [WAS]: FILE as DEST, written whole beside it, with the permissions in KIND,
+# ~/.bashrc's bashrc_kind when it was read, or 644 when KIND is empty, as there was none, and on the disk
+# before it takes DEST's name, so a VM that dies meanwhile has the old file or the new one. The
+# permissions are never looked up again here, as ~/.bashrc may be away for a moment, or another file. A
+# KIND with none, a link's to nothing, is refused, and so is an empty one once there's a ~/.bashrc.
+# What the user did to DEST while this wrote stays, and it returns 1:
+# - With WAS, the copy of DEST that FILE was made from, and KIND from before that copy, it looks before
+#   it gives the new file its permissions, and again right before the rename, whether both still hold
+#   (bashrc_same). Of what's in the file and its permissions, only a change between that last look and
+#   the rename is lost, and what a program that has the old file open writes to it later.
+# - Without it, DEST is to be new. link never takes a name that's there, which mv -n can on Alpine.
 # The copy has a name of its own, so another launch's setup at the same time never renames this one's,
 # and bashrc_switches removes those a killed run left. One that it removes from under this run is made
-# again for the user alone, whatever ~/.bashrc's mode.
+# again. With a KIND, it's the user's alone while FILE is written to it. Without one it's 644 from the
+# start, as what goes in it is devvm's or the image's.
 bashrc_put() {
-  local new was=${3:-} kind=${4:-} mode=''
-  if [[ -f ~/.bashrc ]]; then mode=$(ls -ldL ~/.bashrc) || return 1; fi
+  local new kind=$3 was=${4:-} mode=${3##* }
+  if [[ -z $kind ]]; then [[ ! -e ~/.bashrc && ! -L ~/.bashrc ]]; else [[ -n $mode ]]; fi || return 1
   new=$(mktemp "$2.devvm-tmp.XXXXXX") || return 1
-  # Writable for the write, and after it only when ~/.bashrc's mode lets its owner write, who may not be
-  # this user.
-  if { if [[ -n $mode ]]; then cp -p ~/.bashrc "$new" && chmod u+w "$new"; else chmod 644 "$new"; fi; } &&
-    (umask 077 && cat "$1" > "$new") && { [[ -z $mode || $mode == ??w* ]] || chmod u-w "$new"; } && sync "$new"; then
+  if { if [[ -n $mode ]]; then cp -p ~/.bashrc "$new" && chmod 600 "$new"; else chmod 644 "$new"; fi; } &&
+    (umask 077 && cat "$1" > "$new") && { [[ -z $was ]] || bashrc_same "$2" "$was" "$kind"; } &&
+    { [[ -z $mode ]] || chmod "$(bashrc_perms "$mode")" "$new"; } && sync "$new"; then
     if [[ -z $was ]]; then
       if link "$new" "$2"; then rm -f "$new"; return; fi
     elif bashrc_same "$2" "$was" "$kind" && mv -f "$new" "$2"; then return 0
@@ -285,10 +297,11 @@ bashrc_put() {
   return 1
 }
 
-# bashrc_fill NAME FILE: FILE as ~/.bashrc.NAME, unless there's anything of that name.
+# bashrc_fill NAME FILE KIND: FILE as ~/.bashrc.NAME, with KIND's permissions (bashrc_put), unless
+# there's anything of that name.
 bashrc_fill() {
   [[ ! -e ~/.bashrc.$1 && ! -L ~/.bashrc.$1 ]] || return 0
-  bashrc_put "$2" ~/.bashrc."$1"
+  bashrc_put "$2" ~/.bashrc."$1" "$3"
 }
 
 # bashrc_first DIR: ~/.bashrc starts with the setup's line, with DIR a folder to work in. The rest of
@@ -306,7 +319,7 @@ bashrc_first() {
   # Another launch's setup may have put the line there since.
   ! head -n 1 "$1/had" | cmp -s - "$1/first" || return 0
   [[ -s $1/had ]] || echo '# devvm: this file was empty.' >> "$1/first" || return 1
-  cat "$1/first" "$1/had" > "$1/with-first" && bashrc_put "$1/with-first" ~/.bashrc "$1/had" "$kind"
+  cat "$1/first" "$1/had" > "$1/with-first" && bashrc_put "$1/with-first" ~/.bashrc "$kind" "$1/had"
 }
 
 # bashrc_switches DIR [SKEL]: give the home base's ~/.bashrc, ~/.bashrc.omb and ~/.bashrc.system, with
@@ -332,9 +345,11 @@ bashrc_switches() {
   elif [[ -f $rc && ! -L $rc && -r $rc && -w $rc ]]; then
     # More than devvm ever wrote there is the user's, so there's no need to read it all.
     head -c 65536 "$rc" > "$was" || return 1
+    # Another file's kind, or none, would give the files below the wrong permissions.
+    [[ -n $kind && $(bashrc_kind "$rc") == "$kind" ]] || return 1
     if grep -q '^# devvm: settings' "$was"; then
       for n in omb system; do
-        [[ ! -f $skel/.bashrc.$n ]] || bashrc_fill "$n" "$skel/.bashrc.$n" || return 1
+        [[ ! -f $skel/.bashrc.$n ]] || bashrc_fill "$n" "$skel/.bashrc.$n" "$kind" || return 1
       done
       return 0
     fi
@@ -347,8 +362,8 @@ bashrc_switches() {
       [[ $image != omb ]] || cp "$d/image/settings" "$d/omb" || return 1
     fi
     bashrc_system "$d" "$skel" || return 1
-    [[ ! -f $d/omb ]] || bashrc_fill omb "$d/omb" || return 1
-    bashrc_fill system "$d/system" || return 1
+    [[ ! -f $d/omb ]] || bashrc_fill omb "$d/omb" "$kind" || return 1
+    bashrc_fill system "$d/system" "$kind" || return 1
   else
     if [[ -z $form ]]; then [[ -f ~/.bashrc.system && -f $skel/.bashrc.system ]] || echo own; return 0; fi
     if [[ $form == omb ]]; then bashrc_system "$d" "$skel" || return 1; fi
@@ -361,10 +376,10 @@ bashrc_switches() {
       return 0
     done
     for n in omb system; do
-      [[ ! -f $d/$n ]] || bashrc_fill "$n" "$d/$n" || return 1
+      [[ ! -f $d/$n ]] || bashrc_fill "$n" "$d/$n" "$kind" || return 1
     done
   fi
   { echo '. /etc/profile.d/devvm-tools.sh' && bashrc_main && cat "$d/tail"; } > "$d/new" || return 1
   # One that changed or came meanwhile stays, and the next launch looks at it.
-  if [[ -f $was ]]; then bashrc_put "$d/new" "$rc" "$was" "$kind"; else bashrc_put "$d/new" "$rc"; fi
+  if [[ -f $was ]]; then bashrc_put "$d/new" "$rc" "$kind" "$was"; else bashrc_put "$d/new" "$rc" ''; fi
 }

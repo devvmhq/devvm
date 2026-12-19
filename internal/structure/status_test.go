@@ -36,7 +36,7 @@ func slowCall(f srcFile, n ast.Node) string {
 				return p.what
 			}
 		case "github.com/devvmhq/devvm/internal/fetch":
-			if fn == "Open" || fn == "Resolve" || fn == "Get" || fn == "Download" {
+			if fn == "Open" || fn == "Resolve" || fn == "Get" || fn == "GetGiven" || fn == "Download" {
 				return p.what
 			}
 		default:

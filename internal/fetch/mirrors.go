@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -144,6 +145,8 @@ func (m *mirrors) find(u *url.URL) (name string, to *url.URL) {
 	moved.RawPath = at.EscapedPath() + u.EscapedPath()
 	moved.Path = at.Path + u.Path
 	moved.RawQuery = u.RawQuery
+	// Never sent, but shown looks there for an @, a redirect's mark included.
+	moved.Fragment, moved.RawFragment = u.Fragment, u.RawFragment
 	return name, &moved
 }
 
@@ -225,12 +228,13 @@ func MirrorLacks(err error) (at string, ok bool) {
 // from, as failures name it: the last mirror on the way (mirrored), which
 // may have sent the request on to storage of its own, and address itself
 // when none was. A mirror asked first is named whole, as its address is
-// the user's own, and one a redirect led to as Shown shows it.
+// the user's own, and one that a redirect led to, or that stands for an
+// address a server gave (GetGiven), as Shown shows it.
 func (c *Client) served(address string, resp *http.Response) (at string, mirrored bool) {
 	for r := resp; r != nil && r.Request != nil; r = r.Request.Response { // each redirect back
 		switch {
 		case !c.net.is(r.Request.URL):
-		case r.Request.Response == nil:
+		case r.Request.Response == nil && !given(r.Request):
 			return r.Request.URL.String(), true
 		default:
 			return shown(r.Request.URL), true
@@ -292,6 +296,40 @@ func lastAt(part string) int {
 	return max(strings.LastIndex(part, "@"), strings.LastIndex(part, "%40"))
 }
 
+// marked reports whether the address before req, a redirect after via, had
+// a user or an @ anywhere in it: req goes on with an @ as its fragment,
+// which is never sent and has shown leave out its path, and so does every
+// redirect after it, to any host. A server that writes a user and password
+// into a path may send the client on to that path, by itself or at another
+// host, without the @ that gave them away. So after an ordinary path with
+// an @, the addresses that follow show their host alone too. The first
+// address is the caller's own, but for one a server gave (GetGiven).
+func marked(req *http.Request, via []*http.Request) bool {
+	if len(via) == 1 && !given(req) {
+		return false
+	}
+	from := via[len(via)-1].URL
+	return from.User != nil || lastAt(from.EscapedPath()) >= 0 || lastAt(from.RawQuery) >= 0 || lastAt(from.EscapedFragment()) >= 0
+}
+
+// givenKey marks the context of a request for an address that a server
+// gave (GetGiven).
+type givenKey struct{}
+
+// given reports whether req, or the request that a redirect led to it
+// from, is for an address that a server gave.
+func given(req *http.Request) bool { return req.Context().Value(givenKey{}) != nil }
+
+// named is address, which a request with ctx asks for, as a failure names
+// it: whole when it's the caller's own, and as Shown shows it when a server
+// gave it (gave).
+func named(ctx context.Context, address string) (name string, gave bool) {
+	if ctx.Value(givenKey{}) != nil {
+		return Shown(address), true
+	}
+	return address, false
+}
+
 // shownScheme is u's scheme as a failure names it: one that isn't of the
 // kinds devvm asks for is "another scheme", as me:secret@host/x has the
 // user where a scheme goes.
@@ -303,15 +341,20 @@ func shownScheme(u *url.URL) string {
 	return "another scheme"
 }
 
-// unsigned is err, a request for asked that failed, without what an
-// address that a redirect gave may hold of a secret (Shown). A redirect to
-// what isn't an address is ErrRedirect in place of net/http's error, which
-// quotes it whole, and so does its error for a header that isn't one, such
-// as a Location with a control character. Nothing in that error says
-// whether the server sent the header or a proxy did.
-func unsigned(err error, asked *url.URL) error {
+// unsigned is err, the request req that failed, without what an address
+// that a redirect or another answer gave (GetGiven) may hold of a secret
+// (Shown). A redirect to what isn't an address is ErrRedirect in place of
+// net/http's error, which quotes it whole, and so does its error for a
+// header that isn't one, such as a Location with a control character.
+// Nothing in that error says whether the server sent the header or a proxy
+// did.
+func unsigned(err error, req *http.Request) error {
 	ue, ok := errors.AsType[*url.Error](err)
 	if !ok {
+		return err
+	}
+	if refused, ok := errors.AsType[*refusedError](ue.Err); ok {
+		ue.URL = refused.to
 		return err
 	}
 	if strings.HasPrefix(ue.Err.Error(), "failed to parse Location header") {
@@ -319,11 +362,14 @@ func unsigned(err error, asked *url.URL) error {
 	} else if _, malformed := errors.AsType[textproto.ProtocolError](ue.Err); malformed {
 		ue.Err = errors.New("the server, or a proxy on the way to it, sent a header that isn't one")
 	}
+	asked := req.URL
 	u, perr := url.Parse(ue.URL)
 	switch {
+	case perr != nil && given(req):
+		ue.URL = shown(asked)
 	case perr != nil:
 		ue.URL = asked.Redacted()
-	case u.User != nil || u.Opaque != "" || u.Fragment != "" || u.Host != asked.Host || u.EscapedPath() != asked.EscapedPath() || u.RawQuery != asked.RawQuery:
+	case given(req) || u.User != nil || u.Opaque != "" || u.Fragment != "" || u.Host != asked.Host || u.EscapedPath() != asked.EscapedPath() || u.RawQuery != asked.RawQuery:
 		ue.URL = shown(u)
 	}
 	return err

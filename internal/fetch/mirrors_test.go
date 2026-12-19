@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -34,8 +35,9 @@ func netOf(t *testing.T, table map[string]string) Net {
 // /path?query", with the headers no plain download has.
 type recorder struct {
 	*httptest.Server
-	mu  sync.Mutex
-	got []string
+	serve http.HandlerFunc // set before its first request
+	mu    sync.Mutex
+	got   []string
 }
 
 func (r *recorder) log() []string {
@@ -46,7 +48,7 @@ func (r *recorder) log() []string {
 
 func newRecorder(t *testing.T, tls bool, h http.HandlerFunc) *recorder {
 	t.Helper()
-	r := &recorder{}
+	r := &recorder{serve: h}
 	serve := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		line := req.Method + " " + req.URL.RequestURI()
 		for _, k := range []string{"Authorization", "Cookie", "Referer", "X-Api-Key"} {
@@ -57,7 +59,7 @@ func newRecorder(t *testing.T, tls bool, h http.HandlerFunc) *recorder {
 		r.mu.Lock()
 		r.got = append(r.got, line)
 		r.mu.Unlock()
-		h(w, req)
+		r.serve(w, req)
 	})
 	if tls {
 		r.Server = httptest.NewTLSServer(serve)
@@ -360,6 +362,174 @@ func TestRedirectHidesUser(t *testing.T) {
 		if got := Shown(in); got != want {
 			t.Errorf("Shown(%s) = %s, want %s", in, got, want)
 		}
+	}
+}
+
+// A redirect after one written wrong may keep part of its address, and not
+// the @ that gave the user away: no failure shows the user, however many
+// redirects follow. With no @ in any address on the way, each is named,
+// path and all.
+func TestRedirectHidesUserLater(t *testing.T) {
+	t.Parallel()
+	const ordinary = "/some/file"
+	for _, to := range []string{
+		"///me:sec#ret@host.example/x", "///me:sec?ret@host.example/x", "///me:sec/ret@host.example/x", "/me:sec#ret%40host.example/x",
+		"https://github.com//me:sec#ret@host.example/x", "https://github.com/me:sec?ret@host.example/x", ordinary,
+	} {
+		for _, next := range []string{"", "?hop=", "y?hop=", "../y?hop="} {
+			for how, end := range map[string]http.HandlerFunc{
+				"a 404":      http.NotFound,
+				"cut":        func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+				"to no host": func(w http.ResponseWriter, _ *http.Request) { redirectTo(w, "https:///x") },
+			} {
+				srv := newRecorder(t, true, func(w http.ResponseWriter, r *http.Request) {
+					hop := r.URL.Query().Get("hop")
+					switch {
+					case r.URL.Path == "/start":
+						redirectTo(w, to)
+					case next == "" || hop == "xx":
+						end(w, r)
+					default:
+						redirectTo(w, next+hop+"x")
+					}
+				})
+				c := NewClient(netOf(t, map[string]string{"github.com": srv.URL}), time.Minute, HTTPSOnly)
+				onlyHere(t, c)
+				_, err := Get(t.Context(), c, "https://github.com/start", 10)
+				if err == nil || strings.Contains(err.Error(), "me:") || strings.Contains(err.Error(), "sec") {
+					t.Errorf("a redirect to %s, then %q, %s: %v, want a failure without its user", to, next, how, err)
+				}
+				if to == ordinary && next != "../y?hop=" && (err == nil || !strings.Contains(err.Error(), srv.URL+"/some/")) {
+					t.Errorf("a redirect to %s, then %q, %s: %v doesn't name it", to, next, how, err)
+				}
+			}
+		}
+	}
+}
+
+// The same goes when the server writes the path that held the user again,
+// alone or at any host, a mirrored one included, whether devvm refuses
+// that redirect or follows it, and for where a HEAD ends. No server learns
+// the address before its own (Referer).
+func TestRedirectHidesUserElsewhere(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		to       string // the first redirect, "" for one written wrong
+		next     string // SELF is the server's own address
+		mirrored bool
+		want     string
+	}{
+		"a user in its place, then in a path": {to: "https://me:sec@example.com/x", next: "SELF//me:sec/cut", want: "SELF/..."},      //nolint:gosec // G101: a made-up user, which no failure may show
+		"a user in its place, then a path":    {to: "https://me:sec@example.com/x", next: "/y/cut", want: "https://example.com/..."}, //nolint:gosec // G101: as above
+		"a path, round and round":             {next: "/me:sec/round", want: "too many"},
+		"http":                                {next: "http://example.com//me:sec/", want: "http://example.com/..."},
+		"another host":                        {next: "SELF//me:sec/cut", want: "SELF/..."},
+		"the same host with a port":           {next: "https://example.com:443//me:sec/cut", want: "https://example.com:443/..."},
+		"no host":                             {next: "https:///me:sec/", want: "no host"},
+		"a mirror":                            {next: "https://example.com/me:sec/", mirrored: true, want: "SELF/..."},
+		"a mirror, then its own":              {next: "/me:sec/", mirrored: true, want: "SELF/..."},
+	} {
+		srv := newRecorder(t, true, nil)
+		next := strings.ReplaceAll(tc.next, "SELF", srv.URL)
+		srv.serve = func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path == "/start":
+				redirectTo(w, cmp.Or(tc.to, "///me:sec#ret@host.example/x"))
+			case r.URL.Path == "/x", strings.HasSuffix(r.URL.Path, "/me:sec"), strings.HasSuffix(r.URL.Path, "/round"):
+				redirectTo(w, next)
+			case strings.HasSuffix(r.URL.Path, "/cut"):
+				panic(http.ErrAbortHandler)
+			default:
+				http.NotFound(w, r)
+			}
+		}
+		n := Net{}
+		if tc.mirrored {
+			n = netOf(t, map[string]string{"example.com": srv.URL})
+		}
+		c := NewClient(n, time.Minute, HTTPSOnly)
+		onlyHere(t, c)
+		c.Transport().DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, network, srv.Listener.Addr().String())
+		}
+		_, err := Get(t.Context(), c, "https://example.com/start", 10)
+		if want := strings.ReplaceAll(tc.want, "SELF", srv.URL); err == nil || strings.Contains(err.Error(), "me:") || strings.Contains(err.Error(), "sec") || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want a failure with %s and without its user", name, err, want)
+		}
+		for _, line := range srv.log() {
+			if strings.Contains(line, "Referer") {
+				t.Errorf("%s: a server got %s", name, line)
+			}
+		}
+	}
+	srv := newRecorder(t, true, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/start":
+			redirectTo(w, "///me:sec#ret@host.example/x")
+		case strings.HasSuffix(r.URL.Path, "/me:sec"):
+			redirectTo(w, "/me:sec/end")
+		}
+	})
+	c := NewClient(Net{}, time.Minute, HTTPSOnly)
+	onlyHere(t, c)
+	if end, err := Resolve(t.Context(), c, srv.URL+"/start"); err != nil || Shown(end) != srv.URL+"/..." {
+		t.Errorf("Resolve = %s, %v, shown as %s", end, err, Shown(end))
+	}
+}
+
+// redirectTo answers with a redirect to an address as it's written, where
+// http.Redirect would mend it.
+func redirectTo(w http.ResponseWriter, to string) {
+	w.Header().Set("Location", to)
+	w.WriteHeader(http.StatusFound)
+}
+
+// No failure to get an address that a server gave shows its user, its
+// password or its query, whether the request can't be made, gets no
+// answer, a refusal, too much or a redirect, or goes to a mirror, where
+// the same address asked for by devvm is named whole.
+func TestGetGiven(t *testing.T) {
+	t.Parallel()
+	serve := func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ok":
+			_, _ = io.WriteString(w, "body")
+		case "/large":
+			_, _ = io.WriteString(w, strings.Repeat("x", 11))
+		case "/cut", "/on/me:sec/cut":
+			panic(http.ErrAbortHandler)
+		case "/on/me:sec/@x": // the failure names where it goes
+			redirectTo(w, "cut")
+		default:
+			http.NotFound(w, r)
+		}
+	}
+	srv, mirror := newRecorder(t, true, serve), newRecorder(t, true, serve)
+	c := NewClient(netOf(t, map[string]string{"mirrored.example": mirror.URL}), time.Minute, HTTPSOnly)
+	onlyHere(t, c)
+	if body, err := GetGiven(t.Context(), c, srv.URL+"/ok?sig=sec", 10); err != nil || string(body) != "body" {
+		t.Errorf("GetGiven = %q, %v", body, err)
+	}
+	host := strings.TrimPrefix(srv.URL, "https://")
+	for address, want := range map[string]string{
+		"https://me:sec@" + host + "/gone?sig=sec":   srv.URL + "/gone",
+		"https://me:sec@" + host + "/large?sig=sec":  srv.URL + "/large",
+		"https://me:sec@" + host + "/cut?sig=sec":    srv.URL + "/cut",
+		"https://" + host + "/on/me:sec/@x":          srv.URL + "/...",
+		"https://me:sec@refused.example/x?sig=sec":   "https://refused.example/x",
+		"https://mirrored.example/gone?sig=sec":      mirror.URL + "/gone",
+		"https://mirrored.example/cut?sig=sec":       mirror.URL + "/cut",
+		"https://mirrored.example//me:sec#ret@x":     mirror.URL + "/...",
+		"https://me:sec@host.example/%zz?sig=sec":    anotherAddress,
+		"https://me:sec@host.example:port/x?sig=sec": anotherAddress,
+	} {
+		_, err := GetGiven(t.Context(), c, address, 10)
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "sec") || strings.Contains(err.Error(), "me:") {
+			t.Errorf("%s: %v, want a failure that names %s alone", address, err, want)
+		}
+	}
+	if _, err := Get(t.Context(), c, srv.URL+"/gone?page=2", 10); err == nil || !strings.Contains(err.Error(), srv.URL+"/gone?page=2") {
+		t.Errorf("an address of the caller's own: %v", err)
 	}
 }
 

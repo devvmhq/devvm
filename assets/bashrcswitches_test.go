@@ -449,7 +449,7 @@ func TestBashrcSwitchesTwoAtOnce(t *testing.T) {
 	// The second's cleanup takes the first's temp file before it's
 	// written: what's made again is no more open than ~/.bashrc, 600.
 	home := folder(t, map[string]string{".bashrc": ombRC})
-	if out, err := switchesRun(t, home, skel, `umask 022; chmod() { command chmod "$@" && rm -f "${*: -1}"; }`); err != nil || out != "" {
+	if out, err := switchesRun(t, home, skel, `umask 022; chmod() { command chmod "$@" && { [[ $1 != 600 ]] || rm -f "$2"; }; }`); err != nil || out != "" {
 		t.Errorf("its temp files taken: %v, %q", err, out)
 	}
 	wantContents(t, "its temp files taken", home, done)
@@ -457,6 +457,115 @@ func TestBashrcSwitchesTwoAtOnce(t *testing.T) {
 		if fi, err := os.Stat(filepath.Join(home, name)); err != nil || fi.Mode().Perm() != 0o600 {
 			t.Errorf("its temp files taken: %s isn't 600, or %v", name, err)
 		}
+	}
+}
+
+// A private ~/.bashrc, 600, that's away for a moment, or that another file,
+// 644, stands in for, at any of the setup's looks at it, is back before the
+// last one: no file the setup writes is ever more open than it, whole or
+// not, at that launch or the next, which finishes what the first one left.
+// One that's away at every look until a file is written counts as none, so
+// that file, devvm's or the image's own, is 644.
+func TestBashrcSwitchesKeepsMode(t *testing.T) {
+	t.Parallel()
+	ombRC, omb := v021Bashrc(t, "cli-tools,fzf,omb")
+	_, ubuntu := v021Bashrc(t, "none")
+	skel := folder(t, map[string]string{".bashrc": omb + rcLoader})
+	const (
+		mine = "alias x=y\n"
+		// It goes once it has been read, and is back before its last look
+		// or once the step has failed.
+		away = `gone() { [[ ${*: -1} != "$HOME"/.bashrc ]] || command mv ~/.bashrc ~/away; }
+back() { [[ ! -e ~/away ]] || command mv -f ~/away ~/.bashrc; }
+cat() { command cat "$@" && gone "$@"; }
+head() { command head "$@" && { [[ $1 != -c ]] || gone "$@"; }; }
+sync() { back; whole "$1"; command sync "$@"; }
+rm() { back; command rm "$@"; }`
+		// Only a second look would miss it, or only the first finds another.
+		second = `ls() {
+  [[ $1 != -ldL ]] || { command mv ~/.bashrc ~/away; return 1; }
+  command ls "$@"
+}
+cat() { [[ ! -L ~/away ]] || command mv -f ~/away ~/.bashrc; command cat "$@"; }
+mktemp() { [[ ! -e ~/away ]] || command mv -f ~/away ~/.bashrc; command mktemp "$@"; }`
+		first = `ls() {
+  [[ ! -e ~/looked ]] || { command ls "$@"; return; }
+  command mv ~/.bashrc ~/away && echo other > ~/.bashrc && command chmod 644 ~/.bashrc && command ls "$@"
+  command mv -f ~/away ~/.bashrc && : > ~/looked && command chmod 600 ~/looked
+}`
+		other = `cp() {
+  [[ $2 == "$HOME"/.bashrc ]] || { command cp "$@"; return; }
+  command mv ~/.bashrc ~/away && echo other > ~/.bashrc && command chmod 644 ~/.bashrc && command cp "$@" && command mv -f ~/away ~/.bashrc
+}`
+	)
+	// A second look, at what a link leads to, would find another.
+	const follows = `ls() {
+  [[ $1 == -ldL ]] || { command ls "$@"; return; }
+  command mv ~/.bashrc ~/away && echo other > ~/.bashrc && command chmod 644 ~/.bashrc && command ls "$@"
+  command mv -f ~/away ~/.bashrc
+}`
+	const link = "a link, away at a second look"
+	// Away at every look until the setup has taken the home for one without
+	// a ~/.bashrc.
+	const none = `command mv ~/.bashrc ~/away
+mkdir() { [[ $2 != */image ]] || command mv -f ~/away ~/.bashrc; command mkdir "$@"; }`
+	// Back only for the second of the first two looks, which are bash's own
+	// tests, and the read: base's own, which gets the files it lacks.
+	const twice = `command mv ~/.bashrc ~/away; looks=0; set -T
+trap 'if [[ $BASH_COMMAND == "[[ ! -e \$rc"* ]]; then looks=$((looks + 1)); if [[ $looks == 2 ]]; then command mv ~/away ~/.bashrc; fi; fi' DEBUG
+head() { command head "$@" && { [[ $1 != -c ]] || command mv ~/.bashrc ~/away; }; }`
+	main := mainBashrc(t)
+	newer := folder(t, map[string]string{".bashrc": strings.TrimPrefix(main, rcFirst), ".bashrc.omb": omb, ".bashrc.system": ubuntu})
+	for name, c := range map[string]struct{ home, script, want string }{
+		"base's, away at two looks":             {main, twice, main},
+		"devvm's, another at a second look":     {ombRC, follows, main + rcLima},
+		"the user's, another at a second look":  {mine, follows, rcFirst + mine},
+		"devvm's, another at the first look":    {ombRC, first, mainBashrc(t) + rcLima},
+		"devvm's, away at first":                {ombRC, none, mainBashrc(t) + rcLima},
+		link:                                    {mine, second, rcFirst + mine},
+		"devvm's, away":                         {ombRC, away, mainBashrc(t) + rcLima},
+		"devvm's, another in its place":         {ombRC, other, mainBashrc(t) + rcLima},
+		"the user's, away":                      {mine, away, rcFirst + mine},
+		"the user's, another in its place":      {mine, other, rcFirst + mine},
+		"devvm's, away at a second look":        {ombRC, second, mainBashrc(t) + rcLima},
+		"the user's, away at a second look":     {mine, second, rcFirst + mine},
+		"the user's, another at the first look": {mine, "bashrc_switches() { :; }\n" + first, rcFirst + mine},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			home := folder(t, map[string]string{".bashrc": c.home})
+			want, skel := map[string]string{".bashrc": c.want}, skel
+			if c.home == main {
+				skel = newer
+			}
+			if name == link {
+				must(t, os.Rename(filepath.Join(home, ".bashrc"), filepath.Join(home, "real")))
+				must(t, os.Symlink("real", filepath.Join(home, ".bashrc")))
+				want["real"] = c.home
+			}
+			for _, script := range []string{c.script, ""} {
+				run := "set -euo pipefail\numask 022\n. guest/bashrc.sh\n" +
+					"whole() { [[ $(command ls -l \"$1\") == -rw-------* ]] || : > ~/open; }\nsync() { whole \"$1\"; command sync \"$@\"; }\n" + script + "\n" +
+					`home() { [[ ! -e ~/away ]] || command mv -f ~/away ~/.bashrc; }; bashrc_switches "$1/a" "$2" || :; home; bashrc_first "$1/b" || :; home`
+				cmd := exec.CommandContext(t.Context(), "bash", "-c", run, "bash", filepath.Join(t.TempDir(), "work"), skel) //nolint:gosec // bashrc.sh itself, on the test's files
+				cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
+				if out, err := cmd.Output(); err != nil {
+					t.Fatalf("%v, %q", err, out)
+				}
+				for file := range contents(t, home) {
+					if fi, err := os.Stat(filepath.Join(home, file)); err != nil || fi.Mode().Perm() != 0o600 {
+						t.Errorf("with %q, %s isn't 600 but %v, %v", script, file, fi.Mode(), err)
+					}
+				}
+			}
+			if strings.Contains(c.script, "looked") {
+				want["looked"] = ""
+			}
+			if c.home != mine {
+				want[".bashrc.omb"], want[".bashrc.system"] = omb, ubuntu
+			}
+			wantContents(t, name, home, want)
+		})
 	}
 }
 
@@ -878,7 +987,9 @@ func TestBashrcSetupSteps(t *testing.T) {
 		}
 	}
 	mine := strings.Repeat("alias x=y\n", 1000)
+	ombRC, omb := v021Bashrc(t, "cli-tools,fzf,omb")
 	for name, c := range map[string]struct{ home, want map[string]string }{
+		"devvm 0.2.1's":         {map[string]string{".bashrc": ombRC}, map[string]string{".bashrc": mainBashrc(t) + rcLima, ".bashrc.omb": omb, ".bashrc.system": "# Debian's\n"}},
 		"the user's own":        {map[string]string{".bashrc": mine}, map[string]string{".bashrc": rcFirst + mine}},
 		"one with the line":     {map[string]string{".bashrc": rcFirst + mine}, map[string]string{".bashrc": rcFirst + mine}},
 		"one without a newline": {map[string]string{".bashrc": "alias x=y"}, map[string]string{".bashrc": rcFirst + "alias x=y"}},
@@ -886,7 +997,11 @@ func TestBashrcSetupSteps(t *testing.T) {
 		"an empty one":          {map[string]string{".bashrc": ""}, map[string]string{".bashrc": rcFirst + rcEmpty}},
 	} {
 		home := folder(t, c.home)
-		for _, full := range []string{"sync() { return 1; }", "cat() { return 1; }", "mv() { return 1; }; link() { return 1; }"} {
+		failing := []string{"sync() { return 1; }", "cat() { return 1; }", "mv() { return 1; }; link() { return 1; }"}
+		if c.home != nil { // what can't be looked at isn't written over
+			failing = append(failing, "ls() { return 1; }")
+		}
+		for _, full := range failing {
 			run(home, full)
 			wantContents(t, name+", with "+full, home, maps.Clone(c.home))
 		}
@@ -918,6 +1033,9 @@ func TestBashrcSetupSteps(t *testing.T) {
 	run(home, "")
 	body, err := os.ReadFile(roots)
 	must(t, err)
+	if len(body) == 0 { // as a container's may be
+		body = []byte(rcEmpty)
+	}
 	wantContents(t, "another user's", home, map[string]string{".bashrc": rcFirst + string(body)})
 	was, err := os.Stat(roots)
 	must(t, err)
