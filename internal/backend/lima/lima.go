@@ -171,10 +171,10 @@ func withRoles(l *Lima) *Lima {
 
 // New returns the Lima backend for devvm's folders and its own files
 // (assets), on r, sizing base to host, finding Ubuntu's cloud image at
-// ubuntuURL (ubuntu.DefaultURL when it's "") through the company proxy cp,
-// which builds go through too (nil for the one its Getenv and config.toml
-// name, without config.toml's password).
-func New(d paths.Dirs, assets fs.FS, r msg.Reporter, host platform.Host, ubuntuURL string, cp *settings.CompanyProxy) *Lima {
+// ubuntuURL (ubuntu.DefaultURL when it's "") on n, through the company
+// proxy cp, which builds go through too (nil for the one its Getenv and
+// config.toml name, without config.toml's password).
+func New(d paths.Dirs, assets fs.FS, r msg.Reporter, host platform.Host, ubuntuURL string, n fetch.Net, cp *settings.CompanyProxy) *Lima {
 	ubuntuURL = strings.TrimRight(cmp.Or(ubuntuURL, ubuntu.DefaultURL), "/")
 	self, err := os.Executable()
 	if err == nil {
@@ -182,7 +182,7 @@ func New(d paths.Dirs, assets fs.FS, r msg.Reporter, host platform.Host, ubuntuU
 			self = r
 		}
 	}
-	finder := ubuntu.New(assets, ubuntuURL)
+	finder := ubuntu.New(n, assets, ubuntuURL)
 	finder.CAs = d.TrustedCAs()
 	if t := finder.Client.Transport(); t != nil {
 		t.Proxy = cp.Route
@@ -200,7 +200,7 @@ func New(d paths.Dirs, assets fs.FS, r msg.Reporter, host platform.Host, ubuntuU
 	if l.Company == nil {
 		l.Company = settings.NewCompanyProxy(d, func(k string) string { return l.Getenv(k) }, nil)
 	}
-	l.LocalImage, l.ImageClient, l.finderClient = l.localImage, ubuntu.NewImageClient(), finder.Client
+	l.LocalImage, l.ImageClient, l.finderClient = l.localImage, ubuntu.NewImageClient(n), finder.Client
 	if t := l.ImageClient.Transport(); t != nil {
 		t.Proxy = l.Company.Route
 	}

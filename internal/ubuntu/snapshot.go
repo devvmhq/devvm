@@ -102,10 +102,10 @@ func (f *Finder) Snapshot(ctx context.Context, at string) (state.SnapshotPin, ma
 		u := SnapshotIn(base, at, suite)
 		b, err := f.fetch(ctx, u)
 		if err != nil {
-			return state.SnapshotPin{}, nil, f.failed(ctx, u, err, msg.SnapshotUnreachable(u))
+			return state.SnapshotPin{}, nil, f.failed(ctx, u, err, msg.SnapshotUnreachable(f.at(u)))
 		}
 		if _, why, err := SnapshotRelease(f.Assets, b, suite, when, f.Now()); why != "" {
-			return state.SnapshotPin{}, nil, msg.SnapshotRefused(suite, u, why).Because(err)
+			return state.SnapshotPin{}, nil, msg.SnapshotRefused(suite, f.at(u), why).Because(err)
 		}
 		sum := sha256.Sum256(b)
 		p.InRelease[suite], files[suite] = hex.EncodeToString(sum[:]), b

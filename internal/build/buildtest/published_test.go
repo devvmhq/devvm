@@ -150,7 +150,15 @@ func TestBaseServer(t *testing.T) {
 	if code, _, _ := get("/releases/latest"); code != http.StatusNotFound {
 		t.Errorf("latest, with none a 404: %d", code)
 	}
+	// The latest release's files are there too, as GitHub has them: a 404
+	// without a release, and a redirect to the release's own with one.
+	if code, end, _ := get("/releases/latest/download/" + baseindex.Name); code != http.StatusNotFound || end != "/releases/latest/download/"+baseindex.Name {
+		t.Errorf("the latest index, with none: %d at %s", code, end)
+	}
 	s.Publish("base-20261209031700", files)
+	if code, end, body := get("/releases/latest/download/" + baseindex.Name); code != http.StatusOK || end != "/releases/download/base-20261209031700/"+baseindex.Name || string(body) != string(index) {
+		t.Errorf("the latest index: %d at %s, %q", code, end, body)
+	}
 	if code, end, _ := get("/releases/latest"); code != http.StatusOK || end != "/releases/tag/base-20261209031700" {
 		t.Errorf("latest: %d at %s", code, end)
 	}
@@ -162,8 +170,8 @@ func TestBaseServer(t *testing.T) {
 			t.Errorf("%s: %d", path, code)
 		}
 	}
-	if s.Requests() != 12 {
-		t.Errorf("%d requests, want 12", s.Requests())
+	if s.Requests() != 15 {
+		t.Errorf("%d requests, want 15", s.Requests())
 	}
 	ks, err := minisign.NewKeys(minisign.Base, keys.Public())
 	if err != nil {

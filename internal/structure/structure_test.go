@@ -83,7 +83,7 @@ func devvm() rules {
 		// and e2e gives a run a HOME of its own.
 		envOwners: map[string]string{"HOME": "internal/paths/dirs.go"},
 		vmNames:   devvmVMNames(), hosts: devvmHosts(), secretOwner: "internal/redact", signatureOwner: "internal/minisign", signatureFree: devvmSignatureFree(),
-		tempSites: devvmTempSites(), tempFree: devvmTempFree(),
+		tempSites: devvmTempSites(), tempFree: devvmTempFree(), mirrorSites: devvmMirrorSites(),
 		layers: devvmLayers(),
 	}
 }
@@ -151,11 +151,11 @@ func devvmLayers() []layer {
 			to: []string{"internal/backend/backendtest"},
 		},
 		{
-			name: "upgradetest, minisigntest, buildtest and ubuntutest are for tests",
+			name: "upgradetest, minisigntest, buildtest, ubuntutest and fetchtest are for tests",
 			from: []string{"..."}, exceptFrom: []string{
-				"internal/upgrade/upgradetest", "internal/minisign/minisigntest", "internal/build/buildtest", "internal/ubuntu/ubuntutest",
+				"internal/upgrade/upgradetest", "internal/minisign/minisigntest", "internal/build/buildtest", "internal/ubuntu/ubuntutest", "internal/fetch/fetchtest",
 			},
-			to: []string{"internal/upgrade/upgradetest", "internal/minisign/minisigntest", "internal/build/buildtest", "internal/ubuntu/ubuntutest"},
+			to: []string{"internal/upgrade/upgradetest", "internal/minisign/minisigntest", "internal/build/buildtest", "internal/ubuntu/ubuntutest", "internal/fetch/fetchtest"},
 		},
 		{
 			name: "stubtest, leaktest and memnet are for tests",
@@ -517,6 +517,7 @@ func devvmStatusSites() map[string]string {
 		"internal/ubuntu/ubuntu.go: Finder.get":                   build,
 		"internal/ubuntu/snapshot.go: Finder.SnapshotList":        "under its caller's status line: a slim build's lists that devvm hasn't kept (snapshot_lists_fetching)",
 		"internal/build/published.go: PublishedBases.fetch":       "under PublishedBases.Newest's status line (base_published_finding)",
+		"internal/build/published.go: newestTag":                  "under PublishedBases.Newest's status line (base_published_finding)",
 		"internal/ubuntu/ubuntu.go: Download":                     "under its caller's status line: Lima's download of the cloud image (downloading_ubuntu)",
 		"internal/gitprotect/gitprotect.go: git":                  launch,
 		"internal/gitprotect/gitprotect.go: hasHooks":             launch,

@@ -134,14 +134,15 @@ type Finder struct {
 }
 
 // New returns a Finder with devvm's own files (assets), at url
-// (DefaultURL when it's "", a file:// folder in tests).
-func New(assets fs.FS, url string) *Finder {
+// (DefaultURL when it's "", a file:// folder in tests), reaching it as n
+// does: Ubuntu's keys sign all it reads, so a mirror may serve it.
+func New(n fetch.Net, assets fs.FS, url string) *Finder {
 	return &Finder{
 		URL:        strings.TrimRight(cmp.Or(url, DefaultURL), "/"),
 		Assets:     assets,
 		Arch:       runtime.GOARCH,
-		Client:     NewClient(),
-		Lists:      newListClient(),
+		Client:     NewClient(n),
+		Lists:      newListClient(n),
 		RetryDelay: time.Second,
 		Now:        time.Now,
 	}
@@ -150,21 +151,21 @@ func New(assets fs.FS, url string) *Finder {
 // newListClient is the client a snapshot's lists come through: a request
 // may take listTimeout, but a server that hasn't begun its answer after
 // listWait has stalled, and the request fails, to be tried again.
-func newListClient() *fetch.Client {
-	c := newClient(listTimeout)
+func newListClient(n fetch.Net) *fetch.Client {
+	c := newClient(n, listTimeout)
 	if t := c.Transport(); t != nil {
 		t.ResponseHeaderTimeout = listWait
 	}
 	return c
 }
 
-// NewClient returns the HTTP client a Finder uses: a timeout per request,
-// file:// URLs read from disk, and no redirects to another scheme.
-func NewClient() *fetch.Client { return newClient(timeout) }
+// NewClient returns the HTTP client a Finder uses, on n: a timeout per
+// request, file:// URLs read from disk, and no redirects to another scheme.
+func NewClient(n fetch.Net) *fetch.Client { return newClient(n, timeout) }
 
 // newClient is NewClient's, with each request's own timeout.
-func newClient(timeout time.Duration) *fetch.Client {
-	c := fetch.NewClient(timeout, fetch.SameScheme)
+func newClient(n fetch.Net, timeout time.Duration) *fetch.Client {
+	c := fetch.NewClient(n, timeout, fetch.SameScheme)
 	if t := c.Transport(); t != nil {
 		// Only DEVVM_UBUNTU_URL can name a file: redirects can't switch to it.
 		t.RegisterProtocol("file", http.NewFileTransport(http.Dir("/"))) //nolint:gosec // file:// URLs are absolute paths
@@ -184,12 +185,12 @@ const (
 	imageTimeout = 6 * time.Hour // a whole try, on the slowest link
 )
 
-// NewImageClient returns the HTTP client the cloud image downloads with:
-// as NewClient's, https only, but a try may take hours, as only a stall
-// ends it. A file:// address, which only DEVVM_UBUNTU_URL can name, is
-// read from disk.
-func NewImageClient() *fetch.Client {
-	c := fetch.NewClient(imageTimeout, fetch.HTTPSOnly)
+// NewImageClient returns the HTTP client the cloud image downloads with,
+// on n: as NewClient's, https only, but a try may take hours, as only a
+// stall ends it. A file:// address, which only DEVVM_UBUNTU_URL can name,
+// is read from disk.
+func NewImageClient(n fetch.Net) *fetch.Client {
+	c := fetch.NewClient(n, imageTimeout, fetch.HTTPSOnly)
 	if t := c.Transport(); t != nil {
 		t.RegisterProtocol("file", http.NewFileTransport(http.Dir("/"))) //nolint:gosec // file:// URLs are absolute paths
 	}
@@ -234,7 +235,7 @@ func (f *Finder) Newest(ctx context.Context, before string) (state.UbuntuPin, er
 		}
 		return p, err
 	}
-	return state.UbuntuPin{}, msg.NoUbuntuRelease(f.URL, Version)
+	return state.UbuntuPin{}, msg.NoUbuntuRelease(f.at(f.URL), Version)
 }
 
 // Release returns release's image for the host, as Newest checks it: a
@@ -242,7 +243,7 @@ func (f *Finder) Newest(ctx context.Context, before string) (state.UbuntuPin, er
 func (f *Finder) Release(ctx context.Context, release string) (state.UbuntuPin, error) {
 	p, err := f.check(ctx, release)
 	if errors.Is(err, errNoImage) {
-		return state.UbuntuPin{}, msg.NoUbuntuImage(release, f.URL, Version)
+		return state.UbuntuPin{}, msg.NoUbuntuImage(release, f.at(f.URL), Version)
 	}
 	return p, err
 }
@@ -259,7 +260,7 @@ var (
 func (f *Finder) releases(ctx context.Context) ([]string, error) {
 	page, err := f.fetch(ctx, f.URL+"/")
 	if err != nil {
-		return nil, f.failed(ctx, f.URL+"/", err, msg.UbuntuUnreachable(f.URL, Version))
+		return nil, f.failed(ctx, f.URL+"/", err, msg.UbuntuUnreachable(f.at(f.URL), Version))
 	}
 	var out []string
 	for _, m := range listed.FindAllSubmatch(page, -1) {
@@ -276,12 +277,12 @@ func (f *Finder) releases(ctx context.Context) ([]string, error) {
 // by Ubuntu's key and list it; errNoImage when they don't list it.
 func (f *Finder) check(ctx context.Context, rel string) (state.UbuntuPin, error) {
 	if !releaseName.MatchString(rel) {
-		return state.UbuntuPin{}, msg.NoUbuntuImage(rel, f.URL, Version)
+		return state.UbuntuPin{}, msg.NoUbuntuImage(rel, f.at(f.URL), Version)
 	}
 	u := f.URL + "/" + rel + "/SHA256SUMS"
 	sums, err := f.fetch(ctx, u)
 	if err != nil {
-		return state.UbuntuPin{}, f.failed(ctx, u, err, msg.NoUbuntuImage(rel, f.URL, Version))
+		return state.UbuntuPin{}, f.failed(ctx, u, err, msg.NoUbuntuImage(rel, f.at(f.URL), Version))
 	}
 	if err := f.verify(ctx, rel, sums); err != nil {
 		return state.UbuntuPin{}, err
@@ -323,7 +324,7 @@ func Checksum(sums []byte, file string) string {
 // verify checks that sums, rel's SHA256SUMS, carry a valid signature by
 // Ubuntu's key (Keyring) and no other.
 func (f *Finder) verify(ctx context.Context, rel string, sums []byte) error {
-	bad := msg.UbuntuBadSignature(rel, f.URL)
+	bad := msg.UbuntuBadSignature(rel, f.at(f.URL))
 	u := f.URL + "/" + rel + "/SHA256SUMS.gpg"
 	sig, err := f.fetch(ctx, u)
 	if err != nil {
@@ -370,11 +371,19 @@ func (f *Finder) retriesFor(u string) int {
 	return retries
 }
 
+// at is where a request for u goes first, which messages name: a mirror's
+// when [mirrors] has one for its host.
+func (f *Finder) at(u string) string {
+	at, _ := f.Client.At(u)
+	return at
+}
+
 // failed is the error for fetching u that failed with err: the context's
 // once it has ended, ubuntu_untrusted, ubuntu_bad_certificate or
 // ubuntu_certificate_invalid for the server's certificate, as the image's
 // download says them, and otherwise what the caller says of it.
 func (f *Finder) failed(ctx context.Context, u string, err error, otherwise msg.M) error {
+	u = f.at(u)
 	reason, unverified := fetch.Unverified(err)
 	switch {
 	case ctx.Err() != nil:

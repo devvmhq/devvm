@@ -57,6 +57,8 @@ devvm upgrade tells how devvm was installed from where the devvm you ran is, and
 - **With Homebrew**, devvm is in Homebrew's Cellar, and devvm upgrade runs `brew upgrade devvm` after asking, or `brew upgrade devvm-rc` when you installed the formula for prereleases. Homebrew may upgrade Lima at the same time, because the formula needs it. Homebrew installs the release its formula names, which can come out a little after the release itself, so until then `brew upgrade devvm` finds nothing to upgrade.
 - **Any other way**, such as `go install`, a build from devvm's source, or a copy of devvm somewhere else, devvm upgrade can't upgrade. It says how that devvm was installed and how to upgrade it, such as with `go install github.com/devvmhq/devvm/cmd/devvm@latest`, and fails.
 
+On a network that reaches GitHub only through a mirror, name the mirror in [`[mirrors]`](settings.md#your-own-mirrors), and devvm upgrade gets an install script's release from it. `brew upgrade` downloads as Homebrew is set up to.
+
 A devvm built without a release key it can read can't check a release's signatures, so devvm upgrade refuses to install a release with it and says to run the install script again.
 
 ### What devvm upgrade checks

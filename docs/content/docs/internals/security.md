@@ -76,6 +76,27 @@ The secrets work only for that VM. Its proxy needs the VM's own password, and th
 
 Each VM's proxy reads traffic to the hosts it puts secrets in for with the VM's own CA, which devvm keeps in the VM's run folder, `~/.local/share/devvm/vms/<hash>/run/ca/` ([the VM's CA](network.md#the-vms-ca)). Your machine never trusts it, but inside its VM it vouches for any site, and no other VM trusts it. Only you can read the keys, they never leave this machine, and devvm keeps them out of Time Machine. Each CA lasts 30 days, and the next one, which the VM already trusts, takes over a week before the current one ends. The certificates that the proxy makes never outlast their CA. What a copy of a key could do, and for how long, is under [the proxy's CA keys](../safety/attack-vectors.md#this-machine).
 
+### Downloads through your mirrors
+
+[`[mirrors]`](../using/settings.md#your-own-mirrors) in `config.toml` sends some of devvm's downloads on this machine to mirrors you name. A mirror only carries files, so one that someone took over can fail a download or hold it back, but it can't change what devvm uses.
+
+**What checks each download,** none of which the mirror chooses:
+
+- **The published base and its kernels:** two of the three base keys sign the index, which lists each file's SHA-256. devvm reads one thing from the index before it checks the signatures, its serial, only to find the release to ask for.
+- **Ubuntu's cloud image:** Ubuntu's key signs the `SHA256SUMS` that has its SHA-256.
+- **The snapshot's files and the archive's package lists:** Ubuntu's archive key signs each `InRelease`, which has each list's SHA-256, and devvm holds its date to the snapshot's or to the last week.
+- **devvm's releases:** two of the three release keys, or the old release key, sign the `SHA256SUMS` that has the archive's SHA-256.
+
+**What never goes to a mirror** is a request that carries a login, an API key or a registry's token:
+
+- **Only those downloads' clients have the table.** The refresh of an agent's login, `--from`'s registry lookups, which send a registry's token, and the shared tools' downloads are made by clients without it.
+- **A client with the table sends a mirror only plain downloads.** Before each request and at each redirect, devvm refuses one that has a body, a user in its address, or any header but those that ask for a part of a file. It allows the headers it knows rather than refusing the ones it knows, so a credential in a header nobody thought of is refused too.
+- **The table can't name a host that devvm sends a login to:** the hosts where agents sign in and the model providers' APIs.
+
+A redirect's whole address goes to the mirror of the host it names, its query included. When a mirror of `release-assets.githubusercontent.com` gets GitHub's redirect, that query is GitHub's own signature for the one public file, which lasts for a while and which GitHub gives to anyone who asks. devvm sends no `Referer`, so no other host learns your mirror's address or such a signed one.
+
+**What a mirror can still do** is hold back what's newer. devvm refuses a published base older than the newest it has accepted on this machine, a release older than the devvm you have, and Ubuntu's update lists that are over a week old. A mirror that stopped a few days ago looks like a quiet few days, so use one that keeps up.
+
 ### Set-id files on Linux hosts
 
 Root in a VM can set the set-user-id and set-group-id bits on files in the project folder. On macOS these bits don't reach the host, because virtiofs drops them, but on Linux they do. A file that a Lima VM writes is yours, so a set-user-id file runs as you for anyone else on the machine who runs it. A set-user-id file that your machine's root owns runs as root for anyone who runs it, you included, and since the VM's writes are yours, such a file came from something else on this machine.

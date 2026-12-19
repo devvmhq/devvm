@@ -24,8 +24,10 @@ import (
 // timeout and its redirect policy; any other, such as &Client{}, fails
 // every request with ErrNoClient.
 type Client struct {
-	hc *http.Client
-	t  *http.Transport
+	hc  *http.Client
+	t   *http.Transport
+	net Net
+	r   Redirects
 }
 
 // Redirects is the redirects a client follows.
@@ -65,26 +67,36 @@ var (
 // at most timeout, following redirects as r says, on its own copy of
 // net/http's default transport (environment proxies included), which a
 // caller can change: config.toml's company proxy is its caller's to set
-// (settings.CompanyProxy.Route), as fetch reads no settings.
-func NewClient(timeout time.Duration, r Redirects) *Client {
+// (settings.CompanyProxy.Route), as fetch reads no settings. Each request,
+// and each redirect, goes to its host's mirror when n has one. Only a
+// client whose every download is checked against a signature or a SHA-256
+// that no mirror chooses takes a Net with mirrors; any other takes the
+// zero Net.
+func NewClient(n Net, timeout time.Duration, r Redirects) *Client {
 	t := &http.Transport{}
 	if d, ok := http.DefaultTransport.(*http.Transport); ok {
 		t = d.Clone()
 	}
-	check := httpsOnly
-	if r == SameScheme {
-		check = sameScheme
-	}
-	return &Client{hc: &http.Client{Transport: t, Timeout: timeout, CheckRedirect: check}, t: t}
+	c := &Client{t: t, net: n, r: r}
+	c.hc = &http.Client{Transport: t, Timeout: timeout, CheckRedirect: c.redirect}
+	return c
 }
 
 // Do sends req as net/http's Client.Do does, with the client's timeout and
-// redirect policy.
+// redirect policy, to its host's mirror when the client's Net has one. req
+// itself stays as it is.
 func (c *Client) Do(req *http.Request) (*http.Response, error) {
 	if c == nil || c.hc == nil {
 		return nil, ErrNoClient
 	}
-	return c.hc.Do(req)
+	if c.net.m != nil {
+		req = req.Clone(req.Context())
+		if err := c.net.route(req, c.r); err != nil {
+			return nil, err
+		}
+	}
+	resp, err := c.hc.Do(req)
+	return resp, unsigned(err, req.URL)
 }
 
 // Transport is the client's own transport, which a caller may change
@@ -109,31 +121,42 @@ func (c *Client) Trust(roots *x509.CertPool) {
 	c.t.TLSClientConfig.RootCAs = roots
 }
 
-func httpsOnly(req *http.Request, via []*http.Request) error {
+// redirect is the client's policy for req, a redirect after via, and sends
+// one it follows to its host's mirror when it has one. The policy judges
+// the address the server gave; the mirror's is the user's own choice, but
+// an HTTPSOnly client takes no http:// one. A mirror on http:// may send a
+// SameScheme client on to https, which is never a step down.
+func (c *Client) redirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
-		return fmt.Errorf("%w: too many", ErrRedirect)
+		// net/http names the redirect as it was given, maybe with no host.
+		return fmt.Errorf("%w: too many, the last from %s", ErrRedirect, shown(via[len(via)-1].URL))
 	}
-	if req.URL.Scheme != "https" {
-		return fmt.Errorf("%w: to %s", ErrRedirect, req.URL.Scheme)
+	from, to := via[len(via)-1].URL, req.URL.Scheme
+	switch {
+	case c.r == HTTPSOnly && to != "https":
+		return fmt.Errorf("%w: to %s", ErrRedirect, to)
+	case c.r == SameScheme && to != from.Scheme && (to != "https" || from.Scheme != "http" || !c.net.is(from)):
+		return fmt.Errorf("%w: from %s to %s", ErrRedirect, from.Scheme, to)
 	}
-	return nil
-}
-
-func sameScheme(req *http.Request, via []*http.Request) error {
-	if len(via) >= maxRedirects {
-		return fmt.Errorf("%w: too many", ErrRedirect)
+	if c.net.m == nil {
+		return nil
 	}
-	if req.URL.Scheme != via[0].URL.Scheme {
-		return fmt.Errorf("%w: from %s to %s", ErrRedirect, via[0].URL.Scheme, req.URL.Scheme)
-	}
-	return nil
+	// net/http names the page before: a mirror's address is the user's
+	// network's own, and one GitHub signed is good for anyone who has it.
+	req.Header.Del("Referer")
+	return c.net.route(req, c.r)
 }
 
 // StatusError is an answer other than 200 OK.
 type StatusError struct {
+	// URL is what was asked for, or its address at the last mirror on the
+	// way to the answer.
 	URL    string
 	Code   int
 	Status string // the status line's text, such as "404 Not Found"
+	// Mirrored is set when the answer came through one of the user's
+	// mirrors, whether asked first or by a redirect.
+	Mirrored bool
 }
 
 func (e *StatusError) Error() string { return e.URL + ": " + e.Status }
@@ -147,10 +170,10 @@ func TransientStatus(code int) bool {
 // Transient reports whether a request that failed with err may succeed
 // when tried again: one that got no answer or lost it partway, or got a
 // status TransientStatus names. A refused redirect, a request that can't
-// be made, a client NewClient didn't make, a proxy that can't be gone
-// through, a body over its cap, a SHA-256 that doesn't match, a download
-// that can't be written and a server's certificate that can't be
-// verified are not.
+// be made or that [mirrors] refuses, a client NewClient didn't make, a
+// proxy that can't be gone through, a body over its cap, a SHA-256 that
+// doesn't match, a download that can't be written and a server's
+// certificate that can't be verified are not.
 func Transient(err error) bool {
 	if _, unverified := Unverified(err); unverified {
 		return false
@@ -162,7 +185,7 @@ func Transient(err error) bool {
 	case errors.As(err, &se):
 		return TransientStatus(se.Code)
 	case errors.Is(err, ErrRedirect), errors.Is(err, errRequest), errors.Is(err, ErrNoClient),
-		errors.Is(err, ErrProxy), errors.Is(err, ErrTooLarge), errors.Is(err, ErrChecksum), errors.Is(err, ErrWrite):
+		errors.Is(err, ErrProxy), errors.Is(err, ErrMirror), errors.Is(err, ErrTooLarge), errors.Is(err, ErrChecksum), errors.Is(err, ErrWrite):
 		return false
 	}
 	return true
@@ -261,19 +284,26 @@ func ReadCapped(r io.Reader, limit int64) ([]byte, error) {
 // Open GETs url and returns the body of a 200 OK answer, which the caller
 // closes; any other answer is a *StatusError.
 func Open(ctx context.Context, c *Client, url string) (io.ReadCloser, error) {
+	body, _, err := open(ctx, c, url)
+	return body, err
+}
+
+// open is Open, with where the answer came from (served).
+func open(ctx context.Context, c *Client, url string) (body io.ReadCloser, at string, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errRequest, err)
+		return nil, "", fmt.Errorf("%w: %w", errRequest, err)
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
-		return nil, &StatusError{URL: url, Code: resp.StatusCode, Status: resp.Status}
+		return nil, "", c.statusError(url, resp)
 	}
-	return resp.Body, nil
+	at, _ = c.served(url, resp)
+	return resp.Body, at, nil
 }
 
 // Resolve returns the address a HEAD of url ends at once the client has
@@ -291,7 +321,7 @@ func Resolve(ctx context.Context, c *Client, url string) (string, error) {
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", &StatusError{URL: url, Code: resp.StatusCode, Status: resp.Status}
+		return "", c.statusError(url, resp)
 	}
 	return resp.Request.URL.String(), nil
 }
@@ -299,16 +329,24 @@ func Resolve(ctx context.Context, c *Client, url string) (string, error) {
 // Get returns the body of a 200 OK answer to a GET of url, failing with
 // ErrTooLarge when it's more than limit bytes.
 func Get(ctx context.Context, c *Client, url string, limit int64) ([]byte, error) {
-	body, err := Open(ctx, c, url)
+	data, _, err := GetFrom(ctx, c, url, limit)
+	return data, err
+}
+
+// GetFrom is Get, with where the body came from, for a failure to name
+// when its caller refuses what it holds: the last mirror on the way, or
+// url itself.
+func GetFrom(ctx context.Context, c *Client, url string, limit int64) (data []byte, at string, err error) {
+	body, at, err := open(ctx, c, url)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer func() { _ = body.Close() }()
-	data, err := ReadCapped(body, limit)
+	data, err = ReadCapped(body, limit)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", url, err)
+		return nil, "", fmt.Errorf("%s: %w", at, err)
 	}
-	return data, nil
+	return data, at, nil
 }
 
 // Download writes the body of a GET of url to path, mode 600, and keeps
@@ -317,7 +355,7 @@ func Get(ctx context.Context, c *Client, url string, limit int64) ([]byte, error
 // ErrTooLarge, before it fills the disk. On any failure nothing is left
 // at path.
 func Download(ctx context.Context, c *Client, url, path, sum string, limit int64) (err error) {
-	body, err := Open(ctx, c, url)
+	body, at, err := open(ctx, c, url)
 	if err != nil {
 		return err
 	}
@@ -340,10 +378,10 @@ func Download(ctx context.Context, c *Client, url, path, sum string, limit int64
 		return err
 	}
 	if n > limit {
-		return fmt.Errorf("%s: %w: more than %d bytes", url, ErrTooLarge, limit)
+		return fmt.Errorf("%s: %w: more than %d bytes", at, ErrTooLarge, limit)
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); sum == "" || !strings.EqualFold(got, sum) {
-		return fmt.Errorf("%s: %w: %s", url, ErrChecksum, got)
+		return fmt.Errorf("%s: %w: %s", at, ErrChecksum, got)
 	}
 	return nil
 }

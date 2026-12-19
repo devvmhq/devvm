@@ -19,8 +19,11 @@ import (
 // NewRoot returns the devvm command with every subcommand registered, each
 // printing and asking through u, on the run's services (app). devvm
 // itself is up: a shell in this folder's VM.
-func NewRoot(u *ui.UI) *cobra.Command {
-	a := newApp(u)
+func NewRoot(u *ui.UI) *cobra.Command { return newRoot(newApp(u)) }
+
+// newRoot is NewRoot's, on a, whose run it is.
+func newRoot(a *app) *cobra.Command {
+	u := a.u
 	uf := new(upFlags)
 	fl := new(ui.Flags)
 	root := &cobra.Command{
@@ -181,7 +184,9 @@ func skipsLayout(cmd *cobra.Command) bool {
 // unknown command), which is followed by usage_help, naming the
 // command's own --help.
 func Execute(ctx context.Context, u *ui.UI, args []string) int {
-	return execute(ctx, u, NewRoot(u), args) //nolint:contextcheck // the commands' functions run later, with cmd.Context(), which execute sets from ctx
+	a := newApp(u)
+	defer a.noteMirrors()
+	return execute(ctx, u, newRoot(a), args) //nolint:contextcheck // the commands' functions run later, with cmd.Context(), which execute sets from ctx
 }
 
 // execute runs root with args, as Execute does.

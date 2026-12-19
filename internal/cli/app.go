@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"os"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/registry"
 	"github.com/devvmhq/devvm/internal/build"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
@@ -42,6 +44,8 @@ type app struct {
 	folders   made[paths.Dirs]
 	overrides made[Overrides]
 	store     made[*secrets.Store]
+	netv      made[fetch.Net]
+	noted     bool // noteMirrors has run
 	reg       made[*backend.Registry]
 	tl        made[*tools.Env]
 	vm        made[*vm.Env]
@@ -99,22 +103,66 @@ func (a *app) secrets() (*secrets.Store, error) {
 	})
 }
 
+// net is how the run's own downloads on this machine reach the network,
+// with config.toml's [mirrors] (settings.Net): only those that a signature
+// or a SHA-256 checks take it.
+func (a *app) net() (fetch.Net, error) {
+	return a.netv.get(func() (fetch.Net, error) {
+		d, err := a.dirs()
+		if err != nil {
+			return fetch.Net{}, err
+		}
+		return settings.Net(d), nil
+	})
+}
+
+// noteMirrors names in the run log each host of [mirrors] that none of the
+// run's downloads used, once it made one, so a typo shows: as the run
+// ends, or as a shell in the VM takes its place, once even when that shell
+// can't start.
+func (a *app) noteMirrors() {
+	if a.noted {
+		return
+	}
+	a.noted = true
+	for _, host := range a.netv.v.Unused() {
+		_, _ = fmt.Fprintf(a.u.LogWriter(), "[mirrors]: no download used the mirror for %s\n", host)
+	}
+}
+
+// company is the company proxy that devvm's own requests go through, its
+// password from devvm's secrets.
+func (a *app) company() (*settings.CompanyProxy, error) {
+	d, err := a.dirs()
+	if err != nil {
+		return nil, err
+	}
+	store, err := a.secrets()
+	if err != nil {
+		return nil, err
+	}
+	return settings.NewCompanyProxy(d, os.Getenv, store.ProxyPassword), nil
+}
+
 // registry is the registry of devvm's backends, with this build's
-// overrides, their own requests through the company proxy, its password
-// from devvm's secrets.
+// overrides, their own requests on the run's net and through the company
+// proxy.
 func (a *app) registry() (*backend.Registry, error) {
 	return a.reg.get(func() (*backend.Registry, error) {
 		d, err := a.dirs()
 		if err != nil {
 			return nil, err
 		}
-		store, err := a.secrets()
+		cp, err := a.company()
 		if err != nil {
 			return nil, err
 		}
-		cp := settings.NewCompanyProxy(d, os.Getenv, store.ProxyPassword)
+		n, err := a.net()
+		if err != nil {
+			return nil, err
+		}
 		roots := func() (*x509.CertPool, error) { return trust.Pool(d.TrustedCAs()) }
-		return registry.New(d, assets.FS, a.u, a.testOverrides().Overrides, cp, roots)
+		return registry.New(d, assets.FS, a.u, a.testOverrides().Overrides, n, cp, roots)
 	})
 }
 
@@ -177,6 +225,14 @@ func (a *app) vmEnv() (*vm.Env, error) {
 		}
 		e.SnapshotAt, e.SnapshotURL = a.testOverrides().Snapshot, a.testOverrides().SnapshotURL
 		e.ArchiveURL = a.testOverrides().ArchiveURL
+		if e.Net, err = a.net(); err != nil {
+			return nil, err
+		}
+		shell := e.Exec
+		e.Exec = func(cmd backend.Command) error {
+			a.noteMirrors()
+			return shell(cmd)
+		}
 		e.BaseURL, e.BaseKeys = a.testOverrides().baseURL(testbuild.On()), keysOf(minisign.Base, a.testOverrides().BaseKeys)
 		if v := a.testOverrides().Volume; v != "" {
 			e.VolumesOnly = true

@@ -149,10 +149,11 @@ func (b downloads) baseBuilt(ctx context.Context) (bool, error) {
 
 // fallBackFrom is err, a download's end, as try returns it: nil once it
 // says why base is built on this machine instead, for a PublishedError;
-// err as it is for anything else, a stall among them.
+// err as it is for anything else, a stall and a mirror without the index,
+// its signatures or a file (PublishedUnmirrored) among them.
 func (b downloads) fallBackFrom(ctx context.Context, err error) error {
 	pe, ok := errors.AsType[*PublishedError](err)
-	if err == nil || ctx.Err() != nil || !ok {
+	if err == nil || ctx.Err() != nil || !ok || pe.Reason == PublishedUnmirrored {
 		return cmp.Or(ctx.Err(), err)
 	}
 	b.Info(pe.fallBack())
@@ -174,7 +175,7 @@ func (e *PublishedError) fallBack() msg.M {
 		return msg.BaseDownloadNone(e.Err.Error())
 	case PublishedOlder:
 		return msg.BaseDownloadOlder(e.pinned, e.published)
-	case PublishedRefused:
+	case PublishedRefused, PublishedUnmirrored: // the latter never gets here (fallBackFrom)
 	}
 	return msg.BaseDownloadRefused(e.Err.Error())
 }
@@ -505,11 +506,14 @@ func (f fetched) fetchFailed(ctx context.Context, errs []error, had, got int64) 
 		}
 	}
 	m, isMsg := errors.AsType[msg.M](first)
+	lacks := unmirrored(first)
 	switch {
 	case first == nil && ctx.Err() != nil && errs[0] != nil:
 		return ctx.Err()
 	case first == nil:
 		return errors.Join(errs...)
+	case lacks != nil:
+		return lacks
 	case fetch.Gone(first), errors.Is(first, fetch.ErrChecksum), errors.Is(first, fetch.ErrTooLarge):
 		return pubRefused(fmt.Errorf("a file its index lists: %w", first))
 	case errors.Is(first, fetch.ErrWrite):

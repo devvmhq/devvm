@@ -48,8 +48,9 @@ func (s BaseSigners) Sign(index []byte, subject string, roles ...minisign.Role) 
 
 // A BaseServer serves published bases over TLS as GitHub serves
 // devvmhq/base's releases: releases/latest redirects to the newest
-// release's page, or with none to the releases page, and each release's
-// files are at releases/download/<tag>/<name>. Every request is counted.
+// release's page, or with none to the releases page, each release's files
+// are at releases/download/<tag>/<name>, and releases/latest/download/<name>
+// redirects to the newest's. Every request is counted.
 type BaseServer struct {
 	*httptest.Server
 	mu     sync.Mutex
@@ -150,6 +151,15 @@ func (s *BaseServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		http.Redirect(w, r, to, http.StatusFound)
+	case strings.HasPrefix(p, "/releases/latest/download/"):
+		// GitHub has the latest release's files here too: none without one.
+		tag, name := s.latest, strings.TrimPrefix(p, "/releases/latest/download/")
+		s.mu.Unlock()
+		if tag == "" {
+			http.NotFound(w, r)
+			return
+		}
+		http.Redirect(w, r, "/releases/download/"+tag+"/"+name, http.StatusFound) //nolint:gosec // G710: a path on the test's own server
 	case strings.HasPrefix(p, "/releases/tag/") && s.releases[strings.TrimPrefix(p, "/releases/tag/")] != nil,
 		strings.HasSuffix(p, "/releases"), strings.HasSuffix(p, "/releases/"):
 		// A release's page, or a releases page: the server's own, or

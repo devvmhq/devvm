@@ -24,6 +24,7 @@ import (
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/daemon"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
@@ -185,7 +186,7 @@ func testLima(t *testing.T, goos string) (*Lima, *fakeRunner, *msg.Recorder) {
 func limaOn(t *testing.T, goos string) (*Lima, *fakeRunner, *msg.Recorder, *stubtest.Stubs) {
 	t.Helper()
 	d, stubs := sandbox(t)
-	l := New(d, assets.FS, &msg.Fake{}, platform.Host{}, "", nil)
+	l := New(d, assets.FS, &msg.Fake{}, platform.Host{}, "", fetch.Net{}, nil)
 	f := &fakeRunner{out: map[string]string{}}
 	warned := &msg.Recorder{}
 	l.Runner, l.OS, l.Arch, l.Self = f, goos, "arm64", "/opt/my devvm/devvm"
@@ -426,7 +427,7 @@ func TestCaps(t *testing.T) {
 		}
 	}
 	// The probe runs devvm's own binary, which a test binary isn't.
-	n := New(paths.Dirs{}, assets.FS, &msg.Fake{}, platform.Host{}, "", nil)
+	n := New(paths.Dirs{}, assets.FS, &msg.Fake{}, platform.Host{}, "", fetch.Net{}, nil)
 	n.Self = "/x/lima.test"
 	if err := n.Pins(); !errors.Is(err, errors.ErrUnsupported) {
 		t.Errorf("a test binary probed: %v", err)

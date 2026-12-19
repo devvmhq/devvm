@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/upgrade"
 	"github.com/devvmhq/devvm/internal/upgrade/upgradetest"
 )
@@ -63,7 +64,7 @@ func TestRefreshPrereleases(t *testing.T) {
 	srv := upgradetest.NewServer(t)
 	srv.Add("0.1.0", upgradetest.NewRelease(key, "0.1.0", nil), true)
 	srv.Add("0.2.0-rc.1", upgradetest.NewRelease(key, "0.2.0-rc.1", nil), false)
-	src := upgrade.NewSource(srv.URL, nil, "")
+	src := upgrade.NewSource(fetch.Net{}, srv.URL, nil, "")
 	src.Client.Trust(srv.Roots())
 	path := filepath.Join(t.TempDir(), "cache", "release.json")
 	now := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
@@ -76,7 +77,7 @@ func TestRefreshPrereleases(t *testing.T) {
 
 	only := upgradetest.NewServer(t)
 	only.Add("0.3.0-rc.1", upgradetest.NewRelease(key, "0.3.0-rc.1", nil), false)
-	src = upgrade.NewSource(only.URL, nil, "")
+	src = upgrade.NewSource(fetch.Net{}, only.URL, nil, "")
 	src.Client.Trust(only.Roots())
 	if err := src.Refresh(t.Context(), path, now, true); err != nil {
 		t.Fatal(err)
@@ -103,7 +104,7 @@ func TestRefreshSkipsDrafts(t *testing.T) {
 	srv.Add("0.2.0-rc.1", upgradetest.NewRelease(key, "0.2.0-rc.1", nil), false)
 	srv.Draft("0.2.0")
 	srv.Draft("0.3.0-rc.1")
-	src := upgrade.NewSource(srv.URL, nil, "")
+	src := upgrade.NewSource(fetch.Net{}, srv.URL, nil, "")
 	src.Client.Trust(srv.Roots())
 	path := filepath.Join(t.TempDir(), "cache", "release.json")
 	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
@@ -131,7 +132,7 @@ func TestRefreshSkipsDrafts(t *testing.T) {
 func TestRefresh(t *testing.T) {
 	srv := upgradetest.NewServer(t)
 	srv.Add("0.2.0", upgradetest.NewRelease(upgradetest.NewSigners(), "0.2.0", nil), true)
-	src := upgrade.NewSource(srv.URL, nil, "")
+	src := upgrade.NewSource(fetch.Net{}, srv.URL, nil, "")
 	src.Client.Trust(srv.Roots())
 	path := filepath.Join(t.TempDir(), "cache", "release.json")
 	if k := upgrade.ReadKnown(path); k != (upgrade.Known{}) {
@@ -144,7 +145,7 @@ func TestRefresh(t *testing.T) {
 	if k := upgrade.ReadKnown(path); k.Latest != "0.2.0" || !k.Checked.Equal(first) || !k.Tried.Equal(first) {
 		t.Fatalf("recorded %+v", k)
 	}
-	offline := upgrade.NewSource("https://127.0.0.1:1", nil, "")
+	offline := upgrade.NewSource(fetch.Net{}, "https://127.0.0.1:1", nil, "")
 	next := first.Add(upgrade.CheckEvery)
 	if err := offline.Refresh(t.Context(), path, next, false); err == nil {
 		t.Fatal("offline: no error")

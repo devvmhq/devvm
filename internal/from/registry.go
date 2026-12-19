@@ -93,9 +93,11 @@ type Registry struct {
 type Proxy func(*http.Request) (*url.URL, error)
 
 // NewRegistry returns a Registry on the internet, through proxy: a
-// timeout per request, and redirects to https only.
+// timeout per request, and redirects to https only. It takes no mirrors
+// from config.toml's [mirrors], as it sends each registry's token: an
+// image on a registry's mirror is named by its own reference.
 func NewRegistry(proxy Proxy) *Registry {
-	c := fetch.NewClient(timeout, fetch.HTTPSOnly)
+	c := fetch.NewClient(fetch.Net{}, timeout, fetch.HTTPSOnly)
 	if t := c.Transport(); t != nil && proxy != nil {
 		t.Proxy = proxy
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/build"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/from"
 	"github.com/devvmhq/devvm/internal/gitprotect"
 	"github.com/devvmhq/devvm/internal/minisign"
@@ -123,6 +124,9 @@ type Env struct {
 	// (build.Env's): a test build's DEVVM_SNAPSHOT and DEVVM_SNAPSHOT_URL,
 	// "" otherwise.
 	SnapshotAt, SnapshotURL string
+	// Net is how builds' own downloads on this machine reach the network
+	// (build.Env's): the run's, with config.toml's [mirrors].
+	Net fetch.Net
 	// ArchiveURL is Ubuntu's live archive, which the daily kernel check
 	// reads (build.Env's): a test build's DEVVM_ARCHIVE_URL, "" otherwise.
 	ArchiveURL string
@@ -256,7 +260,7 @@ func (e *Env) Builder(b backend.Backend, fromRef string) *build.Env {
 	return &build.Env{
 		Dirs: e.Dirs, Assets: e.Assets, Backend: b, Review: e.Registry.Review, Tools: e.Tools, From: fromRef, Layout: e.Layout, Version: e.Version,
 		Reporter: e.Reporter, Pick: e.PickFeatures, FreeSpace: e.FreeSpace, SnapshotAt: e.SnapshotAt, SnapshotURL: e.SnapshotURL,
-		ArchiveURL: e.ArchiveURL, BaseURL: e.BaseURL, BaseKeys: e.BaseKeys,
+		Net: e.Net, ArchiveURL: e.ArchiveURL, BaseURL: e.BaseURL, BaseKeys: e.BaseKeys,
 	}
 }
 

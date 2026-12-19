@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/devvmhq/devvm/assets"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/settings"
@@ -31,7 +32,7 @@ func TestUbuntuThroughCompanyProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	cp := settings.NewCompanyProxy(d, func(string) string { return "" }, nil)
-	l := New(d, assets.FS, &msg.Fake{}, platform.Host{}, "http://ubuntu.example", cp)
+	l := New(d, assets.FS, &msg.Fake{}, platform.Host{}, "http://ubuntu.example", fetch.Net{}, cp)
 	if _, err := l.Ubuntu.Newest(t.Context(), ""); err == nil {
 		t.Error("a listing the proxy didn't have")
 	}

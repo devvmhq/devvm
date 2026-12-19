@@ -254,7 +254,7 @@ The plan decides on one of these, in order:
 - **Re-sign,** when you asked for it, which needs a published base.
 - **Re-sign,** when no release in the window can build a base, such as when every tag fails its checks, and the published index expires within 21 days.
 - **Nothing,** when no release in the window can build a base otherwise.
-- **Build,** when you asked for it, or when no base is published yet, which GitHub shows by sending `devvmhq/base`'s `releases/latest` to its `releases` page. The first base has no published snapshot to be newer than.
+- **Build,** when you asked for it, or when no base is published yet, which GitHub shows by having no `base-index.json` at `devvmhq/base`'s latest release and sending `releases/latest` to its `releases` page. The first base has no published snapshot to be newer than.
 - **Build,** when the published snapshot is 50 days old, because a re-sign of it would soon be refused at 60.
 - **Build,** when one is due and the published index doesn't expire within 7 days. One is due when a release in the window has no root in the published index on an architecture, when the snapshot's kernel on an architecture is newer than the published bundle there, or when the snapshot's `InRelease` files differ from the published snapshot's and that snapshot is at least 44 hours old. So bases are built about every other day, and sooner for a release or a kernel.
 - **Re-sign,** when the published index expires within 21 days. With builds about every other day this happens only while builds keep failing, so the published base doesn't lapse because of them.

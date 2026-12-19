@@ -11,6 +11,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/lima"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
@@ -79,12 +80,12 @@ func (o Overrides) SSHList() []int {
 // New returns the registry of devvm's backends, on devvm's folders, its
 // own files (assets) and r: lima, the default (backend.Default), with a
 // test build's overrides o in place of its own, their own requests on
-// this machine through the company proxy cp, trusting roots (the user's
-// CAs with this machine's own; nil for this machine's alone). The
+// this machine on n and through the company proxy cp, trusting roots (the
+// user's CAs with this machine's own; nil for this machine's alone). The
 // registry's Host is o's (platform.NewHost).
-func New(d paths.Dirs, assets fs.FS, r msg.Reporter, o Overrides, cp *settings.CompanyProxy, roots func() (*x509.CertPool, error)) (*backend.Registry, error) {
+func New(d paths.Dirs, assets fs.FS, r msg.Reporter, o Overrides, n fetch.Net, cp *settings.CompanyProxy, roots func() (*x509.CertPool, error)) (*backend.Registry, error) {
 	host := platform.NewHost(o.Host)
-	l := lima.New(d, assets, r, host, o.UbuntuURL, cp)
+	l := lima.New(d, assets, r, host, o.UbuntuURL, n, cp)
 	l.Roots = roots
 	if o.KVM != "" {
 		l.KVM = o.KVM

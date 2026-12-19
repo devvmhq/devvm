@@ -2263,6 +2263,10 @@ other = "devvm couldn't reach its published base ({{.why}}), so it builds base o
 description = "why is what failed devvm's checks of its published base"
 other = "devvm refused its published base ({{.why}}), so it builds base on this machine."
 
+[base_mirror_lacks]
+description = "url is a file of the published base, its index, one of the index's signatures or one the index lists, that a mirror in config.toml's [mirrors] answered isn't there"
+other = "Your mirror doesn't have all of devvm's published base: {{.url}} isn't there. Check the mirror's address in [mirrors] and that it passes on GitHub's releases, or set base-download = false to build base on this machine."
+
 [base_download_stalled]
 description = "why is the network's error, in Go's words"
 other = "Downloading base stalled ({{.why}}), and devvm kept what came. Run the command again to go on from there, or devvm rebuild base --local to build base on this machine."
@@ -2762,6 +2766,30 @@ other = "{{.setting}} names a {{.scheme}} proxy, and VMs' proxies and image buil
 [ubuntu_mirror_invalid]
 description = "setting is config.toml's ubuntu-mirror"
 other = "{{.setting}} isn't a mirror's address devvm can use. Set it as http://host/path or https://host/path, without a user, a query or spaces."
+
+[mirror_host_invalid]
+description = "host is a key of config.toml's [mirrors], as it's written there"
+other = "{{.host}} in [mirrors] isn't a host's name. Write the name alone, in quotes, such as \"github.com\", without https://, a port or a path."
+
+[mirror_host_twice]
+description = "host is a host that config.toml's [mirrors] names more than once, such as in another case"
+other = "[mirrors] names {{.host}} twice. Keep the line with the mirror you want."
+
+[mirror_host_login]
+description = "host is a host that devvm sends an agent's login or a provider's API key to"
+other = "{{.host}} can't have a mirror, because devvm sends an agent's login or API key there and never sends one to a mirror. Take its line out of [mirrors]."
+
+[mirror_address_invalid]
+description = "host is a key of config.toml's [mirrors]"
+other = "The mirror for {{.host}} isn't at an address devvm can use. Set it as https://host/path, without a user, a query or spaces."
+
+[mirror_needs_https]
+description = "host is a key of config.toml's [mirrors]"
+other = "The mirror for {{.host}} needs an https:// address. Only Ubuntu's archives and its snapshot service, whose files Ubuntu signs, can have one at http://."
+
+[mirror_loops]
+description = "host is a key of config.toml's [mirrors]; at is its mirror's host, which is a key too"
+other = "The mirror for {{.host}} is on {{.at}}, which has a mirror in [mirrors] too. Set it to an address on a host that has none."
 
 [upstream_proxy_invalid]
 description = "setting is HTTPS_PROXY, HTTP_PROXY or NO_PROXY, or config.toml's proxy.https, proxy.http or proxy.no-proxy"

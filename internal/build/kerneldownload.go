@@ -100,10 +100,12 @@ func (unshown) StepStatus(context.Context, msg.M) (stop func()) { return func() 
 // SayFallback is err, the end of a published kernel's look-up or
 // download, as its caller goes on: nil once it says why devvm builds the
 // kernel on this machine instead (kernel_download_fallback), for a
-// PublishedError, and err as it is for anything else, a stall among them.
+// PublishedError, and err as it is for anything else, a stall and a mirror
+// without the index, its signatures or a file (PublishedUnmirrored) among
+// them.
 func (b PublishedKernels) SayFallback(ctx context.Context, err error) error {
 	pe, ok := errors.AsType[*PublishedError](err)
-	if err == nil || ctx.Err() != nil || !ok {
+	if err == nil || ctx.Err() != nil || !ok || pe.Reason == PublishedUnmirrored {
 		return cmp.Or(ctx.Err(), err)
 	}
 	b.Info(msg.KernelDownloadFallback(pe.Err.Error()))

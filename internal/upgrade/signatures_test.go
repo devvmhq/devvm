@@ -3,6 +3,7 @@ package upgrade_test
 import (
 	"testing"
 
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/upgrade"
@@ -110,7 +111,7 @@ func TestFetchSignatures(t *testing.T) {
 			if tc.noOld {
 				old = ""
 			}
-			src := upgrade.NewSource(srv.URL, s.Public(), old)
+			src := upgrade.NewSource(fetch.Net{}, srv.URL, s.Public(), old)
 			src.Client.Trust(srv.Roots())
 			_, err := src.Fetch(t.Context(), "0.2.0", t.TempDir())
 			if got := msg.IDOf(err); got != tc.want || (tc.want == "" && err != nil) {
@@ -156,7 +157,7 @@ func TestFetchWithoutReleaseKeys(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := upgradetest.NewServer(t)
 			srv.Add("0.2.0", tc.release(), true)
-			src := upgrade.NewSource(srv.URL, map[minisign.Role]string{}, s.Legacy.Public())
+			src := upgrade.NewSource(fetch.Net{}, srv.URL, map[minisign.Role]string{}, s.Legacy.Public())
 			src.Client.Trust(srv.Roots())
 			_, err := src.Fetch(t.Context(), "0.2.0", t.TempDir())
 			if got := msg.IDOf(err); got != tc.want || (tc.want == "" && err != nil) {
@@ -189,7 +190,7 @@ func TestFetchNeedsKeys(t *testing.T) {
 		{"one key in two roles", broken(func(p map[minisign.Role]string) { p[minisign.Cosign] = p[minisign.CI] }), s.Legacy.Public()},
 		{"an old release key that isn't one", s.Public(), "nope"},
 	} {
-		src := upgrade.NewSource(srv.URL, tc.keys, tc.old)
+		src := upgrade.NewSource(fetch.Net{}, srv.URL, tc.keys, tc.old)
 		src.Client.Trust(srv.Roots())
 		if _, err := src.Fetch(t.Context(), "0.2.0", t.TempDir()); msg.IDOf(err) != "upgrade_no_key" {
 			t.Errorf("%s: Fetch = %v", tc.name, err)

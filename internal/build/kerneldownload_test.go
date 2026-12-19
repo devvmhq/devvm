@@ -12,6 +12,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend/backendtest"
 	"github.com/devvmhq/devvm/internal/baseindex"
 	"github.com/devvmhq/devvm/internal/build/buildtest"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/kernel"
 	"github.com/devvmhq/devvm/internal/msg"
@@ -199,6 +200,9 @@ func TestWithReporter(t *testing.T) {
 // nonZero is a value of type t that isn't its zero value.
 func nonZero(t *testing.T, typ reflect.Type) reflect.Value {
 	t.Helper()
+	if typ == reflect.TypeFor[fetch.Net]() {
+		return reflect.ValueOf(fetch.BrokenNet(errors.New("x"))) // its fields are its own package's
+	}
 	v := reflect.New(typ).Elem()
 	set := map[reflect.Kind]func(){
 		reflect.String:  func() { v.SetString("x") },

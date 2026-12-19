@@ -232,6 +232,26 @@ func ReadFormat(data []byte) (int, error) {
 	return v.Format, nil
 }
 
+// ReadSerial reads data's serial alone, before its signatures are checked,
+// to find the release whose index and signatures are then fetched and
+// checked: 14 digits that are a time, in a JSON object of at most MaxSize
+// bytes. Nothing else of data is of use yet.
+func ReadSerial(data []byte) (uint64, error) {
+	if len(data) > MaxSize {
+		return 0, fmt.Errorf("%s is over %d bytes", Name, MaxSize)
+	}
+	var v struct {
+		Serial uint64 `json:"serial"`
+	}
+	if err := json.Unmarshal(data, &v); err != nil {
+		return 0, fmt.Errorf("reading %s: %w", Name, err)
+	}
+	if _, ok := SerialTime(v.Serial); !ok {
+		return 0, fmt.Errorf("%s's serial isn't a time, YYYYMMDDHHMMSS: %d", Name, v.Serial)
+	}
+	return v.Serial, nil
+}
+
 // Parse reads data, an index, and checks its form: its format first
 // (ReadFormat; another than Format is ErrFormat), then the fields it
 // knows and no others, each key once, a serial that's a time, an expiry,

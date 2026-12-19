@@ -98,6 +98,7 @@ holds="node 25" # NAME BOUND...: node stays on its major, 24, which is an LTS re
 # pin tests/e2e:fromAlpineDigest e2e-from
 # pin tests/e2e:fromUbuntuDigest e2e-from
 # pin tests/e2e:curlImage e2e-curl
+# pin tests/e2e:nexusImage - Nexus's last release that serves without someone accepting a licence agreement
 # pin tests/e2e:dotnetOther - an SDK other than the shared one for a global.json to ask for: any older one works
 # pin scripts/release.sh:release_image release-image
 # pin docs/package.json:npm:pele pele

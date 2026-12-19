@@ -83,7 +83,7 @@ func then() time.Time { return time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC) }
 func finder(url, arch string, k testKey) *Finder {
 	return &Finder{
 		URL: url, Assets: fstest.MapFS{Keyring: {Data: k.keyring}}, Arch: arch,
-		Client: NewClient(), Now: then,
+		Client: NewClient(fetch.Net{}), Now: then,
 	}
 }
 
@@ -287,7 +287,7 @@ func TestRealRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := New(assets.FS, "file://"+src)
+	f := New(fetch.Net{}, assets.FS, "file://"+src)
 	f.Arch = "arm64"
 	got, err := f.Newest(t.Context(), "")
 	if err != nil {
@@ -353,11 +353,11 @@ func TestParseImage(t *testing.T) {
 
 func TestNew(t *testing.T) {
 	t.Parallel()
-	f := New(assets.FS, "")
+	f := New(fetch.Net{}, assets.FS, "")
 	if f.URL != DefaultURL || f.Assets == nil || f.Now == nil || f.Client == nil {
 		t.Errorf("default: %+v", f)
 	}
-	f = New(assets.FS, "file:///tmp/ubuntu/")
+	f = New(fetch.Net{}, assets.FS, "file:///tmp/ubuntu/")
 	if f.URL != "file:///tmp/ubuntu" {
 		t.Errorf("moved: %s", f.URL)
 	}
@@ -442,7 +442,7 @@ func TestRetries(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	f := &Finder{URL: srv.URL, Client: NewClient()}
+	f := &Finder{URL: srv.URL, Client: NewClient(fetch.Net{})}
 	body, err := f.fetch(t.Context(), srv.URL+"/")
 	if err != nil || string(body) != "release-20260101" || n.Load() != 3 {
 		t.Errorf("got %q, %v after %d requests", body, err, n.Load())

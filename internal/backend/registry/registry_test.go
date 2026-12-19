@@ -12,6 +12,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/backendtest"
 	"github.com/devvmhq/devvm/internal/backend/lima"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
@@ -42,7 +43,7 @@ func TestOverrides(t *testing.T) {
 		o    Overrides
 		want bool
 	}{{Overrides{}, false}, {o, true}} {
-		r, err := New(d, assets.FS, &msg.Fake{}, c.o, nil, nil)
+		r, err := New(d, assets.FS, &msg.Fake{}, c.o, fetch.Net{}, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,7 +74,7 @@ func TestOverrides(t *testing.T) {
 	}
 	// The user's CAs reach Lima, which its cloud image's clients trust.
 	pool := x509.NewCertPool()
-	r, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, nil, func() (*x509.CertPool, error) { return pool, nil })
+	r, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, fetch.Net{}, nil, func() (*x509.CertPool, error) { return pool, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestOverrides(t *testing.T) {
 	}
 	// The probe of the host's pins: on, or the error it stands in for.
 	for v, want := range map[string]string{"on": "", "refused": "refused"} {
-		r, err := New(d, assets.FS, &msg.Fake{}, Overrides{Pins: v}, nil, nil)
+		r, err := New(d, assets.FS, &msg.Fake{}, Overrides{Pins: v}, fetch.Net{}, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -126,7 +127,7 @@ func TestBuild(t *testing.T) {
 func TestLimaIsTheDefault(t *testing.T) {
 	t.Parallel()
 	d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir(), Lima: t.TempDir()}
-	r, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, nil, nil)
+	r, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, fetch.Net{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +165,7 @@ func TestSocketsFit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, nil, nil); err != nil {
+	if _, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, fetch.Net{}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	vm := vmname.VM("devvm-" + strings.Repeat("a", 20) + "-0123456789abcd") // the longest folder part

@@ -142,7 +142,8 @@ func (u Upgrader) checkPublished(ctx context.Context, version string) error {
 	case err != nil:
 		return msg.UpgradeDownloadFailed(sumsName, version).Because(err)
 	case !ok:
-		return msg.UpgradeNotPublished(u.Source.URL, version)
+		at, _ := u.Source.at()
+		return msg.UpgradeNotPublished(at, version)
 	}
 	return nil
 }

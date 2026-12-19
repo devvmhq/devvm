@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -29,6 +31,7 @@ import (
 	"github.com/devvmhq/devvm/internal/build"
 	"github.com/devvmhq/devvm/internal/build/buildtest"
 	"github.com/devvmhq/devvm/internal/daemon"
+	"github.com/devvmhq/devvm/internal/fetch/fetchtest"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/paths"
@@ -72,6 +75,8 @@ func scriptCmds() map[string]func(ts *testscript.TestScript, neg bool, args []st
 		"json_set":       jsonSet,
 		"json_superset":  jsonSuperset,
 		"listen_any":     listenAny,
+		"mirror_log":     mirrorLog,
+		"mirror_server":  mirrorServer,
 		"project":        project,
 		"release_server": releaseServer,
 		"renumber":       renumber,
@@ -251,7 +256,7 @@ func sandbox(env *testscript.Env, bin, stubs string) error {
 	// Messages by their names, and devvm's own folders, which scripts read:
 	// a script that checks wording sets DEVVM_MESSAGES= itself.
 	env.Setenv("DEVVM_MESSAGES", "names")
-	env.Values[slimKept{}] = &buildtest.Slim{}
+	env.Values[slimKept{}], env.Values[mirrorKept{}] = &buildtest.Slim{}, &mirrorLogs{}
 	for name, dir := range scriptFolders(root) {
 		env.Setenv(name, dir)
 	}
@@ -794,6 +799,76 @@ func baseServer(ts *testscript.TestScript, neg bool, args []string) {
 	}
 	ts.Setenv("DEVVM_BASE_URL", srv.URL)
 	ts.Setenv("DEVVM_BASE_KEYS", strings.Join(pubKeys, " "))
+}
+
+// mirrorServer puts a proxying mirror (fetchtest.Mirror) of github.com in
+// front of what base_server and release_server started, whichever the
+// script has, and points the test build at github.com itself for them:
+// DEVVM_BASE_URL and DEVVM_REPO_URL are devvm's own repositories there.
+// MIRROR is the mirror's address, which has github.com at /github, and its
+// CA is among the trusted CAs, the one place devvm upgrade finds it
+// (DEVVM_RELEASE_CA goes). Nothing beyond this machine is reached: the
+// environment's company proxy refuses each request, which mirror_log names
+// beside the mirror's.
+func mirrorServer(ts *testscript.TestScript, neg bool, args []string) {
+	kept, ok := ts.Value(mirrorKept{}).(*mirrorLogs)
+	if neg || len(args) > 0 || !ok {
+		ts.Fatalf("usage: mirror_server, after base_server or release_server")
+	}
+	// Every server of the tests has one certificate, httptest's.
+	probe := httptest.NewTLSServer(http.NotFoundHandler())
+	roots := x509.NewCertPool()
+	roots.AddCert(probe.Certificate())
+	probe.Close()
+	upstreams := map[string]string{}
+	for name, repo := range map[string]string{"DEVVM_BASE_URL": "/devvmhq/base", "DEVVM_REPO_URL": "/devvmhq/devvm"} {
+		if at := ts.Getenv(name); at != "" {
+			upstreams["/github"+repo] = at
+			ts.Setenv(name, "https://github.com"+repo)
+		}
+	}
+	kept.mirror = fetchtest.NewMirror(upstreams, roots)
+	ts.Defer(kept.mirror.Close)
+	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		kept.mu.Lock()
+		kept.refused = append(kept.refused, "refused "+r.Method+" "+r.Host)
+		kept.mu.Unlock()
+		http.Error(w, "refused", http.StatusForbidden)
+	}))
+	ts.Defer(refusing.Close)
+	cas := filepath.Join(ts.Getenv("XDG_CONFIG_HOME"), "devvm", "ca")
+	ts.Check(os.MkdirAll(cas, 0o700))
+	ts.Check(os.WriteFile(filepath.Join(cas, "mirror.pem"), kept.mirror.CA(), 0o600))
+	ts.Setenv("DEVVM_RELEASE_CA", "")
+	ts.Setenv("HTTPS_PROXY", refusing.URL)
+	ts.Setenv("HTTP_PROXY", refusing.URL)
+	ts.Setenv("MIRROR", kept.mirror.URL)
+}
+
+// mirrorKept is the key of the script's value that holds mirror_server's
+// logs, a *mirrorLogs.
+type mirrorKept struct{}
+
+// mirrorLogs are what mirror_server's mirror and its refusing proxy got.
+type mirrorLogs struct {
+	mirror  *fetchtest.Mirror
+	mu      sync.Mutex
+	refused []string
+}
+
+// mirrorLog writes to stdout each request mirror_server's mirror got, as
+// GET /github/x, then each that went to the refusing proxy, as refused
+// CONNECT github.com:443, then the headers any request to the mirror had.
+func mirrorLog(ts *testscript.TestScript, neg bool, args []string) {
+	kept, ok := ts.Value(mirrorKept{}).(*mirrorLogs)
+	if neg || len(args) > 0 || !ok || kept.mirror == nil {
+		ts.Fatalf("usage: mirror_log, after mirror_server")
+	}
+	kept.mu.Lock()
+	lines := slices.Concat(kept.mirror.Log(), kept.refused, []string{"headers " + strings.Join(kept.mirror.Headers(), " ")})
+	kept.mu.Unlock()
+	_, err := ts.Stdout().Write([]byte(strings.Join(lines, "\n") + "\n"))
+	ts.Check(err)
 }
 
 // baseAlter is base_server's -alter WHAT: what it changes of the files it

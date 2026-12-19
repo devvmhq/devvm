@@ -9,6 +9,7 @@ import (
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/lima"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
@@ -33,7 +34,7 @@ func TestE2ESelfCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := lima.New(d, assets.FS, testUI(t), platform.Host{}, "", nil)
+	b := lima.New(d, assets.FS, testUI(t), platform.Host{}, "", fetch.Net{}, nil)
 	st, err := state.ReadVM(d, vm)
 	if err != nil {
 		t.Fatal(err)

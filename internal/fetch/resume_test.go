@@ -135,7 +135,7 @@ func serveFlaky(t *testing.T, f *flaky) (c *Client, stop func()) {
 		defer close(done)
 		_ = srv.Serve(l)
 	}()
-	c = NewClient(time.Hour, SameScheme)
+	c = NewClient(Net{}, time.Hour, SameScheme)
 	c.Transport().DialContext = n.DialContext
 	c.Transport().Proxy = nil
 	return c, func() {
@@ -319,7 +319,7 @@ func TestResumableStartsAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := Resumable{URL: "http://f/f", Path: path, Limit: 1, Tries: 1}
-		if err := d.Download(t.Context(), NewClient(time.Minute, SameScheme)); err == nil {
+		if err := d.Download(t.Context(), NewClient(Net{}, time.Minute, SameScheme)); err == nil {
 			t.Error("Download of a part that's a folder succeeded")
 		}
 	})
@@ -327,7 +327,7 @@ func TestResumableStartsAgain(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		d := Resumable{URL: "http://f/f", Path: filepath.Join(t.TempDir(), "f"), Limit: 1, Tries: 1}
-		if err := d.Download(ctx, NewClient(time.Minute, SameScheme)); !errors.Is(err, context.Canceled) {
+		if err := d.Download(ctx, NewClient(Net{}, time.Minute, SameScheme)); !errors.Is(err, context.Canceled) {
 			t.Errorf("Download = %v, want the context's error", err)
 		}
 	})

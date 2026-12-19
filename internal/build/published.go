@@ -1,6 +1,7 @@
 package build
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -70,6 +71,10 @@ const (
 	PublishedOff
 	// PublishedBackend is a backend without the base-download feature.
 	PublishedBackend
+	// PublishedUnmirrored is an index, its signatures, or a file it lists,
+	// that a mirror [mirrors] sets says isn't there. No local build stands
+	// in for it: it fails with Err, a message.
+	PublishedUnmirrored
 )
 
 // A PublishedError is why devvm doesn't take the newest published base,
@@ -93,8 +98,9 @@ func pubUnreachable(err error) error { return &PublishedError{Reason: PublishedU
 
 // Newest finds the newest published base at BaseURL and checks
 // it, in this order, so no parser reads a byte two signatures don't cover
-// but minisign's own and the release's tag: the tag releases/latest goes
-// to, base-<serial>; the index and its signatures, each bounded, two of
+// but minisign's own and the newest release's serial: that serial alone,
+// from the index the latest release serves (newestTag); the index and its
+// signatures from the release base-<serial>, each bounded, two of
 // three base keys over its raw bytes and one trusted comment for them all
 // (minisign.Keys.Verify); its format, read before the rest; its form, its
 // subject the comment's and its serial the tag's; its dates, with an
@@ -134,10 +140,11 @@ func (b PublishedBases) Index(ctx context.Context) (Published, error) {
 }
 
 // ErrUnpublished is a BaseURL with no release at all, so no base is
-// published there yet: its releases/latest goes to that repository's own
-// releases page, as GitHub's does for a repository with none. Any other
-// answer, a 404, another page, another repository's or another host's
-// included, is a failure.
+// published there yet: its latest release has no index, and its
+// releases/latest goes to that repository's own releases page, as GitHub's
+// does for a repository with none. Any other answer, a 404, another page,
+// another repository's or another host's included, is a failure, and so is
+// a mirror's word that the index isn't there.
 var ErrUnpublished = errors.New("no base is published")
 
 // Fetched is the newest published base's index as fetched: its release's
@@ -218,45 +225,97 @@ func (b PublishedBases) now() time.Time {
 	return time.Now()
 }
 
-// fetch finds the newest base's tag and fetches its index and each
-// role's signature: a signature that isn't there (404) is none, which
-// Verify counts out. A releases/latest that goes to the repository's own
-// releases page is no base published (ErrUnpublished); one that fails,
-// 404 included, is fetchFailed's.
+// fetch finds the newest base's tag (newestTag) and fetches its index and
+// each role's signature from that tag's own release, which never changes,
+// so they're always of one release, whatever a mirror keeps as the latest:
+// a signature that isn't there (404) is none, which Verify counts out,
+// unless a mirror without it leaves fewer than two (unmirrored).
 func (b PublishedBases) fetch(ctx context.Context) (string, []byte, map[minisign.Role][]byte, error) {
 	c, err := b.client(publishedTimeout)
 	if err != nil {
 		return "", nil, nil, pubUnreachable(err)
 	}
-	url := strings.TrimSuffix(b.BaseURL, "/")
-	end, err := fetch.Resolve(ctx, c, url+"/releases/latest")
-	switch {
-	case err != nil:
-		return "", nil, nil, fetchFailed(err)
-	case end == url+"/releases":
-		return "", nil, nil, pubNone(fmt.Errorf("%w at %s: its releases/latest goes to its releases page", ErrUnpublished, url))
+	releases := strings.TrimSuffix(b.BaseURL, "/") + "/releases"
+	tag, err := newestTag(ctx, c, releases)
+	if err != nil {
+		return "", nil, nil, err
 	}
-	_, tag, _ := strings.Cut(end, "/releases/tag/")
-	if _, ok := baseindex.ParseTag(tag); !ok {
-		return "", nil, nil, pubRefused(fmt.Errorf("%s/releases/latest goes to %s, not a base's release", url, end))
-	}
-	at := url + "/releases/download/" + tag + "/"
+	at := releases + "/download/" + tag + "/"
 	data, err := fetch.Get(ctx, c, at+baseindex.Name, baseindex.MaxSize)
 	if err != nil {
-		return "", nil, nil, fetchFailed(err)
+		return "", nil, nil, indexFailed(err)
 	}
 	sigs := map[minisign.Role][]byte{}
+	var lacks error // the first that a mirror says isn't there
 	for _, r := range minisign.Roles() {
 		sig, err := fetch.Get(ctx, c, at+minisign.SigName(baseindex.Name, r), maxPublishedSig)
 		switch {
 		case fetch.Gone(err):
+			lacks = cmp.Or(lacks, unmirrored(err))
 		case err != nil:
 			return "", nil, nil, fetchFailed(err)
 		default:
 			sigs[r] = sig
 		}
 	}
+	// Two sign each index, so a mirror with fewer lacks one it should have.
+	if len(sigs) < 2 && lacks != nil {
+		return "", nil, nil, lacks
+	}
 	return tag, data, sigs, nil
+}
+
+// newestTag is the tag of the newest base's release in releases, by the
+// serial of the index that the latest release serves
+// (releases/latest/download), which a mirror can pass on as it can't
+// releases/latest's redirect. Nothing else of that index is read: a mirror
+// that keeps an old one gives an older serial, which what this machine
+// accepted refuses. With none there, unless a mirror says so
+// (indexFailed), releases/latest says whether any base is published:
+// GitHub sends it to the repository's own releases page when none is
+// (ErrUnpublished), and anything else is a broken release.
+func newestTag(ctx context.Context, c *fetch.Client, releases string) (string, error) {
+	latest := releases + "/latest/download/" + baseindex.Name
+	data, at, err := fetch.GetFrom(ctx, c, latest, baseindex.MaxSize)
+	if _, lacks := fetch.MirrorLacks(err); fetch.Gone(err) && !lacks {
+		end, lerr := fetch.Resolve(ctx, c, releases+"/latest")
+		switch {
+		case lerr != nil:
+			return "", fetchFailed(lerr)
+		case end == releases:
+			return "", pubNone(fmt.Errorf("%w at %s: its releases/latest goes to its releases page", ErrUnpublished, strings.TrimSuffix(releases, "/releases")))
+		}
+		return "", pubRefused(fmt.Errorf("the latest release, %s: %w", fetch.Shown(end), err))
+	}
+	if err != nil {
+		return "", indexFailed(err)
+	}
+	serial, err := baseindex.ReadSerial(data)
+	if err != nil {
+		return "", pubRefused(fmt.Errorf("%s: %w", at, err))
+	}
+	return baseindex.Tag(serial), nil
+}
+
+// indexFailed is a failed fetch of the index: fetchFailed's, but for one
+// that a mirror says isn't there (unmirrored).
+func indexFailed(err error) error {
+	if uerr := unmirrored(err); uerr != nil {
+		return uerr
+	}
+	return fetchFailed(err)
+}
+
+// unmirrored is err, the failed fetch of a file that a published base must
+// have, when a mirror says the file isn't there: it stops what asked for
+// the base (PublishedUnmirrored) rather than have it build one on a
+// network that has nothing but the mirror. nil for any other failure.
+func unmirrored(err error) error {
+	at, ok := fetch.MirrorLacks(err)
+	if !ok {
+		return nil
+	}
+	return &PublishedError{Reason: PublishedUnmirrored, Err: msg.BaseMirrorLacks(at).Because(err)}
 }
 
 // fetchFailed is a failed fetch of releases/latest or of a file a
@@ -270,13 +329,13 @@ func fetchFailed(err error) error {
 }
 
 // client is a client for the published base as this machine reaches
-// GitHub (onHost), HTTPS only, each request within timeout, its body
-// included; Client's, a test's, when it's set.
+// GitHub (onHost), or its mirror (Net), HTTPS only, each request within
+// timeout, its body included; Client's, a test's, when it's set.
 func (b PublishedBases) client(timeout time.Duration) (*fetch.Client, error) {
 	if b.publishedClient != nil {
 		return b.publishedClient, nil
 	}
-	c := fetch.NewClient(timeout, fetch.HTTPSOnly)
+	c := fetch.NewClient(b.Net, timeout, fetch.HTTPSOnly)
 	return c, onHost(b.Env, c)
 }
 

@@ -637,7 +637,7 @@ func serveMem(t *testing.T, h http.Handler) (c *fetch.Client, stop func()) {
 		defer close(done)
 		_ = srv.Serve(l)
 	}()
-	c = fetch.NewClient(time.Hour, fetch.SameScheme)
+	c = fetch.NewClient(fetch.Net{}, time.Hour, fetch.SameScheme)
 	c.Transport().DialContext = n.DialContext
 	c.Transport().Proxy = nil
 	return c, func() {

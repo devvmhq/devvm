@@ -73,7 +73,7 @@ func (f *fixture) release(version string, latest bool) {
 }
 
 func (f *fixture) upgrader() upgrade.Upgrader {
-	src := upgrade.NewSource(f.srv.URL, f.signers.Public(), f.signers.Legacy.Public())
+	src := upgrade.NewSource(fetch.Net{}, f.srv.URL, f.signers.Public(), f.signers.Legacy.Public())
 	src.Client.Trust(f.srv.Roots())
 	return upgrade.Upgrader{Reporter: f.fake, Dirs: f.dirs(), Source: src, Install: upgrade.Detect(f.link()), Current: f.current}
 }
@@ -566,7 +566,7 @@ func TestFeedRequests(t *testing.T) {
 	for _, v := range []string{"0.1.0", "0.1.1-rc.1", "0.2.0-rc.1", "0.2.0-rc.2"} {
 		srv.Add(v, upgradetest.NewRelease(key, v, nil), v == "0.1.0")
 	}
-	src := upgrade.NewSource(srv.URL, nil, "")
+	src := upgrade.NewSource(fetch.Net{}, srv.URL, nil, "")
 	src.Client.Trust(srv.Roots())
 	sums := func(vs ...string) []string {
 		var p []string
@@ -616,7 +616,7 @@ func TestUpgradeToUnpublished(t *testing.T) {
 	}
 	// Offline, it can't tell, and says SHA256SUMS couldn't be downloaded.
 	up := f.upgrader()
-	up.Source = upgrade.NewSource("https://127.0.0.1:1", nil, "")
+	up.Source = upgrade.NewSource(fetch.Net{}, "https://127.0.0.1:1", nil, "")
 	if got := msg.NamesOf(up.Upgrade(t.Context(), upgrade.Options{Version: "0.2.0"})); got != "upgrade_download_failed file=SHA256SUMS version=0.2.0" {
 		t.Errorf("offline: %s", got)
 	}
@@ -630,7 +630,7 @@ func TestUpgradeToUnpublished(t *testing.T) {
 // has no newest release.
 func TestNewestFeed(t *testing.T) {
 	empty := upgradetest.NewServer(t)
-	src := upgrade.NewSource(empty.URL, nil, "")
+	src := upgrade.NewSource(fetch.Net{}, empty.URL, nil, "")
 	src.Client.Trust(empty.Roots())
 	if _, err := src.Newest(t.Context()); msg.IDOf(err) != "upgrade_no_latest" {
 		t.Errorf("no releases: %v", err)
@@ -649,7 +649,7 @@ func TestNewestFeed(t *testing.T) {
 		_, _ = w.Write([]byte(`<feed><entry><link href="https://x/releases/tag/v0.2.0"/></entry></feed>`))
 	}))
 	t.Cleanup(failing.Close)
-	src = upgrade.NewSource(failing.URL, nil, "")
+	src = upgrade.NewSource(fetch.Net{}, failing.URL, nil, "")
 	src.Client.Trust(rootsOf(failing))
 	_, err := src.Newest(t.Context())
 	if se, ok := errors.AsType[*fetch.StatusError](err); msg.IDOf(err) != "upgrade_no_latest" || !ok || se.Code != http.StatusBadGateway {
@@ -659,14 +659,14 @@ func TestNewestFeed(t *testing.T) {
 		_, _ = w.Write([]byte("<feed><entry>"))
 	}))
 	t.Cleanup(garbled.Close)
-	src = upgrade.NewSource(garbled.URL, nil, "")
+	src = upgrade.NewSource(fetch.Net{}, garbled.URL, nil, "")
 	pool := x509.NewCertPool()
 	pool.AddCert(garbled.Certificate())
 	src.Client.Trust(pool)
 	if _, err := src.Find(t.Context(), true); msg.IDOf(err) != "upgrade_no_latest" {
 		t.Errorf("a garbled feed: %v", err)
 	}
-	src = upgrade.NewSource("https://127.0.0.1:1", nil, "")
+	src = upgrade.NewSource(fetch.Net{}, "https://127.0.0.1:1", nil, "")
 	if _, err := src.Newest(t.Context()); msg.IDOf(err) != "upgrade_no_latest" {
 		t.Errorf("offline: %v", err)
 	}
@@ -731,7 +731,7 @@ func TestLatestFails(t *testing.T) {
 	}))
 	t.Cleanup(tls.Close)
 	for _, repo := range []string{"/none", "/elsewhere", "/plain"} {
-		src := upgrade.NewSource(tls.URL+repo, nil, "")
+		src := upgrade.NewSource(fetch.Net{}, tls.URL+repo, nil, "")
 		src.Client.Trust(rootsOf(tls))
 		if _, err := src.Latest(t.Context()); msg.IDOf(err) != "upgrade_no_latest" {
 			t.Errorf("%s: %v", repo, err)

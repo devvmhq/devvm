@@ -36,6 +36,13 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 - On Linux, the shared tools' daily check and `--from` builds no longer fill a small `/tmp`, which is often in memory, because devvm works in its data folder, or in `TMPDIR` if set ([temporary work](https://devvm.dev/docs/using/space/#temporary-work), [details](https://devvm.dev/docs/releases/0.2.2/#temporary-work-out-of-tmp)).
 - Ctrl+C while a `--from` build waits for another devvm's no longer deletes that one's build VM, which made it fail, and a second Ctrl+C no longer cuts a cleanup short ([details](https://devvm.dev/docs/releases/0.2.2/#ctrlc-while-a-from-build-waits)).
 
+<details><summary>If you use mirrors or a company proxy</summary>
+
+- `[mirrors]` in `config.toml` sends devvm's own downloads on this machine to your mirrors, such as a company's Nexus: its published base and kernels, Ubuntu's cloud image and snapshot, and `devvm upgrade` ([your own mirrors](https://devvm.dev/docs/using/settings/#your-own-mirrors), [details](https://devvm.dev/docs/releases/0.2.2/#downloads-through-your-own-mirrors)).
+- `devvm upgrade` and the release check now go through the company proxy in `config.toml`, and trust the CAs in `~/.config/devvm/ca`, as devvm's other downloads do ([details](https://devvm.dev/docs/releases/0.2.2/#downloads-through-your-own-mirrors)).
+
+</details>
+
 <details><summary>If you use a base built on this machine</summary>
 
 - A base you build on this machine, with `base-download = false` or `devvm rebuild base --local`, now fetches oh-my-bash, eza, tealdeer and tldr's pages from GitHub whichever features you chose, so let it reach GitHub ([where base comes from](https://devvm.dev/docs/using/images/#where-base-comes-from), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base), [b048b22](https://github.com/devvmhq/devvm/commit/b048b22a9ea580b89eef49f2e6b09081063ac738)).

@@ -18,6 +18,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/ubuntu"
 	"github.com/devvmhq/devvm/internal/ubuntu/ubuntutest"
@@ -241,7 +242,7 @@ func TestHarnessDownloadStaleRecord(t *testing.T) {
 			if tc.record != "" {
 				rec = tc.record
 			}
-			f := &ubuntu.Finder{Arch: "arm64", Assets: assets, Client: ubuntu.NewClient(), Now: func() time.Time { return now }}
+			f := &ubuntu.Finder{Arch: "arm64", Assets: assets, Client: ubuntu.NewClient(fetch.Net{}), Now: func() time.Time { return now }}
 			got, err := staleRecord(t.Context(), f, rec, url)
 			switch {
 			case tc.wantErr != "":

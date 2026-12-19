@@ -57,8 +57,9 @@ const downloadRetries = 3
 const miseCap = 256 << 20
 
 // newClient is the client mise is downloaded with: redirects to https
-// only.
-func newClient() *fetch.Client { return fetch.NewClient(downloadTimeout, fetch.HTTPSOnly) }
+// only, and no mirror from config.toml's [mirrors], as it also fetches
+// .NET's checksums, which nothing signs.
+func newClient() *fetch.Client { return fetch.NewClient(fetch.Net{}, downloadTimeout, fetch.HTTPSOnly) }
 
 // HostMise returns the path of the host's mise: a test build's stand-in
 // (Mise) when it has one, else devvm's pinned mise, downloaded once and

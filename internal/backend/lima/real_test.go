@@ -15,6 +15,7 @@ import (
 
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
@@ -44,7 +45,7 @@ func realLima(t *testing.T) (*Lima, fixture) {
 func dummyLima(t *testing.T, d paths.Dirs, r Runner) (*Lima, fixture) {
 	t.Helper()
 	fx := newFixture(t, d.Home)
-	l := New(d, assets.FS, &msg.Fake{}, platform.Host{}, "", nil)
+	l := New(d, assets.FS, &msg.Fake{}, platform.Host{}, "", fetch.Net{}, nil)
 	// Project VMs' disks aren't overlays here: those are qemu-img's,
 	// not limactl's.
 	l.Runner, l.OS = r, "darwin"

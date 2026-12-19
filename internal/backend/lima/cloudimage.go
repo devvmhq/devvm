@@ -69,33 +69,34 @@ func (l *Lima) localImage(ctx context.Context, img ubuntu.Image) (string, error)
 	stop()
 	m, isMsg := errors.AsType[msg.M](err)
 	reason, unverified := fetch.Unverified(err)
+	from, _ := l.ImageClient.At(img.URL) // its mirror's address when [mirrors] has one
 	switch {
 	case err == nil:
 		return path, nil
 	case ctx.Err() != nil:
 		return "", ctx.Err()
 	case errors.Is(err, fetch.ErrChecksum):
-		return "", msg.UbuntuImageChecksum(rel, img.URL)
+		return "", msg.UbuntuImageChecksum(rel, from)
 	case errors.Is(err, fetch.ErrProxy) && isMsg:
 		return "", m // the company proxy's own refusal, such as its password unsaved
 	case errors.Is(err, fetch.ErrWrite):
 		return "", fmt.Errorf("lima: saving Ubuntu's cloud image in %s: %w", l.Dirs.UbuntuImages(), err)
 	case fetch.Untrusted(err):
 		// A network that inspects TLS, whose CA this machine doesn't have.
-		return "", msg.UbuntuUntrusted(l.Dirs.TrustedCAs(), img.URL).Because(err)
+		return "", msg.UbuntuUntrusted(l.Dirs.TrustedCAs(), from).Because(err)
 	case fetch.BadCertificate(err):
 		// A CA it trusts, on a certificate for another host or out of
 		// date: no CA to add, and trying again gets the same.
-		return "", msg.UbuntuBadCertificate(img.URL).Because(err)
+		return "", msg.UbuntuBadCertificate(from).Because(err)
 	case unverified:
 		// Any other: only its reason names the cause.
-		return "", msg.UbuntuCertificateInvalid(reason, img.URL).Because(err)
+		return "", msg.UbuntuCertificateInvalid(reason, from).Because(err)
 	case fetch.Gone(err):
 		// Ubuntu removed the release: trying again gets the same answer.
-		return "", msg.UbuntuReleaseGone(rel, img.URL).Because(err)
+		return "", msg.UbuntuReleaseGone(rel, from).Because(err)
 	}
 	_, _ = fmt.Fprintln(l.LogWriter(), err)
-	return "", backend.Logged(msg.UbuntuDownloadFailed(rel, img.URL).Because(err))
+	return "", backend.Logged(msg.UbuntuDownloadFailed(rel, from).Because(err))
 }
 
 // trust makes the clients that find and download Ubuntu's cloud image

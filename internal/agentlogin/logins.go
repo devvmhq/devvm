@@ -605,7 +605,8 @@ func (f File) refresh(ctx context.Context, form bool, rt redact.Secret, extra ma
 		return nil, err
 	}
 	req.Header.Set("Content-Type", ctype)
-	client := fetch.NewClient(refreshTimeout, fetch.HTTPSOnly)
+	// No mirrors: the request carries the login.
+	client := fetch.NewClient(fetch.Net{}, refreshTimeout, fetch.HTTPSOnly)
 	if route := proxy.RouteOf(ctx); route != nil {
 		// The VM's proxy's company proxy, password included (proxy.WithRoute).
 		client.Transport().Proxy = route

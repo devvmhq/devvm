@@ -9,6 +9,7 @@ import (
 
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/state"
@@ -30,7 +31,7 @@ func TestE2EExecQuoting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, nil, nil)
+	r, err := New(d, assets.FS, &msg.Fake{}, Overrides{}, fetch.Net{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

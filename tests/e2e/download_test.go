@@ -20,6 +20,7 @@ import (
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/baseindex"
 	"github.com/devvmhq/devvm/internal/build/buildtest"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/ubuntu"
@@ -144,7 +145,7 @@ func (d *pubBase) cached(bin string) (*baseindex.Fragment, error) {
 		return nil, nil //nolint:nilerr // another recipe's bundle: build again
 	}
 	record := filepath.Join(d.cache, baseindex.FileOf(fr.Roots[0].Files, baseindex.RoleRecord).Name)
-	why, err := staleRecord(d.s.r.ctx, ubuntu.New(assets.FS, ""), record, ubuntu.ArchiveURL(runtime.GOARCH))
+	why, err := staleRecord(d.s.r.ctx, ubuntu.New(fetch.Net{}, assets.FS, ""), record, ubuntu.ArchiveURL(runtime.GOARCH))
 	if err != nil {
 		return nil, fmt.Errorf("whether the cached base of %s is stale: %w", fr.Snapshot, err)
 	}

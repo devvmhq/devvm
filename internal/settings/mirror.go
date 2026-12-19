@@ -36,12 +36,19 @@ func (ubuntuMirrorKind) parse(v any) (string, error) { return checked(text(v))(c
 // or a control character: it goes onto a line of the build's own list of
 // mirrors, which apt reads.
 func checkUbuntuMirror(s string) error {
+	if _, ok := serverURL(s); !ok {
+		return msg.UbuntuMirrorInvalid(KeyUbuntuMirror)
+	}
+	return nil
+}
+
+// serverURL reads s as a mirror's address, ubuntu-mirror's or one of
+// [mirrors]': false for one that isn't http:// or https:// with a host, or
+// that holds a user, a query, a fragment, a space or a control character.
+func serverURL(s string) (*url.URL, bool) {
 	u, err := url.Parse(s)
 	bad := err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
 		u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" ||
 		strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) //nolint:forbidigo // a line of apt's list, not the terminal
-	if bad {
-		return msg.UbuntuMirrorInvalid(KeyUbuntuMirror)
-	}
-	return nil
+	return u, !bad
 }

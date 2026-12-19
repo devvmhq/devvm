@@ -17,7 +17,8 @@ internal/cosign 88.6
 internal/daemon 98.0
 internal/desktop 79.6
 internal/devcontainer 96.8
-internal/fetch 96.6
+internal/fetch 96.9
+internal/fetch/fetchtest 100.0
 internal/from 91.3
 internal/gitprotect 95.0
 internal/hostgit 100.0

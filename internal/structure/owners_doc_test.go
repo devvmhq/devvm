@@ -33,7 +33,7 @@ type ownerDoc struct {
 // devvm()'s tables, and TestOwnersAgree checks that each owner they name is
 // in one of these.
 func ownerDocs() []ownerDoc {
-	return []ownerDoc{
+	return append([]ownerDoc{
 		{
 			check:     "forbidigo, `testbuild.On`",
 			owner:     "`internal/cli`, whose `readOverrides` is the only code that asks whether this is a test build",
@@ -192,7 +192,7 @@ func ownerDocs() []ownerDoc {
 				"An `os.MkdirTemp` or `os.CreateTemp` whose folder is a string constant that's empty, `/tmp` or a path below `/tmp` fails, and so does any use of `os.TempDir`. The check doesn't see such a folder in a variable",
 			elsewhere: "the six functions `devvmTempSites` lists, each with why, as what they put there is small and goes when they return: `Probe` in `internal/platform/pinrun_linux.go`, `Clipboard.readClip` in `internal/platform/clipboard_darwin.go`, `slimDisks.importDisk` in `internal/backend/lima/slimvm.go`, `ignoredThen` in `internal/vm/clonestate.go`, and `Agent.load` and `Agent.unload` in `internal/sshagent/sshagent.go`, whose copy of a key then never reaches the disk where `/tmp` is in memory; the folders `devvmTempFree` lists, `internal/basebuild` and `internal/cosign`, which are programs of their own that run in CI and on the build server, and `internal/stubtest`; and tests",
 		},
-	}
+	}, mirrorsDoc())
 }
 
 // ownersTable is the table ownerDocs make, in Markdown.

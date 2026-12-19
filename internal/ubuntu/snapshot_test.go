@@ -18,6 +18,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/ubuntu/ubuntutest"
 )
@@ -105,7 +106,7 @@ func wantWhy(t *testing.T, err error, why string) {
 }
 
 func snapshotFinder(url string, k ubuntutest.Key) *Finder {
-	return &Finder{SnapshotURL: url, Assets: fstest.MapFS{ArchiveKeyring: {Data: k.Keyring}}, Client: NewClient(), Lists: NewClient(), Now: then}
+	return &Finder{SnapshotURL: url, Assets: fstest.MapFS{ArchiveKeyring: {Data: k.Keyring}}, Client: NewClient(fetch.Net{}), Lists: NewClient(fetch.Net{}), Now: then}
 }
 
 // fakeServer is a server at fake:// of files, by host and path, which
@@ -317,7 +318,7 @@ func TestSnapshotTriedAgain(t *testing.T) {
 // its answer after a minute has stalled, and is tried again.
 func TestListClient(t *testing.T) {
 	t.Parallel()
-	if got := New(nil, "").Lists.Transport().ResponseHeaderTimeout; got != listWait || listWait != time.Minute {
+	if got := New(fetch.Net{}, nil, "").Lists.Transport().ResponseHeaderTimeout; got != listWait || listWait != time.Minute {
 		t.Errorf("waits %s for an answer", got)
 	}
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/trust"
 	"github.com/devvmhq/devvm/internal/upgrade"
 	"github.com/devvmhq/devvm/packaging"
 )
@@ -69,10 +70,33 @@ func newUpgradeCmd(a *app) *cobra.Command {
 // upgrader is devvm upgrade's: this devvm, as it was installed, and the
 // release source, GitHub's releases of devvm checked with the release
 // keys built into devvm and the old release key, or a test build's
-// stand-ins.
+// stand-ins. It's reached as devvm's other downloads are: through its
+// mirror and the company proxy, trusting your CAs as well as this
+// machine's own. A config.toml that can't be read fails it, as it may
+// name a mirror.
 func (a *app) upgrader() (upgrade.Upgrader, error) {
+	d, err := a.dirs()
+	if err != nil {
+		return upgrade.Upgrader{}, err
+	}
+	n, err := a.net()
+	if err := cmp.Or(err, n.Err()); err != nil {
+		return upgrade.Upgrader{}, err
+	}
 	o := a.testOverrides().Release
-	src := upgrade.NewSource(o.URL, keysOf(minisign.Release, o.Keys), cmp.Or(o.Key, packaging.MinisignKey()))
+	src := upgrade.NewSource(n, o.URL, keysOf(minisign.Release, o.Keys), cmp.Or(o.Key, packaging.MinisignKey()))
+	cp, err := a.company()
+	if err != nil {
+		return upgrade.Upgrader{}, err
+	}
+	if t := src.Client.Transport(); t != nil {
+		t.Proxy = cp.Route
+	}
+	pool, err := trust.Pool(d.TrustedCAs())
+	if err != nil {
+		return upgrade.Upgrader{}, err
+	}
+	src.Client.Trust(pool) // nil keeps this machine's own CAs alone
 	if o.CA != "" {
 		pem, err := os.ReadFile(o.CA)
 		if err != nil {
@@ -85,10 +109,6 @@ func (a *app) upgrader() (upgrade.Upgrader, error) {
 		src.Client.Trust(roots)
 	}
 	exe, err := os.Executable()
-	if err != nil {
-		return upgrade.Upgrader{}, err
-	}
-	d, err := a.dirs()
 	if err != nil {
 		return upgrade.Upgrader{}, err
 	}

@@ -45,7 +45,7 @@ func imageServer(t *testing.T, body []byte) (ubuntu.Image, *fetch.Client, *atomi
 		http.ServeContent(w, r, "img", time.Time{}, bytes.NewReader(body))
 	}))
 	t.Cleanup(srv.Close)
-	c := fetch.NewClient(time.Minute, fetch.HTTPSOnly)
+	c := fetch.NewClient(fetch.Net{}, time.Minute, fetch.HTTPSOnly)
 	c.Transport().TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig
 	c.Transport().Proxy = nil
 	sum := sha256.Sum256(body)
@@ -208,7 +208,7 @@ func TestLocalImage(t *testing.T) {
 			http.Error(w, "no", http.StatusForbidden)
 		}))
 		defer srv.Close()
-		l.ImageClient = fetch.NewClient(time.Minute, fetch.HTTPSOnly)
+		l.ImageClient = fetch.NewClient(fetch.Net{}, time.Minute, fetch.HTTPSOnly)
 		l.ImageClient.Transport().TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig
 		l.ImageClient.Transport().Proxy = nil
 		img := ubuntu.Image{URL: srv.URL + "/release-20260101/" + ubuntu.File("arm64"), Digest: "sha256:" + testUbuntuSum}
@@ -236,13 +236,13 @@ func TestLocalImage(t *testing.T) {
 		l, _, _ := testLima(t, "darwin")
 		img, c, _ := imageServer(t, body)
 		roots := c.Transport().TLSClientConfig.RootCAs
-		l.ImageClient = fetch.NewClient(time.Minute, fetch.HTTPSOnly)
+		l.ImageClient = fetch.NewClient(fetch.Net{}, time.Minute, fetch.HTTPSOnly)
 		l.ImageClient.Transport().Proxy = nil
 		if _, err := l.localImage(t.Context(), img); msg.IDOf(err) != "ubuntu_untrusted" {
 			t.Errorf("localImage without the CA: %v, want ubuntu_untrusted", err)
 		}
 		l.Roots = func() (*x509.CertPool, error) { return roots, nil }
-		l.ImageClient = fetch.NewClient(time.Minute, fetch.HTTPSOnly)
+		l.ImageClient = fetch.NewClient(fetch.Net{}, time.Minute, fetch.HTTPSOnly)
 		l.ImageClient.Transport().Proxy = nil
 		l.trusted = sync.OnceValue(func() error { return trustRoots(l.Roots, l.ImageClient) })
 		if _, err := l.localImage(t.Context(), img); err != nil {
@@ -275,7 +275,7 @@ func TestLocalImageFailsFor(t *testing.T) {
 				http.Error(w, "gone", code)
 			}))
 			defer srv.Close()
-			l.ImageClient = fetch.NewClient(time.Minute, fetch.HTTPSOnly)
+			l.ImageClient = fetch.NewClient(fetch.Net{}, time.Minute, fetch.HTTPSOnly)
 			l.ImageClient.Transport().TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig
 			l.ImageClient.Transport().Proxy = nil
 			img := ubuntu.Image{URL: srv.URL + "/release-20260101/" + ubuntu.File("arm64"), Digest: "sha256:" + testUbuntuSum}
@@ -300,7 +300,7 @@ func TestLocalImageFailsFor(t *testing.T) {
 		l, _, _ := testLima(t, "darwin")
 		var asked atomic.Int32
 		srv, conf := clientOnlyServer(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked.Add(1) }))
-		l.ImageClient = fetch.NewClient(time.Minute, fetch.HTTPSOnly)
+		l.ImageClient = fetch.NewClient(fetch.Net{}, time.Minute, fetch.HTTPSOnly)
 		l.ImageClient.Transport().TLSClientConfig = conf
 		l.ImageClient.Transport().Proxy = nil
 		img := ubuntu.Image{URL: srv.URL + "/release-20260101/" + ubuntu.File("arm64"), Digest: "sha256:" + testUbuntuSum}
@@ -343,7 +343,7 @@ func TestUbuntuImageLockWaits(t *testing.T) {
 // lookups name the folder of the user's CAs as the download does.
 func TestNewTrustsRoots(t *testing.T) {
 	d := paths.Dirs{Config: t.TempDir()}
-	l := New(d, assets.FS, &msg.Fake{}, platform.Host{}, "", nil)
+	l := New(d, assets.FS, &msg.Fake{}, platform.Host{}, "", fetch.Net{}, nil)
 	if f, ok := l.Ubuntu.(*ubuntu.Finder); !ok || f.CAs != d.TrustedCAs() {
 		t.Errorf("the lookups name %+v's CAs, want %s", l.Ubuntu, d.TrustedCAs())
 	}

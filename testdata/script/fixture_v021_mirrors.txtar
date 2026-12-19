@@ -1,0 +1,60 @@
+# devvm 0.2.1's state (testdata/v0.2.1/GOOS: see fixture_v021.txtar) on a
+# machine whose GitHub is refused, with a newer published base behind
+# config.toml's [mirrors] (base_server, then mirror_server): devvm build
+# base downloads it through the mirror, checked against the serial 0.2.1
+# recorded, which it raises, and devvm rebuild base then finds nothing
+# newer there. 0.2.1's base stays, as its VMs boot its root, and each VM
+# still launches on the base it had, its state unchanged.
+[!darwin] [!linux] skip 'a fixture for macOS and Linux only'
+env GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+env DEVVM_LAYOUT=
+mkdir $HOME/src/db $HOME/src/app $HOME/src/web $HOME/src/scratch
+cd $HOME/src/app
+exec git init -q -b main
+exec git commit -q --allow-empty -m one
+cd $HOME/src/web
+exec git init -q -b main
+exec git commit -q --allow-empty -m one
+cd $HOME/src/scratch
+exec git init -q
+fixture v0.2.1
+vm_name APP app
+vm_name DB db
+vm_name WEB web
+vm_name SCRATCH scratch
+slim_archive $WORK/archive
+base_server
+mirror_server
+env DEVVM_SNAPSHOT=
+exec sh -c 'printf "\n[mirrors]\n\"github.com\" = \"%s/github\"\n" "$MIRROR" >> "$CFG/config.toml"'
+grep '"serial": 20261217183130,' $DATA/images/published.json
+cp $DB_dir/vm.json $WORK/db-before.json
+
+stub_reset
+exec devvm build base
+stdout '^==> base_downloaded tag=base-\d{14}$'
+! stdout 'building_image image=base'
+! stderr 'unreadable|corrupt|refused|failed|base_download'
+! grep '"serial": 20261217183130,' $DATA/images/published.json
+exec sh -c 'ls "$DATA"/images/*/root.erofs | wc -l'
+stdout '^ *2$'
+exec devvm rebuild base --force
+stdout 'base_download_older'
+! stderr 'unreadable|corrupt|refused'
+stub_calls
+! stdout 'limactl (delete|disk delete).* devvm-(app|db|web|scratch)-'
+mirror_log
+stdout '^GET /github/devvmhq/base/releases/latest/download/base-index\.json$'
+! stdout '^refused '
+stdout '^headers Accept-Encoding User-Agent$'
+
+# db, made on 0.2.1's base, still launches on it, as it was. The company
+# proxy in the environment, which refuses all, isn't its network's.
+env HTTPS_PROXY=
+env HTTP_PROXY=
+cd $HOME/src/db
+exec devvm
+stdout '^==> starting what=devvm-db-[0-9a-f]{14}$'
+! stderr 'unreadable|corrupt|refused|failed|slim_'
+json_superset -changes .agent.made.started $WORK/db-before.json $DB_dir/vm.json
+exec devvm stop

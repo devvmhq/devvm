@@ -1,0 +1,112 @@
+# A machine whose GitHub is refused downloads base and finds a newer
+# release through config.toml's [mirrors] (mirror_server: a mirror that
+# follows GitHub's redirects itself, and a company proxy that refuses every
+# other host). Without the table, both fail at GitHub. Each download is
+# checked as ever, and the mirror gets nothing but plain downloads.
+[!darwin] [!linux] skip 'the slim layout on macOS and Linux only'
+env IMAGES=$XDG_DATA_HOME/devvm/images
+env DEVVM_TEST_VERSION=0.1.0
+mkdir pfx/lib/devvm/0.1.0 pfx/bin
+cp_exe $DEVVM_BIN/devvm pfx/lib/devvm/0.1.0/devvm
+symlink pfx/bin/devvm -> $WORK/pfx/lib/devvm/0.1.0/devvm
+slim_archive $WORK/archive
+base_server
+release_server -draft 0.4.0 0.2.0 0.1.0 0.3.0-rc.1
+mirror_server
+env DEVVM_LAYOUT=
+
+# Without [mirrors], GitHub is asked, and refused.
+! exec pfx/bin/devvm upgrade --check
+stderr '^devvm: upgrade_no_latest url=https://github\.com/devvmhq/devvm$'
+mirror_log
+stdout '^refused CONNECT github\.com:443$'
+! stdout '^GET'
+
+# With it, devvm upgrade finds the newest published release that isn't a
+# prerelease from the releases feed, and installs it.
+exec sh -c 'printf "[mirrors]\n\"github.com\" = \"%s/github\"\n\"githib.com\" = \"%s/typo\"\n" "$MIRROR" "$MIRROR" > "$CFG/config.toml"'
+exec pfx/bin/devvm upgrade --check
+stdout '^==> upgrade_available current=0\.1\.0 latest=0\.2\.0\n\z'
+exec pfx/bin/devvm upgrade --force
+exists pfx/lib/devvm/0.2.0/devvm
+mirror_log
+stdout '^GET /github/devvmhq/devvm/releases\.atom$'
+stdout '^GET /github/devvmhq/devvm/releases/download/v0\.4\.0/SHA256SUMS$'
+stdout '^GET /github/devvmhq/devvm/releases/download/v0\.2\.0/SHA256SUMS\.ci\.minisig$'
+! stdout '^HEAD'
+! stdout 'releases/latest'
+
+# Base comes through it too, from the release its latest index's serial
+# names, with nothing built, for a launch that then opens a shell.
+rm $DATA/logs/runs
+mkdir $HOME/src/app
+cd $HOME/src/app
+exec devvm --network open
+cd $WORK
+stdout '^==> base_downloaded tag=base-\d{14}$'
+! stdout 'building_image image=base|base_download_'
+exists $IMAGES/published.json
+mirror_log
+stdout '^GET /github/devvmhq/base/releases/latest/download/base-index\.json$'
+stdout '^GET /github/devvmhq/base/releases/download/base-\d{14}/base-index\.json\.cosign\.minisig$'
+stdout '^headers Accept-Encoding User-Agent$'
+# The one request to GitHub itself is the first command's.
+stdout -count=1 '^refused '
+stdout '^refused CONNECT github\.com:443$'
+
+# The launch's log names the entry that no download used, and only that one.
+exec sh -c 'cat "$DATA"/logs/runs/*.log'
+stdout '^\[mirrors\]: no download used the mirror for githib\.com$'
+! stdout 'no download used the mirror for github\.com'
+
+# A mirror without devvm's bases stops the build, naming it, rather than
+# having base built here.
+rm $IMAGES
+exec sh -c 'printf "[mirrors]\n\"github.com\" = \"%s/empty\"\n" "$MIRROR" > "$CFG/config.toml"'
+stub_reset
+! exec devvm build base
+stderr '^devvm: base_mirror_lacks url=https://127\.0\.0\.1:\d+/empty/devvmhq/base/releases/latest/download/base-index\.json$'
+! stdout building_image
+stub_calls
+! stdout 'limactl create'
+
+# Ubuntu's cloud image is looked up at its host's mirror, which a legacy
+# base needs: this one hasn't got it.
+env UBUNTU=$DEVVM_UBUNTU_URL
+env DEVVM_UBUNTU_URL=https://cloud-images.ubuntu.com/releases/resolute
+env DEVVM_LAYOUT=legacy
+exec sh -c 'printf "[mirrors]\n\"cloud-images.ubuntu.com\" = \"%s/cloud\"\n" "$MIRROR" > "$CFG/config.toml"'
+! exec devvm build base
+stderr '^devvm: ubuntu_unreachable url=https://127\.0\.0\.1:\d+/cloud/releases/resolute '
+mirror_log
+stdout '^GET /cloud/releases/resolute/$'
+! stdout 'refused .*ubuntu'
+env DEVVM_UBUNTU_URL=$UBUNTU
+env DEVVM_LAYOUT=
+
+# A table devvm can't use is refused at its line by what reads config.toml,
+# devvm upgrade included, and nothing is asked of GitHub instead.
+cp login.toml $CFG/config.toml
+! exec devvm build base
+stderr 'config\.toml:3: mirror_host_login host=api\.openai\.com'
+! exec devvm upgrade --check
+stderr 'config\.toml:3: mirror_host_login host=api\.openai\.com'
+mirror_log
+stdout -count=1 '^refused '
+# A command that downloads nothing still runs.
+exec devvm ls
+
+# Without mirrors, devvm upgrade goes through config.toml's company proxy,
+# as devvm's other downloads do, when the environment sets none.
+exec sh -c 'printf "[proxy]\nhttps = \"%s\"\n" "$HTTPS_PROXY" > "$CFG/config.toml"'
+env HTTPS_PROXY=
+env HTTP_PROXY=
+! exec devvm upgrade --check
+stderr '^devvm: upgrade_no_latest url=https://github\.com/devvmhq/devvm$'
+mirror_log
+stdout -count=2 '^refused CONNECT github\.com:443$'
+
+-- login.toml --
+[mirrors]
+"github.com" = "https://mirror.example/github"
+"api.openai.com" = "https://mirror.example/openai"

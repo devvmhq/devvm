@@ -12,7 +12,7 @@ devvm writes nothing into your project folders. It keeps the settings you edit i
 
 | File | What it holds | Written by |
 | --- | --- | --- |
-| `config.toml` | the defaults that new VMs get and the [retention settings](#retention), which win over what devvm's commands save, the [company proxy](../safety/network.md#behind-a-company-proxy) and an [Ubuntu mirror](#an-ubuntu-mirror) ([config.toml](#configtoml)) | you |
+| `config.toml` | the defaults that new VMs get and the [retention settings](#retention), which win over what devvm's commands save, the [company proxy](../safety/network.md#behind-a-company-proxy), an [Ubuntu mirror](#an-ubuntu-mirror) and [your own mirrors](#your-own-mirrors) ([config.toml](#configtoml)) | you |
 | `policy` | your [network rules](../safety/network.md#changing-rules) for every VM | `devvm network allow -g`, `deny -g`, `rm -g`, or you |
 | `layers/` | your own [layers](customizing.md#your-own-layers) and their allowlists | `devvm layer new`, then you |
 | `agents/` | your agents' settings in [devvm's agent store](coding-agents.md#devvms-agent-store), one folder for each agent | `devvm agent import`, `devvm agent save`, or you |
@@ -25,7 +25,7 @@ Upgrading devvm keeps this folder as it is. Back it up, such as in a dotfiles re
 
 ## config.toml
 
-`~/.config/devvm/config.toml` sets the defaults that new VMs get, the retention settings, the company proxy, whether base is downloaded, an Ubuntu mirror, the kernel's modules, the release check, transparent mode, the API keys that VMs get as they are and the folders that `devvm agent import` follows links into, in a file you write by hand. devvm reads it and never writes it. Every key is optional, and devvm has no `config.toml` until you write one. This example sets every key:
+`~/.config/devvm/config.toml` sets the defaults that new VMs get, the retention settings, the company proxy, whether base is downloaded, an Ubuntu mirror, your own mirrors of other hosts, the kernel's modules, the release check, transparent mode, the API keys that VMs get as they are and the folders that `devvm agent import` follows links into, in a file you write by hand. devvm reads it and never writes it. Every key is optional, and devvm has no `config.toml` until you write one. This example sets every key:
 
 ```toml
 # The network tier new VMs get: open, internet, allowlist or none.
@@ -85,6 +85,10 @@ https = "http://alice@proxy.example.com:8080"
 http = "http://alice@proxy.example.com:8080"
 no-proxy = "localhost,.example.com"
 
+# Your own mirrors, each in place of the host on its left.
+[mirrors]
+"github.com" = "https://nexus.example.com/repository/github"
+
 # Providers whose API keys an agent's VMs get as they are.
 [pass-keys]
 opencode = ["ollama"]
@@ -130,8 +134,37 @@ ubuntu-mirror = "http://mirror.example.com/ubuntu-ports"   # in ~/.config/devvm/
 `ubuntu-mirror` is a mirror of Ubuntu's archive, such as one your company or university runs, which the first build of base gets its packages from before it tries Ubuntu's own. It must mirror the archive for this machine's architecture: `archive.ubuntu.com/ubuntu` on an Intel or AMD machine, or `ports.ubuntu.com/ubuntu-ports` on an Apple silicon Mac or another arm64 machine. Give it as an `http://` or `https://` address without a user, a query or spaces, and devvm refuses anything else (`config.toml` names the line). A package that the mirror doesn't have, or a mirror that doesn't answer, falls back to Ubuntu's archive for that file.
 
 - **What it can't do:** a mirror can't give base a package that Ubuntu didn't publish, because apt and devvm both check every list and package against Ubuntu's archive key. On the slim layout, the versions come from Ubuntu's snapshot of the archive, and the mirror only serves the same files, so a mirror that's behind can't hold base back ([the snapshot](../internals/images.md#the-snapshot)). A legacy base takes its lists from the mirror, and devvm refuses lists more than a day older than the Ubuntu cloud image base starts from, names the mirror and keeps none of the build's packages ([old package lists](troubleshooting.md#base-gets-old-package-lists)). A mirror that fell behind after that image's date can still give a legacy base packages older than Ubuntu's, so set only a mirror you trust to keep up ([base's packages](../internals/images.md#bases-packages)).
-- **What uses it:** the first build of each base, because a later build of the same base installs the packages devvm kept from that first build ([base](images.md#base)), and the daily check for a newer kernel ([kernel updates](images.md#kernel-updates)). VMs don't use it, and neither do layers, a `--from` base or a download of devvm's published base, which comes from GitHub.
+- **What uses it:** the first build of each base, because a later build of the same base installs the packages devvm kept from that first build ([base](images.md#base)), and the daily check for a newer kernel ([kernel updates](images.md#kernel-updates)). VMs don't use it, and neither do layers, a `--from` base or a download of devvm's published base, which comes from GitHub or [your mirror of it](#your-own-mirrors).
 - **Where it's set:** no command saves it, so it's only ever in `config.toml`.
+
+### Your own mirrors
+
+```toml
+[mirrors]   # in ~/.config/devvm/config.toml
+"github.com" = "https://nexus.example.com/repository/github"
+"cloud-images.ubuntu.com" = "https://nexus.example.com/repository/ubuntu-cloud"
+"snapshot.ubuntu.com" = "https://nexus.example.com/repository/ubuntu-snapshot"
+```
+
+`[mirrors]` is for a network that reaches GitHub or Ubuntu only through mirrors of its own, such as a company's Nexus or Artifactory. Each line names a host and the address of your mirror of it, and devvm's own downloads on this machine then go to the mirror instead of the host. devvm puts the mirror's address in place of `https://` and the host's name, and keeps the rest of the address. A redirect to a host in the table goes to that host's mirror too. These are the hosts devvm downloads from itself:
+
+| Host | What devvm downloads from it |
+| --- | --- |
+| `github.com` | devvm's [published base](images.md#where-base-comes-from) and kernels, and the releases that [devvm upgrade](upgrading.md#upgrading) and [the release check](#the-release-check) read |
+| `release-assets.githubusercontent.com` | the same files, only when your mirror of `github.com` hands GitHub's redirects back to devvm. Nexus follows them itself |
+| `cloud-images.ubuntu.com` | the Ubuntu cloud image that builds start from, and its signed checksums |
+| `snapshot.ubuntu.com` | the state of Ubuntu's archive that base's packages are pinned to |
+| `archive.ubuntu.com`, or `ports.ubuntu.com` on an arm64 machine | the package lists of that state which the archive still has, and the daily check for a newer kernel, unless [`ubuntu-mirror`](#an-ubuntu-mirror) is set |
+
+A mirror only passes files on, and devvm trusts it with nothing else:
+
+- **Every file is still checked** against the same signature or SHA-256 as without a mirror, so a mirror can't change what devvm installs. It can hold back something newer. devvm never goes back to a published base older than one it has used ([what a mirror can do](../internals/security.md#downloads-through-your-mirrors)).
+- **No login or API key goes to a mirror.** devvm refuses a line for a host it sends one to, such as `api.anthropic.com`, and a request with one never goes to a mirror.
+- **These don't use the table:** the shared tools and the versions devvm looks up for them, what an image's build downloads in its build VM, VMs themselves, and the registries of `--from` images, so name an image on your registry's mirror by its own address, such as `--from registry.example.com/library/node:24`. The install script and Homebrew don't read `config.toml`.
+
+Write each host's name alone, without `https://`, a port or a path. Give the mirror as an `https://` address without a user, a query or spaces. Ubuntu's archives and its snapshot service can have one at `http://`, because Ubuntu signs their files. devvm refuses a host that's named twice, and a mirror on a host that has a mirror itself (`config.toml` names the line). A mirror whose certificate your company's CA signed needs that CA in this machine's store or in [`~/.config/devvm/ca`](#a-companys-ca).
+
+When a mirror answers that the published base's index, its signatures or a file it lists isn't there, a command that needs base stops and names the file's address at your mirror, and `base-download = false` builds base on this machine instead. For a [newer kernel](images.md#kernel-updates), devvm warns instead, and your VMs keep the kernel they have. A line that none of a command's downloads used is named once in [that command's log](troubleshooting.md#a-command-fails), so look there for a typo. No command saves the table, so it's only ever in `config.toml`.
 
 ### Kernel modules
 
@@ -309,6 +342,7 @@ These trust the CAs:
 - **Every build VM,** for an image or for shared tools. devvm takes them out of a build VM before the image is finished, so images never keep them, and adding or removing a CA rebuilds nothing. A layer script of yours that copies the system's CA bundle somewhere else does keep that copy ([a company's CA in builds](../internals/images.md#a-companys-ca-in-builds)).
 - **The VM's proxy,** on every [network tier](../safety/network.md), for the connections it makes itself, the refresh of a coding agent's login included, which the proxy makes on this machine when the login is due, so a company proxy that inspects TLS doesn't make the refresh fail.
 - **Ubuntu's cloud image,** which devvm looks up and downloads on this machine to build base. The lookup and the download trust these CAs as well as this machine's own store, and when this machine doesn't trust the server's certificate, devvm says so and names this folder. So do devvm's reads of Ubuntu's snapshot service, which pin base's packages, and of Ubuntu's archive, which the daily kernel check reads.
+- **devvm's published base and devvm's releases,** which devvm downloads on this machine from GitHub or [your mirror of it](#your-own-mirrors), for `devvm upgrade` and the release check too.
 - **devvm's own mise,** which devvm downloads once to resolve the shared tools' versions on this machine. That download trusts these CAs as well as this machine's own store, and on Linux so does that mise. On macOS, mise trusts them for most of its connections, but the part of it that checks where each tool's release was built trusts only the CAs that macOS trusts, which Keychain Access shows. So on macOS, a company's CA that mise needs has to be there too, where a Mac that your company manages usually has it already. When mise doesn't trust a server's certificate, devvm says so and names this folder.
 
 devvm's other connections from this machine, such as checking an image's registry, trust this machine's own store, as your other programs here do. When you take a certificate out of the folder, VMs stop trusting it at their next launch, and stores that copy the system's CAs, such as Java's `cacerts`, drop it too.

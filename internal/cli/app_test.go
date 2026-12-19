@@ -2,7 +2,13 @@ package cli
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/devvmhq/devvm/internal/fetch"
 )
 
 // One run makes each service once, however many commands and services
@@ -50,6 +56,37 @@ func TestAppMakesEachServiceOnce(t *testing.T) {
 	b, _ := a.builder()
 	if env.Registry != reg || env.Tools != tl || b.Tools != tl {
 		t.Error("a service isn't the run's")
+	}
+}
+
+// The run log names a mirror no download used once, though both a shell's
+// start and the run's end ask for it, as when that shell can't start.
+func TestNoteMirrorsOnce(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", data)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	n, err := fetch.NewNet(map[string]string{"githib.com": "https://mirror.example"}, strings.ToLower)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fetch.Get(t.Context(), fetch.NewClient(n, time.Minute, fetch.HTTPSOnly), "https://127.0.0.1:1/x", 1); err == nil {
+		t.Fatal("a closed port answered")
+	}
+	u, _, _ := testUI()
+	a := newApp(u)
+	if _, err := a.netv.get(func() (fetch.Net, error) { return n, nil }); err != nil {
+		t.Fatal(err)
+	}
+	a.noteMirrors()
+	a.noteMirrors()
+	logs, _ := filepath.Glob(filepath.Join(data, "devvm", "logs", "runs", "*.log"))
+	if len(logs) != 1 {
+		t.Fatalf("run logs: %q", logs)
+	}
+	b, err := os.ReadFile(logs[0])
+	if err != nil || strings.Count(string(b), "no download used the mirror for githib.com\n") != 1 {
+		t.Errorf("the run log: %q, %v", b, err)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/ubuntu"
@@ -47,7 +48,7 @@ func checkArchive(t *testing.T, d paths.Dirs, dir string, k ubuntutest.Key, date
 	}
 	// The archive is read on a day of the tests' own, never the real clock's.
 	now := func() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) }
-	f := &ubuntu.Finder{Arch: "arm64", Assets: fstest.MapFS{ubuntu.ArchiveKeyring: {Data: k.Keyring}}, Client: ubuntu.NewClient(), Now: now}
+	f := &ubuntu.Finder{Arch: "arm64", Assets: fstest.MapFS{ubuntu.ArchiveKeyring: {Data: k.Keyring}}, Client: ubuntu.NewClient(fetch.Net{}), Now: now}
 	return Checker{Dirs: d, Finder: f, Archive: "file://" + dir}
 }
 

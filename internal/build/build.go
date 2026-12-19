@@ -68,6 +68,10 @@ type Env struct {
 	// build gets its packages from: a test build's DEVVM_SNAPSHOT_URL, or
 	// "" for Ubuntu's (ubuntu.SnapshotURL).
 	SnapshotURL string
+	// Net is how the published base and Ubuntu's archive are reached:
+	// through config.toml's [mirrors] (settings.Net), or where they are for
+	// the zero Net, as devvm-basebuild reaches them.
+	Net fetch.Net
 	// ArchiveURL is Ubuntu's live archive, which the daily kernel check
 	// reads (KernelChecker): a test build's DEVVM_ARCHIVE_URL, or "" for
 	// your ubuntu-mirror or Ubuntu's own.
@@ -144,7 +148,7 @@ type Env struct {
 func withReporter(e *Env, r msg.Reporter) *Env {
 	return &Env{
 		Dirs: e.Dirs, Assets: e.Assets, Backend: e.Backend, Review: e.Review, Tools: e.Tools, From: e.From, Layout: e.Layout,
-		Snapshots: e.Snapshots, SnapshotAt: e.SnapshotAt, SnapshotURL: e.SnapshotURL, ArchiveURL: e.ArchiveURL, BaseURL: e.BaseURL,
+		Snapshots: e.Snapshots, SnapshotAt: e.SnapshotAt, SnapshotURL: e.SnapshotURL, Net: e.Net, ArchiveURL: e.ArchiveURL, BaseURL: e.BaseURL,
 		Local: e.Local, BaseKeys: e.BaseKeys, Now: e.Now, Version: e.Version, Lookup: e.Lookup, Reporter: r, Pick: e.Pick,
 		Force: e.Force, FreeSpace: e.FreeSpace, Building: e.Building, Arch: e.Arch, templateSize: e.templateSize,
 		publishedClient: e.publishedClient, downloadStall: e.downloadStall, downloadDelay: e.downloadDelay,
@@ -334,11 +338,12 @@ func (b Builds) snapshots() (Snapshotter, error) {
 // builds with.
 type Archive struct{ *Env }
 
-// finder is Ubuntu's archive as this machine reaches it: through the
-// company proxy, trusting your CAs as well as its own, as the cloud
-// image's lookups do, with SnapshotURL's snapshot service.
+// finder is Ubuntu's archive as this machine reaches it: through its
+// mirror (Net) and the company proxy, trusting your CAs as well as its
+// own, as the cloud image's lookups do, with SnapshotURL's snapshot
+// service.
 func (b Archive) finder() (*ubuntu.Finder, error) {
-	f := ubuntu.New(b.Assets, "")
+	f := ubuntu.New(b.Net, b.Assets, "")
 	f.SnapshotURL, f.CAs = b.SnapshotURL, b.Dirs.TrustedCAs()
 	for _, c := range []*fetch.Client{f.Client, f.Lists} {
 		if err := onHost(b.Env, c); err != nil {

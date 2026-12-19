@@ -67,6 +67,7 @@ type part struct {
 	h    hash.Hash
 	have int64
 	tag  string // an ETag or Last-Modified, for If-Range
+	at   string // where the last answer came from (served)
 }
 
 // Download fetches d, resuming what an earlier try or run left. It
@@ -93,7 +94,7 @@ func (d Resumable) Download(ctx context.Context, c *Client) error {
 			if got := hex.EncodeToString(p.h.Sum(nil)); !strings.EqualFold(got, d.SHA256) {
 				_ = os.Remove(p.path)
 				if redone {
-					return fmt.Errorf("%s: %w: %s", d.URL, ErrChecksum, got)
+					return fmt.Errorf("%s: %w: %s", p.at, ErrChecksum, got)
 				}
 				// A part from another file (the server's changed it) or a
 				// bad resume: once more, from nothing.
@@ -121,7 +122,7 @@ func (d Resumable) Download(ctx context.Context, c *Client) error {
 			return err
 		}
 		if d.Log != nil {
-			_, _ = fmt.Fprintf(d.Log, "%s: %v; trying again from byte %d in %s\n", d.URL, err, p.have, delay)
+			_, _ = fmt.Fprintf(d.Log, "%s: %v; trying again from byte %d in %s\n", c.at(d.URL), err, p.have, delay)
 		}
 		select {
 		case <-ctx.Done():
@@ -199,6 +200,7 @@ func (d Resumable) try(ctx context.Context, c *Client, p *part) error {
 		return stalled(ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	p.at, _ = c.served(d.URL, resp)
 	appending := false
 	switch {
 	case resp.StatusCode == http.StatusPartialContent && p.have > 0:
@@ -209,7 +211,7 @@ func (d Resumable) try(ctx context.Context, c *Client, p *part) error {
 		}
 		if total > d.Limit {
 			_ = os.Remove(p.path)
-			return fmt.Errorf("%s: %w: %d bytes, more than %d", d.URL, ErrTooLarge, total, d.Limit)
+			return fmt.Errorf("%s: %w: %d bytes, more than %d", p.at, ErrTooLarge, total, d.Limit)
 		}
 		appending = true
 	case resp.StatusCode == http.StatusOK:
@@ -217,7 +219,7 @@ func (d Resumable) try(ctx context.Context, c *Client, p *part) error {
 		*p = part{path: p.path, h: sha256.New()}
 		return errRestart
 	default:
-		return &StatusError{URL: d.URL, Code: resp.StatusCode, Status: resp.Status}
+		return c.statusError(d.URL, resp)
 	}
 	if !appending {
 		p.h.Reset()
@@ -244,7 +246,7 @@ func (d Resumable) try(ctx context.Context, c *Client, p *part) error {
 	}
 	if p.have > d.Limit {
 		_ = os.Remove(p.path)
-		return fmt.Errorf("%s: %w: more than %d bytes", d.URL, ErrTooLarge, d.Limit)
+		return fmt.Errorf("%s: %w: more than %d bytes", p.at, ErrTooLarge, d.Limit)
 	}
 	return nil
 }

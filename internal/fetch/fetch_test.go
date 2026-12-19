@@ -70,7 +70,7 @@ func TestRetry(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			srv, count := failing(t, tt.code, tt.fails, "ok")
-			body, err := get(t.Context(), NewClient(time.Minute, HTTPSOnly), srv.URL, 10)
+			body, err := get(t.Context(), NewClient(Net{}, time.Minute, HTTPSOnly), srv.URL, 10)
 			var se *StatusError
 			switch {
 			case tt.wantCode == 0 && (err != nil || string(body) != tt.wantBody):
@@ -115,7 +115,7 @@ func TestRetryUnanswered(t *testing.T) {
 	tries := 0
 	err := Retry(t.Context(), 2, time.Millisecond, func() (bool, error) {
 		tries++
-		_, err := Get(t.Context(), NewClient(time.Minute, HTTPSOnly), url, 10)
+		_, err := Get(t.Context(), NewClient(Net{}, time.Minute, HTTPSOnly), url, 10)
 		return Transient(err), err
 	})
 	if err == nil || tries != 3 {
@@ -263,10 +263,10 @@ func TestRedirects(t *testing.T) {
 	}))
 	t.Cleanup(loop.Close)
 
-	https := NewClient(time.Minute, HTTPSOnly)
+	https := NewClient(Net{}, time.Minute, HTTPSOnly)
 	trusting, _ := tls.Client().Transport.(*http.Transport)
 	https.Transport().TLSClientConfig = trusting.TLSClientConfig // trusts the test server's certificate
-	same := NewClient(time.Minute, SameScheme)
+	same := NewClient(Net{}, time.Minute, SameScheme)
 	tests := []struct {
 		name    string
 		c       *Client
@@ -312,14 +312,14 @@ func TestTrust(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") }))
 	t.Cleanup(srv.Close)
-	c := NewClient(time.Minute, HTTPSOnly)
+	c := NewClient(Net{}, time.Minute, HTTPSOnly)
 	c.Trust(nil)
 	if _, err := Get(t.Context(), c, srv.URL, 10); err == nil {
 		t.Fatal("a server signed by an untrusted CA was accepted")
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(srv.Certificate())
-	c = NewClient(time.Minute, HTTPSOnly)
+	c = NewClient(Net{}, time.Minute, HTTPSOnly)
 	c.Trust(roots)
 	if body, err := Get(t.Context(), c, srv.URL, 10); err != nil || string(body) != "ok" {
 		t.Errorf("Get = %q, %v", body, err)
@@ -349,7 +349,7 @@ func TestResolve(t *testing.T) {
 	t.Cleanup(srv.Close)
 	roots := x509.NewCertPool()
 	roots.AddCert(srv.Certificate())
-	c := NewClient(time.Minute, HTTPSOnly)
+	c := NewClient(Net{}, time.Minute, HTTPSOnly)
 	c.Trust(roots)
 	if got, err := Resolve(t.Context(), c, srv.URL+"/latest"); err != nil || got != srv.URL+"/tag/v1.0.0" {
 		t.Errorf("Resolve = %q, %v", got, err)
@@ -379,8 +379,8 @@ func TestClientMadeByNewClient(t *testing.T) {
 	if n := count.Load(); n != 0 {
 		t.Errorf("the server got %d requests, want none", n)
 	}
-	c := NewClient(time.Minute, HTTPSOnly)
-	if c.Transport() == nil || c.Transport() == http.DefaultTransport || c.Transport() == NewClient(time.Minute, HTTPSOnly).Transport() {
+	c := NewClient(Net{}, time.Minute, HTTPSOnly)
+	if c.Transport() == nil || c.Transport() == http.DefaultTransport || c.Transport() == NewClient(Net{}, time.Minute, HTTPSOnly).Transport() {
 		t.Errorf("NewClient's transport %p isn't its own", c.Transport())
 	}
 	if body, err := Get(t.Context(), c, srv.URL, 10); err != nil || string(body) != "ok" {
@@ -404,7 +404,7 @@ func TestReadCapped(t *testing.T) {
 		}
 	}
 	srv, count := failing(t, 0, 0, "0123456789")
-	if _, err := get(t.Context(), NewClient(time.Minute, HTTPSOnly), srv.URL, 9); !errors.Is(err, ErrTooLarge) || count.Load() != 1 {
+	if _, err := get(t.Context(), NewClient(Net{}, time.Minute, HTTPSOnly), srv.URL, 9); !errors.Is(err, ErrTooLarge) || count.Load() != 1 {
 		t.Errorf("a body past its cap: %v after %d requests", err, count.Load())
 	}
 	if _, err := ReadCapped(brokenReader{}, 10); err == nil || errors.Is(err, ErrTooLarge) {
@@ -434,7 +434,7 @@ func TestDownload(t *testing.T) {
 		_, _ = w.Write([]byte("the file"))
 	}))
 	t.Cleanup(srv.Close)
-	c := NewClient(time.Minute, HTTPSOnly)
+	c := NewClient(Net{}, time.Minute, HTTPSOnly)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "f")
 	gone := func(what string) {

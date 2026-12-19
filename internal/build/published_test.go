@@ -465,6 +465,8 @@ func TestLatestNoneIsStrict(t *testing.T) {
 		{"its releases page with a query", "/releases?x=1", PublishedRefused},
 		{"another repository's releases page", "/elsewhere/releases", PublishedRefused},
 		{"another host's releases page", other.URL + "/releases", PublishedRefused},
+		// Such as a network's sign-in page: the message shows none of it.
+		{"a signed address", strings.Replace(other.URL, "https://", "https://me:x=1@", 1) + "/releases?x=1#x=1", PublishedRefused},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := newPubSetup(t)
@@ -473,6 +475,9 @@ func TestLatestNoneIsStrict(t *testing.T) {
 			pe, ok := errors.AsType[*PublishedError](err)
 			if !ok || pe.Reason != c.want || errors.Is(err, ErrUnpublished) != (c.want == PublishedNone) {
 				t.Errorf("Latest: %v, want reason %d", err, c.want)
+			}
+			if err != nil && strings.Contains(err.Error(), "x=1") {
+				t.Errorf("Latest: %v shows what a redirect may have signed", err)
 			}
 		})
 	}

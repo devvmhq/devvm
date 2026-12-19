@@ -55,30 +55,49 @@ type Source struct {
 }
 
 // NewSource returns the source at url, Repo when it's "", with the
-// release keys and the old release key, over an HTTPS-only client.
-func NewSource(url string, keys map[minisign.Role]string, key string) Source {
+// release keys and the old release key, over an HTTPS-only client on n.
+func NewSource(n fetch.Net, url string, keys map[minisign.Role]string, key string) Source {
 	if url == "" {
 		url = Repo
 	}
-	return Source{URL: strings.TrimSuffix(url, "/"), Client: fetch.NewClient(timeout, fetch.HTTPSOnly), Keys: keys, Key: key}
+	return Source{URL: strings.TrimSuffix(url, "/"), Client: fetch.NewClient(n, timeout, fetch.HTTPSOnly), Keys: keys, Key: key}
+}
+
+// at is where s is read, which messages name, and whether that's a mirror
+// (fetch.Client.At).
+func (s Source) at() (address string, mirrored bool) { return s.Client.At(s.URL) }
+
+// noLatest is the failure to find a newest release, where s was read.
+func (s Source) noLatest() msg.M {
+	at, _ := s.at()
+	return msg.UpgradeNoLatest(at)
 }
 
 // Latest returns the newest release's version, from where the
 // repository's releases/latest goes, as install.sh reads it: no API, so
 // no rate limit. GitHub's releases/latest skips prereleases, and a
 // prerelease there anyway is refused, so it's never installed or
-// announced as the newest release.
+// announced as the newest release. A mirror may follow that redirect
+// itself and show only the page, so through one it's the releases feed's
+// newest that isn't a prerelease.
 func (s Source) Latest(ctx context.Context) (string, error) {
+	if _, mirrored := s.at(); mirrored {
+		_, latest, err := s.feed(ctx)
+		if err == nil && latest == "" {
+			err = s.noLatest().Because(errors.New("the releases feed lists no published release but prereleases"))
+		}
+		return latest, err
+	}
 	end, err := fetch.Resolve(ctx, s.Client, s.URL+"/releases/latest")
 	if err != nil {
-		return "", msg.UpgradeNoLatest(s.URL).Because(err)
+		return "", s.noLatest().Because(err)
 	}
 	_, v, ok := strings.Cut(end, "/releases/tag/v")
 	if !ok || !Valid(v) {
-		return "", msg.UpgradeNoLatest(s.URL)
+		return "", s.noLatest()
 	}
 	if Prerelease(v) {
-		return "", msg.UpgradeNoLatest(s.URL).Because(errors.New("releases/latest is the prerelease " + v))
+		return "", s.noLatest().Because(errors.New("releases/latest is the prerelease " + v))
 	}
 	return v, nil
 }
@@ -133,7 +152,7 @@ func (s Source) feed(ctx context.Context) (newest, latest string, err error) {
 		}
 		ok, err := s.published(ctx, v)
 		if err != nil {
-			return "", "", msg.UpgradeNoLatest(s.URL).Because(err)
+			return "", "", s.noLatest().Because(err)
 		}
 		if !ok {
 			continue
@@ -146,9 +165,9 @@ func (s Source) feed(ctx context.Context) (newest, latest string, err error) {
 	}
 	switch {
 	case newest == "" && probes > feedProbes:
-		return "", "", msg.UpgradeNoLatest(s.URL).Because(errors.New("none of the releases feed's newest versions is published"))
+		return "", "", s.noLatest().Because(errors.New("none of the releases feed's newest versions is published"))
 	case newest == "":
-		return "", "", msg.UpgradeNoLatest(s.URL).Because(errors.New("the releases feed lists no published release"))
+		return "", "", s.noLatest().Because(errors.New("the releases feed lists no published release"))
 	}
 	return newest, latest, nil
 }
@@ -158,11 +177,11 @@ func (s Source) feed(ctx context.Context) (newest, latest string, err error) {
 func (s Source) feedVersions(ctx context.Context) ([]string, error) {
 	body, err := fetch.Get(ctx, s.Client, s.URL+"/releases.atom", feedCap)
 	if err != nil {
-		return nil, msg.UpgradeNoLatest(s.URL).Because(err)
+		return nil, s.noLatest().Because(err)
 	}
 	var f atomFeed
 	if err := xml.Unmarshal(body, &f); err != nil {
-		return nil, msg.UpgradeNoLatest(s.URL).Because(err)
+		return nil, s.noLatest().Because(err)
 	}
 	var vs []string
 	for _, e := range f.Entries {
@@ -181,9 +200,17 @@ func (s Source) feedVersions(ctx context.Context) ([]string, error) {
 // has a draft's tag page but none of its files for anyone but the
 // repository's maintainers, so a draft's SHA256SUMS isn't found (404),
 // and nor is the SHA256SUMS of a version with no release. Any other
-// failure, such as offline, is returned.
+// failure, such as offline, is returned. A mirror is asked for the file
+// itself, as it may not answer a HEAD for one it hasn't kept yet, and may
+// keep that answer.
 func (s Source) published(ctx context.Context, version string) (bool, error) {
-	_, err := fetch.Resolve(ctx, s.Client, s.URL+"/releases/download/v"+version+"/"+sumsName)
+	sums := s.URL + "/releases/download/v" + version + "/" + sumsName
+	var err error
+	if s.Client.Mirrored() { // even by GitHub's redirect to its files' host
+		_, err = fetch.Get(ctx, s.Client, sums, sumsCap)
+	} else {
+		_, err = fetch.Resolve(ctx, s.Client, sums)
+	}
 	switch {
 	case err == nil:
 		return true, nil

@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -50,6 +51,10 @@ type configFile struct {
 	// UbuntuMirror is base's first mirror (UbuntuMirror), which no command
 	// saves.
 	UbuntuMirror opt[ubuntuMirrorKind] `toml:"ubuntu-mirror"`
+	// Mirrors are the mirrors of other hosts (Net), by host, which no
+	// command saves: checked whole once decoded (readMirrors), as an
+	// entry's check needs its host and the others.
+	Mirrors mirrorTable `toml:"mirrors"`
 	// KernelModules is the set of kernel modules slim VMs get
 	// (KernelModules), which no command saves.
 	KernelModules opt[kernelModulesKind] `toml:"kernel-modules"`
@@ -135,11 +140,28 @@ func decodeConfig(path string) (*configFile, error) {
 		return nil, c
 	}
 	k := cf.PassKeys.unknown()
-	if keys := md.Undecoded(); len(keys) > 0 {
+	// TOML counts what's in [mirrors] as undecoded, and readMirrors checks
+	// all of it.
+	if keys := slices.DeleteFunc(md.Undecoded(), func(k toml.Key) bool { return k[0] == KeyMirrors }); len(keys) > 0 {
 		k = keys[0].String()
+	}
+	// TOML takes a key in any case, so a second table, [Mirrors], would
+	// stand in for the first or not by chance.
+	for _, key := range md.Keys() {
+		if key[0] != KeyMirrors && strings.EqualFold(key[0], KeyMirrors) {
+			k = key[0]
+			break
+		}
 	}
 	if k != "" {
 		return nil, &state.CorruptError{Path: path, Line: keyLine(string(data), k), Reason: fmt.Sprintf("unknown key %q", k)}
+	}
+	if _, key, err := readMirrors(cf.Mirrors.hosts); err != nil {
+		// An entry keyLine can't find, as in an inline table, is on the
+		// table's own line.
+		c := &state.CorruptError{Path: path, Line: cmp.Or(keyLine(string(data), key), keyLine(string(data), KeyMirrors))}
+		c.Msg, _ = errors.AsType[msg.M](err)
+		return nil, c
 	}
 	return &cf, nil
 }

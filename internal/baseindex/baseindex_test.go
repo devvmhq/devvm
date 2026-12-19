@@ -227,6 +227,34 @@ func TestFormat(t *testing.T) {
 	}
 }
 
+// The serial is read alone, from bytes nothing has vouched for yet: 14
+// digits that are a time, whatever else the object holds, and nothing
+// else, as it goes into the address of the release asked for next.
+func TestReadSerial(t *testing.T) {
+	for _, raw := range []string{
+		`{"serial":20261209031700}`, `{"format":2,"serial":20261209031700,"roots":{"new":true}}`,
+		// As Go's JSON reads them: the last of two, a key in another case.
+		// The index is fetched again by this serial and read strictly then.
+		`{"serial":20250101000000,"serial":20261209031700}`, `{"Serial":20261209031700}`,
+	} {
+		if got, err := ReadSerial([]byte(raw)); err != nil || got != 20261209031700 {
+			t.Errorf("ReadSerial(%s) = %d, %v", raw, got, err)
+		}
+	}
+	for name, raw := range map[string]string{
+		"none": `{}`, "a string": `{"serial":"20261209031700"}`, "a path": `{"serial":"../../x"}`, "negative": `{"serial":-20261209031700}`,
+		"a fraction": `{"serial":20261209031700.5}`, "no time": `{"serial":20261309031700}`, "too short": `{"serial":2026120903170}`,
+		"too long": `{"serial":202612090317000}`, "over 64 bits": `{"serial":99999999999999999999}`, "a list": `[20261209031700]`,
+		"an exponent": `{"serial":2.02612090317e13}`, "null": `{"serial":null}`, "nested too deep": strings.Repeat(`{"a":`, 20000),
+		"a page": `<!doctype html>`, "more after it": `{"serial":20261209031700} x`, "nothing": ``,
+		"over its bound": `{"serial":20261209031700}` + strings.Repeat(" ", MaxSize),
+	} {
+		if got, err := ReadSerial([]byte(raw)); err == nil {
+			t.Errorf("%s: read %d", name, got)
+		}
+	}
+}
+
 // Check takes an index in date at now: its expiry no earlier than today
 // and at most 31 days after its serial, its serial no more than an hour
 // ahead, and its snapshot at most maxAge old and not ahead, the expiry's

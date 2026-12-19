@@ -778,6 +778,11 @@ func BaseFitted(cpus string, memory string) M {
 	return M{id: "base_fitted", vals: []val{{"cpus", cpus}, {"memory", memory}}}
 }
 
+// BaseMirrorLacks is [base_mirror_lacks]: "Your mirror doesn't have all of devvm's published base: {{.url}} isn't there. Check the mirror's address in [mirrors] and that it passes on GitHub's releases, or set base-download = false to build base on this machine."
+func BaseMirrorLacks(url string) M {
+	return M{id: "base_mirror_lacks", vals: []val{{"url", url}}}
+}
+
 // BasePublishedFinding is [base_published_finding]: "finding devvm's newest published base"
 func BasePublishedFinding() M {
 	return M{id: "base_published_finding"}
@@ -3426,6 +3431,36 @@ func MarketplaceSecret(file string, name string, why string) M {
 // MarketplaceUnchecked is [marketplace_unchecked]: "{{.file}}, of the marketplace {{.name}}, couldn't be checked for a password or an access token ({{.why}}), and every VM with Claude Code can read it. Look at the file yourself."
 func MarketplaceUnchecked(file string, name string, why string) M {
 	return M{id: "marketplace_unchecked", vals: []val{{"file", file}, {"name", name}, {"why", why}}}
+}
+
+// MirrorAddressInvalid is [mirror_address_invalid]: "The mirror for {{.host}} isn't at an address devvm can use. Set it as https://host/path, without a user, a query or spaces."
+func MirrorAddressInvalid(host string) M {
+	return M{id: "mirror_address_invalid", vals: []val{{"host", host}}}
+}
+
+// MirrorHostInvalid is [mirror_host_invalid]: "{{.host}} in [mirrors] isn't a host's name. Write the name alone, in quotes, such as \"github.com\", without https://, a port or a path."
+func MirrorHostInvalid(host string) M {
+	return M{id: "mirror_host_invalid", vals: []val{{"host", host}}}
+}
+
+// MirrorHostLogin is [mirror_host_login]: "{{.host}} can't have a mirror, because devvm sends an agent's login or API key there and never sends one to a mirror. Take its line out of [mirrors]."
+func MirrorHostLogin(host string) M {
+	return M{id: "mirror_host_login", vals: []val{{"host", host}}}
+}
+
+// MirrorHostTwice is [mirror_host_twice]: "[mirrors] names {{.host}} twice. Keep the line with the mirror you want."
+func MirrorHostTwice(host string) M {
+	return M{id: "mirror_host_twice", vals: []val{{"host", host}}}
+}
+
+// MirrorLoops is [mirror_loops]: "The mirror for {{.host}} is on {{.at}}, which has a mirror in [mirrors] too. Set it to an address on a host that has none."
+func MirrorLoops(at string, host string) M {
+	return M{id: "mirror_loops", vals: []val{{"at", at}, {"host", host}}}
+}
+
+// MirrorNeedsHTTPS is [mirror_needs_https]: "The mirror for {{.host}} needs an https:// address. Only Ubuntu's archives and its snapshot service, whose files Ubuntu signs, can have one at http://."
+func MirrorNeedsHTTPS(host string) M {
+	return M{id: "mirror_needs_https", vals: []val{{"host", host}}}
 }
 
 // MiseChecksum is [mise_checksum]: "The mise {{.version}} download doesn't match its checksum, so devvm didn't use it."
@@ -6694,6 +6729,7 @@ var specs = map[string]spec{
 	"base_features":                    {fields: []string{"features"}},
 	"base_features_none":               {},
 	"base_fitted":                      {fields: []string{"cpus", "memory"}},
+	"base_mirror_lacks":                {fields: []string{"url"}},
 	"base_published_finding":           {},
 	"base_published_waiting":           {},
 	"base_will_rebuild":                {},
@@ -7224,6 +7260,12 @@ var specs = map[string]spec{
 	"making_waiting":                   {},
 	"marketplace_secret":               {fields: []string{"file", "name", "why"}},
 	"marketplace_unchecked":            {fields: []string{"file", "name", "why"}},
+	"mirror_address_invalid":           {fields: []string{"host"}},
+	"mirror_host_invalid":              {fields: []string{"host"}},
+	"mirror_host_login":                {fields: []string{"host"}},
+	"mirror_host_twice":                {fields: []string{"host"}},
+	"mirror_loops":                     {fields: []string{"at", "host"}},
+	"mirror_needs_https":               {fields: []string{"host"}},
 	"mise_checksum":                    {fields: []string{"version"}},
 	"mise_download_failed":             {fields: []string{"version"}},
 	"mise_waiting":                     {fields: []string{"version"}},
