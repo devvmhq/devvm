@@ -27,8 +27,9 @@ import (
 )
 
 // transparentServer is a proxy of the test's own with a CA, a policy of rules and its events and
-// log in a buffer, which waits a fifth of a second for a transparent connection's first bytes, and
-// the address it listens on.
+// log in a buffer, and the address it listens on. It waits for a transparent connection's first
+// bytes as long as devvm's does (helloTimeout): a shorter wait runs out on a loaded host before the
+// test has sent them.
 func transparentServer(t *testing.T, c Config, rules string) (*server, string, *syncBuffer) {
 	t.Helper()
 	dir := t.TempDir()
@@ -36,7 +37,6 @@ func transparentServer(t *testing.T, c Config, rules string) (*server, string, *
 	c.CA, c.CAKey = filepath.Join(dir, "ca.pem"), filepath.Join(dir, "ca.key")
 	s := testServer(t, c, rules)
 	ev := logs(s)
-	s.helloWait = 200 * time.Millisecond
 	return s, listen(t, s), ev
 }
 
@@ -85,9 +85,10 @@ func waitEvent(t *testing.T, b *syncBuffer, ok func(Event) bool) Event {
 	return Event{}
 }
 
-// closed reports whether c's far end closes it within 2 seconds, sending nothing.
+// closed reports whether c's far end closes it, sending nothing, before helloTimeout could have
+// closed it.
 func closed(c net.Conn) bool {
-	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_ = c.SetReadDeadline(time.Now().Add(helloTimeout / 2))
 	n, err := c.Read(make([]byte, 1))
 	return n == 0 && errors.Is(err, io.EOF)
 }
@@ -363,36 +364,44 @@ func TestTransparentHTTP(t *testing.T) {
 	})
 }
 
-// First bytes that name no host, or none in time, are refused: a refused block of the reserved
-// target, and closed.
+// First bytes that name no host are refused at once, and none, or too few to tell, at helloTimeout,
+// to the moment on the bubble's clock: a refused block of the reserved target, and closed.
 func TestTransparentFirstBytes(t *testing.T) {
 	t.Parallel()
-	_, addr, ev := transparentServer(t, Config{}, "**\n")
-	for i, c := range []struct {
-		first []byte
-		why   string
-	}{
-		{nil, reasonNoBytes},
-		{[]byte("SSH-2.0-OpenSSH_9.9\r\n"), reasonNotNamed},
-		{[]byte{0, 0, 0, 8, 4, 0xd2, 0x16, 0x2f}, reasonNotNamed}, // Postgres's SSLRequest
-		{[]byte("GE"), reasonNotNamed},
-		{[]byte{0x16, 3, 1, 0, 0xff}, reasonHelloBroken},
-		{[]byte{0x16, 3, 1, 0xff, 0xff}, reasonHelloBroken},
-	} {
-		c0 := openTransparent(t.Context(), t, addr, "", 5432)
-		_, _ = c0.Write(c.first)
-		if !closed(c0) {
-			t.Errorf("%d: not closed", i)
+	synctest.Test(t, func(t *testing.T) {
+		s := testServer(t, Config{}, "**\n")
+		ev := logs(s)
+		p := memServe(t, s)
+		for i, c := range []struct {
+			first []byte
+			why   string
+			took  time.Duration
+		}{
+			{nil, reasonNoBytes, helloTimeout},
+			{[]byte("SSH-2.0-OpenSSH_9.9\r\n"), reasonNotNamed, 0},
+			{[]byte{0, 0, 0, 8, 4, 0xd2, 0x16, 0x2f}, reasonNotNamed, 0}, // Postgres's SSLRequest
+			{[]byte("GE"), reasonNotNamed, helloTimeout},
+			{[]byte{0x16, 3, 1, 0, 0xff}, reasonHelloBroken, helloTimeout},
+			{[]byte{0x16, 3, 1, 0xff, 0xff}, reasonHelloBroken, 0},
+		} {
+			c0, r, code := p.connect(TransparentHost + ":5432")
+			if code != http.StatusOK {
+				t.Fatalf("%d: the reserved target: %d", i, code)
+			}
+			start := time.Now()
+			_, _ = c0.Write(c.first)
+			if _, err := r.ReadByte(); !errors.Is(err, io.EOF) || time.Since(start) != c.took {
+				t.Errorf("%d: %v after %s, want EOF after %s", i, err, time.Since(start), c.took)
+			}
+			es := eventsOf(ev)
+			if len(es) != i+1 {
+				t.Fatalf("%d: %d events, want one a connection: %s", i, len(es), ev.String())
+			}
+			if e := es[i]; e.Event != "blocked" || e.Reason != c.why || e.Host != TransparentHost || !e.Refused || e.Port != 5432 {
+				t.Errorf("%d: event %+v, want %q", i, e, c.why)
+			}
 		}
-		if n := len(slices.DeleteFunc(eventsOf(ev), func(e Event) bool { return e.Reason != c.why })); n == 0 {
-			t.Errorf("%d: no block for %q", i, c.why)
-		}
-	}
-	for _, e := range eventsOf(ev) {
-		if e.Host != TransparentHost || !e.Refused || e.Port != 5432 {
-			t.Errorf("event %+v", e)
-		}
-	}
+	})
 }
 
 // The reserved target needs the VM's password, and a port of its own.
@@ -418,7 +427,6 @@ func TestTransparentCap(t *testing.T) {
 	t.Parallel()
 	s, addr, _ := transparentServer(t, Config{}, "")
 	s.connects = make(chan struct{}, 1)
-	s.helloWait = 5 * time.Second
 	openTransparent(t.Context(), t, addr, "", 443)
 	if code, _ := roundTrip(t, addr, "CONNECT "+TransparentHost+":443 HTTP/1.0\r\n\r\n"); code != http.StatusServiceUnavailable {
 		t.Errorf("past the limit: %d", code)

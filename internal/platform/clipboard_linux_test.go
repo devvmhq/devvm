@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // fakePasteTool is a Clipboard whose tools' folder holds a script named
@@ -15,7 +17,7 @@ func fakePasteTool(t *testing.T, tool, text string) Clipboard {
 	t.Helper()
 	dir := t.TempDir()
 	script := "#!/bin/sh\necho " + text + " >&2\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(dir, tool), []byte(script), 0o700); err != nil { //nolint:gosec // the test's own script, to run
+	if err := exectest.WriteFile(filepath.Join(dir, tool), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return Clipboard{Tools: dir}

@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/proxy"
 )
 
@@ -233,7 +234,7 @@ func TestHarnessCorp(t *testing.T) {
 	defer ln.Close()
 	s.sb.ports = ln.Addr().(*net.TCPAddr).Port - corpPort
 	fake := filepath.Join(s.sb.work, "devvm")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexec sleep 60\n"), 0o700); err != nil { //nolint:gosec // G306: the fake devvm runs
+	if err := exectest.WriteFile(fake, []byte("#!/bin/sh\nexec sleep 60\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	s.sb.devvm = fake
@@ -271,7 +272,7 @@ func TestHarnessCorp(t *testing.T) {
 	}
 	// A proxy that ends before it listens fails the start, with what it said.
 	_ = ln.Close()
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho no config >&2\nexit 1\n"), 0o700); err != nil { //nolint:gosec // G306: the fake devvm runs
+	if err := exectest.WriteFile(fake, []byte("#!/bin/sh\necho no config >&2\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := StartCorp(s); err == nil || !strings.Contains(err.Error(), "no config") {

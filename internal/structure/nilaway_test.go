@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // TestNilawayBaseline runs scripts/nilaway.sh with a stand-in nilaway
@@ -60,7 +62,7 @@ func TestNilawayBaseline(t *testing.T) {
 			must(os.WriteFile(filepath.Join(dir, "out.txt"), []byte(tc.out), 0o600))
 			must(os.WriteFile(filepath.Join(dir, "baseline.txt"), []byte(tc.baseline), 0o600))
 			fake := "#!/bin/sh\ncat \"$(dirname \"$0\")/out.txt\"\nexit " + strconv.Itoa(tc.status) + "\n"
-			must(os.WriteFile(filepath.Join(dir, "nilaway"), []byte(fake), 0o700))                        //nolint:gosec // a stand-in nilaway that runs
+			must(exectest.WriteFile(filepath.Join(dir, "nilaway"), []byte(fake), 0o700))
 			cmd := exec.CommandContext(t.Context(), "bash", filepath.Join(root, "scripts", "nilaway.sh")) //nolint:gosec // the repo's own script
 			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"NILAWAY_BASELINE="+filepath.Join(dir, "baseline.txt"))

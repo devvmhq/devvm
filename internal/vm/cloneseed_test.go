@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
@@ -418,7 +419,7 @@ func TestSeedCutAtEnd(t *testing.T) {
 	}
 	bin, path := t.TempDir(), os.Getenv("PATH")
 	script := "#!/bin/sh\ncase \"$*\" in *devvm-seeded-refs*) exit 1 ;; esac\nexec " + rm + " \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "rm"), []byte(script), 0o700); err != nil { //nolint:gosec // the test's own script
+	if err := exectest.WriteFile(filepath.Join(bin, "rm"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
@@ -690,7 +691,7 @@ func TestInitRepos(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := "#!/bin/sh\ncase \"$*\" in *rev-parse*--show-object-format*) echo --show-object-format; exit 0;; *--object-format*) echo \"error: unknown option\" >&2; exit 129;; *--version) echo 'git version 2.25.1'; exit 0;; esac\nexec '" + gitPath + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o700); err != nil { //nolint:gosec // the test's own script
+	if err := exectest.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

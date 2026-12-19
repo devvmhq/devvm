@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/assets"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
@@ -131,7 +132,7 @@ func TestResolveShowsAfterBuild(t *testing.T) {
 	}}
 	env := tools.New(d, assets.FS, "0.1.0-test", r, platform.Host{})
 	env.Mise = filepath.Join(t.TempDir(), "mise")
-	if err := os.WriteFile(env.Mise, []byte("#!/bin/sh\nread x < "+fifo+"\nexit 1\n"), 0o700); err != nil { //nolint:gosec // a program: the resolve runs it
+	if err := exectest.WriteFile(env.Mise, []byte("#!/bin/sh\nread x < "+fifo+"\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	// A resolve that never shows its wait ends with the test's deadline
@@ -174,7 +175,7 @@ func TestResolveWhileQuiet(t *testing.T) {
 			}
 			env := tools.New(d, assets.FS, "0.1.0-test", r, platform.Host{})
 			env.Mise = filepath.Join(t.TempDir(), "mise")
-			if err := os.WriteFile(env.Mise, []byte("#!/bin/sh\n"+tc.mise+"\n"), 0o700); err != nil { //nolint:gosec // a program: the resolve runs it
+			if err := exectest.WriteFile(env.Mise, []byte("#!/bin/sh\n"+tc.mise+"\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			start, done := resolveWhile(t.Context(), tools.Versions{Env: env}, true)

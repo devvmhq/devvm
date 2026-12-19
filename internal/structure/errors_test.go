@@ -104,10 +104,10 @@ func droppedErrors(f srcFile) map[string]drop {
 	})
 }
 
-// A siteRule holds calls of one kind outside tests to the functions its
-// table lists, each with why: find finds a file's, by siteName; fix says
-// what to do instead, and none what a listed function that has none
-// lacks, which fails, so the table stays current.
+// A siteRule holds calls of one kind to the functions its table lists,
+// each with why: find finds a file's, by siteName; fix says what to do
+// instead, and none what a listed function that has none lacks, which
+// fails, so the table stays current.
 type siteRule struct {
 	rule, table string
 	listed      map[string]string
@@ -115,12 +115,17 @@ type siteRule struct {
 	fix, none   string
 }
 
-// check is s's violations in m.
+// check is s's violations in m, outside tests.
 func (s siteRule) check(m *module) []violation {
+	return s.checkIn(m, func(f srcFile) bool { return !f.test })
+}
+
+// checkIn is s's violations in the files of m that in takes.
+func (s siteRule) checkIn(m *module, in func(srcFile) bool) []violation {
 	var vs []violation
 	seen := map[string]bool{}
 	for _, f := range m.files {
-		if f.test {
+		if !in(f) {
 			continue
 		}
 		for site, d := range s.find(f) {

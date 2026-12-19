@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/shell"
 )
 
@@ -271,7 +272,7 @@ func (n *nested) standIn(at string) error {
 	log := "printf '%s\\n' \"$*\" >> " + shell.Quote(filepath.Join(n.bin, "calls")) + "\n"
 	script := "#!/bin/bash\n# e2e: the parent folder's VM replaces the nested folder with a link, as limactl " + at + " of its VM runs.\n" +
 		fns + log + body + "exec " + q + " \"$@\"\n"
-	return os.WriteFile(filepath.Join(n.bin, "limactl"), []byte(script), 0o700) //nolint:gosec // G306: the stand-in runs
+	return exectest.WriteFile(filepath.Join(n.bin, "limactl"), []byte(script), 0o700)
 }
 
 // swapScript is what the parent's VM runs to replace the folder: moved

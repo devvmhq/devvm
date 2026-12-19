@@ -31,6 +31,7 @@ import (
 	"github.com/devvmhq/devvm/internal/build"
 	"github.com/devvmhq/devvm/internal/build/buildtest"
 	"github.com/devvmhq/devvm/internal/daemon"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/fetch/fetchtest"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/minisign"
@@ -57,6 +58,9 @@ func TestScript(t *testing.T) {
 		RequireExplicitExec: true,
 		RequireUniqueNames:  true,
 		Setup: func(env *testscript.Env) error {
+			if err := remakeFiles(env.WorkDir); err != nil {
+				return err
+			}
 			return sandbox(env, bin, stubs)
 		},
 		Cmds: scriptCmds(),
@@ -458,26 +462,15 @@ const waitUntilTimeout = 90 * time.Second
 // file that isn't there yet.
 const waitGiveUp = 100
 
-// cpExe copies an executable, a new one mode 0755, for the script to run. It writes
-// it under syscall.ForkLock, as testscript's cp doesn't: on Linux a child
-// another script forks while the copy's write descriptor is open holds it
-// until that child execs, and running the copy then fails with "text file
-// busy" (ETXTBSY).
+// cpExe copies an executable, a new one mode 0755, for the script to run, with
+// exectest, as testscript's cp doesn't: run at once, cp's copy can be busy.
 func cpExe(ts *testscript.TestScript, neg bool, args []string) {
 	if neg || len(args) != 2 {
 		ts.Fatalf("usage: cp_exe SRC DST")
 	}
 	data, err := os.ReadFile(ts.MkAbs(args[0]))
 	ts.Check(err)
-	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
-	f, err := os.OpenFile(ts.MkAbs(args[1]), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755) //nolint:gosec // a file in the script's own folder, written in place under the lock
-	ts.Check(err)
-	_, err = f.Write(data)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	ts.Check(err)
+	ts.Check(exectest.WriteFile(ts.MkAbs(args[1]), data, 0o755))
 }
 
 // waitFile waits for a file to exist, for a background command to get

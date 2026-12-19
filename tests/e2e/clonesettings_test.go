@@ -4,10 +4,10 @@ package e2e
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/shell"
 )
 
@@ -31,7 +31,7 @@ func settingsRepo(g cloneGit, d string) error {
 		}
 	}
 	hook := filepath.Join(d, ".git", "hooks", "pre-commit")
-	return os.WriteFile(hook, []byte("#!/bin/sh\ntouch \"$(git rev-parse --git-dir)/hook-ran\"\n"), 0o700) //nolint:gosec // a hook runs
+	return exectest.WriteFile(hook, []byte("#!/bin/sh\ntouch \"$(git rev-parse --git-dir)/hook-ran\"\n"), 0o700)
 }
 
 // checkSettings checks the VM's clone of d, a settingsRepo, which vm

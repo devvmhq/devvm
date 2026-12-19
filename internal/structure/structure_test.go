@@ -83,7 +83,7 @@ func devvm() rules {
 		// and e2e gives a run a HOME of its own.
 		envOwners: map[string]string{"HOME": "internal/paths/dirs.go"},
 		vmNames:   devvmVMNames(), hosts: devvmHosts(), secretOwner: "internal/redact", signatureOwner: "internal/minisign", signatureFree: devvmSignatureFree(),
-		tempSites: devvmTempSites(), tempFree: devvmTempFree(), mirrorSites: devvmMirrorSites(),
+		tempSites: devvmTempSites(), tempFree: devvmTempFree(), mirrorSites: devvmMirrorSites(), programSites: devvmProgramSites(),
 		layers: devvmLayers(),
 	}
 }
@@ -158,13 +158,13 @@ func devvmLayers() []layer {
 			to: []string{"internal/upgrade/upgradetest", "internal/minisign/minisigntest", "internal/build/buildtest", "internal/ubuntu/ubuntutest", "internal/fetch/fetchtest"},
 		},
 		{
-			name: "stubtest, leaktest and memnet are for tests",
-			from: []string{"..."}, exceptFrom: []string{"internal/stubtest/...", "internal/leaktest", "internal/memnet"},
-			to: []string{"internal/stubtest/...", "internal/leaktest", "internal/memnet"},
+			name: "stubtest, leaktest, memnet and exectest are for tests",
+			from: []string{"..."}, exceptFrom: []string{"internal/stubtest/...", "internal/leaktest", "internal/memnet", "internal/exectest"},
+			to: []string{"internal/stubtest/...", "internal/leaktest", "internal/memnet", "internal/exectest"},
 		},
 		{
-			name: "internal/stubtest imports only internal/msg and its own",
-			from: []string{"internal/stubtest/..."}, exceptTo: []string{"internal/msg", "internal/stubtest/..."},
+			name: "internal/stubtest imports only internal/exectest, internal/msg and its own",
+			from: []string{"internal/stubtest/..."}, exceptTo: []string{"internal/exectest", "internal/msg", "internal/stubtest/..."},
 			to: []string{"..."},
 		},
 		{
@@ -185,7 +185,7 @@ func devvmLayers() []layer {
 				"assets", "locales", "packaging", "internal/platform", "internal/msg/gen", "internal/testbuild",
 				"internal/shell", "internal/vmname", "internal/daemon", "internal/fetch", "internal/jsonc",
 				"internal/redact", "internal/agents", "internal/safefile", "internal/landlock", "internal/leaktest", "internal/memnet", "internal/minisign/...",
-				"internal/baseindex",
+				"internal/baseindex", "internal/exectest",
 			},
 			to: []string{"..."},
 		},

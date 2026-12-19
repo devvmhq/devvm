@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/assets"
-	"github.com/devvmhq/devvm/internal/state"
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // localProxyScript is the guest setup's devvm-local-proxy as sync.sh writes it, sending to
@@ -40,7 +40,7 @@ func localProxyScript(t *testing.T, upstream, key string) string {
 	auth := base64.StdEncoding.EncodeToString([]byte("devvm:" + key))
 	p := filepath.Join(t.TempDir(), "devvm-local-proxy")
 	script := fmt.Sprintf("#!/bin/bash\nup_host=%s up_port=%s auth=%s\nlisten=127.0.77.1 port=3128\n%s", host, port, auth, body)
-	if err := state.WriteFileMode(p, []byte(script), 0o700); err != nil {
+	if err := exectest.WriteFile(p, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return p

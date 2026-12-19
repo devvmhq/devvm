@@ -18,6 +18,7 @@ import (
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/backendtest"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/shell"
@@ -522,7 +523,7 @@ func TestHistoryImportGrepFails(t *testing.T) {
 	bin := t.TempDir()
 	// grep's checks fail as grep fails, with 2; its other uses run it.
 	script := "#!/bin/sh\ncase $1 in -vqE | -qE) exit 2 ;; esac\nexec " + shell.Quote(grep) + " \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "grep"), []byte(script), 0o700); err != nil { //nolint:gosec // the test's own stand-in for grep, run by the test
+	if err := exectest.WriteFile(filepath.Join(bin, "grep"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	home := t.TempDir()

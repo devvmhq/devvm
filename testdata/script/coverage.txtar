@@ -1,8 +1,7 @@
 # scripts/coverage.sh holds each package's coverage to its baseline, on a
 # scratch copy of the repo's scripts/, with a baseline of the test's own.
 mkdir repo/scripts
-cp $DEVVM_REPO/scripts/coverage.sh repo/scripts/coverage.sh
-chmod 755 repo/scripts/coverage.sh
+cp_exe $DEVVM_REPO/scripts/coverage.sh repo/scripts/coverage.sh
 
 # This system's baseline is in testdata/coverage/: without one, check says
 # so and passes.

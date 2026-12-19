@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
@@ -74,7 +75,7 @@ func TestInCleanup(t *testing.T) {
 	dir, bin := t.TempDir(), t.TempDir()
 	seen := filepath.Join(dir, "seen")
 	stub := "#!/bin/sh\nps -o pgid= -p $$ >> '" + seen + "'\n"
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o700); err != nil { //nolint:gosec // a stub, to run
+	if err := exectest.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
@@ -106,7 +107,7 @@ func marker(t *testing.T) (prog, ran string) {
 	t.Helper()
 	d := t.TempDir()
 	ran, prog = filepath.Join(d, "ran"), filepath.Join(d, "prog")
-	if err := os.WriteFile(prog, []byte("#!/bin/sh\ntouch '"+ran+"'\ncat\n"), 0o700); err != nil { //nolint:gosec // the test's own script
+	if err := exectest.WriteFile(prog, []byte("#!/bin/sh\ntouch '"+ran+"'\ncat\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return prog, ran
@@ -242,7 +243,7 @@ func TestCommandNoLazyFetch(t *testing.T) {
 	_, ran := marker(t)
 	// An ssh that says it ran and fails, reading nothing.
 	prog := filepath.Join(t.TempDir(), "ssh")
-	if err := os.WriteFile(prog, []byte("#!/bin/sh\ntouch '"+ran+"'\nexit 1\n"), 0o700); err != nil { //nolint:gosec // the test's own script
+	if err := exectest.WriteFile(prog, []byte("#!/bin/sh\ntouch '"+ran+"'\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for _, kv := range [][2]string{

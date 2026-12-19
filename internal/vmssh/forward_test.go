@@ -24,6 +24,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/daemon"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/leaktest"
 	"github.com/devvmhq/devvm/internal/memnet"
 	"github.com/devvmhq/devvm/internal/paths"
@@ -710,7 +711,7 @@ func TestForwarderEndsStuckRelay(t *testing.T) {
 	bin := t.TempDir()
 	pidFile := filepath.Join(bin, "pid")
 	stub := "#!/bin/sh\necho $$ > " + pidFile + ".tmp && mv " + pidFile + ".tmp " + pidFile + "\nexec sleep 600\n"
-	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(stub), 0o700); err != nil { //nolint:gosec // gosec G306: the test's own script, which it runs
+	if err := exectest.WriteFile(filepath.Join(bin, "ssh"), []byte(stub), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

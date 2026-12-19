@@ -19,6 +19,7 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/platform"
 	folders "github.com/devvmhq/devvm/internal/project" // the scripts have their own project
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -94,7 +95,7 @@ func fixture(ts *testscript.TestScript, neg bool, args []string) {
 			if err != nil {
 				return err
 			}
-			if err := os.WriteFile(dst, []byte(r.Replace(string(b))), mode); err != nil {
+			if err := exectest.WriteFile(dst, []byte(r.Replace(string(b))), mode); err != nil {
 				return err
 			}
 			return os.Chmod(dst, mode)

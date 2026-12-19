@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/stubtest/stubstate"
 )
@@ -127,7 +128,7 @@ func Refusers(stubs, dir string) error {
 		return err
 	}
 	for _, n := range names {
-		if err := os.WriteFile(filepath.Join(dir, n), []byte(refuseShim), 0o700); err != nil { //nolint:gosec // G306: the shim runs
+		if err := exectest.WriteFile(filepath.Join(dir, n), []byte(refuseShim), 0o700); err != nil {
 			return err
 		}
 	}

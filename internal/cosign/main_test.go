@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // withCheckout is configFiles with a real devvm checkout at its pinned
@@ -85,7 +87,7 @@ func TestCommandLine(t *testing.T) {
 func TestNotify(t *testing.T) {
 	out := t.TempDir()
 	script := filepath.Join(t.TempDir(), "notify")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\ncat > '"+out+"/stdin'\nenv > '"+out+"/env'\necho notified\n"), 0o700); err != nil { //nolint:gosec // a test's script
+	if err := exectest.WriteFile(script, []byte("#!/bin/sh\ncat > '"+out+"/stdin'\nenv > '"+out+"/env'\necho notified\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	path, dir := configFiles(t, func(s string) string { return "notify = [\"" + script + "\"]\n" + s })
@@ -117,7 +119,7 @@ func TestNotify(t *testing.T) {
 		t.Errorf("notify's stdin %q, env %q", stdin, env)
 	}
 	// A notify that fails fails devvm-cosign failed, which the journal shows.
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 3\n"), 0o700); err != nil { //nolint:gosec // a test's script
+	if err := exectest.WriteFile(script, []byte("#!/bin/sh\nexit 3\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	log.Reset()

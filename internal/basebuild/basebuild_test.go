@@ -23,6 +23,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/baseindex"
 	"github.com/devvmhq/devvm/internal/build"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
@@ -209,7 +210,7 @@ func TestDefaults(t *testing.T) {
 	}{{[]string{"docker", "podman"}, "docker"}, {[]string{"podman"}, "podman"}, {nil, ""}} {
 		bin := t.TempDir()
 		for _, name := range c.on {
-			if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o700); err != nil { //nolint:gosec // G306: a fake command, which must run
+			if err := exectest.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -297,7 +298,7 @@ func fakeRuntime(t *testing.T, name string) (runtime, log string) {
 	log = filepath.Join(dir, "calls")
 	runtime = filepath.Join(dir, name)
 	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + log + "\ncase $* in *' -i '*) cat >> " + log + " ;; esac\n"
-	if err := os.WriteFile(runtime, []byte(script), 0o700); err != nil { //nolint:gosec // G306: a fake command, which must run
+	if err := exectest.WriteFile(runtime, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return runtime, log
@@ -363,7 +364,7 @@ func exitingRuntime(t *testing.T, ready, code int) string {
 	t.Helper()
 	rt := filepath.Join(t.TempDir(), "docker")
 	script := fmt.Sprintf("#!/bin/sh\ncat >/dev/null\ncase $* in exec*' sh -c '*) exit %d ;; exec*) exit %d ;; esac\n", ready, code)
-	if err := os.WriteFile(rt, []byte(script), 0o700); err != nil { //nolint:gosec // G306: a fake command, which must run
+	if err := exectest.WriteFile(rt, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return rt

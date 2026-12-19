@@ -26,6 +26,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/backendtest"
 	"github.com/devvmhq/devvm/internal/daemon"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
@@ -466,7 +467,7 @@ func TestResolveTempFolder(t *testing.T) {
 	e.stubLocks(t, newerLock(t), fixture(t), "24.20.0")
 	seen, mise := filepath.Join(t.TempDir(), "seen"), filepath.Join(t.TempDir(), "mise")
 	script := "#!/bin/sh\n[ -d \"$TMPDIR\" ] || exit 1\necho \"$1 $PWD $MISE_CACHE_DIR $TMPDIR\" >> '" + seen + "'\nexec '" + e.Mise + "' \"$@\"\n"
-	if err := state.WriteFileMode(mise, []byte(script), 0o700); err != nil {
+	if err := exectest.WriteFile(mise, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	e.Versions.Mise = mise

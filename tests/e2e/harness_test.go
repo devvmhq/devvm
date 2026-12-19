@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // The harness's own tests, which need no VM: mise run test runs them
@@ -103,7 +104,7 @@ func TestHarnessLimaNamesNone(t *testing.T) {
 	s := harnessS(t)
 	bin := t.TempDir()
 	ran := filepath.Join(bin, "ran")
-	if err := os.WriteFile(filepath.Join(bin, "limactl"), []byte("#!/bin/sh\necho \"$@\" >> "+ran+"\n"), 0o700); err != nil { //nolint:gosec // G306: the stand-in runs
+	if err := exectest.WriteFile(filepath.Join(bin, "limactl"), []byte("#!/bin/sh\necho \"$@\" >> "+ran+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

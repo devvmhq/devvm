@@ -60,10 +60,8 @@ stub_calls
 # On macOS, osascript and pbcopy are the system's, never ones first on
 # PATH (the tests' stand-ins are in DEVVM_CLIP_TOOLS).
 [darwin] mkdir $WORK/planted
-[darwin] cp $WORK/planted.sh $WORK/planted/osascript
-[darwin] cp $WORK/planted.sh $WORK/planted/pbcopy
-[darwin] chmod 0755 $WORK/planted/osascript
-[darwin] chmod 0755 $WORK/planted/pbcopy
+[darwin] cp_exe $WORK/planted.sh $WORK/planted/osascript
+[darwin] cp_exe $WORK/planted.sh $WORK/planted/pbcopy
 [darwin] env PATH0=$PATH
 [darwin] env PATH=$WORK/planted:$PATH
 [darwin] exec devvm paste

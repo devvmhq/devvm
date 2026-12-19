@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
 )
 
@@ -398,8 +399,7 @@ func TestCAShNoBundle(t *testing.T) {
 func TestCAShUpdate(t *testing.T) {
 	root, src, stubs := t.TempDir(), t.TempDir(), t.TempDir()
 	log := filepath.Join(t.TempDir(), "calls")
-	write(t, stubs, "update-ca-certificates", []byte("#!/bin/sh\necho \"$*\" >> "+log+"\n"))
-	if err := os.Chmod(filepath.Join(stubs, "update-ca-certificates"), 0o700); err != nil { //nolint:gosec // a stub the test runs
+	if err := exectest.WriteFile(filepath.Join(stubs, "update-ca-certificates"), []byte("#!/bin/sh\necho \"$*\" >> "+log+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	calls := func() string {
@@ -434,7 +434,9 @@ func TestCAShUpdate(t *testing.T) {
 // kept tells them nothing, and a hook that fails stops nothing.
 func TestCAShHooks(t *testing.T) {
 	root, src, stubs := t.TempDir(), t.TempDir(), t.TempDir()
-	write(t, stubs, "update-ca-certificates", []byte("#!/bin/sh\n"))
+	if err := exectest.WriteFile(filepath.Join(stubs, "update-ca-certificates"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	hooks := filepath.Join(root, "etc", "ca-certificates", "update.d")
 	log := filepath.Join(t.TempDir(), "hooks")
 	if err := os.MkdirAll(hooks, 0o700); err != nil {
@@ -445,17 +447,8 @@ func TestCAShHooks(t *testing.T) {
 		"mono-keystore":    "sed 's/^/mono /' >> " + log + "; exit 1",
 		"skipped.dpkg-old": "sed 's/^/old /' >> " + log,
 	} {
-		write(t, hooks, name, []byte("#!/bin/sh\n"+body+"\n"))
-	}
-	for _, d := range []string{stubs, hooks} {
-		es, err := os.ReadDir(d)
-		if err != nil {
+		if err := exectest.WriteFile(filepath.Join(hooks, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
 			t.Fatal(err)
-		}
-		for _, e := range es {
-			if err := os.Chmod(filepath.Join(d, e.Name()), 0o700); err != nil { //nolint:gosec // stubs the test runs
-				t.Fatal(err)
-			}
 		}
 	}
 	got := func() string {

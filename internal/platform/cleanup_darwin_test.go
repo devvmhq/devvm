@@ -8,6 +8,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // macOS's own commands that a cleanup runs, such as the chflags that
@@ -19,7 +21,7 @@ func TestCommandsInCleanup(t *testing.T) {
 	seen := filepath.Join(dir, "seen")
 	stub := "#!/bin/sh\nps -o pgid= -p $$ >> '" + seen + "'\n"
 	for _, name := range []string{"chflags", "security", "tmutil"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(stub), 0o700); err != nil { //nolint:gosec // a stub, to run
+		if err := exectest.WriteFile(filepath.Join(dir, name), []byte(stub), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}

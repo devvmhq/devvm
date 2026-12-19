@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // A clipboard tool is run from the test build's folder when it's given,
@@ -19,7 +21,7 @@ import (
 // its folder.
 func TestClipboardTool(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(b, "wl-paste"), nil, 0o700); err != nil { //nolint:gosec // a stand-in that's never run
+	if err := exectest.WriteFile(filepath.Join(b, "wl-paste"), nil, 0o700); err != nil { // a stand-in that's never run
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(filepath.Join(a, "xclip"), 0o700); err != nil { // a folder isn't the tool

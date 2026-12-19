@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
@@ -57,7 +58,7 @@ func writeExe(t *testing.T, dir string, body []byte) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "devvm"), body, 0o700); err != nil { //nolint:gosec // a test's own fixture
+	if err := exectest.WriteFile(filepath.Join(dir, "devvm"), body, 0o700); err != nil {
 		t.Fatal(err)
 	}
 }

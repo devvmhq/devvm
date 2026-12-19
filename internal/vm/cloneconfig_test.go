@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/hostgit"
 )
 
@@ -98,8 +99,10 @@ func settingsRepo(t *testing.T) string {
 	}
 	appendConfig(t, dir, "[core]\n\tsparseCheckoutCone\n")
 	hooks := filepath.Join(dir, ".git", "hooks")
-	writeIn(t, dir, ".git/hooks/pre-commit", "#!/bin/sh\necho ran > hook-ran\n")
-	if err := os.Chmod(filepath.Join(hooks, "pre-commit"), 0o700); err != nil { //nolint:gosec // a hook runs
+	if err := os.MkdirAll(hooks, 0o700); err != nil { // git's template may have none
+		t.Fatal(err)
+	}
+	if err := exectest.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\necho ran > hook-ran\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("/etc/passwd", filepath.Join(hooks, "pre-push")); err != nil {
@@ -484,8 +487,7 @@ func TestSeedConfigSparse(t *testing.T) {
 func TestSeedRunsNoHook(t *testing.T) {
 	dir := safetyRepo(t, map[string]string{"a": "a\n"})
 	hooks := t.TempDir()
-	writeIn(t, hooks, "reference-transaction", "#!/bin/sh\nexit 1\n")
-	if err := os.Chmod(filepath.Join(hooks, "reference-transaction"), 0o700); err != nil { //nolint:gosec // a hook runs
+	if err := exectest.WriteFile(filepath.Join(hooks, "reference-transaction"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	global := filepath.Join(t.TempDir(), "gitconfig")

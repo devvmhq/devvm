@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/shell"
 	"github.com/devvmhq/devvm/internal/state"
 )
@@ -245,7 +246,7 @@ func TestOpencodeCleanFailsClosed(t *testing.T) {
 			db := filepath.Join(dir, "opencode.db")
 			opencodeDB(t, db)
 			bin := t.TempDir()
-			if err := state.WriteFileMode(filepath.Join(bin, "sqlite3"), []byte(stub), 0o700); err != nil {
+			if err := exectest.WriteFile(filepath.Join(bin, "sqlite3"), []byte(stub), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

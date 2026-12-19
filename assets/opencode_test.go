@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // fakeOpencode stands in for opencode 2 in guest/opencode.sh's test: its
@@ -51,7 +53,7 @@ func TestOpencodeScript(t *testing.T) {
 	home := t.TempDir()
 	bin := filepath.Join(home, "bin")
 	must(t, os.MkdirAll(bin, 0o700))
-	must(t, os.WriteFile(filepath.Join(bin, "opencode"), []byte(fakeOpencode), 0o700)) //nolint:gosec // the fake runs: its owner's alone
+	must(t, exectest.WriteFile(filepath.Join(bin, "opencode"), []byte(fakeOpencode), 0o700))
 	db := filepath.Join(home, ".local", "share", "opencode", "opencode.db")
 	const record = ".local/state/devvm/opencode-import.json"
 	files := os.DirFS(home)

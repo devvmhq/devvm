@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // testImage is the tests' builder image, by its digest.
@@ -24,7 +26,7 @@ func newBaseBuild(t *testing.T, key tagKey) (BaseBuild, string, string) {
 	v := fakeVM(t, dir)
 	v.Skopeo = filepath.Join(dir, "skopeo")
 	// skopeo copy --quiet --all docker://REF oci-archive:PATH
-	if err := os.WriteFile(v.Skopeo, []byte("#!/bin/sh\necho \"$4\" > \"${5#oci-archive:}\"\n"), 0o755); err != nil { //nolint:gosec // a test's script
+	if err := exectest.WriteFile(v.Skopeo, []byte("#!/bin/sh\necho \"$4\" > \"${5#oci-archive:}\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	outs := filepath.Join(dir, "outs")

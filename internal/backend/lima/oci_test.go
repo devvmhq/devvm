@@ -18,6 +18,7 @@ import (
 
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
@@ -449,7 +450,7 @@ func TestExportImageFromDocker(t *testing.T) {
 	build := filepath.Join(dir, "build.sh")
 	write := func(path, data string, mode os.FileMode) {
 		t.Helper()
-		if err := os.WriteFile(path, []byte(data), mode); err != nil {
+		if err := exectest.WriteFile(path, []byte(data), mode); err != nil {
 			t.Fatal(err)
 		}
 	}

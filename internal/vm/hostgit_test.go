@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
 )
 
@@ -16,7 +17,7 @@ func TestHostGitNoFsmonitor(t *testing.T) {
 	gitIn(t, dir, "init", "-q")
 	ran := filepath.Join(t.TempDir(), "ran")
 	hook := filepath.Join(t.TempDir(), "fsmonitor")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0o700); err != nil { //nolint:gosec // the test's own script
+	if err := exectest.WriteFile(hook, []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	gitIn(t, dir, "config", "core.fsmonitor", hook)
@@ -43,7 +44,7 @@ func TestCloneRunsNoHooks(t *testing.T) {
 	e, _, vmfs := cloneEnv(t)
 	ran := filepath.Join(t.TempDir(), "ran")
 	hook := filepath.Join(t.TempDir(), "hook")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\ntouch '"+ran+"'\ncat >/dev/null\n"), 0o700); err != nil { //nolint:gosec // the test's own script
+	if err := exectest.WriteFile(hook, []byte("#!/bin/sh\ntouch '"+ran+"'\ncat >/dev/null\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for _, h := range []string{"pre-push", "reference-transaction"} {

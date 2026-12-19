@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // slimHarness is a fake machine for the slim base's guest scripts
@@ -41,7 +43,7 @@ func (h *slimHarness) fake(t *testing.T, name, body string) {
 	must(t, os.RemoveAll(filepath.Join(h.bin, name)))
 	s := "#!/bin/sh\nT=" + shellQuote(h.dir) + " R=" + shellQuote(h.root) + "\n" +
 		`printf '%s\n' "` + name + ` $*" >> "$T/calls"` + "\n" + body + "\n"
-	must(t, os.WriteFile(filepath.Join(h.bin, name), []byte(s), 0o755)) //nolint:gosec // G306: a fake command, which must run
+	must(t, exectest.WriteFile(filepath.Join(h.bin, name), []byte(s), 0o755))
 }
 
 // lend puts the real commands on the PATH, each by its path on this machine.
@@ -103,7 +105,7 @@ func (h *slimHarness) exitOf(t *testing.T, shell, path string, args ...string) (
 	b, err := fs.ReadFile(FS, path)
 	must(t, err)
 	script := filepath.Join(h.dir, filepath.Base(path))
-	must(t, os.WriteFile(script, b, 0o755))                                              //nolint:gosec // G306: the script under test, which runs itself again
+	must(t, exectest.WriteFile(script, b, 0o755))                                        // the script under test, which runs itself again
 	cmd := exec.CommandContext(t.Context(), shell, append([]string{script}, args...)...) //nolint:gosec // G204: devvm's own embedded script, with the test's arguments
 	cmd.Env = append([]string{"DEVVM_SLIM_TEST=" + h.dir, "PATH=" + h.bin, "HOME=" + h.dir}, h.env...)
 	out, err := cmd.CombinedOutput()

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/project"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -321,8 +322,7 @@ func TestLFSInVMBounded(t *testing.T) {
 // (lfs-setup-failed), never passed over.
 func TestSeedLFSSetupFails(t *testing.T) {
 	bin := t.TempDir()
-	writeIn(t, bin, "git-lfs", "#!/bin/sh\nexit 1\n")
-	if err := os.Chmod(filepath.Join(bin, "git-lfs"), 0o700); err != nil { //nolint:gosec // the test's own script
+	if err := exectest.WriteFile(filepath.Join(bin, "git-lfs"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

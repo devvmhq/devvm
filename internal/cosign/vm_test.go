@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // TestMain runs the test binary as a stand-in for QEMU or passt when
@@ -168,7 +170,7 @@ func fakeBwrap(t *testing.T, dir string) string {
 	t.Helper()
 	p := filepath.Join(dir, "bwrap")
 	body := "#!/bin/sh\necho \"$*\" > '" + dir + "/bwrap-args'\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n"
-	if err := os.WriteFile(p, []byte(body), 0o755); err != nil { //nolint:gosec // a test's script
+	if err := exectest.WriteFile(p, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -561,7 +563,7 @@ cat > "$p"
 chmod 755 "$p"
 exec "$p" "$@"
 `
-	if err := os.WriteFile(p, []byte(body), 0o755); err != nil { //nolint:gosec // a test's script
+	if err := exectest.WriteFile(p, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -575,7 +577,7 @@ func TestBaseBuildHostTools(t *testing.T) {
 	dir := t.TempDir()
 	script := func(name, body string) string {
 		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil { //nolint:gosec // a test's script
+		if err := exectest.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		return p

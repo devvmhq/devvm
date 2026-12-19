@@ -285,7 +285,7 @@ func layerCases() []ruleCase {
 		{
 			name:  "leaktest outside tests",
 			files: map[string]string{"internal/vm/a.go": imports("vm", "internal/leaktest")},
-			want:  &want{ruleLayers, "stubtest, leaktest and memnet are for tests"},
+			want:  &want{ruleLayers, "stubtest, leaktest, memnet and exectest are for tests"},
 		},
 		{
 			name:  "leaktest in a test",
@@ -294,7 +294,12 @@ func layerCases() []ruleCase {
 		{
 			name:  "memnet outside tests",
 			files: map[string]string{"internal/vmssh/a.go": imports("vmssh", "internal/memnet")},
-			want:  &want{ruleLayers, "stubtest, leaktest and memnet are for tests"},
+			want:  &want{ruleLayers, "stubtest, leaktest, memnet and exectest are for tests"},
+		},
+		{
+			name:  "exectest outside tests",
+			files: map[string]string{"internal/vm/a.go": imports("vm", "internal/exectest")},
+			want:  &want{ruleLayers, "stubtest, leaktest, memnet and exectest are for tests"},
 		},
 		{
 			name:  "memnet in a test",
@@ -308,7 +313,7 @@ func layerCases() []ruleCase {
 		{
 			name:  "stubtest outside tests",
 			files: map[string]string{"internal/vm/a.go": imports("vm", "internal/stubtest")},
-			want:  &want{ruleLayers, "stubtest, leaktest and memnet are for tests"},
+			want:  &want{ruleLayers, "stubtest, leaktest, memnet and exectest are for tests"},
 		},
 		{
 			name:  "stubtest in a test",
@@ -1227,7 +1232,7 @@ func hostCases() []ruleCase {
 // what it allows.
 func TestRulesFail(t *testing.T) {
 	var broken []string // the layer violations' texts
-	for _, tc := range slices.Concat(methodCases(), varCases(), layerCases(), programCases(), ownerCases(), commandCases(), envCases(), agentCases(), switchCases(), separatorCases(), runnerCases(), pathCases(), callerCases(), vmNameCases(), hostCases(), goroutineCases(), secretCases(), errorCases(), readCases(), folderIDCases(), folderIDMapCases(), statusCases(), signatureCases(), tempCases(), mirrorCases()) {
+	for _, tc := range slices.Concat(methodCases(), varCases(), layerCases(), programCases(), ownerCases(), commandCases(), envCases(), agentCases(), switchCases(), separatorCases(), runnerCases(), pathCases(), callerCases(), vmNameCases(), hostCases(), goroutineCases(), secretCases(), errorCases(), readCases(), folderIDCases(), folderIDMapCases(), statusCases(), signatureCases(), tempCases(), mirrorCases(), programWriteCases()) {
 		t.Run(tc.name, func(t *testing.T) {
 			fsys := fstest.MapFS{"go.mod": {Data: []byte("module example.com/m\n\ngo 1.27\n")}}
 			for name, src := range tc.files {

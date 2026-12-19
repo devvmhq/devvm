@@ -17,6 +17,7 @@ internal/cosign 89.1
 internal/daemon 98.3
 internal/desktop 79.6
 internal/devcontainer 96.8
+internal/exectest 100.0
 internal/fetch 96.9
 internal/fetch/fetchtest 100.0
 internal/from 91.3

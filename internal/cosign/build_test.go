@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
 
@@ -97,7 +98,7 @@ func buildRepos(t *testing.T, key tagKey) (checkout, upstream, pinned string) {
 	if err := os.MkdirAll(filepath.Join(checkout, "scripts"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(checkout, "scripts", "release.sh"), []byte(stubRelease), 0o755); err != nil { //nolint:gosec // a test's script
+	if err := exectest.WriteFile(filepath.Join(checkout, "scripts", "release.sh"), []byte(stubRelease), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	git(t, checkout, nil, "add", ".")
@@ -152,7 +153,7 @@ func TestReleaseBuild(t *testing.T) {
 	// would run, and a hook.
 	ran := filepath.Join(t.TempDir(), "ran")
 	monitor := filepath.Join(t.TempDir(), "monitor")
-	if err := os.WriteFile(monitor, []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0o700); err != nil { //nolint:gosec // a test's script
+	if err := exectest.WriteFile(monitor, []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	git(t, checkout, nil, "config", "core.fsmonitor", monitor)
@@ -223,7 +224,7 @@ func TestReleaseBuildRefused(t *testing.T) {
 	}{
 		"another commit": {func(_ *testing.T, _, _ string, b *ReleaseBuild) { b.Commit = strings.Repeat("0", 40) }, "not the pinned"},
 		"a changed checkout": {func(t *testing.T, checkout, _ string, _ *ReleaseBuild) {
-			if err := os.WriteFile(filepath.Join(checkout, "scripts", "release.sh"), []byte("#!/bin/bash\n"), 0o755); err != nil { //nolint:gosec // a test's script
+			if err := exectest.WriteFile(filepath.Join(checkout, "scripts", "release.sh"), []byte("#!/bin/bash\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 		}, "has changes"},

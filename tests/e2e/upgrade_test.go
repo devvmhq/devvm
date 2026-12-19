@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/build"
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // oldRelease is a release whose VMs the upgrade section makes: its
@@ -457,14 +458,10 @@ func untarFile(archive, name, out string) error {
 		if err := os.MkdirAll(filepath.Dir(out), 0o700); err != nil {
 			return err
 		}
-		w, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o700) //nolint:gosec // a program the section runs: only its owner's to run
+		b, err := io.ReadAll(io.LimitReader(tr, 256<<20))
 		if err != nil {
 			return err
 		}
-		if _, err := io.Copy(w, io.LimitReader(tr, 256<<20)); err != nil {
-			_ = w.Close()
-			return err
-		}
-		return w.Close()
+		return exectest.WriteFile(out, b, 0o700)
 	}
 }

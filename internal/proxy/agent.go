@@ -105,7 +105,7 @@ func writeAgentMsg(w io.Writer, msg []byte) error {
 type agentRelay struct {
 	ln       net.Listener
 	upstream string
-	idle     time.Duration // agentIdle; tests' shorter
+	idle     time.Duration // agentIdle
 	log      *log.Logger
 }
 

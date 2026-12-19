@@ -24,6 +24,7 @@ import (
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/daemon"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
@@ -1250,7 +1251,7 @@ func TestExecHeldOutput(t *testing.T) {
 		{"killed", "sleep 30 & echo started; wait", 3 * time.Second},
 		{"ended", "sleep 30 & echo started; exit 0", time.Minute},
 	} {
-		if err := os.WriteFile(filepath.Join(bin, "limactl"), []byte("#!/bin/sh\n"+c.script+"\n"), 0o700); err != nil { //nolint:gosec // a test's own script, run as a program
+		if err := exectest.WriteFile(filepath.Join(bin, "limactl"), []byte("#!/bin/sh\n"+c.script+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), c.wait)

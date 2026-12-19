@@ -17,6 +17,7 @@ import (
 	"github.com/devvmhq/devvm/internal/baseindex"
 	"github.com/devvmhq/devvm/internal/build"
 	"github.com/devvmhq/devvm/internal/build/buildtest"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/state"
@@ -127,7 +128,7 @@ func fakeBuilder(t *testing.T, keys map[string]string) string {
 		"[ \"$1 $2 $4\" = 'key --snapshot --arch' ] || exit 2\ncase \"$3 $5\" in\n" + cases.String() +
 		"  *) echo \"no key for $3 $5\" >&2; exit 1 ;;\nesac\n"
 	bin := filepath.Join(t.TempDir(), "devvm-basebuild")
-	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { //nolint:gosec // G306: a fake command, which must run
+	if err := exectest.WriteFile(bin, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return bin

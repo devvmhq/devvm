@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
 )
 
@@ -352,14 +353,14 @@ func TestRefusers(t *testing.T) {
 	ran := filepath.Join(dir, "host-ran")
 	for _, n := range []string{"security", "chflags"} {
 		// The host's own: it leaves a mark when it runs.
-		if err := os.WriteFile(filepath.Join(host, n), []byte("#!/bin/sh\necho "+n+" >> "+ran+"\n"), 0o700); err != nil { //nolint:gosec // G306: it runs
+		if err := exectest.WriteFile(filepath.Join(host, n), []byte("#!/bin/sh\necho "+n+" >> "+ran+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(stubs, n), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil { //nolint:gosec // G306: it runs
+		if err := exectest.WriteFile(filepath.Join(stubs, n), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(stubs, "stub"), nil, 0o700); err != nil { //nolint:gosec // G306: the binary's place
+	if err := exectest.WriteFile(filepath.Join(stubs, "stub"), nil, 0o700); err != nil { // the binary's place
 		t.Fatal(err)
 	}
 	if err := Refusers(stubs, refuse); err != nil {

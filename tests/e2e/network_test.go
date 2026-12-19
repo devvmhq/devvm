@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/agents"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/proxy"
 	"github.com/devvmhq/devvm/internal/redact"
 	"github.com/devvmhq/devvm/internal/shell"
@@ -2028,7 +2029,7 @@ func netCursorEditor(n *netRun) {
 		}
 		got := filepath.Join(bin, "got")
 		script := "#!/bin/sh\n{ printf '%s\\n' \"$@\"; env; } > " + shell.Quote(got) + "\n"
-		if err := os.WriteFile(filepath.Join(bin, "cursor"), []byte(script), 0o700); err != nil { //nolint:gosec // G306: a test's own script, run by devvm cursor
+		if err := exectest.WriteFile(filepath.Join(bin, "cursor"), []byte(script), 0o700); err != nil {
 			return err
 		}
 		if r, err := n.dv("", n.home("PATH="+bin+":"+os.Getenv("PATH")), "cursor"); err != nil {
@@ -2925,7 +2926,7 @@ func limaBypass(dir string) error {
 	script := "#!/bin/bash\n# e2e: Lima's own rule for this start, set where limactl start runs: inside devvm's sandbox.\n" +
 		"if [[ $1 == start ]]; then " + q + " edit --tty=false --set '.portForwards = []' \"${@: -1}\" >/dev/null 2>&1 || exit 1; fi\n" +
 		"exec " + q + " \"$@\"\n"
-	return os.WriteFile(filepath.Join(dir, "limactl"), []byte(script), 0o700) //nolint:gosec // G306: the stand-in runs
+	return exectest.WriteFile(filepath.Join(dir, "limactl"), []byte(script), 0o700)
 }
 
 // Ctrl+C while Lima's start waits for the VM, its hostagent running it:

@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // devvmFetch is devvm-fetch as base.sh installs it, written into a
@@ -32,7 +34,7 @@ func devvmFetch(t *testing.T) (script, bin string) {
 	must(t, os.WriteFile(script, []byte(body+"\n"), 0o600))
 	bin = filepath.Join(dir, "bin")
 	must(t, os.Mkdir(bin, 0o700))
-	must(t, os.WriteFile(filepath.Join(bin, "sleep"), []byte("#!/bin/sh\nexit 0\n"), 0o700)) //nolint:gosec // a program: the script runs it
+	must(t, exectest.WriteFile(filepath.Join(bin, "sleep"), []byte("#!/bin/sh\nexit 0\n"), 0o700))
 	return script, bin
 }
 

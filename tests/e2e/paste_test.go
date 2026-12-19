@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // projectPaste: devvm paste, with stand-in clipboard tools (FakeClipboard,
@@ -124,7 +126,7 @@ func FakeClipboard(s *S, image []byte) (env []string, copied string, err error) 
 		"osascript": "#!/bin/sh\ncase \"$*\" in\n*NSPasteboard*) cp '" + img + "' \"$5\" && echo '{\"type\":\"image/png\"}' ;;\n*) exit 1 ;;\nesac\n",
 	}
 	for name, script := range scripts {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil { //nolint:gosec // G306: the stand-ins run
+		if err := exectest.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
 			return nil, "", err
 		}
 	}

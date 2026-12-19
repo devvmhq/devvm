@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/proxy"
 )
 
@@ -119,7 +120,7 @@ func TestProxyChild(t *testing.T) {
 	if _, err := (Sandbox{Exec: exec}).ProxyChild(proxy.ChildNeeds{Exe: "/d"}); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing: %v", err)
 	}
-	if err := os.WriteFile(exec, nil, 0o700); err != nil { //nolint:gosec // G306: a program, as sandbox-exec is
+	if err := exectest.WriteFile(exec, nil, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	cmd, err := Sandbox{Exec: exec}.ProxyChild(proxy.ChildNeeds{Exe: "/d"})

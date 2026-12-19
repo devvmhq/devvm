@@ -20,6 +20,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/exectest"
+	"github.com/devvmhq/devvm/internal/memnet"
 	"github.com/devvmhq/devvm/internal/redact"
 )
 
@@ -206,29 +208,51 @@ func TestAgentRelay(t *testing.T) {
 	}
 }
 
-// A connection that sends no whole request within the idle time is closed, its connection to the
-// agent with it; one past the most the relay carries at once is closed at once.
+// A connection that sends no whole request within the idle time is closed, to the moment on the
+// bubble's clock: one idle after a request, and one idle halfway through one.
+func TestAgentRelayIdle(t *testing.T) {
+	t.Parallel()
+	agent := newFakeAgent(t, filepath.Join(shortAgentDir(t), "agent.sock"))
+	synctest.Test(t, func(t *testing.T) {
+		var n memnet.Network
+		ln, err := n.Listen("relay")
+		must(t, err)
+		r := &agentRelay{ln: ln, upstream: agent.sock, idle: agentIdle, log: log.New(io.Discard, "", 0)}
+		done := make(chan struct{})
+		go func() { r.serve(t.Context()); close(done) }()
+		idle, err := ln.Dial()
+		must(t, err)
+		must(t, writeAgentMsg(idle, []byte{11}))
+		if reply, err := readAgentMsg(idle); err != nil || !bytes.Equal(reply, []byte{6}) {
+			t.Fatalf("the first request: %v, %v", reply, err)
+		}
+		half, err := ln.Dial()
+		must(t, err)
+		_, _ = half.Write([]byte{0, 0, 0, 5, 11})
+		start := time.Now()
+		for name, c := range map[string]net.Conn{"after a request": idle, "halfway through one": half} {
+			if _, err := c.Read(make([]byte, 1)); !errors.Is(err, io.EOF) || time.Since(start) != agentIdle {
+				t.Errorf("idle %s: %v after %s, want it closed after %s", name, err, time.Since(start), agentIdle)
+			}
+		}
+		r.close()
+		<-done
+	})
+}
+
+// A connection past the most the relay carries at once is closed at once.
 func TestAgentRelayBounds(t *testing.T) {
 	t.Parallel()
 	dir := shortAgentDir(t)
 	agent := newFakeAgent(t, filepath.Join(dir, "agent.sock"))
-	// relay starts a relay on name, waiting idle for each request.
-	relay := func(name string, idle time.Duration) {
-		t.Helper()
-		r, err := listenAgent(t.Context(), filepath.Join(dir, name), agent.sock, log.New(io.Discard, "", 0))
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.idle = idle
-		t.Cleanup(r.close)
-		go r.serve(t.Context())
-	}
-	relay("idle.sock", 100*time.Millisecond)
-	relay("bound.sock", time.Minute)
-	sock := "idle.sock"
+	sock := filepath.Join(dir, "bound.sock")
+	r, err := listenAgent(t.Context(), sock, agent.sock, log.New(io.Discard, "", 0))
+	must(t, err)
+	t.Cleanup(r.close)
+	go r.serve(t.Context())
 	dial := func() net.Conn {
 		t.Helper()
-		c, err := new(net.Dialer).DialContext(t.Context(), "unix", filepath.Join(dir, sock))
+		c, err := new(net.Dialer).DialContext(t.Context(), "unix", sock)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -236,20 +260,7 @@ func TestAgentRelayBounds(t *testing.T) {
 		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
 		return c
 	}
-	// Idle after a request, and idle halfway through one.
-	idle, half := dial(), dial()
-	must(t, writeAgentMsg(idle, []byte{11}))
-	if reply, err := readAgentMsg(idle); err != nil || !bytes.Equal(reply, []byte{6}) {
-		t.Fatalf("the first request: %v, %v", reply, err)
-	}
-	_, _ = half.Write([]byte{0, 0, 0, 5, 11})
-	for _, c := range []net.Conn{idle, half} {
-		if _, err := c.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
-			t.Errorf("an idle connection: %v, want it closed", err)
-		}
-	}
-	// The bound: with every slot held, one more is closed at once.
-	sock = "bound.sock"
+	// With every slot held, one more is closed at once.
 	held := make([]net.Conn, 0, agentConnsMax)
 	for range agentConnsMax {
 		c := dial()
@@ -337,7 +348,7 @@ func TestAgentRelayOpenSSH(t *testing.T) {
 	}
 	// with runs an OpenSSH tool with the agent at sock, and an askpass that answers "pw".
 	askpass := filepath.Join(dir, "askpass")
-	must(t, os.WriteFile(askpass, []byte("#!/bin/sh\necho pw\n"), 0o700)) //nolint:gosec // G306: the test's own script
+	must(t, exectest.WriteFile(askpass, []byte("#!/bin/sh\necho pw\n"), 0o700))
 	with := func(sock string, args ...string) (string, error) {
 		cmd := exec.CommandContext(t.Context(), args[0], args[1:]...) //nolint:gosec // the test's own tools
 		cmd.Env = append(os.Environ(), "SSH_AUTH_SOCK="+sock, "SSH_ASKPASS="+askpass, "SSH_ASKPASS_REQUIRE=force", "DISPLAY=:0")

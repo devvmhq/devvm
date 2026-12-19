@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
 )
@@ -140,7 +141,7 @@ func TestFindQEMU(t *testing.T) {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(d, "qemu-system-aarch64"), []byte("#!/bin/sh\n"), 0o700); err != nil { //nolint:gosec // a program
+		if err := exectest.WriteFile(filepath.Join(d, "qemu-system-aarch64"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}

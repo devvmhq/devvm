@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/baseindex"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/shell"
 	"github.com/devvmhq/devvm/internal/state"
@@ -253,8 +254,7 @@ func TestHarnessReproDownloaded(t *testing.T) {
 			// the fixture made, in a checkout with one feature.
 			bin := t.TempDir()
 			p.devvm = filepath.Join(bin, "devvm")
-			writeFile(t, p.devvm, "#!/bin/sh\necho '==> base_downloaded tag="+p.run.Tag+"'\n")
-			if err := os.Chmod(p.devvm, 0o700); err != nil { //nolint:gosec // G302: the stand-in runs
+			if err := exectest.WriteFile(p.devvm, []byte("#!/bin/sh\necho '==> base_downloaded tag="+p.run.Tag+"'\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			p.src = t.TempDir()
@@ -380,8 +380,7 @@ func newReproJob(t *testing.T) reproJob {
 		"sleep": "printf '%s\\n' \"$*\" >> " + at("sleep.log") + "\nrm -f " + shell.Quote(j.tmp) + "/devvm-go-e2e*.lock\n",
 	}
 	for name, body := range stands {
-		writeFile(t, filepath.Join(bin, name), "#!/bin/bash\n"+body)
-		if err := os.Chmod(filepath.Join(bin, name), 0o700); err != nil { //nolint:gosec // G302: the stand-in runs
+		if err := exectest.WriteFile(filepath.Join(bin, name), []byte("#!/bin/bash\n"+body), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}

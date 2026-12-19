@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // The helpers the link and from sections share with the others: a line
@@ -82,7 +84,7 @@ func NoDocker(s *S) ([]string, error) {
 			return nil, err
 		}
 		script := "#!/bin/sh\necho \"docker $*\" >> '" + calls + "'\necho \"Cannot connect to the Docker daemon\" >&2; exit 1\n"
-		if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o700); err != nil { //nolint:gosec // G306: the stand-in docker runs
+		if err := exectest.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o700); err != nil {
 			return nil, err
 		}
 		if err := os.WriteFile(calls, nil, 0o600); err != nil {

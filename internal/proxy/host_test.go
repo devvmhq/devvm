@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func TestNormHost(t *testing.T) {
@@ -122,7 +121,6 @@ func TestZonedHostsRefused(t *testing.T) {
 		writeCA(t, dir)
 		c.c.CA, c.c.CAKey = filepath.Join(dir, "ca.pem"), filepath.Join(dir, "ca.key")
 		s := testServer(t, c.c, c.rules)
-		s.helloWait = 200 * time.Millisecond
 		var reached atomic.Int32
 		s.egress.lookup = func(_ context.Context, _, host string) ([]netip.Addr, error) {
 			reached.Add(1)

@@ -9,10 +9,9 @@ env GIT_CONFIG_NOSYSTEM=1
 env PATH=$WORK/bin:/usr/bin:/bin
 env DEVVM_RELEASE_TEST_FILE_URLS=$WORK/tools
 env XDG_CACHE_HOME=$WORK/cache
-cp bin/podman bin/docker
+cp_exe bin/podman bin/docker
 chmod 755 bin/goreleaser
 chmod 755 bin/podman
-chmod 755 bin/docker
 exec bash repo.sh
 
 # HEAD, twice: the second build under Docker, as you, where the first ran
