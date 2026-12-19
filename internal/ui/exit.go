@@ -8,6 +8,8 @@ import (
 	"runtime/debug"
 	"syscall"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/platform"
 )
 
 // InterruptedCode is the exit code of a run ended by Ctrl+C or a closed
@@ -74,7 +76,7 @@ func (u *UI) runCleanups() {
 		c.Unlock()
 		func() {
 			defer func() { _ = recover() }()
-			cl.f(context.Background())
+			cl.f(platform.AsCleanup(context.Background()))
 		}()
 	}
 }
@@ -115,8 +117,9 @@ const returnGrace = 2 * time.Second
 // what it started itself (StopsItsOwn), they wait first for fn to
 // return, or returnGrace after the commands it ran ended, whichever is
 // first, unless fn waits for an answer; then the cleanups run. A second
-// signal during the cleanups is ignored, so they aren't stopped halfway. fn's own code fails at its next step, as its context is
-// canceled, and prints nothing.
+// signal during the cleanups is ignored, so they aren't stopped halfway,
+// nor are the commands they run (platform.KeepInCleanup). fn's own code
+// fails at its next step, as its context is canceled, and prints nothing.
 func Main(fn func(ctx context.Context, u *UI) int) int {
 	u := onTerminal()
 	return u.main(func(ctx context.Context) int { return fn(ctx, u) })

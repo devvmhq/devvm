@@ -81,7 +81,11 @@ When devvm says it couldn't read the free space, the error after the message say
 
 Ctrl+C, or closing the terminal, stops the command that's running, cleans up what the run left unfinished, and exits with code 130. A second Ctrl+C doesn't stop the cleanup. At a question, Ctrl+C ends the run at once, and devvm doesn't take an answer you type after it, so nothing goes ahead.
 
-devvm deletes an interrupted new VM, with its state, until its first shell opens, because nothing of yours is in it yet. An interrupted build deletes the image it was building.
+devvm deletes an interrupted new VM, with its state, until its first shell opens, because nothing of yours is in it yet. An interrupted build deletes the image it was building. When a `--from` build can't delete the VM that converted its image, `devvm-oci-build`, devvm warns you, as the VM may still run. Delete it yourself, or leave it for the next `--from` build, which deletes it first:
+
+```sh
+devvm limactl delete -f devvm-oci-build
+```
 
 ## base can't build on Lima
 

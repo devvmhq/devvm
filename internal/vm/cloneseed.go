@@ -816,7 +816,7 @@ func (e seeder) seed(ctx context.Context, t *target, s repoSeed, step msg.M) err
 	if err != nil {
 		return msg.CloneSeedFailed(t.f.Name).Because(err)
 	}
-	tree, err := newSeedTree()
+	tree, err := newSeedTree(e.Dirs)
 	if err != nil {
 		return msg.CloneSeedFailed(t.f.Name).Because(err)
 	}

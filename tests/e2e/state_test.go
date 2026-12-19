@@ -27,12 +27,14 @@ type Paths struct {
 	ToolLock string // the shared tools' versions (mise.lock)
 	Projects string // the run's project folders
 	CAs      string // devvm's CA folder, the user's CAs ($XDG_CONFIG_HOME/devvm/ca)
+	Temp     string // devvm's folder for temporary work when TMPDIR is unset
 }
 
 func (sb *sandbox) paths() Paths {
 	return Paths{
 		Devvm: sb.devvmDir(), Images: sb.images(), Share: sb.share(), Layers: sb.layers(),
 		ToolLock: sb.toolLock(), Projects: filepath.Join(sb.work, "p"), CAs: filepath.Join(sb.config(), "devvm", "ca"),
+		Temp: filepath.Join(sb.devvmDir(), "tmp"),
 	}
 }
 

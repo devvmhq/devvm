@@ -127,10 +127,35 @@ Only you can read it, because each time devvm runs, it makes this folder and the
 | `making.lock` | an empty file that each devvm making a VM locks, so that `devvm gc --tool-images` can tell a VM is [being made](images.md#cleaning-up) | it stays, and takes no space |
 | `retention.lock` | an empty file that the devvm applying the [retention settings](settings.md#retention) locks, so that one at a time applies them | it stays, and takes no space |
 | `lima/` | devvm's own [Lima home](../backends/lima.md#devvms-lima-home), with its VMs and images, unless `DEVVM_LIMA_HOME` moves it | see [Lima](#lima) |
+| `tmp/` | devvm's [temporary work](#temporary-work) while a command runs, such as the downloads it checks when it looks up the shared tools' versions, unless `TMPDIR` moves it | each command deletes what it made when it ends, and `devvm gc` deletes what a killed one left once it's a day old |
 
 - Which ports each VM forwards is in its state, and its port forwarder's files are in its own folder too, its log in `vms/<hash>/logs/` and the rest in `vms/<hash>/run/`. `devvm rm` deletes them with the VM.
 - The [retention settings](settings.md#retention), which are all off until you set them, make devvm delete some of these on its own, and that section lists what each one deletes. Retention also writes `retention.run` in the data folder, when it last ran, and records in each current shared tool's record since when no VM has had it. It never deletes anything in `cache/` but the shared Nix cache's files.
 - A build also makes a temporary folder in the data folder, `tools-build.<random>` for the shared tools, and devvm deletes it when the build ends, even after a failure or Ctrl+C.
+
+### Temporary work
+
+devvm does its large temporary work in `tmp/` in its data folder, or in the folder that `TMPDIR` names when you set it to an absolute path. macOS sets `TMPDIR` to a folder of your own on disk, so devvm works there on a Mac. Most Linux hosts leave it unset, and devvm doesn't use `/tmp` for this work there, because `/tmp` is often in memory and small. To have devvm work on another disk, set `TMPDIR`:
+
+```sh
+TMPDIR=/mnt/big/tmp devvm build --from debian:12 base
+```
+
+| Work | What it takes while it runs |
+| --- | --- |
+| looking up the shared tools' newest versions, at the first use and in the daily check | about 830 MB, for the downloads whose checksums it records |
+| converting a container image for `--from` | the image's unpacked size, and for an [image only Docker has](from.md#images-only-docker-has), Docker's export of it too |
+| `devvm upgrade` | the new version's archive |
+| copying a repo into a `--clone` VM | a copy of the repo's git index |
+
+Each command deletes its own files when it ends, even after a failure or Ctrl+C. `devvm gc` deletes whatever a killed one left in `tmp/` once it's a day old, and `devvm space` counts the folder in `state`, with what gc would free of it. gc never deletes anything in the folder `TMPDIR` names, nor in a folder that `tmp/` is a link to. What's small, such as a copy of an SSH key while devvm adds it to its agent, still goes in the system's own temporary folder.
+
+When devvm warns that it couldn't delete one of these folders, such as one where a container image's own code left folders no one can read, delete it yourself, with the path from the warning:
+
+```sh
+chmod -R u+rwx PATH   # make everything in it yours to delete
+rm -r PATH
+```
 
 ### Shared tools
 

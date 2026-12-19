@@ -22,7 +22,7 @@ import (
 // for it, stopped first or not; with no tools it does nothing. Both end,
 // so a launch never leaves it running.
 func TestResolveWhile(t *testing.T) {
-	d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir()}
+	d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir(), Temp: t.TempDir()}
 	config, err := fs.ReadFile(assets.FS, "shared-tools/mise.toml")
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +109,7 @@ func TestHeld(t *testing.T) {
 // already and the build was quick, shows what it does from then on, under
 // a status line of its own while devvm waits for it.
 func TestResolveShowsAfterBuild(t *testing.T) {
-	d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir()}
+	d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir(), Temp: t.TempDir()}
 	fifo := filepath.Join(t.TempDir(), "go")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
@@ -165,7 +165,7 @@ func TestResolveWhileQuiet(t *testing.T) {
 		{name: "stopped while it runs", mise: "exec sleep 600", stop: true, want: []string{"resolving_tools"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir()}
+			d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir(), Temp: t.TempDir()}
 			var mu sync.Mutex
 			var said, showed []string
 			r := &msg.Fake{

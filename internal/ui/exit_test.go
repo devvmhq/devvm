@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -28,7 +29,9 @@ func TestMain(m *testing.M) {
 // helper runs a devvm-like run through Main: it registers a cleanup that
 // records itself in $UI_TEST_RECORD, says it's ready, then runs a long
 // command. With "slow cleanup", the cleanup takes a while, for a second
-// signal to land in.
+// signal to land in. With "cleanup command", the run fails at once, and
+// its cleanup runs a command that waits for a line from the FIFO
+// $UI_TEST_RECORD.go.
 func helper(mode string) int {
 	record := func(s string) {
 		f, err := os.OpenFile(os.Getenv("UI_TEST_RECORD"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
@@ -47,8 +50,14 @@ func helper(mode string) int {
 			u.Say(msg.MsgUnknown("ready"))
 			return blocked(ctx, "blocked command", record)
 		}
-		u.AddCleanup(func(context.Context) {
+		u.AddCleanup(func(ctx context.Context) {
 			record("cleanup interrupted=" + map[bool]string{true: "yes", false: "no"}[u.Interrupted()])
+			if mode == "cleanup command" {
+				if err := u.logged(ctx, msg.MsgUnknown("deleting"), "sh", "-c", "echo started >> \"$UI_TEST_RECORD\"; read line < \"$UI_TEST_RECORD.go\"; echo finished >> \"$UI_TEST_RECORD\""); err != nil {
+					record(err.Error())
+				}
+				return
+			}
 			if mode == "slow cleanup" {
 				time.Sleep(500 * time.Millisecond)
 				record("cleanup done")
@@ -60,6 +69,9 @@ func helper(mode string) int {
 		u.Say(msg.MsgUnknown("ready"))
 		if mode == "blocked command" || mode == "stuck command" {
 			return blocked(ctx, mode, record)
+		}
+		if mode == "cleanup command" { // a run that failed, whose cleanup runs a command
+			return 1
 		}
 		argv := []string{"sleep", "30"}
 		if mode == "command interrupts" { // as Ctrl+C reaches both, the command ending first
@@ -175,6 +187,12 @@ func startHelper(t *testing.T, mode string) (cmd *exec.Cmd, record string, stder
 	cmd = exec.CommandContext(t.Context(), exe) //nolint:gosec // the test binary
 	cmd.Env = append(os.Environ(), "UI_TEST_HELPER="+mode, "UI_TEST_RECORD="+record,
 		"DEVVM_MESSAGES=names", "HOME="+t.TempDir(), "XDG_DATA_HOME="+t.TempDir())
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // as a terminal's shell runs devvm
+	if mode == "cleanup command" {
+		if err := syscall.Mkfifo(record+".go", 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	stderr = &strings.Builder{}
 	cmd.Stderr = stderr
 	// Its input stays open until it ends, so a question waits.
@@ -350,21 +368,52 @@ func TestKilled(t *testing.T) {
 	}
 }
 
+// recorded waits until the helper's record has text.
+func recorded(t *testing.T, record, text string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if b, _ := os.ReadFile(record); strings.Contains(string(b), text) { //nolint:gosec // the test's own file
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the record never had %q", text)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A Ctrl+C, which reaches every process in devvm's group, ends neither the
+// cleanups nor the command one of them runs.
+func TestCtrlCDoesntStopACleanupsCommand(t *testing.T) {
+	cmd, record, _ := startHelper(t, "cleanup command")
+	// Opened to read too, so this waits for no command. Held to the test's
+	// end, however it ends, so the command gets its line and ends.
+	fifo, err := os.OpenFile(record+".go", os.O_RDWR, 0) //nolint:gosec // the test's own FIFO
+	if err != nil {
+		t.Fatal(err)
+	}
+	let := sync.OnceFunc(func() { _, _ = fifo.WriteString("go\n") })
+	t.Cleanup(func() { let(); _ = cmd.Wait(); _ = fifo.Close() })
+	recorded(t, record, "started")
+	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT); err != nil { //nolint:forbidigo // the test's own child's group, not waited for yet, so its pid is still its own
+		t.Fatal(err)
+	}
+	let() // the signal is sent: the command may end now
+	if code := exitStatus(t, cmd.Wait()); code != 1 {
+		t.Errorf("exit code %d, want the run's own, 1", code)
+	}
+	if got, want := readFile(t, record), "cleanup interrupted=no\nstarted\nfinished\n"; got != want {
+		t.Errorf("record %q, want %q", got, want)
+	}
+}
+
 func TestASecondSignalDoesntStopTheCleanups(t *testing.T) {
 	cmd, record, _ := startHelper(t, "slow cleanup")
 	if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if b, _ := os.ReadFile(record); len(b) > 0 { //nolint:gosec // the test's own file
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the cleanup never started")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	recorded(t, record, "cleanup")
 	if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
 		t.Fatal(err)
 	}

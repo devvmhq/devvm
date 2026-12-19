@@ -30,6 +30,11 @@ type Dirs struct {
 	// but from Home: where Lima keeps its own caches, which
 	// devvm space shows. devvm's own is Cache.
 	UserCache string
+	// Temp is devvm's folder for large temporary work, such as a resolve
+	// of the shared tools: $TMPDIR, else DefaultTemp, never /tmp, which on
+	// many Linux hosts is in memory. state.MkdirTemp and state.CreateTemp
+	// make it, and what goes in it.
+	Temp string
 }
 
 // FromEnv finds devvm's folders from the environment.
@@ -58,6 +63,11 @@ func fromEnv(getenv func(string) string, goos string) (Dirs, error) {
 			return Dirs{}, err
 		}
 		d.Lima = abs
+	}
+	// A relative TMPDIR is ignored, as a relative XDG variable is.
+	d.Temp = d.DefaultTemp()
+	if t := getenv("TMPDIR"); filepath.IsAbs(t) {
+		d.Temp = filepath.Clean(t)
 	}
 	return d, nil
 }
@@ -403,6 +413,11 @@ func (d Dirs) MakingLock() string { return filepath.Join(d.Data, "making.lock") 
 
 // DefaultLima is devvm's Lima home when DEVVM_LIMA_HOME doesn't move it.
 func (d Dirs) DefaultLima() string { return filepath.Join(d.Data, "lima") }
+
+// DefaultTemp is devvm's folder for large temporary work (Temp) when
+// TMPDIR doesn't move it: on the disk devvm's images are on, and all
+// devvm's own, so devvm gc deletes whatever a killed run left there.
+func (d Dirs) DefaultTemp() string { return filepath.Join(d.Data, "tmp") }
 
 // LimaVM is a VM's folder in devvm's Lima home.
 func (d Dirs) LimaVM(vm vmname.VM) string { return filepath.Join(d.Lima, vm.String()) }

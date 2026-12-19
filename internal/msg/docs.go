@@ -196,6 +196,8 @@ var docs = map[string]string{ //nolint:gosec // message IDs and pages, not crede
 	"retention_bad":                    "using/settings#retention",
 	"set_in_config":                    "using/settings#configtoml",
 	"gc_backend_skipped":               "using/images#cleaning-up",
+	"temp_kept":                        "using/space#temporary-work",
+	"oci_vm_kept":                      "using/troubleshooting#you-pressed-ctrlc",
 	"gc_orphans_unknown":               "using/space#leftovers-of-a-vm-deleted-outside-devvm",
 	"gc_orphan_elsewhere":              "using/space#leftovers-of-a-vm-deleted-outside-devvm",
 	"gc_orphan_recent":                 "using/space#leftovers-of-a-vm-deleted-outside-devvm",

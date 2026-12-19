@@ -5,10 +5,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
 
@@ -61,6 +64,39 @@ func TestRepoNotTheRunners(t *testing.T) {
 	}
 	if got := git(t, dir, "config", "--file", filepath.Join(dir, ".git", "config"), "core.fsmonitor"); got != "/nowhere" {
 		t.Errorf("the test's repo: core.fsmonitor %q", got)
+	}
+}
+
+// Each git a cleanup runs, the one that reads the repo's config first
+// included, is out of devvm's process group, so a Ctrl+C doesn't end it
+// with the cleanup half done; any other is in it.
+func TestInCleanup(t *testing.T) {
+	dir, bin := t.TempDir(), t.TempDir()
+	seen := filepath.Join(dir, "seen")
+	stub := "#!/bin/sh\nps -o pgid= -p $$ >> '" + seen + "'\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o700); err != nil { //nolint:gosec // a stub, to run
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	for _, cleanup := range []bool{false, true} {
+		ctx := t.Context()
+		if cleanup {
+			ctx = platform.AsCleanup(ctx)
+		}
+		_ = os.Remove(seen)
+		if _, err := Output(ctx, "-C", dir, "remote", "remove", "devvm"); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(seen) //nolint:gosec // the test's own file
+		groups := strings.Fields(string(b))
+		if err != nil || len(groups) != 2 {
+			t.Fatalf("git ran in the groups %q, %v, want two runs", groups, err)
+		}
+		for _, g := range groups {
+			if own := g != strconv.Itoa(syscall.Getpgrp()); own != cleanup {
+				t.Errorf("in a cleanup %v: git ran in group %s, and the test is in %d", cleanup, g, syscall.Getpgrp())
+			}
+		}
 	}
 }
 

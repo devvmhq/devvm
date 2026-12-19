@@ -381,6 +381,38 @@ func TestOpenDir(t *testing.T) {
 	})
 }
 
+// ChmodDir sets a folder's mode, one of mode 0 too, and refuses a link to
+// one, in the root or out of it, and a file, which keep theirs.
+func TestChmodDir(t *testing.T) {
+	t.Parallel()
+	dir, out := t.TempDir(), t.TempDir()
+	must(t, os.Mkdir(filepath.Join(dir, "shut"), 0))
+	must(t, os.Mkdir(filepath.Join(dir, "other"), 0o750))
+	must(t, os.Chmod(out, 0o750)) //nolint:gosec // the test's own folder
+	must(t, os.WriteFile(filepath.Join(dir, "file"), nil, 0o600))
+	must(t, os.Symlink("other", filepath.Join(dir, "in")))
+	must(t, os.Symlink(out, filepath.Join(dir, "out")))
+	root, err := OpenRoot(dir)
+	must(t, err)
+	defer func() { _ = root.Close() }()
+	must(t, root.ChmodDir("shut", 0o700))
+	for _, name := range []string{"in", "out", "file"} {
+		if err := root.ChmodDir(name, 0o700); !errors.Is(err, ErrSwapped) {
+			t.Errorf("ChmodDir(%s) = %v, want ErrSwapped", name, err)
+		}
+	}
+	if err := root.ChmodDir("gone", 0o700); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ChmodDir(gone) = %v", err)
+	}
+	for path, want := range map[string]fs.FileMode{
+		filepath.Join(dir, "shut"): 0o700, filepath.Join(dir, "other"): 0o750, filepath.Join(dir, "file"): 0o600, out: 0o750,
+	} {
+		if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != want {
+			t.Errorf("%s: %v, %v, want %v", path, fi, err, want)
+		}
+	}
+}
+
 func closeRead(f *File, err error) ([]byte, error) {
 	if err != nil {
 		return nil, err

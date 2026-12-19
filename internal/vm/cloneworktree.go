@@ -19,7 +19,9 @@ import (
 	"strings"
 
 	"github.com/devvmhq/devvm/internal/hostgit"
+	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/safefile"
+	"github.com/devvmhq/devvm/internal/state"
 )
 
 // The seed's working tree: what the VM's clone gets of the repo's
@@ -84,10 +86,11 @@ type indexEntry struct {
 // out, such as one with a .git or .. part.
 var errUnsafePath = errors.New("the index has a path git never checks out")
 
-// newSeedTree makes a seedTree, with the file its index goes in, which
-// close removes: its caller registers that before anything else runs.
-func newSeedTree() (*seedTree, error) {
-	tmp, err := os.CreateTemp("", "devvm-seed-index-*")
+// newSeedTree makes a seedTree, with the file its index goes in, in d's
+// folder for temporary work, as an index grows with its repo's files.
+// close removes it: its caller registers that before anything else runs.
+func newSeedTree(d paths.Dirs) (*seedTree, error) {
+	tmp, err := state.CreateTemp(d, "devvm-seed-index-*")
 	if err != nil {
 		return nil, err
 	}

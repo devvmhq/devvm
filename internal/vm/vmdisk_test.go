@@ -14,6 +14,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/backendtest"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/project"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -329,7 +330,7 @@ func TestSeedRoomWorktree(t *testing.T) {
 	seedOf := func() seedData {
 		t.Helper()
 		data := seedData{head: gitIn(t, wt, "rev-parse", "HEAD")}
-		tree, err := newSeedTree()
+		tree, err := newSeedTree(paths.Dirs{Temp: t.TempDir()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -521,7 +522,7 @@ func TestSeedDiskFull(t *testing.T) {
 			df = tc.after
 			return errors.New("no space left on device")
 		}
-		e := seeder{clones{&Env{Reporter: &msg.Fake{}}}}
+		e := seeder{clones{&Env{Dirs: paths.Dirs{Temp: t.TempDir()}, Reporter: &msg.Fake{}}}}
 		tg := &target{b: f, f: project.Folder{Dir: repo, Name: vm}}
 		err := e.seed(t.Context(), tg, s, msg.CopyingBranches())
 		if got := msg.NamesOf(err); got != tc.want || sends != 1 {

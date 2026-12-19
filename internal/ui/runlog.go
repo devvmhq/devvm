@@ -17,6 +17,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/daemon"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/redact"
 	"github.com/devvmhq/devvm/internal/state"
 )
@@ -405,9 +406,10 @@ func count(ctx context.Context, step string) (label, logLine string) {
 
 // LoggedCmd runs cmd into the run log, with a status line in a terminal
 // showing step. A step may be the zero msg.M: the status line then shows
-// the command and its first argument. ctx carries the phase's step count.
-// It returns the command's error; the caller fails with what failed,
-// which ErrorLogged shows with the log's end.
+// the command and its first argument. ctx carries the phase's step count,
+// and a cleanup's keeps a Ctrl+C from the command
+// (platform.KeepInCleanup). It returns the command's error; the caller
+// fails with what failed, which ErrorLogged shows with the log's end.
 func (u *UI) LoggedCmd(ctx context.Context, step msg.M, cmd *exec.Cmd) error {
 	f := u.openLog()
 	w := logTo(u, f)
@@ -431,6 +433,7 @@ func (u *UI) LoggedCmd(ctx context.Context, step msg.M, cmd *exec.Cmd) error {
 	out := &redacting{w: w}
 	defer out.flush()
 	cmd.Stdout, cmd.Stderr = out, out
+	platform.KeepInCleanup(ctx, cmd)
 
 	var s *statusLine
 	if tag == "" && u.stderrTTY && !verbose(u) && !u.Interrupted() {

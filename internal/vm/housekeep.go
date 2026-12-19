@@ -221,7 +221,10 @@ type GCPlan struct {
 	// Downloads are what downloads of the published base left that no
 	// run takes any more (build.Images' StaleDownloads).
 	Downloads build.StaleDownloads
-	Nix       NixCachePlan
+	// Temp is what killed runs left in devvm's own folder for temporary
+	// work.
+	Temp StaleTemp
+	Nix  NixCachePlan
 	// Slim is what gc keeps and deletes of the slim layout: the stale
 	// slim images it keeps, already out of Images, and the kernel bundles
 	// it deletes.
@@ -329,6 +332,9 @@ func (h Housekeeping) PlanGC(ctx context.Context, b *build.Env, o GCOpts) (GCPla
 	if p.Downloads, err = p.cache.StaleDownloads(time.Now()); err != nil {
 		return p, err
 	}
+	if p.Temp, err = FindStaleTemp(b.Dirs, time.Now()); err != nil {
+		return p, err
+	}
 	p.Nix, err = p.planNixCache(b.Dirs, o.NixCache)
 	return p, err
 }
@@ -399,7 +405,7 @@ func (p *GCPlan) planNixCache(d paths.Dirs, all bool) (NixCachePlan, error) {
 // keeps while a VM is being made aren't any.
 func (p GCPlan) Empty() bool {
 	return len(p.Images)+len(p.Tools)+len(p.Current)+len(p.Exports)+len(p.Orphans.Orphans)+len(p.Mise) == 0 &&
-		len(p.Orphans.Links)+len(p.Orphans.Sockets)+len(p.Packages.Sets)+len(p.Packages.Files)+len(p.Unnamed)+len(p.Downloads.Paths) == 0 &&
+		len(p.Orphans.Links)+len(p.Orphans.Sockets)+len(p.Packages.Sets)+len(p.Packages.Files)+len(p.Unnamed)+len(p.Downloads.Paths)+len(p.Temp.Paths) == 0 &&
 		!p.Nix.Any() && !p.Slim.Kernels.Any()
 }
 
@@ -420,11 +426,14 @@ type GCDone struct {
 	Packages        int
 	PackagesDeleted bool
 	Downloads       int // what downloads of the published base left
-	History         int // exports
-	Tools           int // unused tool images
-	ToolsNoVM       int // current tool images no VM has
-	NixFiles        int // the shared Nix cache's files, and what they took
-	NixFreed        int64
+	Temp            int // the temporary files and folders killed runs left
+	// TempKept are why each of those that couldn't be deleted stays.
+	TempKept  []msg.M
+	History   int // exports
+	Tools     int // unused tool images
+	ToolsNoVM int // current tool images no VM has
+	NixFiles  int // the shared Nix cache's files, and what they took
+	NixFreed  int64
 }
 
 // DeletedImage is a stale image Apply deleted, or one its backend refused
@@ -440,8 +449,9 @@ type DeletedImage struct {
 // orphans' state, the dead links and sockets, the stale images, the
 // kernel bundles and full sets of modules no VM uses, old mise versions,
 // the package cache's files, what downloads of the published base left,
-// the exports, the tool images and the Nix cache's files. It returns what
-// it deleted up to a failure too.
+// what killed runs left of their temporary work, the exports, the tool
+// images and the Nix cache's files. It returns what it deleted up to a
+// failure too.
 func (p GCPlan) Apply(ctx context.Context) (GCDone, error) {
 	var done GCDone
 	if err := p.applyOrphans(ctx, &done); err != nil {
@@ -465,6 +475,9 @@ func (p GCPlan) Apply(ctx context.Context) (GCDone, error) {
 		done.Packages, done.PackagesDeleted = len(p.Packages.Files), true
 	}
 	if done.Downloads, err = p.cache.DeleteDownloads(p.Downloads); err != nil {
+		return done, err
+	}
+	if done.Temp, done.TempKept, err = p.Temp.remove(ctx); err != nil {
 		return done, err
 	}
 	if err := p.exports.Delete(p.Exports); err != nil {

@@ -292,6 +292,17 @@ stdout '^==> building_image image=base key=[0-9a-f]{12}$'
 stderr '^devvm: tool_needs_glibc has=2\.24 needs=2\.28 tool=uv version=[0-9.]+$'
 cd $WORK
 
+# With TMPDIR unset, as on most Linux hosts, a conversion works in devvm's
+# data folder, never in /tmp, and leaves nothing there.
+env TMPDIR=
+stub_reset
+exec devvm --from node:24@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc build base
+stub_calls
+stdout '^limactl create .*--name=devvm-oci-build .*"location":"/\S*/data/devvm/tmp/devvm-oci\.[0-9]+/vm"'
+stdout '^limactl create .*--name=devvm-img-[0-9a-f]{12} .*"location":"/\S*/data/devvm/tmp/devvm-oci\.[0-9]+/vm/disk\.raw"'
+exec ls -A $XDG_DATA_HOME/devvm/tmp
+! stdout .
+
 -- digests.json --
 {
   "digests": {

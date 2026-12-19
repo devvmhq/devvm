@@ -2,6 +2,8 @@ package lima
 
 import (
 	"archive/tar"
+	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -18,6 +20,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/platform"
 )
 
 // writeTar writes a tarball of the files, name and contents, in order.
@@ -69,6 +72,304 @@ func TestExportIs(t *testing.T) {
 		if got := exportIs(c.file, c.id); got != c.want {
 			t.Errorf("exportIs(%s, %s) = %v", filepath.Base(c.file), c.id, got)
 		}
+	}
+}
+
+// A conversion works in a folder of its own in devvm's folder for
+// temporary work, which goes however it ends, and no command it runs, such
+// as limactl start, whose hostagent outlives it, gets a TMPDIR of devvm's.
+func TestConvertFolder(t *testing.T) {
+	users := t.TempDir()
+	t.Setenv("TMPDIR", users)
+	v := newConverting(t)
+	l, f := v.l, v.f
+	f.fail = []string{"limactl shell"}
+	if _, err := v.convert(t.Context()); msg.IDOf(err) == "" {
+		t.Fatalf("convert: %v, want its script's failure", err)
+	}
+	var started, ran bool
+	for _, c := range f.calls {
+		for _, kv := range c.env {
+			if v, ok := strings.CutPrefix(kv, "TMPDIR="); ok && v != users {
+				t.Errorf("%s gets TMPDIR=%s", c.line(), v)
+			}
+		}
+		started = started || strings.HasPrefix(c.line(), "limactl start")
+		ran = ran || strings.HasPrefix(c.line(), "limactl shell") && strings.Contains(c.line(), " "+l.Dirs.Temp+"/devvm-oci.")
+	}
+	if !started || !ran {
+		t.Errorf("started %v, ran its script in %s %v: %q", started, l.Dirs.Temp, ran, f.lines())
+	}
+	// The image's code, root in the VM, left a folder no one can read.
+	v.shut(v.out())
+	v.cleanUp()
+	v.gone()
+}
+
+// A cleanup that can't delete the conversion's folder names it and says
+// why, in the run log too.
+func TestConvertFolderKept(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root deletes from a folder of any mode")
+	}
+	v := newConverting(t)
+	v.f.fail = []string{"limactl shell"}
+	if _, err := v.convert(t.Context()); msg.IDOf(err) == "" {
+		t.Fatalf("convert: %v, want its script's failure", err)
+	}
+	out := filepath.Dir(v.out())
+	// Nothing can be deleted from the folder it's in.
+	if err := os.Chmod(v.l.Dirs.Temp, 0o500); err != nil { //nolint:gosec // the test's own folder
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(v.l.Dirs.Temp, 0o700) }) //nolint:gosec // the test's own folder, made removable again
+	v.cleanUp()
+	var kept []msg.M
+	for _, m := range v.warned.Messages() {
+		if m.ID() == "temp_kept" {
+			kept = append(kept, m)
+		}
+	}
+	if len(kept) != 1 || kept[0].Value("path") != out || !strings.Contains(kept[0].Value("reason"), syscall.EACCES.Error()) {
+		t.Fatalf("warned %q, want temp_kept with %s and why", v.warned.Names(), out)
+	}
+	if !strings.Contains(v.log.String(), kept[0].Names()+"\n") {
+		t.Errorf("the run log has %q, want %q", v.log.String(), kept[0].Names())
+	}
+}
+
+// A Ctrl+C as a conversion that worked cleans up leaves nothing of it,
+// whatever modes the image's code left there: its folder goes, and its
+// lock, and neither the cleanup nor the run's after it touches a build VM
+// that's another conversion's by then.
+func TestConvertDoneInterrupted(t *testing.T) {
+	v := newConverting(t)
+	made := v.f.do
+	v.f.do = func(c call) {
+		made(c)
+		switch {
+		case strings.HasPrefix(c.line(), "limactl shell"):
+			writeConverted(t, v.out())
+		case strings.HasPrefix(c.line(), "limactl delete"):
+			delete(v.f.out, "limactl list --json")
+		}
+	}
+	conv, err := v.convert(t.Context())
+	if err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	v.shut(conv.dir)
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	// Nor does it reach the limactl that looks for the build VM, which
+	// would then be named as kept.
+	grouped := &groupRunner{Runner: v.l.Runner}
+	v.l.Runner = grouped
+	conv.done(ended)
+	v.l.Runner = v.f
+	if grouped.own == 0 || grouped.shared != 0 {
+		t.Errorf("done ran %d commands out of the terminal's group and %d in it, want all out", grouped.own, grouped.shared)
+	}
+	v.gone()
+	if got := v.warned.Names(); len(got) != 0 {
+		t.Errorf("warned %q", got)
+	}
+	unlock, err := v.l.lockOCI(ended)
+	if err != nil {
+		t.Fatalf("the lock is still held: %v", err)
+	}
+	defer unlock()
+	v.f.out["limactl list --json"] = ociListed
+	before := len(v.f.lines())
+	v.cleanUp()
+	if got := v.f.lines()[before:]; len(got) != 0 {
+		t.Errorf("after the lock went, the cleanup ran %q", got)
+	}
+}
+
+// groupRunner counts the commands its Runner is given in a process group
+// of their own, and in devvm's.
+type groupRunner struct {
+	Runner
+	own, shared int
+}
+
+func (g *groupRunner) count(cmd *exec.Cmd) {
+	if cmd.SysProcAttr != nil && cmd.SysProcAttr.Setpgid {
+		g.own++
+	} else {
+		g.shared++
+	}
+}
+
+func (g *groupRunner) Run(ctx context.Context, step msg.M, cmd *exec.Cmd) error {
+	g.count(cmd)
+	return g.Runner.Run(ctx, step, cmd)
+}
+
+func (g *groupRunner) Output(cmd *exec.Cmd) ([]byte, error) {
+	g.count(cmd)
+	return g.Runner.Output(cmd)
+}
+
+// A cleanup that can't delete the build VM says it may still run, and
+// deletes the conversion's folder all the same. Its limactl, the list's
+// and the delete's, is out of the terminal's group, so a Ctrl+C then
+// doesn't end it, and one before the cleanup is in it.
+func TestConvertVMKept(t *testing.T) {
+	v := newConverting(t)
+	v.f.fail = []string{"limactl shell", "limactl delete"}
+	if _, err := v.convert(t.Context()); msg.IDOf(err) == "" {
+		t.Fatalf("convert: %v, want its script's failure", err)
+	}
+	v.cleanUp()
+	v.gone()
+	if got, want := v.warned.Names(), []string{"oci_vm_kept vm=" + OCIVM.String()}; !slices.Equal(got, want) {
+		t.Errorf("warned %q, want %q", got, want)
+	}
+	if !strings.Contains(v.log.String(), msg.DeleteFailed(OCIVM).Text()) {
+		t.Errorf("the run log has %q", v.log.String())
+	}
+	for ctx, want := range map[context.Context]bool{t.Context(): false, platform.AsCleanup(t.Context()): true} {
+		if a := v.l.limactl(ctx, "list").SysProcAttr; (a != nil && a.Setpgid) != want {
+			t.Errorf("in a cleanup %v, limactl's process attributes are %+v", want, a)
+		}
+	}
+}
+
+// The run's cleanup waits for one that done has begun, so the run never
+// ends, and devvm with it, with the folder half deleted.
+func TestConvertCleanupWaits(t *testing.T) {
+	v := newConverting(t)
+	v.f.fail = []string{"limactl shell"}
+	if _, err := v.convert(t.Context()); msg.IDOf(err) == "" {
+		t.Fatalf("convert: %v, want its script's failure", err)
+	}
+	out := filepath.Dir(v.out())
+	begun, second := make(chan struct{}), make(chan error, 1)
+	v.f.do = func(c call) {
+		if !strings.HasPrefix(c.line(), "limactl delete") {
+			return
+		}
+		go func() {
+			close(begun)
+			v.cleanups[0](t.Context())
+			_, err := os.Lstat(out)
+			second <- err
+		}()
+		<-begun
+	}
+	v.cleanups[0](t.Context())
+	select {
+	case <-begun:
+	default:
+		t.Fatal("the cleanup never deleted the build VM")
+	}
+	if err := <-second; !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the second returned with the folder still there: %v", err)
+	}
+}
+
+// A Ctrl+C while a conversion waits for another devvm's deletes its own
+// folder, and not the build VM, which is the other's.
+func TestConvertInterruptedWaiting(t *testing.T) {
+	v := newConverting(t)
+	unlock, err := v.l.lockOCI(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	v.f.out["limactl list --json"] = ociListed
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	v.onStatus = func(m msg.M) {
+		if m.ID() == "oci_waiting" {
+			cancel()
+		}
+	}
+	if _, err := v.convert(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("convert: %v, want it interrupted", err)
+	}
+	v.cleanUp()
+	v.gone()
+	if got := v.f.lines(); len(got) != 0 {
+		t.Errorf("it ran %q", got)
+	}
+}
+
+// ociListed is what limactl list prints of a conversion's build VM.
+const ociListed = `{"name":"` + string(OCIVM) + `","status":"Stopped"}` + "\n"
+
+// converting runs a conversion on stubs, whose build VM is there once it's
+// made, and keeps the cleanups it registers.
+type converting struct {
+	t        *testing.T
+	l        *Lima
+	f        *fakeRunner
+	warned   *msg.Recorder
+	log      strings.Builder
+	cleanups []func(context.Context)
+	onStatus func(msg.M)
+}
+
+func newConverting(t *testing.T) *converting {
+	t.Helper()
+	l, f, warned := testLima(t, "linux")
+	l.Dirs.Temp = filepath.Join(l.Dirs.Data, "tmp")
+	l.User = func() (*user.User, error) { return &user.User{Username: "me", Uid: "501"}, nil }
+	v := &converting{t: t, l: l, f: f, warned: warned, onStatus: func(msg.M) {}}
+	l.Reporter = &msg.Fake{OnWarn: warned.Add, Log: &v.log, OnStatus: func(m msg.M) { v.onStatus(m) }, OnCleanup: func(c func(context.Context)) func() {
+		v.cleanups = append(v.cleanups, c)
+		return func() {}
+	}}
+	f.do = func(c call) {
+		if strings.HasPrefix(c.line(), "limactl create") {
+			f.out["limactl list --json"] = ociListed
+		}
+	}
+	return v
+}
+
+func (v *converting) convert(ctx context.Context) (*converted, error) {
+	ref := "debian@sha256:" + strings.Repeat("a", 64)
+	return v.l.convert(ctx, &backend.From{Ref: ref, Digest: ref}, origin{yaml: []byte("cpus: 4\n"), conversion: []image.Step{
+		{Name: "oci/build.sh", Data: []byte("build\n"), Args: []string{ref}},
+	}}, backend.Size{CPUs: 2, MemoryGiB: 4, DiskGiB: 20}, backend.Script{})
+}
+
+// out is the folder the build VM writes.
+func (v *converting) out() string {
+	v.t.Helper()
+	vms, err := filepath.Glob(filepath.Join(v.l.Dirs.Temp, "devvm-oci.*", "vm"))
+	if err != nil || len(vms) != 1 {
+		v.t.Fatalf("the conversion's folders: %q, %v", vms, err)
+	}
+	return vms[0]
+}
+
+// shut leaves a folder with a file in it in dir that no one can read.
+func (v *converting) shut(dir string) {
+	v.t.Helper()
+	shut := filepath.Join(dir, "shut")
+	writeTestFile(v.t, filepath.Join(shut, "f"), "x")
+	if err := os.Chmod(shut, 0o000); err != nil {
+		v.t.Fatal(err)
+	}
+}
+
+// cleanUp runs the cleanups as the run's end does, last added first, with
+// a context that hasn't ended.
+func (v *converting) cleanUp() {
+	for _, c := range slices.Backward(v.cleanups) {
+		c(v.t.Context())
+	}
+}
+
+// gone checks that nothing is left of any conversion's temporary work.
+func (v *converting) gone() {
+	v.t.Helper()
+	if left, err := os.ReadDir(v.l.Dirs.Temp); err != nil || len(left) != 0 {
+		v.t.Errorf("left %v, %v", left, err)
 	}
 }
 

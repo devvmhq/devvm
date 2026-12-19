@@ -75,6 +75,7 @@ func (l *Lima) limactl(ctx context.Context, args ...string) *exec.Cmd {
 	if err := os.MkdirAll(l.Dirs.Data, 0o700); err != nil && cmd.Err == nil {
 		cmd.Err = err // the command then fails with it
 	}
+	platform.KeepInCleanup(ctx, cmd) // here too, as Output's isn't a logged command
 	return cmd
 }
 

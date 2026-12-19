@@ -344,6 +344,11 @@ func layerCases() []ruleCase {
 			want:  &want{ruleLayers, "internal/msg imports only"},
 		},
 		{
+			name:  "a package above hostgit's",
+			files: map[string]string{"internal/hostgit/a.go": imports("hostgit", "internal/msg")},
+			want:  &want{ruleLayers, "internal/hostgit imports only"},
+		},
+		{
 			name:  "paths importing more",
 			files: map[string]string{"internal/paths/a.go": imports("paths", "internal/state")},
 			want:  &want{ruleLayers, "internal/paths imports only"},
@@ -1222,7 +1227,7 @@ func hostCases() []ruleCase {
 // what it allows.
 func TestRulesFail(t *testing.T) {
 	var broken []string // the layer violations' texts
-	for _, tc := range slices.Concat(methodCases(), varCases(), layerCases(), programCases(), ownerCases(), commandCases(), envCases(), agentCases(), switchCases(), separatorCases(), runnerCases(), pathCases(), callerCases(), vmNameCases(), hostCases(), goroutineCases(), secretCases(), errorCases(), readCases(), folderIDCases(), folderIDMapCases(), statusCases(), signatureCases()) {
+	for _, tc := range slices.Concat(methodCases(), varCases(), layerCases(), programCases(), ownerCases(), commandCases(), envCases(), agentCases(), switchCases(), separatorCases(), runnerCases(), pathCases(), callerCases(), vmNameCases(), hostCases(), goroutineCases(), secretCases(), errorCases(), readCases(), folderIDCases(), folderIDMapCases(), statusCases(), signatureCases(), tempCases()) {
 		t.Run(tc.name, func(t *testing.T) {
 			fsys := fstest.MapFS{"go.mod": {Data: []byte("module example.com/m\n\ngo 1.27\n")}}
 			for name, src := range tc.files {

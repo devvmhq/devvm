@@ -234,10 +234,15 @@ func unpackMise(archive, sum, out string) error {
 // proxy when devvm's environment sets none (Proxy's Env): its
 // environment, never its arguments, holds the proxy's password, as mise
 // takes it only in the proxy's URL. It trusts the user's CAs (caEnv), and
-// logs to a file in dir too (miseLog).
+// logs to a file in dir too (miseLog). Its own temporary files go in dir
+// as well, never in /tmp, as it downloads the tools to check them.
 func (t Versions) miseCmd(ctx context.Context, mise, dir string, args ...string) (*exec.Cmd, error) {
 	dir, err := filepath.EvalSymlinks(dir)
 	if err != nil {
+		return nil, err
+	}
+	tmp := filepath.Join(dir, "tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return nil, err
 	}
 	proxyEnv, err := t.Proxy.Env(ctx)
@@ -251,6 +256,7 @@ func (t Versions) miseCmd(ctx context.Context, mise, dir string, args ...string)
 	cmd := exec.CommandContext(ctx, mise, args...) //nolint:gosec // devvm's own mise
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
+		"TMPDIR="+tmp,
 		"MISE_DATA_DIR="+filepath.Join(dir, "data"),
 		"MISE_CACHE_DIR="+filepath.Join(dir, "cache"),
 		"MISE_STATE_DIR="+filepath.Join(dir, "state"),
@@ -333,7 +339,7 @@ func (t Versions) Resolve(ctx context.Context, out string) (Lock, error) {
 	if err != nil {
 		return Lock{}, err
 	}
-	tmp, err := os.MkdirTemp("", "devvm-tools.")
+	tmp, err := state.MkdirTemp(t.Dirs, "devvm-tools.")
 	if err != nil {
 		return Lock{}, err
 	}
@@ -531,7 +537,7 @@ func (t Versions) olderWithDownload(ctx context.Context, mise, tool, backendName
 // first: those its backend lists before v (all of them when v isn't
 // listed), with spec's prefix ("24") unless it's latest.
 func (t Versions) olderVersions(ctx context.Context, mise, backendName, spec, v string) []string {
-	dir, err := os.MkdirTemp("", "devvm-tools.")
+	dir, err := state.MkdirTemp(t.Dirs, "devvm-tools.")
 	if err != nil {
 		return nil
 	}
@@ -572,7 +578,7 @@ func (t Versions) lockVersions(ctx context.Context, mise, tool, backendName stri
 	if len(versions) == 0 {
 		return Lock{}, false, false
 	}
-	dir, err := os.MkdirTemp("", "devvm-tools.")
+	dir, err := state.MkdirTemp(t.Dirs, "devvm-tools.")
 	if err != nil {
 		return Lock{}, false, false
 	}

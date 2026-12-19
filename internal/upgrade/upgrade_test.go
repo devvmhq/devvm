@@ -17,6 +17,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/upgrade"
 	"github.com/devvmhq/devvm/internal/upgrade/upgradetest"
 )
@@ -74,8 +75,11 @@ func (f *fixture) release(version string, latest bool) {
 func (f *fixture) upgrader() upgrade.Upgrader {
 	src := upgrade.NewSource(f.srv.URL, f.signers.Public(), f.signers.Legacy.Public())
 	src.Client.Trust(f.srv.Roots())
-	return upgrade.Upgrader{Reporter: f.fake, Source: src, Install: upgrade.Detect(f.link()), Current: f.current}
+	return upgrade.Upgrader{Reporter: f.fake, Dirs: f.dirs(), Source: src, Install: upgrade.Detect(f.link()), Current: f.current}
 }
+
+// dirs are devvm's folders, of which an upgrade uses Temp alone.
+func (f *fixture) dirs() paths.Dirs { return paths.Dirs{Temp: filepath.Join(f.prefix, "temp")} }
 
 // linked is the version folder the link points at.
 func (f *fixture) linked() string {
@@ -172,8 +176,19 @@ func TestUpgradeScript(t *testing.T) {
 	}
 	t.Cleanup(func() { cancel(); _ = inUse.Wait() })
 
+	// The download goes in devvm's folder for temporary work, and goes
+	// from there once it's installed.
+	var during []string
+	f.fake.OnStatus = func(m msg.M) {
+		if m.ID() == "upgrade_installing" {
+			during, _ = filepath.Glob(filepath.Join(f.dirs().Temp, "devvm-upgrade.*", "*.tar.gz"))
+		}
+	}
 	if err := f.upgrader().Upgrade(t.Context(), upgrade.Options{Force: true}); err != nil {
 		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(f.dirs().Temp); len(during) != 1 || err != nil || len(left) != 0 {
+		t.Errorf("the archive was at %q, want one in %s, and %v is left (%v)", during, f.dirs().Temp, left, err)
 	}
 	if got := f.linked(); got != "0.2.0" {
 		t.Errorf("the link points at %s", got)

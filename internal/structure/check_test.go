@@ -130,6 +130,11 @@ type rules struct {
 	// (checkSignatures); "" checks none.
 	signatureOwner string
 	signatureFree  map[string]string
+	// tempSites are the functions, outside tests and the folders tempFree
+	// lists, that put temporary work in the system's temporary folder, as
+	// "file: Func" (siteName), and tempFree are folders, from the module's
+	// root, whose code may, each with why (checkTemp).
+	tempSites, tempFree map[string]string
 }
 
 // A literalOwner is the package whose string literals alone hold a text,
@@ -253,7 +258,7 @@ func check(m *module, r rules) []violation {
 		checkExecSites(m, r), checkGuard(m, r), checkEnv(m, r), checkLiterals(m, r), checkNames(m, r), checkSeparators(m, r),
 		checkPaths(m, r), checkCallers(m, r), checkSwitches(m, r), checkEvery(m, r), checkVMNames(m, r), checkHosts(m, r),
 		checkGoroutineSites(m, r), checkSecrets(m, r), checkDroppedErrors(m, r), checkReads(m, r), checkFolderIDs(m, r),
-		checkStatus(m, r), checkSignatures(m, r))
+		checkStatus(m, r), checkSignatures(m, r), checkTemp(m, r))
 	slices.SortFunc(vs, func(a, b violation) int { return strings.Compare(a.String(), b.String()) })
 	return vs
 }

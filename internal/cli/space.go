@@ -491,7 +491,11 @@ func (e spaceEnv) dataRows(ctx context.Context) ([]spaceRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	other := otherState(d) - left.Size - vmLogs.size - cloud.size - kernels.Size - downloads.Size - e.slimFiles()
+	temp, err := vm.FindStaleTemp(d, e.now)
+	if err != nil {
+		return nil, err
+	}
+	other := otherState(d) + temp.Total - left.Size - vmLogs.size - cloud.size - kernels.Size - downloads.Size - e.slimFiles()
 	// The backends' disks no VM names, in their own folders, not devvm's.
 	n, size := vm.UnnamedSize(*e.unnamed)
 	left.Count, left.Size = left.Count+n, left.Size+size
@@ -516,7 +520,7 @@ func (e spaceEnv) dataRows(ctx context.Context) ([]spaceRow, error) {
 		spaceRow{What: "cloud images", Count: cloud.count, Size: cloud.size, Sized: true, Kept: keptState, Rest: "gc --caches"},
 		nix,
 		left,
-		spaceRow{What: "state", Count: 1, Size: max(other, 0), Sized: true, Kept: keptState, Rest: "-"},
+		spaceRow{What: "state", Count: 1, Size: max(other, 0), Sized: true, Kept: keptState, GC: temp.Size, Rest: "-"},
 	), nil
 }
 
@@ -648,8 +652,8 @@ func (e spaceEnv) retainOf(keys ...string) string {
 
 // otherState is the disk devvm's other state takes: the VMs' folders (their
 // logs and the orphans' are counted apart, by the caller), images'
-// records, run files, the tools lock and the --from digests in the
-// cache.
+// records, run files, the tools lock and the --from digests in the cache.
+// The caller adds devvm's own folder for temporary work.
 func otherState(d paths.Dirs) int64 {
 	var n int64
 	for _, p := range []string{
@@ -695,8 +699,8 @@ func entriesIn(dir string, keep func(fs.DirEntry) bool) (counted, error) {
 	return c, nil
 }
 
-// du is the disk a path takes, 0 for one that's gone or can't be read
-// (platform.Du).
+// du is the disk a path takes, without what in it can't be read, 0 for
+// one that's gone (platform.Du).
 func du(path string) int64 { return platform.Du(path) }
 
 // writeSpace writes devvm space's tables: devvm's own with a total, bold,

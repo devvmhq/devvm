@@ -19,7 +19,9 @@ import (
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/state"
 )
 
 // runsTimeout is how long a new devvm gets to say its version.
@@ -56,6 +58,8 @@ func Announcement(current, version string) msg.M {
 // Reporter, which asks before anything is installed.
 type Upgrader struct {
 	msg.Reporter
+	// Dirs are devvm's folders: a release downloads into Temp.
+	Dirs    paths.Dirs
 	Source  Source
 	Install Install
 	// Current is this devvm's version.
@@ -196,7 +200,7 @@ func (u Upgrader) brew(ctx context.Context) error {
 // run again through the link. Until that last run works, the link is
 // put back on any failure, so the old version stays the one that runs.
 func (u Upgrader) script(ctx context.Context, version string) error {
-	tmp, err := os.MkdirTemp("", "devvm-upgrade.")
+	tmp, err := state.MkdirTemp(u.Dirs, "devvm-upgrade.")
 	if err != nil {
 		return msg.UpgradeFailed(version).Because(err)
 	}

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -294,6 +295,9 @@ func showGC(u *ui.UI, p vm.GCPlan) {
 	if n := len(p.Downloads.Paths); n > 0 {
 		u.Say(msg.GCDownloads(n, humanSize(p.Downloads.Size)))
 	}
+	if n := len(p.Temp.Paths); n > 0 {
+		u.Say(msg.GCTemp(n, humanSize(p.Temp.Size)))
+	}
 	showNixCache(u, p.Nix)
 	if len(p.Exports) > 0 {
 		u.Say(msg.GCHistory(len(p.Exports), humanSize(vm.ExportsSize(p.Exports))))
@@ -351,10 +355,15 @@ func showGCDone(u *ui.UI, d vm.GCDone) {
 	if d.Downloads > 0 {
 		u.Info(msg.DeletedDownloads(d.Downloads))
 	}
+	for _, why := range d.TempKept {
+		// A warning isn't in the run log on its own.
+		_, _ = fmt.Fprintln(u.LogWriter(), why.Names())
+		u.Warn(why)
+	}
 	for _, c := range []struct {
 		n    int
 		said func(int) msg.M
-	}{{d.History, msg.DeletedHistory}, {d.Tools, msg.DeletedTools}, {d.ToolsNoVM, msg.DeletedToolsNoVM}} {
+	}{{d.Temp, msg.DeletedTemp}, {d.History, msg.DeletedHistory}, {d.Tools, msg.DeletedTools}, {d.ToolsNoVM, msg.DeletedToolsNoVM}} {
 		if c.n > 0 {
 			u.Info(c.said(c.n))
 		}

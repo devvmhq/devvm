@@ -1658,6 +1658,11 @@ func DeletedPackages(count int) M {
 	return M{id: "deleted_packages", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
 }
 
+// DeletedTemp is [deleted_temp]: "deleted {{.count}} temporary files and folders that a killed devvm left"
+func DeletedTemp(count int) M {
+	return M{id: "deleted_temp", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
+}
+
 // DeletedTools is [deleted_tools]: "deleted {{.count}} unused tool images"
 func DeletedTools(count int) M {
 	return M{id: "deleted_tools", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
@@ -2236,6 +2241,11 @@ func GCOrphansUnknown(backend string) M {
 // GCPackages is [gc_packages]: "{{.count}} package files that no base needs are left in devvm's package cache ({{.size}})."
 func GCPackages(count int, size string) M {
 	return M{id: "gc_packages", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"size", size}}}
+}
+
+// GCTemp is [gc_temp]: "{{.count}} temporary files and folders that a killed devvm left are at least a day old ({{.size}})."
+func GCTemp(count int, size string) M {
+	return M{id: "gc_temp", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"size", size}}}
 }
 
 // GCTools is [gc_tools]: "{{.count}} shared tool images are unused ({{.size}})."
@@ -4123,6 +4133,11 @@ func NothingToClean() M {
 	return M{id: "nothing_to_clean"}
 }
 
+// OCIVMKept is [oci_vm_kept]: "Deleting {{.vm}}, the VM that converted the image, failed, so it may still run. Run devvm limactl delete -f {{.vm}} to delete it, or the next --from build does."
+func OCIVMKept(vm vmname.VM) M {
+	return M{id: "oci_vm_kept", vals: []val{{"vm", string(vm)}}}
+}
+
 // OCIWaiting is [oci_waiting]: "waiting for another devvm's --from conversion to finish"
 func OCIWaiting() M {
 	return M{id: "oci_waiting"}
@@ -5708,6 +5723,11 @@ func TakingSlim(vm vmname.VM) M {
 	return M{id: "taking_slim", vals: []val{{"vm", string(vm)}}}
 }
 
+// TempKept is [temp_kept]: "Deleting {{.path}}, which devvm no longer needs, failed: {{.reason}}. Delete it yourself."
+func TempKept(path string, reason string) M {
+	return M{id: "temp_kept", vals: []val{{"path", path}, {"reason", reason}}}
+}
+
 // TierLinkedClients is [tier_linked_clients]: "{{.vms}} link to {{.vm}} from a stricter tier than {{.tier}}, so it keeps its tier. Remove those links with devvm link rm in their folders first."
 func TierLinkedClients(tier string, vm vmname.VM, vms string) M {
 	return M{id: "tier_linked_clients", vals: []val{{"tier", tier}, {"vm", string(vm)}, {"vms", vms}}}
@@ -6850,6 +6870,7 @@ var specs = map[string]spec{
 	"deleted_nix_cache":                {plural: true, fields: []string{"count", "size"}},
 	"deleted_old_image":                {fields: []string{"image", "key"}},
 	"deleted_packages":                 {plural: true, fields: []string{"count"}},
+	"deleted_temp":                     {plural: true, fields: []string{"count"}},
 	"deleted_tools":                    {plural: true, fields: []string{"count"}},
 	"deleted_tools_no_vm":              {plural: true, fields: []string{"count"}},
 	"deleted_unfinished_build":         {fields: []string{"key"}},
@@ -6966,6 +6987,7 @@ var specs = map[string]spec{
 	"gc_orphans":                       {plural: true, fields: []string{"count"}},
 	"gc_orphans_unknown":               {fields: []string{"backend"}},
 	"gc_packages":                      {plural: true, fields: []string{"count", "size"}},
+	"gc_temp":                          {plural: true, fields: []string{"count", "size"}},
 	"gc_tools":                         {plural: true, fields: []string{"count", "size"}},
 	"gc_tools_making":                  {plural: true, fields: []string{"count", "tools"}},
 	"gc_tools_no_vm":                   {plural: true, fields: []string{"count", "size", "tools"}},
@@ -7343,6 +7365,7 @@ var specs = map[string]spec{
 	"nothing_imported":                 {},
 	"nothing_saved":                    {},
 	"nothing_to_clean":                 {},
+	"oci_vm_kept":                      {fields: []string{"vm"}},
 	"oci_waiting":                      {},
 	"opencode_import_failed":           {fields: []string{"providers", "vm"}},
 	"opencode_import_too_much":         {fields: []string{"vm"}},
@@ -7660,6 +7683,7 @@ var specs = map[string]spec{
 	"stopping":                         {fields: []string{"vm"}},
 	"sync_failed":                      {fields: []string{"vm"}},
 	"taking_slim":                      {fields: []string{"vm"}},
+	"temp_kept":                        {fields: []string{"path", "reason"}},
 	"tier_linked_clients":              {fields: []string{"tier", "vm", "vms"}},
 	"tier_linked_targets":              {fields: []string{"targets", "tier", "vm"}},
 	"token_is_placeholder":             {},

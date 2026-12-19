@@ -10,13 +10,31 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
+
+// The seed's copy of a repo's index goes in devvm's folder for temporary
+// work, and goes from there once the seed closes it.
+func TestSeedTreeFolder(t *testing.T) {
+	d := paths.Dirs{Temp: filepath.Join(t.TempDir(), "data", "tmp")}
+	tr, err := newSeedTree(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := filepath.Dir(tr.index); got != d.Temp {
+		t.Errorf("the index is in %s, want %s", got, d.Temp)
+	}
+	tr.close()
+	if left, err := os.ReadDir(d.Temp); err != nil || len(left) != 0 {
+		t.Errorf("left %v, %v", left, err)
+	}
+}
 
 // readTree is newSeedTree, then load, as seed does: the repo at dir's
 // working tree, or nil when it has no index.
 func readTree(ctx context.Context, dir string) (*seedTree, error) {
-	t, err := newSeedTree()
+	t, err := newSeedTree(paths.Dirs{Temp: os.TempDir()})
 	if err != nil {
 		return nil, err
 	}

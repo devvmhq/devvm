@@ -186,6 +186,12 @@ func ownerDocs() []ownerDoc {
 			owner:     "`internal/paths`, whose `Dirs` and `VM` name every file and folder devvm keeps, so the layout, its golden listing in `testdata/script/layout.txtar` and a VM's teardown miss none. A `filepath.Join` onto a `Data` or `Config` field fails, and so does an `os.MkdirTemp` or `os.CreateTemp` there whose name is a literal; a name from `paths`, such as `paths.ToolsBuildPrefix`, passes",
 			elsewhere: "tests",
 		},
+		{
+			check: "the structure test's `temp-folders`",
+			owner: "`internal/state`, whose `MkdirTemp` and `CreateTemp` make a folder or a file for large temporary work, such as a resolve of the shared tools or a `--from` conversion, in `paths.Dirs.Temp`: `$TMPDIR`, or `tmp/` in devvm's data folder when it's unset. The system's own temporary folder is in memory on many Linux hosts, where a download or a disk would fill it. " +
+				"An `os.MkdirTemp` or `os.CreateTemp` whose folder is a string constant that's empty, `/tmp` or a path below `/tmp` fails, and so does any use of `os.TempDir`. The check doesn't see such a folder in a variable",
+			elsewhere: "the six functions `devvmTempSites` lists, each with why, as what they put there is small and goes when they return: `Probe` in `internal/platform/pinrun_linux.go`, `Clipboard.readClip` in `internal/platform/clipboard_darwin.go`, `slimDisks.importDisk` in `internal/backend/lima/slimvm.go`, `ignoredThen` in `internal/vm/clonestate.go`, and `Agent.load` and `Agent.unload` in `internal/sshagent/sshagent.go`, whose copy of a key then never reaches the disk where `/tmp` is in memory; the folders `devvmTempFree` lists, `internal/basebuild` and `internal/cosign`, which are programs of their own that run in CI and on the build server, and `internal/stubtest`; and tests",
+		},
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/from"
@@ -71,7 +73,11 @@ func (l *images) convert(ctx context.Context, f *backend.From, o origin, size ba
 	if !from.Valid(f.Ref) || !from.Valid(f.Digest) {
 		return nil, msg.BadFrom(f.Ref)
 	}
-	tmp, err := os.MkdirTemp("", "devvm-oci.")
+	// It holds the image's whole disk, and Docker's export of an image
+	// only Docker has. The commands here get no TMPDIR of it: both files
+	// are written in it by path, and the VM's hostagent, which limactl
+	// start leaves running, must not inherit a folder that goes.
+	tmp, err := state.MkdirTemp(l.Dirs, "devvm-oci.")
 	if err != nil {
 		return nil, err
 	}
@@ -82,12 +88,28 @@ func (l *images) convert(ctx context.Context, f *backend.From, o origin, size ba
 		return nil, err
 	}
 	var unlock func()
+	// Once: a Ctrl+C can have the run's cleanups call it while done does,
+	// and once it unlocked, the build VM can be another conversion's, as it
+	// is while this one waits for the lock.
+	var once sync.Once
 	cleanup := func(ctx context.Context) {
-		_ = l.deleteIfThere(ctx, OCIVM)
-		_ = os.RemoveAll(out)
-		if unlock != nil {
-			unlock()
-		}
+		once.Do(func() {
+			if unlock != nil {
+				if err := l.deleteIfThere(ctx, OCIVM); err != nil {
+					_, _ = fmt.Fprintln(l.LogWriter(), err)
+					l.Warn(msg.OCIVMKept(OCIVM).Because(err))
+				}
+			}
+			// Whatever modes the image's code left in it.
+			if err := state.RemoveTemp(ctx, out); err != nil {
+				kept := msg.TempKept(out, err.Error()).Because(err)
+				_, _ = fmt.Fprintln(l.LogWriter(), kept.Names())
+				l.Warn(kept)
+			}
+			if unlock != nil {
+				unlock()
+			}
+		})
 	}
 	remove := l.AddCleanup(cleanup)
 	vmOut := filepath.Join(out, "vm")
@@ -169,7 +191,9 @@ func (l *images) convert(ctx context.Context, f *backend.From, o origin, size ba
 		return nil, err
 	}
 	c.done = func(ctx context.Context) {
-		cleanup(ctx)
+		// A Ctrl+C meanwhile doesn't end it part-way: nothing else deletes
+		// the folder once it's off the run's cleanups.
+		cleanup(platform.AsCleanup(context.WithoutCancel(ctx)))
 		remove()
 	}
 	return c, nil

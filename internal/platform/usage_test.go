@@ -39,4 +39,19 @@ func TestDiskUsage(t *testing.T) {
 	if got := Du(filepath.Join(dir, "nope")); got != 0 {
 		t.Errorf("Du of a missing path = %d", got)
 	}
+	if os.Geteuid() == 0 {
+		return // root reads a folder of mode 0
+	}
+	// A folder it can't read hides only what's in it from Du, and fails
+	// DiskUsage. It's walked first, so the rest is counted after it.
+	shut := filepath.Join(dir, "0shut")
+	if err := os.Mkdir(shut, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DiskUsage(dir); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("a folder it can't read: err = %v, want fs.ErrPermission", err)
+	}
+	if got := Du(dir); got < two {
+		t.Errorf("Du with a folder it can't read = %d, want at least %d", got, two)
+	}
 }

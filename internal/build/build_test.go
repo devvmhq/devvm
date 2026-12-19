@@ -44,7 +44,7 @@ func write(t *testing.T, path, data string) {
 func testEnv(t *testing.T) (*Env, *backendtest.Fake) {
 	t.Helper()
 	dir := t.TempDir()
-	d := paths.Dirs{Data: filepath.Join(dir, "data"), Config: filepath.Join(dir, "config"), Lima: filepath.Join(dir, "lima")}
+	d := paths.Dirs{Data: filepath.Join(dir, "data"), Config: filepath.Join(dir, "config"), Lima: filepath.Join(dir, "lima"), Temp: filepath.Join(dir, "temp")}
 	root := filepath.Join(dir, "root")
 	write(t, filepath.Join(root, "base.yaml"), "cpus: 4\n")
 	write(t, filepath.Join(root, "prelude.sh"), testPrelude)

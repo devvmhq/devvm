@@ -15,6 +15,7 @@
 package state
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/safefile"
 )
 
 // CorruptError is a state file devvm can't read: edited by hand, or damaged.
@@ -89,6 +91,79 @@ func PrivateDir(path string) error {
 	}
 	return nil
 }
+
+// MkdirTemp makes a new folder for temporary work in d's folder for it
+// (paths.Dirs.Temp), the user's alone (0700), named as os.MkdirTemp names
+// one by pattern. d's folder is made when it's missing (0700), and one
+// that's there keeps its mode, as TMPDIR's is the user's. The caller
+// deletes the new folder, with RemoveTemp when a VM wrote in it; devvm gc
+// deletes what a killed run left.
+func MkdirTemp(d paths.Dirs, pattern string) (string, error) {
+	if err := os.MkdirAll(d.Temp, 0o700); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(d.Temp, pattern)
+}
+
+// CreateTemp makes a new file for temporary work, as MkdirTemp makes a
+// folder, the user's alone (0600) and open for reading and writing.
+func CreateTemp(d paths.Dirs, pattern string) (*os.File, error) {
+	if err := os.MkdirAll(d.Temp, 0o700); err != nil {
+		return nil, err
+	}
+	return os.CreateTemp(d.Temp, pattern)
+}
+
+// RemoveTemp deletes path, a folder or file of temporary work, and
+// everything in it, as os.RemoveAll does, and when that fails, it makes
+// each folder in it the user's to read, write and search and tries again:
+// a --from image's own code runs as root in the VM that converts it, and
+// a folder it left mode 000 would otherwise stay. That VM may still run,
+// so the walk is safefile's: through a root at path, never out of it by a
+// link nor held by a FIFO, of at most tempEntries entries, no deeper than
+// safefile.MaxDepth, and until ctx ends. A tree past that stays, with an
+// error, which never names what's in it, as the image's code chose those
+// names, of any length (cause).
+func RemoveTemp(ctx context.Context, path string) error {
+	err := os.RemoveAll(path)
+	if err == nil {
+		return nil
+	}
+	if fi, lerr := os.Lstat(path); lerr != nil || !fi.IsDir() {
+		return cause(err)
+	}
+	if cerr := os.Chmod(path, 0o700); cerr != nil { //nolint:gosec // a folder: owner-only with search
+		return fmt.Errorf("making it yours: %w", cause(cerr))
+	}
+	root, rerr := safefile.OpenRoot(path)
+	if rerr != nil {
+		return fmt.Errorf("opening it: %w", cause(rerr))
+	}
+	defer func() { _ = root.Close() }()
+	// Each folder before it's read, as the walk calls this first.
+	werr := safefile.Walk(ctx, root.FS(), ".", &safefile.Bound{Max: tempEntries}, func(p string, e fs.DirEntry, err error) error {
+		if err == nil && e.IsDir() {
+			_ = root.ChmodDir(p, 0o700)
+		}
+		return nil // what it can't change or read fails the delete below
+	})
+	if err = cause(os.RemoveAll(path)); err != nil && werr != nil {
+		return fmt.Errorf("%w (%w)", err, cause(werr))
+	}
+	return err
+}
+
+// cause is err without the path it names: "permission denied".
+func cause(err error) error {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
+		return pe.Err
+	}
+	return err
+}
+
+// tempEntries is how many entries RemoveTemp reads of a folder it makes
+// the user's: many times what any of devvm's temporary work holds.
+const tempEntries = 1 << 17
 
 // WriteFile replaces path with data atomically, readable only by the
 // user, creating its folder (0700) when it's missing.

@@ -755,6 +755,10 @@ other = "{{.from}} changed in Docker while devvm built from it, perhaps because 
 [oci_waiting]
 other = "waiting for another devvm's --from conversion to finish"
 
+[oci_vm_kept]
+description = "vm is the throwaway VM a --from conversion runs in, which can still be running"
+other = "Deleting {{.vm}}, the VM that converted the image, failed, so it may still run. Run devvm limactl delete -f {{.vm}} to delete it, or the next --from build does."
+
 [converting_in_vm]
 other = "converting {{.from}} into a disk, in a throwaway VM ({{.vm}})"
 
@@ -1431,6 +1435,18 @@ other = "{{.count}} files that downloads of devvm's published base left are a we
 [deleted_downloads]
 one = "deleted {{.count}} file that a download of devvm's published base left"
 other = "deleted {{.count}} files that downloads of devvm's published base left"
+
+[gc_temp]
+one = "{{.count}} temporary file or folder that a killed devvm left is at least a day old ({{.size}})."
+other = "{{.count}} temporary files and folders that a killed devvm left are at least a day old ({{.size}})."
+
+[deleted_temp]
+one = "deleted {{.count}} temporary file or folder that a killed devvm left"
+other = "deleted {{.count}} temporary files and folders that a killed devvm left"
+
+[temp_kept]
+description = "path is a folder or file of devvm's temporary work that's no longer needed, which a --from conversion or devvm gc couldn't delete; reason is why"
+other = "Deleting {{.path}}, which devvm no longer needs, failed: {{.reason}}. Delete it yourself."
 
 [deleted_packages]
 one = "deleted {{.count}} package file from devvm's package cache"

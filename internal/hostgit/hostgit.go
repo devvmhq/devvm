@@ -23,6 +23,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/devvmhq/devvm/internal/platform"
 )
 
 // HookEvents are the events git runs hooks for (githooks(5)), each turned
@@ -113,6 +115,7 @@ func command(ctx context.Context, kv [][2]string, args []string) *exec.Cmd {
 		env = append(env, "GIT_CONFIG_KEY_"+n+"="+p[0], "GIT_CONFIG_VALUE_"+n+"="+p[1])
 	}
 	cmd.Env = env
+	platform.KeepInCleanup(ctx, cmd)
 	return cmd
 }
 

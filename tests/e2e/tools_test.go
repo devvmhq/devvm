@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/shell"
@@ -27,7 +29,7 @@ import (
 func toolsSection(s *S) {
 	s.Section("shared tool versions")
 	s.Check("the shared tools resolve to upstream's newest, with checksums", func() error {
-		if _, err := s.Devvm("", "_refresh-tools"); err != nil {
+		if err := resolveWatched(s); err != nil {
 			return err
 		}
 		return newestLock(s)
@@ -41,6 +43,59 @@ func toolsSection(s *S) {
 	if err := s.sb.pinLock(); err != nil {
 		s.r.out.line("  e2e: couldn't put the pinned tool lock back")
 	}
+}
+
+// resolveWatched resolves the shared tools with no TMPDIR, as on most
+// Linux hosts, and fails unless the resolve's folders were in devvm's data
+// folder while it ran, none was in /tmp, and none is left in either. It
+// looks while the resolve runs, as one deletes its folders when it ends.
+func resolveWatched(s *S) error {
+	const pattern = "devvm-tools.*"
+	inTmp := func() []string { m, _ := filepath.Glob(filepath.Join("/tmp", pattern)); return m }
+	before := inTmp() // another devvm's, or an older one's that was killed
+	var seen bool
+	var wrong []string
+	look := func() {
+		if m, _ := filepath.Glob(filepath.Join(s.Paths.Temp, pattern)); len(m) > 0 {
+			seen = true
+		}
+		for _, p := range inTmp() {
+			if !slices.Contains(before, p) && !slices.Contains(wrong, p) {
+				wrong = append(wrong, p)
+			}
+		}
+	}
+	done, watched := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(watched)
+		tick := time.NewTicker(50 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				look()
+			}
+		}
+	}()
+	_, err := s.Run(Cmd{Args: []string{s.sb.devvm, "_refresh-tools"}, Env: []string{"TMPDIR="}})
+	close(done)
+	<-watched
+	if err != nil {
+		return err
+	}
+	look()
+	left, _ := filepath.Glob(filepath.Join(s.Paths.Temp, pattern))
+	switch {
+	case len(wrong) > 0:
+		return errors.New("the resolve worked in /tmp: " + strings.Join(wrong, " "))
+	case !seen:
+		return errors.New("the resolve had no folder in " + s.Paths.Temp)
+	case len(left) > 0:
+		return errors.New("left: " + strings.Join(left, " "))
+	}
+	return nil
 }
 
 // newestLock fails unless the lock has every shared tool, each with a

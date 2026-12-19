@@ -154,7 +154,7 @@ func newEnv(t *testing.T) env {
 	for _, f := range []string{"prelude.sh", "shared-tools/mise.toml", "shared-tools/build.sh", "layers/base.sh"} {
 		write(t, filepath.Join(root, f), []byte(stubtest.RepoFile(t, "assets/"+f)))
 	}
-	d := paths.Dirs{Data: filepath.Join(dir, "data"), Config: filepath.Join(dir, "config"), Lima: filepath.Join(dir, "lima")}
+	d := paths.Dirs{Data: filepath.Join(dir, "data"), Config: filepath.Join(dir, "config"), Lima: filepath.Join(dir, "lima"), Temp: filepath.Join(dir, "temp")}
 	var said, detached []string
 	tl := New(d, os.DirFS(root), "0.1.0-test", &msg.Fake{
 		OnInfo: func(m msg.M) { said = append(said, "==> "+m.Names()) },
@@ -454,6 +454,41 @@ func TestMiseCmdCeiling(t *testing.T) {
 	}
 	if want := fmt.Sprintf("ceiling=%[1]s trusted=%[1]s/t data=%[1]s/t/data pwd=%[1]s/t\n", p); string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
+	}
+}
+
+// Each mise a resolve runs, the step back's among them, works in a folder
+// of its own in devvm's folder for temporary work, its downloads and its
+// own temporary files with it, and nothing is left there.
+func TestResolveTempFolder(t *testing.T) {
+	e := newEnv(t)
+	e.locked(t, fixture(t))
+	e.stubLocks(t, newerLock(t), fixture(t), "24.20.0")
+	seen, mise := filepath.Join(t.TempDir(), "seen"), filepath.Join(t.TempDir(), "mise")
+	script := "#!/bin/sh\n[ -d \"$TMPDIR\" ] || exit 1\necho \"$1 $PWD $MISE_CACHE_DIR $TMPDIR\" >> '" + seen + "'\nexec '" + e.Mise + "' \"$@\"\n"
+	if err := state.WriteFileMode(mise, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.Versions.Mise = mise
+	if err := e.Refresh(t.Context()); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	ran := map[string]int{}
+	for line := range strings.Lines(string(read(t, seen))) {
+		f := strings.Fields(line)
+		if len(f) != 4 {
+			t.Fatalf("mise ran as %q", line)
+		}
+		ran[f[0]]++
+		if dir := f[1]; filepath.Dir(dir) != e.Dirs.Temp || f[2] != filepath.Join(dir, "cache") || f[3] != filepath.Join(dir, "tmp") {
+			t.Errorf("mise %s in %s, its cache %s and temporary files %s: want a folder in %s", f[0], dir, f[2], f[3], e.Dirs.Temp)
+		}
+	}
+	if ran["lock"] != 2 || ran["ls-remote"] != 1 {
+		t.Errorf("mise ran %v, want the lock, the older versions and their lock", ran)
+	}
+	if left, err := os.ReadDir(e.Dirs.Temp); err != nil || len(left) != 0 {
+		t.Errorf("left %v, %v", left, err)
 	}
 }
 

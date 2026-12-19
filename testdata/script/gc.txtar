@@ -115,6 +115,50 @@ exists $PKGS/.taken-new
 exec devvm gc --force
 stdout '^==> nothing_to_clean$'
 
+# devvm's own folder for temporary work: what killed runs left there, a
+# folder and a file, goes once it's a day old, but nothing newer, and
+# nothing in TMPDIR, whatever its age. devvm space counts it, as what gc
+# frees of devvm's state.
+env WORKDIR=$XDG_DATA_HOME/devvm/tmp
+env TMPDIR=$WORK/tmpdir
+mkdir $WORKDIR/devvm-oci.1/vm $WORKDIR/devvm-oci.2 $TMPDIR/devvm-oci.3
+exec sh -c 'echo x > "$WORKDIR/devvm-oci.1/vm/disk.raw" && echo x > "$WORKDIR/devvm-seed-index-1"'
+exec touch -t 202001010000 $WORKDIR/devvm-oci.1 $WORKDIR/devvm-seed-index-1 $TMPDIR/devvm-oci.3
+exec devvm space
+stdout '^state +1 +\S+ +state +\d\S* +- +-$'
+exec devvm gc --force
+stdout '^gc_temp count=2 size=\S+$'
+stdout '^==> deleted_temp count=2$'
+! exists $WORKDIR/devvm-oci.1
+! exists $WORKDIR/devvm-seed-index-1
+exists $WORKDIR/devvm-oci.2
+exists $TMPDIR/devvm-oci.3
+exec devvm gc --force
+stdout '^==> nothing_to_clean$'
+exec devvm space
+stdout '^state +1 +\S+ +state +- +- +-$'
+# One gc can't delete, a folder no one can read deeper than it looks,
+# stays and is named, and the rest goes. What it can read of it counts.
+env DEEP=$WORKDIR/devvm-oci.4
+mkdir $DEEP
+exec dd if=/dev/urandom of=$DEEP/z.raw bs=1048576 count=8
+exec sh -c 'p=$DEEP; i=0; while [ $i -lt 140 ]; do p=$p/d; i=$((i + 1)); done; mkdir -p "$p/in" && chmod 0 "$p" && mkdir "$WORKDIR/devvm-oci.5" && touch -t 202001010000 "$DEEP" "$WORKDIR/devvm-oci.5"'
+exec devvm gc --force
+stdout '^gc_temp count=2 size=8\.\dM$'
+stdout '^==> deleted_temp count=1$'
+stderr '^devvm: temp_kept path=\S+/devvm-oci\.4 reason=.*permission denied.*$'
+# The run log says why too.
+exec sh -c 'cat "$XDG_DATA_HOME"/devvm/logs/runs/*.log'
+stdout 'temp_kept path=\S+/devvm-oci\.4 reason=.*permission denied'
+! exists $WORKDIR/devvm-oci.5
+exists $DEEP
+exec chmod -R u+rwx $DEEP
+rm $DEEP
+# Its size is state's: 64 MiB more there with a new file that large.
+exec sh -c 'devvm space --json | jq ".devvm[] | select(.what == \"state\").size / 1048576 | floor" > "$WORK/before"'
+exec dd if=/dev/urandom of=$WORKDIR/devvm-seed-index-3 bs=1048576 count=64
+exec sh -c 'n=$(devvm space --json | jq ".devvm[] | select(.what == \"state\").size / 1048576 | floor"); n=$((n - $(cat "$WORK/before"))); [ "$n" -ge 63 ] && [ "$n" -le 66 ] || { echo "$n MiB more"; exit 1; }'
+
 -- foo.sh --
 #!/bin/bash
 echo foo

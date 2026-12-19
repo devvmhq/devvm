@@ -88,8 +88,13 @@ func (a *app) upgrader() (upgrade.Upgrader, error) {
 	if err != nil {
 		return upgrade.Upgrader{}, err
 	}
+	d, err := a.dirs()
+	if err != nil {
+		return upgrade.Upgrader{}, err
+	}
 	return upgrade.Upgrader{
 		Reporter:   a.u,
+		Dirs:       d,
 		Source:     src,
 		Install:    upgrade.Detect(exe),
 		Current:    cmp.Or(o.Version, devvmVersion()),

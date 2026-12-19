@@ -188,6 +188,18 @@ func (r *Root) Remove(name string) error { return r.root.Remove(name) }
 // (fchmodat on "."), never by its path again.
 func (r *Root) Chmod(mode fs.FileMode) error { return r.root.Chmod(".", mode) }
 
+// ChmodDir sets the mode of the folder at name in the root, by its name, as a folder of mode
+// 000 can't be opened. It refuses anything else there (ErrSwapped), a link included, and one
+// swapped in since it looked never leads it out of the root.
+func (r *Root) ChmodDir(name string, mode fs.FileMode) error {
+	if fi, err := r.root.Lstat(name); err != nil {
+		return err
+	} else if !fi.IsDir() {
+		return &fs.PathError{Op: "chmod", Path: name, Err: ErrSwapped}
+	}
+	return r.root.Chmod(name, mode)
+}
+
 // MakeDir makes the folder name in the root with perm, when nothing is there, and opens it as
 // OpenDir does: whatever was there already must be a folder, never a link (ErrSwapped). It
 // tries mkdir only when nothing is there, as a sandbox that refuses making folders, such as

@@ -66,18 +66,19 @@ func fromSection(s *S) {
 		if r.Has("devvm-oci-build") {
 			return errors.New("the build VM is still there")
 		}
-		return ociTempsGone()
+		return ociTempsGone(s)
 	})
 	// An image only Docker has (built, never pushed) isn't checked: making
 	// one would change Docker's images.
 	fromCorp(s)
 }
 
-// ociTempsGone: no devvm-oci.* folder is left in the temporary folder.
-func ociTempsGone() error {
+// ociTempsGone: no devvm-oci.* folder is left in devvm's folder for
+// temporary work, TMPDIR or the data folder's.
+func ociTempsGone(s *S) error {
 	tmp := os.Getenv("TMPDIR")
-	if tmp == "" {
-		tmp = "/tmp"
+	if !filepath.IsAbs(tmp) {
+		tmp = s.Paths.Temp
 	}
 	if m, _ := filepath.Glob(filepath.Join(tmp, "devvm-oci.*")); len(m) > 0 {
 		return errors.New("left: " + strings.Join(m, " "))
@@ -458,7 +459,7 @@ func fromCorp(s *S) {
 		if ps, err := psAll(s.r.window().ctx); err != nil || Matches(string(ps), `_proxy(-child)? -(config|for) \S*/build-proxy/proxy\.json`) {
 			return errors.Join(errors.New("a build proxy's broker or child still runs"), err)
 		}
-		return ociTempsGone()
+		return ociTempsGone(s)
 	})
 	if corp != nil {
 		corp.Stop()

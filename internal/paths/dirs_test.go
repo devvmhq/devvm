@@ -62,10 +62,41 @@ func TestFromEnv(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// No case sets TMPDIR: TestFromEnvTemp does.
+			tt.want.Temp = tt.want.Data + "/tmp"
 			if got != tt.want {
 				t.Errorf("got %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+// Large temporary work goes in TMPDIR when it's an absolute path, and
+// otherwise in the data folder, wherever that is, never in /tmp.
+func TestFromEnvTemp(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"unset", nil, "/h/.local/share/devvm/tmp"},
+		{"unset, the data folder moved", map[string]string{"XDG_DATA_HOME": "/d"}, "/d/devvm/tmp"},
+		{"empty", map[string]string{"TMPDIR": ""}, "/h/.local/share/devvm/tmp"},
+		{"relative", map[string]string{"TMPDIR": "t"}, "/h/.local/share/devvm/tmp"},
+		{"absolute", map[string]string{"TMPDIR": "/var/folders/x//T/"}, "/var/folders/x/T"},
+		{"the user's choice of /tmp", map[string]string{"TMPDIR": "/tmp"}, "/tmp"},
+	} {
+		for _, goos := range []string{"linux", "darwin"} {
+			d, err := fromEnv(func(k string) string {
+				if k == "HOME" {
+					return "/h"
+				}
+				return tt.env[k]
+			}, goos)
+			if err != nil || d.Temp != tt.want {
+				t.Errorf("%s on %s: Temp = %q, %v, want %q", tt.name, goos, d.Temp, err, tt.want)
+			}
+		}
 	}
 }
 

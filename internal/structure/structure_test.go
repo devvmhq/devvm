@@ -34,7 +34,7 @@ func devvm() rules {
 		// fake's own types each implement.
 		maxMethods: 24,
 		largeTypes: map[string]large{
-			"internal/paths.Dirs": {87, "one method per folder or file devvm uses: a list (a VM's own files are paths.VM's)"},
+			"internal/paths.Dirs": {88, "one method per folder or file devvm uses: a list (a VM's own files are paths.VM's)"},
 			"internal/ui.UI":      {48, "the one terminal: messages and where they go, as text or names, the logo, errors with the caller's exit code, prompts and their refusals, whether the picker shows, status line and a phase's numbered steps, tables, run log and how many are kept, cleanups, signals and what waits for them"},
 		},
 		allowedVars: devvmVars(),
@@ -83,6 +83,7 @@ func devvm() rules {
 		// and e2e gives a run a HOME of its own.
 		envOwners: map[string]string{"HOME": "internal/paths/dirs.go"},
 		vmNames:   devvmVMNames(), hosts: devvmHosts(), secretOwner: "internal/redact", signatureOwner: "internal/minisign", signatureFree: devvmSignatureFree(),
+		tempSites: devvmTempSites(), tempFree: devvmTempFree(),
 		layers: devvmLayers(),
 	}
 }
@@ -181,7 +182,7 @@ func devvmLayers() []layer {
 		{
 			name: "leaves import nothing of devvm's",
 			from: []string{
-				"assets", "locales", "packaging", "internal/platform", "internal/msg/gen", "internal/testbuild", "internal/hostgit",
+				"assets", "locales", "packaging", "internal/platform", "internal/msg/gen", "internal/testbuild",
 				"internal/shell", "internal/vmname", "internal/daemon", "internal/fetch", "internal/jsonc",
 				"internal/redact", "internal/agents", "internal/safefile", "internal/landlock", "internal/leaktest", "internal/memnet", "internal/minisign/...",
 				"internal/baseindex",
@@ -196,6 +197,11 @@ func devvmLayers() []layer {
 			to: []string{"..."},
 		},
 		{
+			name: "internal/hostgit imports only internal/platform",
+			from: []string{"internal/hostgit"}, exceptTo: []string{"internal/platform"},
+			to: []string{"..."},
+		},
+		{
 			name: "internal/msg imports only locales and internal/vmname",
 			from: []string{"internal/msg"}, exceptTo: []string{"locales", "internal/vmname"},
 			to: []string{"..."},
@@ -206,8 +212,8 @@ func devvmLayers() []layer {
 			to: []string{"..."},
 		},
 		{
-			name: "internal/state imports only internal/baseindex, internal/msg, internal/paths, internal/platform and internal/vmname",
-			from: []string{"internal/state"}, exceptTo: []string{"internal/baseindex", "internal/msg", "internal/paths", "internal/platform", "internal/vmname"},
+			name: "internal/state imports only internal/baseindex, internal/msg, internal/paths, internal/platform, internal/safefile and internal/vmname",
+			from: []string{"internal/state"}, exceptTo: []string{"internal/baseindex", "internal/msg", "internal/paths", "internal/platform", "internal/safefile", "internal/vmname"},
 			to: []string{"..."},
 		},
 		{
@@ -500,6 +506,7 @@ func devvmStatusSites() map[string]string {
 		"internal/backend/lima/limactl.go: Lima.limactl":          made,
 		"internal/backend/lima/lima.go: qemuImg":                  made,
 		"internal/tools/mise.go: Versions.miseCmd":                made,
+		"internal/state/file.go: RemoveTemp":                      "a bounded walk (tempEntries, safefile.MaxDepth) of one folder of temporary work, only when deleting it failed, in devvm gc's delete and a conversion's cleanup",
 		"internal/backend/lima/limactl.go: Lima.list":             "limactl list, under its callers' status lines: every Inspect, List, Images and SSH, which vm's commands call under theirs (finding_vm, checking_vm, reading_vms…; TestLaunchStatusLines checks a launch's)",
 		"internal/backend/lima/lima.go: machines.Exec":            inVM,
 		"internal/backend/lima/lima.go: Lima.diskInfo":            "qemu-img info, under its caller's status line: a new VM's (creating) and an image's delete (deleting)",
@@ -534,7 +541,7 @@ func devvmStatusSites() map[string]string {
 		"internal/platform/pinrun_linux.go: Probe":                pinned,
 		"internal/platform/pinrun_linux.go: RunInNamespace":       pinned,
 		"internal/platform/pinrun_linux.go: RunPinned":            pinned,
-		"internal/platform/usage.go: DiskUsage":                   "under devvm space's, devvm images' and gc's status lines (reading_space, reading_images); devvm history's list of exports, one file each, is quick",
+		"internal/platform/usage.go: diskUsage":                   "under devvm space's, devvm images' and gc's status lines (reading_space, reading_images); devvm history's list of exports, one file each, is quick",
 		"internal/sshagent/sshagent.go: run":                      "OpenSSH's tools for devvm's agent, whose ssh-add asks for a key's passphrase on the terminal: never under a status line",
 		"internal/vm/sshagent.go: sshAdd":                         "ssh-add on the user's agent, which asks for a key's passphrase on the terminal: never under a status line",
 		"internal/tools/dotnet.go: Versions.dotnetSDK":            "under withSDKDownloads' status line (resolving_tools)",
