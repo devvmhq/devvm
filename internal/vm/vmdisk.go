@@ -211,8 +211,8 @@ func diskFull(ctx context.Context, b backend.Backend, vm vmname.VM, agent string
 // folder here, its common dir as readSeed reads it (a linked worktree's is
 // its repo's), so a disk with room for that and the files goes ahead
 // without packSize's walk of the repo. A VM that doesn't say what it has
-// free, whose size the backend can't say, or that has some of the files
-// from an earlier try (seedBegun), or a repo whose sizes git can't say, is
+// free, whose size the backend can't say, or that an earlier try
+// was cut short in (seedBegun), or a repo whose sizes git can't say, is
 // let through; a full disk then fails the seed as vm_disk_full, as one
 // full before it starts is.
 func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
@@ -245,14 +245,16 @@ func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 }
 
 // seedBegun reports whether an earlier try of the seed into the clone at
-// dir in t's VM got as far as its refs (seedApply's devvm-seeded-refs), so
-// its disk can hold files that this try won't write again, and what's
-// free can't be held against all of them. The VM answers, which only
-// chooses between a refusal and a copy that its full disk fails.
+// dir in t's VM was cut short: its stage (seedStage) is there from the
+// tar's first byte until the seed's end. The VM's disk then holds the
+// stage, which this try deletes first, and perhaps files it won't write
+// again, so what's free can't be held against all that the seed writes.
+// The VM answers, which only chooses between a refusal and a copy that
+// its full disk fails.
 func seedBegun(ctx context.Context, t *target, dir string) bool {
 	ctx, cancel := context.WithTimeout(ctx, diskSpaceWait)
 	defer cancel()
-	return t.exec(ctx, []string{"sh", "-c", `[ -f "$1/.git/devvm-seeded-refs" ]`, "sh", dir},
+	return t.exec(ctx, []string{"sh", "-c", `[ -d "$1/.git/devvm-seed" ]`, "sh", dir},
 		backend.ExecOpts{Stdout: io.Discard, Stderr: io.Discard}) == nil
 }
 

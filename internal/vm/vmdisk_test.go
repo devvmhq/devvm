@@ -371,11 +371,11 @@ func TestSeedRoomWorktree(t *testing.T) {
 	if got := msg.NamesOf(seedRoom(t.Context(), tg, wt, seedData{head: data.head})); got != want {
 		t.Errorf("no index: %q, want %q", got, want)
 	}
-	// A VM that has files of an earlier try goes ahead.
+	// A VM that an earlier try was cut short in goes ahead.
 	begun := diskVM(vm, &df, 4)
 	dfOf := begun.ExecFunc
 	begun.ExecFunc = func(v vmname.VM, argv []string, o backend.ExecOpts) error {
-		if strings.Contains(strings.Join(argv, " "), "devvm-seeded-refs") {
+		if strings.Contains(strings.Join(argv, " "), "/.git/devvm-seed\" ]") {
 			return nil
 		}
 		return dfOf(v, argv, o)

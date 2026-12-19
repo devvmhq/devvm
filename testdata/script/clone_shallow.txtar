@@ -23,30 +23,33 @@ stub_calls
 ! stdout 'limactl (create|clone)'
 ! exists $VMS
 
-# A shallow clone. The first copy fails as the VM applies it; the VM, as
-# an agent might, writes a file its clone tracks. The next launch copies
-# again: the clone has the one commit, shallow as here, the VM's file
-# kept and named, and nothing pushed.
+# A shallow clone, with a 3 MB file staged. A VM whose disk has less free
+# than the copy needs is refused before anything's sent, with the size to
+# grow it to, again at the next launch, and a full one is named as full.
 exec git clone -q --depth 1 file://$WORK/src $WORK/web
 cd $WORK/web
 cp .git/shallow $WORK/shallow-before
-exec sh -c 'echo index-pack > "$STUB_DIR/shell-fails-on"'
-! exec devvm --clone --network open
-stderr '^devvm: clone_seed_failed vm=devvm-web-[0-9a-f]{14}$'
-! exec git remote get-url devvm
-rm $STUB_DIR/shell-fails-on
-# A VM whose disk has less free than the copy needs is refused before
-# anything's sent, with the size to grow it to, and a full one is named
-# as full. (The 3 MB is staged, so the copy sends it, then taken back.)
-cp $WORK/df-tiny $STUB_DIR/vm-disk
 exec sh -c 'head -c 3000000 /dev/urandom > pad && git add pad'
+cp $WORK/df-tiny $STUB_DIR/vm-disk
+! exec devvm --clone --network open
+stderr '^devvm: clone_disk_small free=2 MB grow=40 need=6 MB vm=devvm-web-[0-9a-f]{14}$'
 ! exec devvm
 stderr '^devvm: clone_disk_small free=2 MB grow=40 need=6 MB vm=devvm-web-[0-9a-f]{14}$'
-exec git rm -q -f pad
 cp $WORK/df-full $STUB_DIR/vm-disk
 ! exec devvm
 stderr '^devvm: vm_disk_full disk=20 grow=40 vm=devvm-web-[0-9a-f]{14}$'
 rm $STUB_DIR/vm-disk
+# With room, the copy fails as the VM applies it, its stage left; the VM,
+# as an agent might, writes a file its clone tracks. The next launch
+# copies again, though what's free is then less than the whole copy
+# needs: the clone has the one commit, shallow as here, the VM's file
+# kept and named, and nothing pushed.
+exec sh -c 'echo index-pack > "$STUB_DIR/shell-fails-on"'
+! exec devvm
+stderr '^devvm: clone_seed_failed vm=devvm-web-[0-9a-f]{14}$'
+! exec git remote get-url devvm
+rm $STUB_DIR/shell-fails-on
+cp $WORK/df-tiny $STUB_DIR/vm-disk
 exec sh -c 'echo the-vms > "$STUB_DIR/vmfs$(pwd -P)/f1"'
 stub_reset
 exec devvm
@@ -54,6 +57,7 @@ stdout '^==> copying_branches$'
 stderr '^devvm: clone_kept_files count=1 dir=/\S*/web files="f1"$'
 stdout '^==> clone_ready branch=main remote=devvm$'
 ! stderr 'clone_seed_failed|clone_kept_branches'
+rm $STUB_DIR/vm-disk
 stub_calls
 ! stdout 'git-receive-pack'
 exec sh -c 'c="$STUB_DIR/vmfs$(pwd -P)"; git -C "$c" log --format=%s && git -C "$c" rev-parse --is-shallow-repository && cat "$c/.git/devvm-seeded" "$c/f1" "$c/f3" && git -C "$c" status --porcelain && cmp .git/shallow "$c/.git/shallow"'
@@ -133,6 +137,7 @@ done
 the-vms
 3
  M f1
+A  pad
 -- yes.txt --
 y
 -- no.txt --

@@ -132,7 +132,7 @@ func typedDisk(v string) (Size, error) {
 // and skipped when given (--cpus, --memory, --disk) set it; the disk's
 // question says first that a disk grows but never shrinks. Enter keeps
 // one; a value the host can't give, or a disk below minDisk, its image's
-// (creation.minDisk), is said, and asked for again. It returns s with
+// (fitDisk), is said, and asked for again. It returns s with
 // what's typed; where it can't ask, s as it is. Nothing is saved.
 func (c SizeChoice) AskVM(s, shown, given Size, minDisk float64) Size {
 	about := []msg.M{msg.NewVMSizeQuestion(strconv.Itoa(c.Host.CPUs), strconv.Itoa(c.Host.MemoryGiB))}
