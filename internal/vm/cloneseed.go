@@ -812,7 +812,7 @@ func (e seeder) seed(ctx context.Context, t *target, s repoSeed, step msg.M) err
 	}
 	stop := e.Status(step)
 	defer stop()
-	if err := seedRoom(ctx, t, s.dir); err != nil {
+	if err := seedRoom(ctx, t, s.dir, data); err != nil {
 		return err
 	}
 	if err := e.sendTar(ctx, t, s.dir, data); err != nil {

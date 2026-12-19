@@ -7,10 +7,12 @@ import (
 	"math"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/gitprotect"
+	"github.com/devvmhq/devvm/internal/hostgit"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -203,22 +205,21 @@ func diskFull(ctx context.Context, b backend.Backend, vm vmname.VM, agent string
 	return backend.Logged(fullMsg(d, disk, vm))
 }
 
-// seedRoom refuses a --clone seed of the repo at dir into t's VM that
-// its own disk has no room for (clone_disk_small): about twice the
-// repo's git folder on this machine, its common dir as readSeed reads it
-// (a linked worktree's is its repo's), as the seed stages its files there
-// and then writes the objects and the checkout. A VM that doesn't say
-// what it has free, or whose size the backend can't say, is let through;
-// a full disk then fails the seed as vm_disk_full, as one full before it
-// starts is.
-func seedRoom(ctx context.Context, t *target, dir string) error {
+// seedRoom refuses a --clone seed of data, the repo's at dir, into t's VM
+// that its own disk has no room for (clone_disk_small, by seedNeed). A
+// disk with twice the repo's git folder on this machine free, its common
+// dir as readSeed reads it (a linked worktree's is its repo's), goes
+// ahead without seedNeed's walk of the repo. A VM that doesn't say what
+// it has free, whose size the backend can't say, or a repo whose need git
+// can't, is let through; a full disk then fails the seed as vm_disk_full,
+// as one full before it starts is.
+func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 	_, common, err := gitprotect.OwnRepo(dir)
 	if err != nil {
 		return msg.CloneSeedFailed(t.f.Name).Because(err)
 	}
-	need := uint64(max(platform.Du(common), 0)) * 2
 	d, ok := readDiskSpace(ctx, t.b, t.f.Name, t.agent, diskSpaceWait)
-	if !ok || !d.full() && d.free >= need {
+	if !ok || !d.full() && d.free >= uint64(max(platform.Du(common), 0))*2 {
 		return nil
 	}
 	disk, ok := diskGiB(ctx, t.b, t.f.Name)
@@ -228,8 +229,42 @@ func seedRoom(ctx context.Context, t *target, dir string) error {
 	case d.full():
 		return fullMsg(d, disk, t.f.Name)
 	}
+	need, ok := seedNeed(ctx, dir, data)
+	if !ok || d.free >= need {
+		return nil
+	}
 	grow := max(growGiB(disk), math.Ceil(disk+float64(need-d.free)/(1<<30)+1))
 	return msg.CloneDiskSmall(spaceText(d.free), gibNumber(grow), spaceText(need), t.f.Name)
+}
+
+// seedNeed is about the bytes the seed of data, the repo's at dir, writes
+// to the VM's disk: its pack, by what the objects it carries take here
+// (git rev-list --disk-usage), so nothing else in the git folder counts,
+// such as objects no ref reaches; each LFS object twice, the object and
+// the file it's checked out as; and the files checked out from the index
+// (checkoutSize). ok is false when git here can't say.
+func seedNeed(ctx context.Context, dir string, data seedData) (need uint64, ok bool) {
+	args := []string{"-C", dir, "rev-list", "--objects", "--disk-usage", "--stdin"}
+	if data.partial {
+		args = append(args, "--missing=allow-promisor")
+	}
+	cmd := hostgit.Command(ctx, args...)
+	cmd.Stdin = strings.NewReader(data.tips())
+	out, err := cmd.Output()
+	if err != nil {
+		return 0, false
+	}
+	if need, err = strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64); err != nil {
+		return 0, false
+	}
+	for _, o := range data.lfs.objs {
+		need += uint64(max(o.size, 0)) * 2
+	}
+	if data.tree == nil {
+		return need, true
+	}
+	files, err := data.tree.checkoutSize(ctx, dir)
+	return need + files, err == nil
 }
 
 // warnDiskLow warns through r when vm's own disk is low on space

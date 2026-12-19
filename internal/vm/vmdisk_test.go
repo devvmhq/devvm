@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -305,8 +306,10 @@ func TestWarnDiskLow(t *testing.T) {
 	}
 }
 
-// A --clone seed's room is twice the repo's git folder, its common dir:
-// for a linked worktree, its repo's, not the worktree's .git file.
+// A --clone seed's room is what it writes: the objects its refs reach,
+// the files it checks out and each LFS object twice, for a linked
+// worktree too, and nothing else in its repo's git folder, such as
+// objects no ref reaches.
 func TestSeedRoomWorktree(t *testing.T) {
 	gitEnv(t)
 	top := t.TempDir()
@@ -314,27 +317,60 @@ func TestSeedRoomWorktree(t *testing.T) {
 	gitIn(t, top, "init", "-q", "-b", "main", repo)
 	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "one")
 	gitIn(t, repo, "worktree", "add", "-q", "-b", "feature", wt)
-	if err := os.WriteFile(filepath.Join(repo, ".git", "pad"), make([]byte, 3<<20), 0o600); err != nil {
+	// 3 MB that doesn't compress, in the repo's object store, first with
+	// no ref to it.
+	big := make([]byte, 3_000_000)
+	_, _ = rand.NewChaCha8([32]byte{}).Read(big)
+	if err := os.WriteFile(filepath.Join(wt, "big"), big, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	gitIn(t, wt, "hash-object", "-w", "big")
+	seedOf := func() seedData {
+		t.Helper()
+		data := seedData{head: gitIn(t, wt, "rev-parse", "HEAD")}
+		tree, err := newSeedTree()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(tree.close)
+		if ok, err := tree.load(t.Context(), wt); err != nil || !ok {
+			t.Fatalf("its index: %v, %v", ok, err)
+		}
+		data.tree = tree
+		return data
+	}
 	vm := vmname.VM("devvm-wt-0123456789abcd")
-	df := dfHead + "/dev/vda 4046848 4044800 2048 100% /home\n"
+	small := dfHead + "/dev/vda 4046848 4044800 2048 100% /home\n"
+	df := small
 	tg := &target{b: diskVM(vm, &df, 4), f: project.Folder{Dir: wt, Name: vm}}
-	err := seedRoom(t.Context(), tg, wt)
-	if msg.IDOf(err) != "clone_disk_small" {
-		t.Fatalf("a worktree of a 3 MB repo on 2 MB free: %v", msg.NamesOf(err))
+	data := seedOf()
+	if err := seedRoom(t.Context(), tg, wt, data); err != nil {
+		t.Errorf("an object no ref reaches counted: %v", msg.NamesOf(err))
 	}
-	if names := msg.NamesOf(err); !strings.Contains(names, "free=2 MB") || strings.Contains(names, "need=0 MB") {
-		t.Errorf("%s", names)
+	data.lfs.objs = []lfsObject{{size: 2_000_000}}
+	want := "clone_disk_small free=2 MB grow=8 need=4 MB vm=" + vm.String()
+	if got := msg.NamesOf(seedRoom(t.Context(), tg, wt, data)); got != want {
+		t.Errorf("an LFS object: %q, want %q", got, want)
 	}
-	// With room, or a size the backend can't say, it goes ahead.
+	gitIn(t, wt, "add", "big")
+	gitIn(t, wt, "commit", "-q", "-m", "big")
+	data = seedOf()
+	want = "clone_disk_small free=2 MB grow=8 need=6 MB vm=" + vm.String()
+	if got := msg.NamesOf(seedRoom(t.Context(), tg, wt, data)); got != want {
+		t.Errorf("a 3 MB file: %q, want %q", got, want)
+	}
+	// With room, a need git can't say, or a size the backend can't, it
+	// goes ahead.
 	df = dfHead + "/dev/vda 4046848 0 2000000 0% /home\n"
-	if err := seedRoom(t.Context(), tg, wt); err != nil {
+	if err := seedRoom(t.Context(), tg, wt, data); err != nil {
 		t.Errorf("with room: %v", err)
 	}
-	df = dfHead + "/dev/vda 4046848 4044800 2048 100% /home\n"
+	df = small
+	if err := seedRoom(t.Context(), tg, wt, seedData{head: strings.Repeat("1", 40)}); err != nil {
+		t.Errorf("a need git can't say: %v", err)
+	}
 	tg.b = diskVM(vm, &df, 0)
-	if err := seedRoom(t.Context(), tg, wt); err != nil {
+	if err := seedRoom(t.Context(), tg, wt, data); err != nil {
 		t.Errorf("no size: %v", err)
 	}
 }

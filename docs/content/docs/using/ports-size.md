@@ -154,7 +154,7 @@ The VM grows its file system at its next start, in one of two ways:
 
 devvm checks the disk at these times too:
 
-- **A `--clone` VM** needs room for about twice the repo's `.git`, its main repo's for a linked worktree, while devvm copies the repo in, and devvm refuses to start the copy on a disk with less free, saying what's free, what the copy needs and the size to grow the disk to ([what's copied](clone.md#whats-copied)).
+- **A `--clone` VM** needs room for what devvm copies in: the commits and files of the repo's branches and tags as git stores them, the files you have checked out, and each Git LFS object they point to twice. devvm refuses to start the copy on a disk with less free, saying what's free, about what the copy needs and the size to grow the disk to ([what's copied](clone.md#whats-copied)).
 - **A new kernel,** or a move to the other set of modules of the kernel the VM is on, needs a folder of its own on the VM's disk. When a full disk has no room for it, the VM powers off, its console log says that the disk is full, and devvm starts the VM on the kernel and modules it had and says that the disk is too full for the new kernel or the other set, with the size to grow it to. Neither is to blame, so once you grow the disk, the VM's next start moves it as any move does, rather than asking whether to try that kernel or set again ([kernel updates](images.md#kernel-updates)).
 
 What's free is what the VM's own `df` reports for its user, which leaves out the share that ext4 keeps for root, so root can still write a little when the user can't. devvm reads only the numbers, and a VM that reports none, or numbers that don't add up, gets no warning ([a VM's free space](../internals/lima.md#a-vms-free-space)).

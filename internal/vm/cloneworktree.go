@@ -277,6 +277,31 @@ func (t *seedTree) entries(ctx context.Context, dir string) (map[string]indexEnt
 	return entries, paths, nil
 }
 
+// checkoutSize is the bytes of the files the VM checks out from t's index
+// (checkout), each as its blob in the repo at dir has it; a blob a
+// partial clone lacks counts nothing.
+func (t *seedTree) checkoutSize(ctx context.Context, dir string) (uint64, error) {
+	var ids strings.Builder
+	for p := range strings.SplitSeq(string(t.checkout), "\x00") {
+		if s := t.stages[p]; len(s) > 0 && s[0].mode != "160000" {
+			ids.WriteString(s[0].sha + "\n")
+		}
+	}
+	cmd := hostgit.Command(ctx, "-C", dir, "cat-file", "--batch-check=%(objectsize)")
+	cmd.Stdin = strings.NewReader(ids.String())
+	out, err := cmd.Output()
+	if err != nil {
+		return 0, err
+	}
+	var n uint64
+	for line := range strings.Lines(string(out)) {
+		if size, err := strconv.ParseUint(strings.TrimSpace(line), 10, 64); err == nil {
+			n += size
+		}
+	}
+	return n, nil
+}
+
 // skipWorktree are the paths of t's index that have the skip-worktree bit
 // (ls-files -t's S), which a sparse checkout leaves out.
 func (t *seedTree) skipWorktree(ctx context.Context, dir string) (map[string]bool, error) {
