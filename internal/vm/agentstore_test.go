@@ -673,7 +673,7 @@ func TestAgentImportNamesCollide(t *testing.T) {
 		} else {
 			h.dirs = append(h.dirs, "skills/b")
 		}
-		s, err := im.stage(h)
+		s, err := im.stage(t.Context(), h)
 		if s != nil {
 			s.discard()
 		}
@@ -759,7 +759,7 @@ func TestAgentImportInterruptedApply(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(h.close)
-		s, err := im.stage(h)
+		s, err := im.stage(t.Context(), h)
 		if err != nil || len(cleanups) != 1 {
 			t.Fatalf("stage: %v, %d cleanups", err, len(cleanups))
 		}

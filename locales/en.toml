@@ -4026,6 +4026,35 @@ other = "{{.file}}, of the marketplace {{.name}}, couldn't be checked for a pass
 description = "link is a link on the way to a folder or file of devvm's agent store"
 other = "{{.link}} is a link, and devvm never writes its agent store through a link. Replace the link with a folder of its own, then run the command again."
 
+[agent_import_key_file]
+description = "path is a file or a link among an agent's settings; target is the settings or login file it is, or leads to, every link on the way resolved"
+other = "devvm left out {{.path}}, because it's the same file as {{.target}}, which can hold keys, and VMs would read this copy with the keys in it."
+
+[agent_import_key_copy]
+description = "path is a file among an agent's settings; target is the settings or login file that it's a copy of"
+other = "devvm left out {{.path}}, because it's a copy of {{.target}} with its keys in it, and VMs would read it as it is. Take the keys out of the copy if VMs need it."
+
+[agent_import_too_many_links]
+description = "folder is an agent's folder in the home folder"
+other = "{{.folder}} holds more links of its own than devvm follows, 200, or links to more than 4 MiB of files, so devvm imported nothing. Take out the links you don't need, then run devvm agent import again."
+
+[agent_store_file_link]
+description = "path is a settings file in devvm's agent store that's a link, or below one"
+other = "{{.path}} is a link, or below one, so the VM doesn't get it, because it could lead to any file on this machine. Put the file itself there instead."
+
+[agent_key_copy_removed]
+description = "path is the file devvm took out of its agent store; target is the store's settings file it was a copy of"
+other = "{{.path}} is out of devvm's agent store now, because it was a copy of {{.target}} with its keys in it, which VMs could read. If you had a VM you don't trust, make new keys to replace those in that file."
+
+[agent_key_held]
+description = "files are at most five of the count files in devvm's agent store that VMs read as they are and that hold a key of target, a settings file"
+one = "{{.files}} holds a key that's also in {{.target}}, and VMs can read it. Take the key out or delete the file if you don't need it there, and if you had a VM you don't trust, make a new key."
+other = "{{.count}} files hold a key that's also in {{.target}}, and VMs can read them, such as {{.files}}. Take the key out or delete the files you don't need there, and if you had a VM you don't trust, make a new key."
+
+[agent_key_copy_stays]
+description = "agent is the agent's name, such as Claude Code; dir is its folder in devvm's agent store; why is the error"
+other = "devvm couldn't take a copy of a settings file with keys in it out of {{.dir}}, because {{.why}}. Every VM with {{.agent}} can read that copy, so delete it, then run devvm again."
+
 [agent_import_link_not_followed]
 description = "target is where the link leads, every link on the way resolved"
 other = "devvm left out the link {{.path}} to {{.target}}, which is outside the agent's folder. To copy what it leads to, run devvm agent import --follow-links."

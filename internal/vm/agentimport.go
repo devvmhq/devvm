@@ -42,6 +42,12 @@ type AgentImport struct {
 	// of the agents' folders lead to, after naming each, without asking
 	// (followLinks).
 	FollowLinks bool
+	// keys are the files that can hold keys, which are copied only where a
+	// VM never reads them as they are, and held what those files hold: read
+	// before the listing, which each file is judged in, and again before the
+	// copies are made (readKeys, readHeld).
+	keys *keyFiles
+	held *heldKeys
 	// betweenOpens, when set, runs between read's two opens of an agent's
 	// folder, where a test swaps the folder as a VM could.
 	betweenOpens func()
@@ -51,12 +57,14 @@ type AgentImport struct {
 // folders of its settings, relative to its folder there (agents.Def's Folder),
 // and its login file, read as the store keeps it.
 type hostAgent struct {
-	agent  string
-	root   *os.Root // its folder in the home folder; nil when it has none
-	dirs   []string
-	files  []string
-	login  []byte
-	hasLog bool
+	agent string
+	root  *os.Root // its folder in the home folder; nil when it has none
+	// physical is that folder's path, every link resolved.
+	physical string
+	dirs     []string
+	files    []string
+	login    []byte
+	hasLog   bool
 	// out is the links among its settings that lead out of its folder,
 	// which followLinks copies or leaves out; from is each file of files
 	// read through one of them, by its path in files; roots are the
@@ -71,19 +79,45 @@ type hostAgent struct {
 	safe   *safefile.Root
 	listed map[string]listedFile
 	read   int64 // the bytes read of listed's files so far, at most saveMaxBytes
+	// keys are the import's (AgentImport.keys), which its files are judged
+	// by, and heldIn the files it copied where a VM reads them as they are
+	// that hold a settings file's key too.
+	keys   *keyFiles
+	heldIn heldIn
 	// entries counts every entry the import's walk of the folder read,
 	// links, sockets and the like included, at most saveMaxEntries.
 	entries safefile.Bound
 }
 
+// readKeys reads the files that can hold keys (keyFiles), once for every
+// agent of a run. What it can't read of the VMs' states,
+// warnProjectsInside says.
+func (im *AgentImport) readKeys(ctx context.Context) error {
+	folders, _ := readProjectFolders(im.Dirs)
+	ks, err := readKeyFiles(ctx, im.Dirs.Home, folders)
+	im.keys = &ks
+	return err
+}
+
+// readHeld reads im's key files again, with the keys they hold, before the
+// copies.
+func readHeld(ctx context.Context, im *AgentImport) error {
+	err := im.readKeys(ctx)
+	if err == nil {
+		im.held, err = im.keys.held(ctx, heldMax)
+	}
+	return err
+}
+
 // listedFile is a file of an agent's folder as the import listed it: rel,
-// its path in the folder, a link's resolved, and fi, what it was then. It's
+// its path in the folder, a link's resolved, at, that file's physical path,
+// which it was judged by (keyFiles.refuses), and fi, what it was then. It's
 // read without following a link and must be that same file, so a VM whose
 // project folder is in the agent's folder can't swap a link or a folder
 // between the listing and the read.
 type listedFile struct {
-	rel string
-	fi  fs.FileInfo
+	rel, at string
+	fi      fs.FileInfo
 }
 
 // readListed reads the file l through safe, the agent's folder, opening
@@ -247,6 +281,9 @@ func (im AgentImport) Run(ctx context.Context, names []string, force bool) error
 func (im AgentImport) readAll(ctx context.Context, names []string, all *[]*hostAgent) error {
 	defer im.Status(msg.AgentImportReading())()
 	folders := im.warnProjectsInside(names)
+	if err := im.readKeys(ctx); err != nil {
+		return err
+	}
 	for _, a := range names {
 		h, err := im.read(ctx, a, folders)
 		if err != nil {
@@ -295,8 +332,13 @@ func (im AgentImport) inStore(agent string) bool {
 // VM could have chosen where it leads (projectFolders.chosen), the folder's or
 // the login's, is left out with a warning, the login with its folder.
 func (im AgentImport) read(ctx context.Context, agent string, folders *projectFolders) (*hostAgent, error) {
-	h := &hostAgent{agent: agent}
 	home := im.Dirs.Home
+	if im.keys == nil {
+		if err := im.readKeys(ctx); err != nil {
+			return nil, err
+		}
+	}
+	h := &hostAgent{agent: agent, keys: im.keys}
 	folder := agents.Of(agent).Folder
 	path := filepath.Join(home, folder)
 	// The folder is read where its path led when devvm resolved it, one link at a time; a path
@@ -308,6 +350,7 @@ func (im AgentImport) read(ctx context.Context, agent string, folders *projectFo
 		im.Warn(m)
 	}
 	if fi, err := os.Stat(target); lerr == nil && !chosen && err == nil && fi.IsDir() {
+		h.physical = target
 		if h.root, err = os.OpenRoot(target); err != nil {
 			return nil, err
 		}
@@ -512,7 +555,9 @@ func (im AgentImport) matchKinds(h *hostAgent, home string) {
 // with a warning naming where it leads when it isn't. A link out of the
 // folder to a file or a folder goes in h.out (outLink); any other link is
 // left out with a warning; sockets and the like are left out. The root
-// refuses a link out of the folder, which Stat's error says.
+// refuses a link out of the folder, which Stat's error says. A file that
+// can hold keys, by a link or a name of its own, is left out with a warning
+// where a VM would read the copy as it is (keyFiles.refuses).
 func (im AgentImport) listEntry(h *hostAgent, home, p string, d fs.DirEntry) {
 	switch {
 	case d.IsDir():
@@ -523,7 +568,12 @@ func (im AgentImport) listEntry(h *hostAgent, home, p string, d fs.DirEntry) {
 			im.Warn(msg.AgentImportReadFailed(filepath.Join(home, filepath.FromSlash(p)), err.Error()))
 			return
 		}
-		h.list(p, listedFile{rel: p, fi: fi})
+		l := listedFile{rel: p, at: filepath.Join(h.physical, filepath.FromSlash(p)), fi: fi}
+		if of := h.keys.refuses(agents.Of(h.agent).Folder+"/"+p, l.at, fi); of != "" {
+			im.Warn(msg.AgentImportKeyFile(filepath.Join(home, filepath.FromSlash(p)), of))
+			return
+		}
+		h.list(p, l)
 	case d.Type()&fs.ModeSymlink != 0:
 		if fi, err := h.root.Stat(filepath.FromSlash(p)); err == nil && fi.Mode().IsRegular() {
 			link := filepath.Join(home, filepath.FromSlash(p))
@@ -538,7 +588,11 @@ func (im AgentImport) listEntry(h *hostAgent, home, p string, d fs.DirEntry) {
 				im.Warn(msg.AgentImportLinkNotSetting(link, target))
 				return
 			}
-			h.list(p, listedFile{rel: filepath.ToSlash(rel), fi: tfi})
+			if of := h.keys.refuses(agents.Of(h.agent).Folder+"/"+p, target, tfi); of != "" {
+				im.Warn(msg.AgentImportKeyFile(link, of))
+				return
+			}
+			h.list(p, listedFile{rel: filepath.ToSlash(rel), at: target, fi: tfi})
 			return
 		}
 		if l, ok := outLink(home, p); ok {
@@ -592,6 +646,9 @@ func (im AgentImport) save(ctx context.Context, found []*hostAgent) error {
 		return err
 	}
 	defer unlock()
+	if err := readHeld(ctx, &im); err != nil {
+		return err
+	}
 	var all []*storeStage
 	defer func() {
 		for _, s := range all {
@@ -599,7 +656,7 @@ func (im AgentImport) save(ctx context.Context, found []*hostAgent) error {
 		}
 	}()
 	for _, h := range found {
-		s, err := im.stage(h)
+		s, err := im.stage(ctx, h)
 		if err != nil {
 			return storeErr(err)
 		}
@@ -614,6 +671,7 @@ func (im AgentImport) save(ctx context.Context, found []*hostAgent) error {
 		im.Info(msg.AgentSettingsImported(s.h.agent, agentStore(im.Dirs, s.h.agent)))
 		folder := agents.Of(s.h.agent).Folder
 		warnMarketplaceSecrets(ctx, im, agentStore(im.Dirs, s.h.agent), marketplaceFiles(folder, s.h.files))
+		s.h.heldIn.warn(im)
 	}
 	for _, h := range found {
 		if h.hasLog {
@@ -853,7 +911,7 @@ func (s *storeStage) discard() {
 // so does an interrupt, through a cleanup that stays until discard. First
 // it takes out what killed imports left (sweepStages), even for an agent
 // with no settings, for which it returns nil.
-func (im AgentImport) stage(h *hostAgent) (_ *storeStage, err error) {
+func (im AgentImport) stage(ctx context.Context, h *hostAgent) (_ *storeStage, err error) {
 	config, store := im.Dirs.Config, agentStore(im.Dirs, h.agent)
 	if err := sweepStages(config, store); err != nil {
 		return nil, err
@@ -876,6 +934,12 @@ func (im AgentImport) stage(h *hostAgent) (_ *storeStage, err error) {
 			s.discard()
 		}
 	}()
+	if im.held == nil {
+		if err := readHeld(ctx, &im); err != nil {
+			return nil, err
+		}
+	}
+	h.keys = im.keys
 	for _, p := range h.dirs {
 		if err := im.claim(s, path.Join(folder, p)); err != nil {
 			return nil, err
@@ -884,14 +948,21 @@ func (im AgentImport) stage(h *hostAgent) (_ *storeStage, err error) {
 			return nil, err
 		}
 	}
+	staged := make([]string, 0, len(h.files))
 	for _, p := range h.files {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if err := im.claim(s, path.Join(folder, p)); err != nil {
 			return nil, err
 		}
-		if err := im.stageFile(s, folder, p); err != nil {
+		if ok, err := im.stageFile(s, folder, p); err != nil {
 			return nil, err
+		} else if ok {
+			staged = append(staged, p)
 		}
 	}
+	h.files = staged
 	return s, nil
 }
 
@@ -1111,6 +1182,27 @@ func (im AgentImport) checkStore(g *storeGuard, h *hostAgent) error {
 // import listed: through a link's root (h.from), or as listed in the
 // folder itself (h.listed, readListed).
 func (im AgentImport) readFile(h *hostAgent, folder, p string) ([]byte, fs.FileInfo, error) {
+	data, fi, err := h.readFile(p)
+	// The file that was opened, judged once more: one that became a file that can hold keys since
+	// it was listed, such as by a rename, isn't copied where a VM reads it as it is.
+	if err == nil && h.keys.refuses(folder+"/"+p, h.judgedAt(p), fi) != "" {
+		err = errors.New(p + " changed while devvm read it")
+	}
+	if err != nil {
+		return nil, nil, msg.AgentImportReadFailed(filepath.Join(im.Dirs.Home, folder, filepath.FromSlash(p)), err.Error()).Because(err)
+	}
+	return data, fi, nil
+}
+
+// judgedAt is the physical path that the listed file p was judged by.
+func (h *hostAgent) judgedAt(p string) string {
+	if s, ok := h.from[p]; ok {
+		return s.file.at
+	}
+	return h.listed[p].at
+}
+
+func (h *hostAgent) readFile(p string) ([]byte, fs.FileInfo, error) {
 	if s, ok := h.from[p]; ok {
 		return s.read()
 	}
@@ -1120,11 +1212,8 @@ func (im AgentImport) readFile(h *hostAgent, folder, p string) ([]byte, fs.FileI
 	}
 	// What the folder's files grew to since they were listed counts too.
 	data, fi, err := readListed(h.safe, l, min(saveMaxFile, saveMaxBytes-h.read))
-	if err != nil {
-		return nil, nil, msg.AgentImportReadFailed(filepath.Join(im.Dirs.Home, folder, filepath.FromSlash(p)), err.Error()).Because(err)
-	}
 	h.read += int64(len(data))
-	return data, fi, nil
+	return data, fi, err
 }
 
 // stageFile copies one settings file, p in the agent's folder, into s's
@@ -1133,24 +1222,37 @@ func (im AgentImport) readFile(h *hostAgent, folder, p string) ([]byte, fs.FileI
 // by path, so the copy names them in the store, where VMs mount them, and
 // a copy that grows past the bounds the file was read within fails the
 // import (hostAgent.grew). A file read through a link out of the folder
-// (h.from) is read through its root, as linkSource.read says.
-func (im AgentImport) stageFile(s *storeStage, folder, p string) error {
+// (h.from) is read through its root, as linkSource.read says. Where a VM
+// would read it as it is, an exact copy of a file that holds keys is left
+// out with a warning, and reported as not copied, as a start would take it
+// out again (cleanKeyCopies), and any other that holds one of those keys is
+// copied and noted (hostAgent.heldIn).
+func (im AgentImport) stageFile(s *storeStage, folder, p string) (copied bool, err error) {
 	h := s.h
 	data, fi, err := im.readFile(h, folder, p)
 	if err != nil {
-		return err
+		return false, err
 	}
 	home := filepath.Join(im.Dirs.Home, folder)
+	if !redactedForVMs(folder + "/" + p) {
+		if of := im.held.copyOf(data); of != "" {
+			im.Warn(msg.AgentImportKeyCopy(filepath.Join(home, filepath.FromSlash(p)), of))
+			return false, nil
+		}
+		if of := im.held.in(data); of != "" {
+			h.heldIn.add(of, filepath.Join(agentStore(im.Dirs, h.agent), folder, filepath.FromSlash(p)))
+		}
+	}
 	out := claudePlugins(h.agent, p, data, home, filepath.Join(agentStore(im.Dirs, h.agent), folder))
 	if !h.grew(p, len(out), len(out)-len(data)) {
 		over := home
 		if s, ok := h.from[p]; ok {
 			over = s.link // the links' bound, not the folder's
 		}
-		return msg.AgentImportTooMuch(h.agent, over)
+		return false, msg.AgentImportTooMuch(h.agent, over)
 	}
 	mode := fi.Mode().Perm()&0o755 | 0o600
-	return state.WriteFileIn(s.root, filepath.Join(s.tmp, folder, filepath.FromSlash(p)), out, mode)
+	return true, state.WriteFileIn(s.root, filepath.Join(s.tmp, folder, filepath.FromSlash(p)), out, mode)
 }
 
 // renamePrefix replaces the folder from, as JSON writes it in a string,

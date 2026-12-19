@@ -121,13 +121,12 @@ func linkHops(p string) (target string, hops []string, err error) {
 // own bound on a path's links.
 const linkMaxHops = 40
 
-// linkSource is where a file read through a link comes from: name in
-// root, read following a link at its end only within root (follow), and
-// the import's bounds (budget).
+// linkSource is where a file read through a link comes from: the file as
+// it was listed in root (file, readListed), and the import's bounds
+// (budget).
 type linkSource struct {
 	root   *safefile.Root
-	name   string
-	follow bool
+	file   listedFile
 	budget *linkBudget
 	link   string // the link out of the agent's folder it's read through, by its path
 }
@@ -142,20 +141,15 @@ type linkBudget struct {
 }
 
 // read reads s's file, the bytes it has left of linkMaxBytes, and at most
-// linkMaxFile: a file that grew past either since it was listed fails
-// the import.
+// linkMaxFile: a file that grew past either since it was listed, or that
+// isn't the one listed, fails the import.
 func (s linkSource) read() ([]byte, fs.FileInfo, error) {
-	f, err := s.root.Open(s.name, safefile.Opts{Follow: s.follow})
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = f.Close() }()
-	data, err := f.ReadAll(min(linkMaxFile, linkMaxBytes-s.budget.read))
+	data, fi, err := readListed(s.root, s.file, min(linkMaxFile, linkMaxBytes-s.budget.read))
 	if err != nil {
 		return nil, nil, err
 	}
 	s.budget.read += int64(len(data))
-	return data, f.Info, nil
+	return data, fi, nil
 }
 
 // linkPlaces are the folders and files devvm agent import never copies
@@ -253,6 +247,10 @@ func (im AgentImport) followLinks(ctx context.Context, all []*hostAgent, folders
 			im.Warn(m)
 			continue
 		}
+		if of := owner[l].refusesLink(l); of != "" {
+			im.Warn(msg.AgentImportKeyFile(l.path, of))
+			continue
+		}
 		if i := slices.IndexFunc(roots, func(r string) bool { return paths.Within(l.target, r) }); i >= 0 {
 			l.root = roots[i]
 			follow = append(follow, l)
@@ -281,6 +279,18 @@ func (im AgentImport) followLinks(ctx context.Context, all []*hostAgent, folders
 		}
 	}
 	return nil
+}
+
+// refusesLink returns the file that can hold keys that l leads to, when a
+// VM would read its copy as it is (keyFiles.refuses), so no import asks
+// about it: "" for any other link. What a linked folder holds is judged as
+// it's listed (listing.file).
+func (h *hostAgent) refusesLink(l *linkOut) string {
+	fi, err := os.Lstat(l.target)
+	if l.dir || err != nil {
+		return ""
+	}
+	return h.keys.refuses(agents.Of(h.agent).Folder+"/"+l.p, l.target, fi)
 }
 
 // askLinks reports whether the import follows these links: yes with
@@ -511,7 +521,7 @@ func (f *follower) copy(ctx context.Context, h *hostAgent, l *linkOut) error {
 	if err != nil {
 		return err
 	}
-	ls := listing{f: f, root: root, l: l, base: filepath.ToSlash(rel), folder: agents.Of(h.agent).Folder}
+	ls := listing{f: f, root: root, l: l, base: filepath.ToSlash(rel), folder: agents.Of(h.agent).Folder, keys: h.keys}
 	if f.budget.walked >= linkMaxWalked {
 		f.im.Warn(msg.AgentImportLinkTooBig(l.path)) // the links left out already read as much as the walks may
 		return nil
@@ -537,7 +547,7 @@ func (f *follower) copy(ctx context.Context, h *hostAgent, l *linkOut) error {
 	h.dirs = append(h.dirs, ls.dirs...)
 	for _, p := range ls.files {
 		h.files = append(h.files, p.in)
-		h.from[p.in] = linkSource{root: root, name: filepath.FromSlash(p.name), follow: p.follow, budget: f.budget, link: l.path}
+		h.from[p.in] = linkSource{root: root, file: p.file, budget: f.budget, link: l.path}
 	}
 	f.budget.walked += entries.Seen - f.budget.entries
 	f.budget.entries = entries.Seen
@@ -552,9 +562,11 @@ var errTooMany = errors.New("past the bounds of what an import copies through li
 // listing is one link's walk: what it leads to, in root, from base, and
 // what it found, each by its path in the agent's folder (folder, below
 // the home folder) (in), with the warnings it gives once the link is
-// followed (warn).
+// followed (warn). keys are the files that can hold keys, by which it
+// judges each file.
 type listing struct {
 	f      *follower
+	keys   *keyFiles
 	root   *safefile.Root
 	l      *linkOut
 	base   string
@@ -565,12 +577,11 @@ type listing struct {
 	bytes  int64
 }
 
-// linkFile is a file a listing found: in, its path in the agent's
-// folder, and name, in the root, read following a link at its end
-// (follow).
+// linkFile is a file a listing found: in, its path in the agent's folder,
+// and file, the file in the root, a link's resolved.
 type linkFile struct {
-	in, name string
-	follow   bool
+	in   string
+	file listedFile
 }
 
 // visit lists one entry of what the link leads to: a folder, a file, or
@@ -600,17 +611,50 @@ func (ls *listing) visit(name string, d fs.DirEntry, err error) error {
 		ls.dirs = append(ls.dirs, in)
 		return nil
 	case d.Type().IsRegular():
-		return ls.file(in, name, d.Info, false)
-	case d.Type()&fs.ModeSymlink != 0:
-		if fi, err := fs.Stat(ls.root.FS(), name); err == nil && fi.Mode().IsRegular() {
-			if target, err := filepath.EvalSymlinks(host); err == nil {
-				ls.warn = append(ls.warn, ls.f.projects(ls.l.path, target, false)...)
-			}
-			return ls.file(in, name, func() (fs.FileInfo, error) { return fi, nil }, true)
+		fi, err := d.Info()
+		if err != nil {
+			return err
 		}
-		ls.warn = append(ls.warn, msg.AgentImportLinkLeftOut(host))
+		return ls.file(in, host, listedFile{rel: name, at: host, fi: fi})
+	case d.Type()&fs.ModeSymlink != 0:
+		target, hops, l, ok := ls.resolve(name, host)
+		if !ok {
+			ls.warn = append(ls.warn, msg.AgentImportLinkLeftOut(host))
+			return nil
+		}
+		// A VM whose project folder is in the linked folder chose where this link leads, as it
+		// could a link out of the agent's folder.
+		if m, chosen := ls.f.folders.chosen(host, target, hops); chosen {
+			ls.warn = append(ls.warn, m)
+			return nil
+		}
+		ls.warn = append(ls.warn, ls.f.projects(ls.l.path, target, false)...)
+		return ls.file(in, host, l)
 	}
 	return nil
+}
+
+// resolve returns the regular file in the root that the link at name there,
+// host on this machine, leads to: its physical path, the links on the way
+// (linkHops'), and the file as it's then listed, so the file that's judged,
+// at the path that's judged, is the one that's read. None for a link out of
+// the root, which the root refuses, or one that changed since the root
+// resolved it.
+func (ls *listing) resolve(name, host string) (target string, hops []string, l listedFile, ok bool) {
+	was, err := fs.Stat(ls.root.FS(), name)
+	if err != nil || !was.Mode().IsRegular() {
+		return "", nil, l, false
+	}
+	target, hops, err = linkHops(host)
+	if err != nil {
+		return "", nil, l, false
+	}
+	rel, rerr := filepath.Rel(ls.l.root, target)
+	fi, err := os.Lstat(target)
+	if rerr != nil || !filepath.IsLocal(rel) || err != nil || !os.SameFile(was, fi) {
+		return "", nil, l, false
+	}
+	return target, hops, listedFile{rel: filepath.ToSlash(rel), at: target, fi: fi}, true
 }
 
 // openPhysical opens dir, a physical path, as a Root, one folder at a
@@ -636,16 +680,18 @@ func openPhysical(dir string) (*safefile.Root, error) {
 	return root, nil
 }
 
-// file lists a regular file the listing found, within the bounds.
-func (ls *listing) file(in, name string, info func() (fs.FileInfo, error), follow bool) error {
-	fi, err := info()
-	if err != nil {
-		return err
+// file lists a regular file the listing found at host, or through a link
+// there, l, within the bounds. One that can hold keys is left out with a
+// warning where a VM would read its copy as it is (keyFiles.refuses).
+func (ls *listing) file(in, host string, l listedFile) error {
+	if of := ls.keys.refuses(ls.folder+"/"+in, l.at, l.fi); of != "" {
+		ls.warn = append(ls.warn, msg.AgentImportKeyFile(host, of))
+		return nil
 	}
-	ls.bytes += fi.Size()
-	if fi.Size() > linkMaxFile || ls.f.budget.listed+ls.bytes > linkMaxBytes {
+	ls.bytes += l.fi.Size()
+	if l.fi.Size() > linkMaxFile || ls.f.budget.listed+ls.bytes > linkMaxBytes {
 		return errTooMany
 	}
-	ls.files = append(ls.files, linkFile{in: in, name: name, follow: follow})
+	ls.files = append(ls.files, linkFile{in: in, file: l})
 	return nil
 }

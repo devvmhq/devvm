@@ -179,9 +179,173 @@ func asList(v any) []any {
 	return nil
 }
 
-// decode parses a settings file whole, in format (Redact's): JSON (JSONC too, its numbers as
-// written) or TOML.
+// maxDepth is the deepest that a settings file's tables and lists may nest, and maxPath the longest
+// that the names down to one of its values may be together. A TOML key's parts, and each value's path
+// as Redact keeps it, cost their length for each, so a small file of either kind that a VM wrote would
+// cost gigabytes.
+const (
+	maxDepth = 100
+	maxPath  = 2000
+)
+
+// errTooNested is decode's error for a file past maxDepth or maxPath.
+var errTooNested = fmt.Errorf("nested more than %d deep, or under names of more than %d characters", maxDepth, maxPath)
+
+// tooNested reports whether a table or a list in v is more than depth deep, or a name's path in it
+// longer than path.
+func tooNested(v any, depth, path int) bool {
+	if depth < 0 || path < 0 {
+		return true
+	}
+	table := func(m map[string]any) bool {
+		for k, x := range m {
+			if tooNested(x, depth-1, path-len(k)-1) {
+				return true
+			}
+		}
+		return false
+	}
+	switch t := v.(type) {
+	case map[string]any:
+		return table(t)
+	case []map[string]any:
+		return slices.ContainsFunc(t, func(m map[string]any) bool { return tooNested(m, depth-1, path) })
+	case []any:
+		return slices.ContainsFunc(t, func(x any) bool { return tooNested(x, depth-1, path) })
+	}
+	return false
+}
+
+// tomlTooNested reports, before data is parsed, whether a key in it has more than maxDepth parts, its
+// lists and inline tables nest deeper, a value's names are longer together than maxPath, or every
+// value's are than maxPaths: the parser's own work grows with the square of a key's parts, and it
+// keeps each value's whole path, its table's included. It reads TOML's strings and comments, whose
+// dots and brackets are none.
+func tomlTooNested(data []byte) bool {
+	var s tomlScan
+	for i := 0; i < len(data); i++ {
+		switch data[i] {
+		case '"', '\'':
+			i = tomlString(data, i)
+		case '#':
+			for i+1 < len(data) && data[i+1] != '\n' {
+				i++
+			}
+		case '.':
+			s.dots++
+		default:
+			s.mark(data[i], i)
+		}
+		if len(s.open) > maxDepth || s.dots >= maxDepth || s.path > maxPath || s.paths > maxPaths {
+			return true
+		}
+	}
+	return false
+}
+
+// tomlScan is where tomlTooNested is in a file: the length of the names down to the table it's in
+// (table), those down to each list and inline table that's open (open) and to the value it's at
+// (path), every value's together (paths, each as often as its key has parts), where the key it's at
+// starts (key), its dots so far, and whether it's after a key's = on its line (value).
+type tomlScan struct {
+	table, path, paths int
+	open               []int
+	key, dots          int
+	value              bool
+}
+
+// within is the length of the names down to what's open.
+func (s *tomlScan) within() int {
+	if len(s.open) == 0 {
+		return s.table
+	}
+	return s.open[len(s.open)-1]
+}
+
+// at is at a value whose names are n long, which the parser goes through once for each part of its key.
+func (s *tomlScan) at(n int) {
+	s.path = n
+	s.paths += n * (s.dots + 1)
+}
+
+// mark takes c, the byte at i, when it ends a key, a value or a table.
+func (s *tomlScan) mark(c byte, i int) {
+	switch c {
+	case '=':
+		s.at(s.within() + i - s.key)
+		s.value = true
+	case '[', '{':
+		if len(s.open) == 0 && !s.value { // a table's header, whose name counts from the file's top
+			s.path = 0
+		}
+		s.open = append(s.open, s.path)
+		s.key = i + 1
+		s.paths += s.path
+	case ']', '}':
+		if len(s.open) > 0 {
+			s.open = s.open[:len(s.open)-1]
+		}
+		if !s.value {
+			if len(s.open) > 0 { // the first of a ]], whose name's dots still count
+				return
+			}
+			s.table = i - s.key
+			s.at(s.table)
+		}
+	case ',':
+		s.at(s.within())
+		s.key = i + 1
+	case '\n':
+		s.key = i + 1
+		s.value = s.value && len(s.open) > 0
+	default:
+		return
+	}
+	s.dots = 0
+}
+
+// tomlString returns where the string that starts at i in data ends: at its closing quote, at three of
+// them and those before them in a string of several lines, or at the end of the line or of data.
+func tomlString(data []byte, i int) int {
+	q := data[i]
+	long := bytes.HasPrefix(data[i:], []byte{q, q, q})
+	if long {
+		i += 2
+	}
+	for i++; i < len(data); i++ {
+		switch {
+		case data[i] == '\\' && q == '"':
+			i++
+		case data[i] == '\n' && !long:
+			return i - 1
+		case data[i] == q && !long:
+			return i
+		case long && bytes.HasPrefix(data[i:], []byte{q, q, q}):
+			i += 2
+			for i+1 < len(data) && data[i+1] == q { // the string's own last quotes
+				i++
+			}
+			return i
+		}
+	}
+	return len(data)
+}
+
+// decode parses a settings file whole, in format (Redact's), and fails for one past maxDepth or
+// maxPath.
 func decode(format string, data []byte) (any, error) {
+	if format == "toml" && tomlTooNested(data) {
+		return nil, errTooNested
+	}
+	v, err := parse(format, data)
+	if err == nil && tooNested(v, maxDepth, maxPath) {
+		return nil, errTooNested
+	}
+	return v, err
+}
+
+// parse is decode without its bounds: JSON (JSONC too, its numbers as written) or TOML.
+func parse(format string, data []byte) (any, error) {
 	switch format {
 	case "json":
 		d := json.NewDecoder(bytes.NewReader(jsonc.Strip(data)))

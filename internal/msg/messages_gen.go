@@ -98,6 +98,16 @@ func AgentImportFollow() M {
 	return M{id: "agent_import_follow"}
 }
 
+// AgentImportKeyCopy is [agent_import_key_copy]: "devvm left out {{.path}}, because it's a copy of {{.target}} with its keys in it, and VMs would read it as it is. Take the keys out of the copy if VMs need it."
+func AgentImportKeyCopy(path string, target string) M {
+	return M{id: "agent_import_key_copy", vals: []val{{"path", path}, {"target", target}}}
+}
+
+// AgentImportKeyFile is [agent_import_key_file]: "devvm left out {{.path}}, because it's the same file as {{.target}}, which can hold keys, and VMs would read this copy with the keys in it."
+func AgentImportKeyFile(path string, target string) M {
+	return M{id: "agent_import_key_file", vals: []val{{"path", path}, {"target", target}}}
+}
+
 // AgentImportLink is [agent_import_link]: "{{.path}} leads to {{.target}}."
 func AgentImportLink(path string, target string) M {
 	return M{id: "agent_import_link", vals: []val{{"path", path}, {"target", target}}}
@@ -203,6 +213,11 @@ func AgentImportStatesUnread(path string, why string) M {
 	return M{id: "agent_import_states_unread", vals: []val{{"path", path}, {"why", why}}}
 }
 
+// AgentImportTooManyLinks is [agent_import_too_many_links]: "{{.folder}} holds more links of its own than devvm follows, 200, or links to more than 4 MiB of files, so devvm imported nothing. Take out the links you don't need, then run devvm agent import again."
+func AgentImportTooManyLinks(folder string) M {
+	return M{id: "agent_import_too_many_links", vals: []val{{"folder", folder}}}
+}
+
 // AgentImportTooMuch is [agent_import_too_much]: "{{.folder}} holds more of {{.agent}}'s settings than one import copies, 20,000 files, folders and links, 128 MiB, a file of 16 MiB, folders 128 deep or a path of 4,096 bytes, so devvm imported nothing. Take out what the folder doesn't need, such as a plugin's build files, then run devvm agent import again."
 func AgentImportTooMuch(agent string, folder string) M {
 	return M{id: "agent_import_too_much", vals: []val{{"agent", agent}, {"folder", folder}}}
@@ -223,9 +238,24 @@ func AgentKeyCopyFailed(agent string, vm vmname.VM) M {
 	return M{id: "agent_key_copy_failed", vals: []val{{"agent", agent}, {"vm", string(vm)}}}
 }
 
+// AgentKeyCopyRemoved is [agent_key_copy_removed]: "{{.path}} is out of devvm's agent store now, because it was a copy of {{.target}} with its keys in it, which VMs could read. If you had a VM you don't trust, make new keys to replace those in that file."
+func AgentKeyCopyRemoved(path string, target string) M {
+	return M{id: "agent_key_copy_removed", vals: []val{{"path", path}, {"target", target}}}
+}
+
+// AgentKeyCopyStays is [agent_key_copy_stays]: "devvm couldn't take a copy of a settings file with keys in it out of {{.dir}}, because {{.why}}. Every VM with {{.agent}} can read that copy, so delete it, then run devvm again."
+func AgentKeyCopyStays(agent string, dir string, why string) M {
+	return M{id: "agent_key_copy_stays", vals: []val{{"agent", agent}, {"dir", dir}, {"why", why}}}
+}
+
 // AgentKeyEmpty is [agent_key_empty]: "There's no API key to save, because the answer was empty."
 func AgentKeyEmpty() M {
 	return M{id: "agent_key_empty"}
+}
+
+// AgentKeyHeld is [agent_key_held]: "{{.count}} files hold a key that's also in {{.target}}, and VMs can read them, such as {{.files}}. Take the key out or delete the files you don't need there, and if you had a VM you don't trust, make a new key."
+func AgentKeyHeld(count int, files string, target string) M {
+	return M{id: "agent_key_held", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"files", files}, {"target", target}}}
 }
 
 // AgentKeyHowto is [agent_key_howto]: "Paste the {{.provider}} API key for {{.agent}}. devvm keeps it on this machine, and VMs get a placeholder."
@@ -541,6 +571,11 @@ func AgentSettingsSaved(agent string, dir string, vm vmname.VM) M {
 // AgentStartFailed is [agent_start_failed]: "The SSH agent devvm runs didn't start at {{.sock}}."
 func AgentStartFailed(sock string) M {
 	return M{id: "agent_start_failed", vals: []val{{"sock", sock}}}
+}
+
+// AgentStoreFileLink is [agent_store_file_link]: "{{.path}} is a link, or below one, so the VM doesn't get it, because it could lead to any file on this machine. Put the file itself there instead."
+func AgentStoreFileLink(path string) M {
+	return M{id: "agent_store_file_link", vals: []val{{"path", path}}}
 }
 
 // AgentStoreLink is [agent_store_link]: "{{.link}} is a link, and devvm never writes its agent store through a link. Replace the link with a folder of its own, then run the command again."
@@ -6613,6 +6648,8 @@ var specs = map[string]spec{
 	"agent_holds_note":                 {},
 	"agent_import_failed":              {fields: []string{"reason"}},
 	"agent_import_follow":              {},
+	"agent_import_key_copy":            {fields: []string{"path", "target"}},
+	"agent_import_key_file":            {fields: []string{"path", "target"}},
 	"agent_import_link":                {fields: []string{"path", "target"}},
 	"agent_import_link_followed":       {fields: []string{"path", "target"}},
 	"agent_import_link_left_out":       {fields: []string{"path"}},
@@ -6634,11 +6671,15 @@ var specs = map[string]spec{
 	"agent_import_replace":             {fields: []string{"agents"}},
 	"agent_import_root_refused":        {fields: []string{"dir", "place"}},
 	"agent_import_states_unread":       {fields: []string{"path", "why"}},
+	"agent_import_too_many_links":      {fields: []string{"folder"}},
 	"agent_import_too_much":            {fields: []string{"agent", "folder"}},
 	"agent_import_undo_failed":         {fields: []string{"dirs", "stores", "undo", "why"}},
 	"agent_key_changed":                {fields: []string{"key"}},
 	"agent_key_copy_failed":            {fields: []string{"agent", "vm"}},
+	"agent_key_copy_removed":           {fields: []string{"path", "target"}},
+	"agent_key_copy_stays":             {fields: []string{"agent", "dir", "why"}},
 	"agent_key_empty":                  {},
+	"agent_key_held":                   {plural: true, fields: []string{"count", "files", "target"}},
 	"agent_key_howto":                  {fields: []string{"agent", "provider"}},
 	"agent_key_mounted":                {fields: []string{"key", "vm"}},
 	"agent_key_no_fingerprint":         {fields: []string{"key"}},
@@ -6702,6 +6743,7 @@ var specs = map[string]spec{
 	"agent_settings_imported":          {fields: []string{"agent", "dir"}},
 	"agent_settings_saved":             {fields: []string{"agent", "dir", "vm"}},
 	"agent_start_failed":               {fields: []string{"sock"}},
+	"agent_store_file_link":            {fields: []string{"path"}},
 	"agent_store_link":                 {fields: []string{"link"}},
 	"agent_store_own_clean_failed":     {fields: []string{"dir", "own", "why"}},
 	"agent_store_own_cleaned":          {fields: []string{"agent", "dir", "entries"}},

@@ -1,7 +1,10 @@
 package agentlogin
 
 import (
+	"errors"
+	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -21,6 +24,122 @@ func redacted(t *testing.T, format, in string) (string, string) {
 		names += p + "\n"
 	}
 	return string(out), names
+}
+
+// Keys are the values that Redact takes out, as they were, and for a file it
+// doesn't parse, such as a .env, those its lines name or hold.
+func TestKeys(t *testing.T) {
+	for _, c := range []struct {
+		format, data string
+		want         []string
+	}{
+		{"json", `{"model": "opus", "env": {"MY_TOKEN": "testfake-1"}, "hooks": ["run"]}`, []string{"testfake-1"}},
+		{"json", `{"mcpServers": {"x": {"args": ["--api-key", "testfake-2", "--verbose"]}}}`, []string{"testfake-2"}},
+		{"toml", "[mcp_servers.x.env]\nX_TOKEN = \"testfake-3\"\nK = \"short\"\n", []string{"testfake-3"}},
+		{"json", `{"model": "opus"}`, nil},
+		{"", "# c\nexport MY_KEY='testfake-4'\nMODE=dev\nOTHER_TOKEN=${X}\n", []string{"testfake-4"}},
+		{"", "MIT License\n", nil},
+		// What a table of secrets holds besides keys, and what only names one.
+		{"json", `{"mcpServers": {"x": {"headers": {"Content-Type": "application/json", "Authorization": "Bearer testfake-5"}}}}`, []string{"testfake-5"}},
+		{"json", `{"env": {"GIT_AUTHOR_NAME": "Christopher Johnson", "AUTHOR_KEY": "testfake-6"}}`, []string{"testfake-6"}},
+		{"", "//registry.example.com/:_authToken=testfake-token-7\n", []string{"testfake-token-7"}},
+		{"", "machine h login me password testfake8pass\n", []string{"testfake8pass"}},
+		{"", "db:\n  password: testfake9pass\n", []string{"testfake9pass"}},
+		{"", "-----BEGIN OPENSSH PRIVATE KEY-----\ntestfakebody\nmore\n", []string{"testfakebody"}},
+		{"", "const apiKey = process.env.KEY\nThe password protects the file.\n", nil},
+		{"json", `{"mcpServers": {"x": {"env": {"NODE_OPTIONS": "--max-old-space-size=4096", "LINEAR": "testfake0123456789abcdef"}}}}`, []string{"testfake0123456789abcdef"}},
+		{"json", `{"name": "p", "keywords": ["opencode", "a-plugin-of-mine"]}`, nil},
+		{"", "API_KEY=$(op read op://v/k)\n", nil},
+		{"json", `{"half": "Authorization: Bearer testfake0123456789abc`, []string{"testfake0123456789abc"}},
+		// A key alone, without the text around it.
+		{"json", `{"hooks": ["curl -H \"Authorization: Bearer testfake0123456789abc\" https://x.example.com"]}`, []string{"testfake0123456789abc"}},
+		{"json", `{"mcpServers": {"x": {"url": "https://x.example.com/mcp?api_key=testfake-10"}}}`, []string{"testfake-10"}},
+		{"json", `{"mcpServers": {"x": {"args": ["--header", "Authorization: Bearer testfake0123456789abc", "--api-key=testfake-11"]}}}`, []string{"testfake0123456789abc", "testfake-11"}},
+		{"json", `{"env": {"DB": "postgres://u:testfake-12@h/db"}}`, []string{"testfake-12"}},
+		{"", "API_KEY=testfake-13 # prod\nB_KEY=\"testfake # 14\" # prod\n", []string{"testfake-13", "testfake # 14"}},
+		// A key to press, and what stands for one.
+		{"json", `{"hotkey": "ctrl+shift+p", "leader_key": "ctrl+x", "apiKey": "your-api-key-here", "token": "<token>"}`, nil},
+		{"", "primary_key: user_id_2024\n", nil},
+		{"", "API_KEY=${API_KEY:-}\nAUTH_HEADER=\"Authorization: Bearer $TOKEN\"\nKEY_PATH=keys/dev.pem\n", nil},
+		// A key under a name, or of a form, that only starts like one of those.
+		{"json", `{"env": {"COSMOS_PRIMARY_KEY": "testfake-15"}}`, []string{"testfake-15"}},
+		{"json", `{"env": {"SCREENSHOT_KEY": "testfake-16"}}`, []string{"testfake-16"}},
+		{"json", `{"env": {"MYSQL_PWD": "my-9f8a7b6c"}}`, []string{"my-9f8a7b6c"}},
+		{"json", `{"env": {"A_KEY": "super-9f8a7b6c"}}`, []string{"super-9f8a7b6c"}},
+		{"json", `{"hotkey": "sk-testfake0123456789"}`, []string{"sk-testfake0123456789"}},
+		{"json", `{"env": {"X_API_KEY": "testfake$X9-17"}}`, []string{"testfake$X9-17"}},
+		{"json", `{"env": {"DB_PASS": "testfake${18}x"}}`, []string{"testfake${18}x"}},
+		{"json", `{"env": {"DB_PASS": "testfake19$X9"}}`, []string{"testfake19$X9"}}, // at its end, but not a word of its own
+	} {
+		if got := Keys(c.format, []byte(c.data)); !slices.Equal(got, c.want) {
+			t.Errorf("Keys(%q, %q) = %q, want %q", c.format, c.data, got, c.want)
+		}
+	}
+}
+
+// A settings file nested past maxDepth is refused, as one that doesn't parse
+// is, and its keys are looked for as text.
+func TestRedactDepth(t *testing.T) {
+	nested := func(n int) []byte {
+		return []byte(strings.Repeat(`{"a": [`, n/2) + `{"k_token": "testfake0123456789"}` + strings.Repeat(`]}`, n/2))
+	}
+	if _, keys, err := Redact("json", nested(maxDepth-2)); err != nil || len(keys) != 1 {
+		t.Errorf("at the bound: %v, %v", keys, err)
+	}
+	if _, _, err := Redact("json", nested(maxDepth+2)); err == nil {
+		t.Error("past the bound: no error")
+	}
+	if got := Keys("json", nested(8000)); !slices.Equal(got, []string{"testfake0123456789"}) {
+		t.Errorf("Keys = %q", got)
+	}
+}
+
+// What would cost the parser, or Redact's paths, the square of a file's size is refused before it does:
+// each file is big enough that it would take gigabytes otherwise, so the test would run out of time.
+func TestRedactCost(t *testing.T) {
+	const n = 1 << 20
+	dots := strings.Repeat("a.", n/2) + "a = 1\n"
+	name := strings.Repeat("n", maxPath)
+	for what, c := range map[string]struct{ format, data string }{
+		"a TOML key's parts":               {"toml", dots},
+		"a TOML table's":                   {"toml", "[" + strings.Repeat("a.", n/2) + "a]\n"},
+		"after a string of several lines":  {"toml", `x = {s = """a"""", ` + strings.Repeat("a.", n/2) + "a = 1}\n"},
+		"after quotes of both kinds":       {"toml", "x = \"it's\" # it's \"\n" + dots},
+		"inline tables":                    {"toml", "a = " + strings.Repeat("{a = ", n/5) + "1" + strings.Repeat("}", n/5)},
+		"lists":                            {"toml", "a = " + strings.Repeat("[", n/2) + strings.Repeat("]", n/2)},
+		"a long table name in TOML":        {"toml", "[" + strings.Repeat("n", n/2) + "]\n" + strings.Repeat("a=1\n", n/8)},
+		"a long table name after a value":  {"toml", "x = 1\n[" + strings.Repeat("n", n/2) + "]\n" + strings.Repeat("a=1\n", n/8)},
+		"many keys of many parts":          {"toml", strings.Repeat("k"+strings.Repeat(".a", maxDepth-3)+"=1\n", n/4/(2*maxDepth))},
+		"many lists of tables":             {"toml", strings.Repeat("[[k"+strings.Repeat(".a", maxDepth-3)+"]]\n", n/4/(2*maxDepth))},
+		"a long key of an inline table":    {"toml", strings.Repeat("n", n/2) + " = {" + strings.Repeat("a=1,", n/8) + "b=1}\n"},
+		"a long key of a list of tables":   {"toml", strings.Repeat("n", n/2) + " = {a=[" + strings.Repeat("{a=1},", n/12) + "]}\n"},
+		"a long quoted table name":         {"toml", "[[\"" + strings.Repeat("n", n/2) + "\"]]\n" + strings.Repeat("a=1\n", n/8)},
+		"many keys under a name that fits": {"toml", "[" + name[:maxPath-100] + "]\n" + strings.Repeat("a=1\n", n/4)},
+		"many keys under one after a list": {"toml", "[" + name[:maxPath-100] + "]\nx = [1]\n" + strings.Repeat("a=1\n", n/4)},
+		"many list items under one":        {"toml", name[:maxPath-100] + " = [" + strings.Repeat("1,", n/2) + "]\n"},
+		"a long name in JSON":              {"json", `{"` + name + `": {"k_token": "x"}}`},
+		"many secrets under a long name":   {"json", `{"` + name[:maxPath-100] + `": {"env": [` + strings.Repeat(`{"k_token": "testfake"},`, n/24) + `1]}}`},
+	} {
+		if _, _, err := Redact(c.format, []byte(c.data)); !errors.Is(err, errTooNested) && !errors.Is(err, errManySecrets) {
+			t.Errorf("%s: %v, want a bound's error", what, err)
+		}
+	}
+	// Dots and brackets that are none of a key's or a list's.
+	text := strings.Repeat(".[{", maxDepth+1)
+	ok := "a = \"" + text + "\\\"" + text + "\" # " + text + "\nb = '" + text + "'\nc = \"\"\"\n" + text + "\n\"\"\"\nd = '''" + text + "'''\n[e.f]\ng = [1.5, 2.5]\n"
+	if _, _, err := Redact("toml", []byte(ok)); err != nil {
+		t.Errorf("text in strings: %v", err)
+	}
+	// A config of many tables, each with a project's path, an inline table and a list over some lines,
+	// after long comments and strings, is far inside every bound.
+	var many strings.Builder
+	for i := range 2000 {
+		fmt.Fprintf(&many, "# %s\n[projects.\"/Users/me/%s/%d\"]\ntrust_level = \"trusted\"\ntools = { a = { on = true }, b = 1 }\nargs = [\n  \"%s\", # one\n  \"x\",\n]\n",
+			strings.Repeat("c", maxPath), strings.Repeat("p", 100), i, strings.Repeat("v", maxPath))
+	}
+	if _, _, err := Redact("toml", []byte(many.String())); err != nil {
+		t.Errorf("a config of many tables: %v", err)
+	}
 }
 
 // What Redact refuses: a format it doesn't know, and a file that isn't one.

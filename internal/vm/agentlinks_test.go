@@ -432,7 +432,11 @@ func TestLinkSourceGrown(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = root.Close() }()
-	s := linkSource{root: root, name: "f", budget: &linkBudget{read: linkMaxBytes - 4}}
+	fi, err := root.Lstat("f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := linkSource{root: root, file: listedFile{rel: "f", fi: fi}, budget: &linkBudget{read: linkMaxBytes - 4}}
 	if _, _, err := s.read(); !errors.Is(err, safefile.ErrTooLong) {
 		t.Errorf("read = %v, want ErrTooLong", err)
 	}

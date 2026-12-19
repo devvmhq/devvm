@@ -26,6 +26,7 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 4. If a script runs `devvm link add` with a folder's name as its TARGET, give the name exactly as the folder has it, because a name in another case or cut short now names no VM ([adding a link](https://devvm.dev/docs/using/links/#adding-a-link), [details](https://devvm.dev/docs/releases/0.2.2/#a-links-target-matched-exactly), [7016624](https://github.com/devvmhq/devvm/commit/7016624e4cdb48481ad828ac3e2c9187926016ab)).
 5. On a Linux host, for each `--clone` VM whose folder is in `/tmp` or `/var/tmp`, fetch its work, then run `devvm rm` and `devvm --clone` in its folder, because its clone stays at the folder's path in the VM, where a restart or weeks unused deletes it, and each start warns until you do ([a folder in /tmp](https://devvm.dev/docs/using/clone/#a-folder-in-tmp), [details](https://devvm.dev/docs/releases/0.2.2/#a-clone-of-a-folder-in-tmp), [5d64221](https://github.com/devvmhq/devvm/commit/5d64221d152f3380a1c562111d8c8e8413926841)).
 6. If you want new VMs to keep getting 100 GiB disks, run `devvm size -g --disk 100`, because a new VM now gets 20 GiB unless you set its size. The VMs you have keep their disks ([choosing new VMs' size](https://devvm.dev/docs/using/ports-size/#choosing-new-vms-size), [details](https://devvm.dev/docs/releases/0.2.2/#small-vm-disks)).
+7. If you use `devvm agent import`, and a link in one of your agents' skills or settings folders leads to a settings file with API keys, run `devvm agent import` again. If you've used that agent in a VM you don't trust, make new keys too ([details](https://devvm.dev/docs/releases/0.2.2/#settings-files-behind-links)).
 
 ### Fixed
 
@@ -38,6 +39,7 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 - On Linux, the shared tools' daily check and `--from` builds no longer fill a small `/tmp`, which is often in memory, because devvm works in its data folder, or in `TMPDIR` if set ([temporary work](https://devvm.dev/docs/using/space/#temporary-work), [details](https://devvm.dev/docs/releases/0.2.2/#temporary-work-out-of-tmp)).
 - Ctrl+C while a `--from` build waits for another devvm's no longer deletes that one's build VM, which made it fail, and a second Ctrl+C no longer cuts a cleanup short ([details](https://devvm.dev/docs/releases/0.2.2/#ctrlc-while-a-from-build-waits)).
 - A download that fails after a redirect no longer shows the redirect's query, where GitHub's signature is, or its user and password, and a redirect to an address with no host fails at once ([details](https://devvm.dev/docs/releases/0.2.2/#downloads-that-fail-after-a-redirect)).
+- `devvm agent import` no longer copies a settings file with API keys into a folder that VMs can read, when a link there leads to it ([details](https://devvm.dev/docs/releases/0.2.2/#settings-files-behind-links)).
 
 <details><summary>If you use mirrors or a company proxy</summary>
 

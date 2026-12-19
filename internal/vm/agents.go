@@ -532,10 +532,11 @@ func agentMounts(d paths.Dirs, tools []string) (dirs, comma []string) {
 	return dirs, comma
 }
 
-// cleanStore takes out of devvm's agent store what is each machine's own
-// (agents.MachineOwn) and warns of what it took out of each folder. That's
-// each entry of a seed's folder that isn't one of its Entries, such as
-// Claude Code's plugins' data and installed_plugins.json
+// cleanStore takes out of devvm's agent store what no VM may read: the
+// copies of files that hold keys (cleanKeyCopies), and what is each
+// machine's own (agents.MachineOwn), and warns of what it took out. The
+// latter is each entry of a seed's folder that isn't one of its Entries,
+// such as Claude Code's plugins' data and installed_plugins.json
 // (agent_seed_cleaned), which only devvm agent import of devvm 0.1.0 put
 // there, as it copied the whole plugins folder, and every VM with the
 // agent mounts the seed's folder whole, so a VM could read them. It's also
@@ -563,6 +564,9 @@ func (e *Env) cleanStore(ctx context.Context, has []string) error {
 		}
 		var err error
 		unlock, err = lockStore(ctx, e.Dirs, e.Reporter)
+		return err
+	}
+	if err := cleanKeyCopies(ctx, e.Dirs, e.Reporter, has, lock); err != nil {
 		return err
 	}
 	for _, d := range agents.Defs {

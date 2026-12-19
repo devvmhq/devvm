@@ -877,7 +877,7 @@ func TestAgentImportInterrupted(t *testing.T) {
 		return func() {}
 	}
 	im.fake.Interrupt = true
-	s, err := im.stage(h)
+	s, err := im.stage(t.Context(), h)
 	if err != nil || len(staging()) != 1 || len(cleanups) != 1 {
 		t.Fatalf("stage: %v, staging folders %q, cleanups %d", err, staging(), len(cleanups))
 	}

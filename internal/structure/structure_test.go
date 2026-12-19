@@ -557,6 +557,7 @@ func devvmStatusSites() map[string]string {
 		"internal/vm/agentimport.go: AgentImport.opencode":        imported,
 		"internal/vm/agentimport.go: AgentImport.readSettings":    imported,
 		"internal/vm/agentimport.go: pruneIn":                     imported + ", or devvm agent save's (agent_store_saving)",
+		"internal/vm/agentkeys.go: takeKeyCopies":                 "cleanStore's, under a start's status line (checking_vm)",
 		"internal/vm/agentlinks.go: follower.copy":                imported,
 		"internal/vm/agentsave.go: storeFiles":                    saved,
 		"internal/vm/clone.go: clones.gitSSH":                     clone,

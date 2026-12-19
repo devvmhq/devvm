@@ -25,6 +25,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/netpolicy"
 	"github.com/devvmhq/devvm/internal/proxy"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/secrets"
 	"github.com/devvmhq/devvm/internal/settings"
 	"github.com/devvmhq/devvm/internal/shell"
@@ -509,7 +510,10 @@ func versionFiles() []byte {
 // folder where a link was, and its machine-own file, a line for each
 // pattern of what's each machine's own in the agents' folders
 // (agents.MachineOwnFiles), which guest/sync.sh takes out of the VM when
-// it's a copy an earlier devvm gave it, and returns the setup's links file: two lines
+// it's a copy an earlier devvm gave it. A settings file that's a link, or
+// below one, as only a hand-made store has, could lead to any file of this
+// machine's, so the VM doesn't get it, with a warning
+// (agent_store_file_link). It returns the setup's links file: two lines
 // for each folder, its path in the VM's home (agentLink) and its mount's
 // path.
 func (e syncer) stageAgents(s *stage, names []string) ([]byte, error) {
@@ -523,6 +527,12 @@ func (e syncer) stageAgents(s *stage, names []string) ([]byte, error) {
 			own.WriteString(sd.Rel + "\n")
 		}
 		for _, rel := range agentFiles(store, a) {
+			if !inStore(e.Dirs.Config, store, rel) {
+				if p := filepath.Join(store, filepath.FromSlash(rel)); isThere(p) {
+					e.Warn(msg.AgentStoreFileLink(p))
+				}
+				continue
+			}
 			if err := s.copy("home/"+rel, filepath.Join(store, rel)); err != nil {
 				return nil, err
 			}
@@ -719,18 +729,30 @@ func (s *stage) drop(name string) {
 }
 
 // copy adds the host file at path, with its mode and time, if it's a
-// file (or a link to one).
+// file: never a link to one, which is an error, as it became one since its
+// caller looked.
 func (s *stage) copy(name, path string) error {
-	fi, err := os.Stat(path)
-	if err != nil || !fi.Mode().IsRegular() {
-		return nil //nolint:nilerr // nothing to copy
+	if fi, err := os.Lstat(path); err != nil || fi.IsDir() {
+		return nil // nothing to copy
 	}
-	data, err := os.ReadFile(path) //nolint:gosec // the user's own agent config
+	f, err := safefile.Open(path, safefile.Opts{})
 	if err != nil {
 		return err
 	}
-	s.add(stageFile{name: name, mode: int64(fi.Mode().Perm()), mtime: fi.ModTime(), data: data, from: path})
+	defer func() { _ = f.Close() }()
+	data, err := f.ReadAll(storeFileMax)
+	if err != nil {
+		return err
+	}
+	s.add(stageFile{name: name, mode: int64(f.Info.Mode().Perm()), mtime: f.Info.ModTime(), data: data, from: path})
 	return nil
+}
+
+// isThere reports whether there's a file, a folder or a link at p, one that
+// leads nowhere included.
+func isThere(p string) bool {
+	fi, err := os.Lstat(p)
+	return err == nil && fi.Mode().Type()&^(fs.ModeSymlink|fs.ModeDir) == 0
 }
 
 // tar returns the files as a tar stream.
