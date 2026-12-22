@@ -484,7 +484,8 @@ func (b Names) Parse(s string) (image.Name, error) {
 // Check refuses an image name with a part that isn't base, a built-in
 // layer or one of the user's layers, bottom first: a shared tool's name
 // says shared tools go in a VM, not an image. Names become file names:
-// nothing else gets past it. An empty name is one empty part.
+// nothing else gets past it. An empty name is one empty part. One of more
+// layers than a slim VM stacks is refused too (layersMax).
 func (b Names) Check(name image.Name) error {
 	if name == "" {
 		return b.checkLayer("")
@@ -494,7 +495,7 @@ func (b Names) Check(name image.Name) error {
 			return err
 		}
 	}
-	return nil
+	return b.layersMax(name)
 }
 
 // checkLayer refuses a part of an image's name that isn't base, a
@@ -617,16 +618,17 @@ func (b Builds) buildOnce(ctx context.Context, name image.Name) error {
 	key := chain.Key()
 	// What its key hashes is what it's given.
 	spec := backend.ImageSpec{
-		Image: name.String(), Key: key, Root: p.Root, Parent: p.Parent, From: p.from, Recipe: p.Recipe, Layout: state.ImageLayout(p.Layout),
+		Image: name.String(), Key: key, Root: p.Root, Parent: p.Parent, From: p.from, Recipe: p.Recipe, Layout: in.layout(b.Layout),
 		Net: backend.NetInternet,
 	}
 	// One devvm at a time builds it: another waits, then finds it built,
 	// or left over from a build that didn't finish.
-	unlock, err := b.lockBuild(ctx, name, key)
+	lock, err := b.lockBuild(ctx, name, key)
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer lock.unlock()
+	spec.Hold = lock.hold
 	// What building it needs, only when it's built: an image the backend
 	// has, with its record, needs none of it.
 	done, leftover, err := b.built(ctx, key)
@@ -634,6 +636,11 @@ func (b Builds) buildOnce(ctx context.Context, name image.Name) error {
 		return err
 	}
 	if done {
+		if spec.SlimLayer() {
+			if err := slimLayers(b).baseOf(ctx, chain); err != nil {
+				return err
+			}
+		}
 		return onItsRoot(b.Dirs, name, chain)
 	}
 	if b.Building != nil {
@@ -685,6 +692,9 @@ func (b Builds) buildOnce(ctx context.Context, name image.Name) error {
 	if err := (backend.Space{Free: b.FreeSpace}).Check(b.Backend, name.String(), need); err != nil {
 		return err
 	}
+	if err := imageMarks(b).begin(ctx, key, spec.SlimLayer()); err != nil {
+		return err
+	}
 
 	switch {
 	case b.From != "":
@@ -705,7 +715,7 @@ func (b Builds) buildOnce(ctx context.Context, name image.Name) error {
 	// slim image its base's root's SHA-256.
 	rec := state.Image{
 		Name: name.String(), Chain: chain.String(), From: b.From, Digest: digest, Libc: libc, Glibc: glibc, Layout: spec.Layout,
-		RootSHA256: rootSHA, Built: time.Now().UTC().Truncate(time.Second), MadeBy: b.Version,
+		RootSHA256: rootSHA, Stack: out.Stack, Built: time.Now().UTC().Truncate(time.Second), MadeBy: b.Version,
 	}
 	if name == image.Base {
 		rec.Libc, rec.Glibc = out.Libc, out.Glibc
@@ -725,6 +735,9 @@ func (b Builds) buildOnce(ctx context.Context, name image.Name) error {
 	if err := state.WriteImage(b.Dirs, key, rec); err != nil {
 		return err
 	}
+	if err := imageMarks(b).clear(key); err != nil {
+		return err
+	}
 	if bundle != "" {
 		if err := b.firstKernel(ctx, bundle, in.snapshot); err != nil {
 			return err
@@ -742,6 +755,10 @@ func (b Builds) buildOnce(ctx context.Context, name image.Name) error {
 // bundle's key and the root's SHA-256; nil for any other image. A slim
 // base is checked against snapshot, the pin its key was worked out from.
 func (b Builds) buildWith(ctx context.Context, spec backend.ImageSpec, name image.Name, snapshot *state.SnapshotPin) (backend.Built, *slimTake, error) {
+	if spec.SlimLayer() {
+		out, err := slimLayers(b).build(ctx, spec, name)
+		return out, nil, err
+	}
 	if name != image.Base || b.From != "" {
 		out, err := b.Backend.BuildImage(ctx, spec)
 		return out, nil, err
@@ -780,13 +797,11 @@ func (b Builds) buildWith(ctx context.Context, spec backend.ImageSpec, name imag
 // onItsRoot checks that name, built in d with chain, is on the bytes of
 // its base's root it was built on: a slim layer records its base's root's
 // SHA-256, and a base of the same key built again, or downloaded, may
-// have other bytes, which the layer's disk, made over the first, can't go
+// have other bytes, which the layer's files, made over the first, can't go
 // on. Such a layer is refused, naming it, as nothing new can be built on
 // it under its key (slim_root_changed). A base whose record is missing or
-// damaged isn't checked, as a VM's start doesn't check it: building base
-// again in its place is refused while the layer's image boots its root
-// (the backend's image_in_use), so the layer goes on as it was, and the
-// next build of base, once nothing boots it, writes the record again.
+// damaged isn't checked, as a VM's start doesn't check it. It never gets
+// here from a layer's use, which builds base again first (baseOf).
 // Nothing for any other image, or a record from before the root's SHA-256
 // was kept.
 func onItsRoot(d paths.Dirs, name image.Name, chain image.Chain) error {
@@ -847,18 +862,6 @@ func (b Builds) sayFitted(f backend.Size) {
 	}
 }
 
-// lockBuild holds the lock of the image with key, named name, while it's
-// built, waiting for another devvm that holds it under a status line
-// (image_build_waiting). The system lets go of it when its devvm ends,
-// however it ends.
-func (b Builds) lockBuild(ctx context.Context, name image.Name, key string) (unlock func(), err error) {
-	path, err := state.ImageLock(b.Dirs, key)
-	if err != nil {
-		return nil, err
-	}
-	return platform.LockFile(ctx, path, msg.Waiting(b.Status, msg.ImageBuildWaiting(name.String())))
-}
-
 // bumpRebuild changes the rebuild counter of the image named name on this
 // backend and base, under the counters' lock: two devvms rebuilding at
 // once each keep their change.
@@ -901,13 +904,17 @@ func (b *Env) building(key string) (bool, error) {
 }
 
 // built reports whether the image with key is built: the backend has it,
-// and its record. One without a record (leftover) is left over from a
-// build that didn't finish, for the caller to delete; the caller holds
-// its lock, so no other devvm is building it.
+// and its record, and no build of it was cut short in the backend's home
+// (imageMarks). Any other that the backend has (leftover) is left over from a
+// build that didn't finish, for the caller to delete, holding its lock, so
+// no other devvm is building it.
 func (b Builds) built(ctx context.Context, key string) (done, leftover bool, err error) {
 	keys, err := b.Backend.Images(ctx)
 	if err != nil || !slices.Contains(keys, key) {
 		return false, false, err
+	}
+	if cut, err := imageMarks(b).cutShort(key); err != nil || cut {
+		return false, cut, err
 	}
 	_, err = state.ReadImage(b.Dirs, key)
 	if err == nil {
@@ -933,12 +940,42 @@ func (b *Env) deleteImage(ctx context.Context, key string) error {
 
 // deleteLocked deletes the image with key and its record, its lock held,
 // and the lock's file when unlocking follows (a build that deletes a
-// leftover keeps it).
+// leftover keeps it). One that VMs kept somewhere else need stays
+// (unusedElsewhere). What a cut-short build of an image that's recorded
+// left here is this home's VM alone, and so is a slim base's leftover that
+// a build replaces: that VM goes (the backend's DeleteUnfinished), and the
+// image's record and files stay for the layers and VMs on them. With no
+// such VM, as after an interrupt, the whole image is what's deleted.
 func (b *Env) deleteLocked(ctx context.Context, key string, lockFile bool) error {
+	marks, slim := imageMarks{b}, isThere(b.Dirs.SlimRoot(key))
+	cut, err := marks.cutShort(key)
+	if err == nil && cut && lockFile {
+		var keys []string
+		keys, err = b.Backend.Images(ctx)
+		cut = slices.Contains(keys, key)
+	}
+	if err != nil {
+		return err
+	}
+	_, rerr := state.ReadImage(b.Dirs, key)
+	if cut && rerr == nil || !lockFile && slim {
+		// Only a slim base gives the same bytes again, so only under its
+		// unfinished VM do no disks count.
+		if err := b.Backend.DeleteUnfinished(ctx, key, cut && slim); err != nil {
+			return err
+		}
+		return marks.clear(key)
+	}
+	if err := (slimLayers{b}).unusedElsewhere(key); err != nil {
+		return err
+	}
 	if err := b.Backend.DeleteImage(ctx, key); err != nil {
 		return err
 	}
 	if err := state.RemoveImage(b.Dirs, key); err != nil {
+		return err
+	}
+	if err := marks.clear(key); err != nil {
 		return err
 	}
 	if !lockFile {
@@ -970,15 +1007,22 @@ type Image struct {
 	// Building is whether another devvm is building it: it has no record
 	// and its lock is held. One without a record that isn't is unfinished.
 	Building bool
+	// files is whether it's a slim base with no record whose files are
+	// there, which layers may be on.
+	files bool
 }
 
 // DeleteOrder orders images for deleting, an image before those it's
 // built on, for slices.SortStableFunc: unfinished builds first, as a
-// refused slim layer's build is one, then the longest chains. A slim
-// layer's disk is an overlay of its parent's on Linux, and its instance
-// boots its base's root, so its parent can't go before it.
+// refused slim layer's build is one, whose VM boots its base and parents,
+// then the longest chains. A slim layer needs its base, and its file can
+// be an overlay of its parent's on Linux, so neither can go before it, and
+// a base that lost its record goes last, as the layers on it do before it.
 func DeleteOrder(a, b Image) int {
 	depth := func(i Image) int {
+		if i.files {
+			return 0
+		}
 		if i.Name == "" {
 			return math.MaxInt
 		}
@@ -987,7 +1031,11 @@ func DeleteOrder(a, b Image) int {
 	return cmp.Compare(depth(b), depth(a))
 }
 
-// List returns the backend's images, with their records.
+// List returns the backend's images, with their records, and each slim base
+// that the backend has lost and that's stale or has no record, whose files
+// are still in devvm's folder, so gc deletes them once nothing needs them.
+// A current one with its record is left out, as its next use builds it
+// again in its place.
 func (b Images) List(ctx context.Context) ([]Image, error) {
 	keys, err := b.Backend.Images(ctx)
 	if err != nil {
@@ -997,28 +1045,68 @@ func (b Images) List(ctx context.Context) ([]Image, error) {
 	if err != nil {
 		return nil, err
 	}
+	recorded := func(key string, rec state.Image) (Image, error) {
+		img := Image{Key: key, Name: rec.Name, From: rec.From, Digest: rec.Digest, Chain: image.ParseChain(rec.Chain), Layout: rec.Layout}
+		// Each against its own base's inputs, as last recorded.
+		var err error
+		if in.from, err = b.fromAsRecorded(rec.From); err != nil {
+			return img, err
+		}
+		c, err := b.chain(in, image.Name(rec.Name))
+		img.Current = err == nil && c.Key() == key
+		return img, nil
+	}
 	var out []Image
 	for _, key := range keys {
+		cut, err := imageMarks(b).cutShort(key)
+		if err != nil {
+			return nil, err
+		}
 		rec, err := state.ReadImage(b.Dirs, key)
-		if _, corrupt := errors.AsType[*state.CorruptError](err); corrupt || errors.Is(err, fs.ErrNotExist) {
-			building, err := b.building(key)
-			if err != nil {
-				return nil, err
+		if _, corrupt := errors.AsType[*state.CorruptError](err); cut || corrupt || errors.Is(err, fs.ErrNotExist) {
+			building, berr := b.building(key)
+			if berr != nil {
+				return nil, berr
 			}
-			out = append(out, Image{Key: key, Building: building})
+			out = append(out, Image{Key: key, Building: building, files: err != nil && isThere(b.Dirs.SlimRoot(key))})
 			continue
 		} else if err != nil {
 			return nil, err
 		}
-		img := Image{Key: key, Name: rec.Name, From: rec.From, Digest: rec.Digest, Chain: image.ParseChain(rec.Chain), Layout: rec.Layout}
-		// Each against its own base's inputs, as last recorded.
-		if in.from, err = b.fromAsRecorded(rec.From); err != nil {
+		img, err := recorded(key, rec)
+		if err != nil {
 			return nil, err
 		}
-		if c, err := b.chain(in, image.Name(rec.Name)); err == nil && c.Key() == key {
-			img.Current = true
-		}
 		out = append(out, img)
+	}
+	folders, err := state.ImageKeys(b.Dirs)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range folders {
+		if slices.Contains(keys, key) || !isThere(b.Dirs.SlimRoot(key)) {
+			continue
+		}
+		if building, err := b.building(key); err != nil {
+			return nil, err
+		} else if building {
+			continue
+		}
+		// With no record, a build or a download ended before it.
+		img := Image{Key: key, files: true}
+		rec, err := state.ReadImage(b.Dirs, key)
+		_, corrupt := errors.AsType[*state.CorruptError](err)
+		if err == nil {
+			img, err = recorded(key, rec)
+		} else if corrupt || errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !img.Current {
+			out = append(out, img)
+		}
 	}
 	return out, nil
 }

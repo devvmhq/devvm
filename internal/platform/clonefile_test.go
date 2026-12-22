@@ -55,6 +55,47 @@ func TestCloneFileIn(t *testing.T) {
 	}
 }
 
+// Reflink clones a file, sharing nothing that a later write to the clone
+// changes in the source, or fails and leaves no file where this file
+// system makes none, never copying; and it takes neither a link nor a name
+// that's taken.
+func TestReflink(t *testing.T) {
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "src"), filepath.Join(dir, "dst")
+	data := bytes.Repeat([]byte("layers"), 50000)
+	if err := os.WriteFile(src, data, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(src, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := Reflink(link, filepath.Join(dir, "through"), 0o600); err == nil {
+		t.Error("followed a link")
+	}
+	if err := Reflink(src, dst, 0o600); err != nil {
+		if runtime.GOOS == "darwin" {
+			t.Fatalf("APFS made no clone: %v", err)
+		}
+		if _, err := os.Lstat(dst); err == nil {
+			t.Error("a failed clone left a file")
+		}
+		return
+	}
+	if fi, err := os.Stat(dst); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("the clone's mode: %v, %v", fi.Mode(), err)
+	}
+	if err := os.WriteFile(dst, []byte("changed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(src); err != nil || !bytes.Equal(got, data) { //nolint:gosec // the test's own file
+		t.Errorf("writing the clone changed its source: %v", err)
+	}
+	if err := Reflink(src, dst, 0o600); err == nil {
+		t.Error("replaced a file")
+	}
+}
+
 // A clone or copy has src's bytes and the mode asked for, and leaves src
 // as it was when it's written; dst mustn't exist, and a link at src isn't
 // followed.

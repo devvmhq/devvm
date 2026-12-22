@@ -272,7 +272,7 @@ func slimLife(t *testing.T, goos string, uses limaUses) {
 			if err != nil {
 				return err
 			}
-			slim, err := slimBuilds{l}.sets(ToolsVM, in)
+			slim, err := slimBuilds{l}.sets(ToolsVM, in, nil)
 			if err != nil {
 				return err
 			}

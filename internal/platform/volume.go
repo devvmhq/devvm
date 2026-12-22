@@ -88,11 +88,14 @@ func KeepsVolume(wasID, recorded, vol string) bool {
 // link on its path (StatFolder): its FolderID; whether that's its alone (uniqueFS);
 // whether its volume is mounted read-only, or is a snapshot; its mount point and the device
 // mounted there, by name (macOS, for VolumeUUID); its volume, read in the process where the
-// system gives it ("fsid:…" on Linux's ext4, btrfs and ZFS), "" otherwise; and its owner's
-// user ID, from the same read, so a folder's owner is never another folder's.
+// system gives it ("fsid:…" on Linux's ext4, btrfs and ZFS), "" otherwise; its owner's
+// user ID, from the same read, so a folder's owner is never another folder's; and, on macOS
+// alone, whether its volume makes clones of files, as APFS does: elsewhere Clones is always
+// false and says nothing, and Reflink finds out by trying.
 type FolderStat struct {
 	ID       string
 	Unique   bool
+	Clones   bool
 	ReadOnly bool
 	Mount    string
 	Device   string

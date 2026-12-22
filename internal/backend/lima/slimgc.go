@@ -22,9 +22,10 @@ import (
 
 // Backing lists the files outside Lima's home that its instances read:
 // each slim instance's base's root, which its start makes its root disk
-// from, and the folder of the kernel bundle its config's kernel came
-// from, which a start boots when the VM's state names no bundle (of), on
-// both hosts; and on Linux, where every disk of a slim VM's is a qcow2 overlay,
+// from, the folder of the kernel bundle its config's kernel came from,
+// which a start boots when the VM's state names no bundle (of), and its
+// layers' file with each file that one reads (slimStacks.reads), on both
+// hosts; and on Linux, where every disk of a slim VM's is a qcow2 overlay,
 // the backing file of each instance's main disk and of each slim disk it
 // names, read with qemu-img info -U, as a running VM's QEMU holds its
 // disks' locks. A disk no instance names is left out: gc --orphans
@@ -48,6 +49,15 @@ func (l slimDisks) backing(ctx context.Context) ([]backend.Backing, error) {
 			// The bundle its config's kernel came from, which its start
 			// boots when the VM's state names none (of).
 			out = append(out, backend.Backing{VM: in.Name, File: filepath.Dir(in.Config.Images[0].Kernel.Location)})
+		}
+		if top := topLayer(layersOf(in)); top != "" {
+			files, err := slimStacks(l).reads(ctx, top)
+			if err != nil {
+				return nil, err
+			}
+			for _, f := range files {
+				out = append(out, backend.Backing{VM: in.Name, File: f})
+			}
 		}
 		if !l.overlays() {
 			continue

@@ -106,6 +106,11 @@ func TestPlanSlimKeeps(t *testing.T) {
 			kept:    []string{oldBase}, deleted: []string{"111111111111", oldLayer, gone, legacy},
 		},
 		{
+			name:    "an instance reading the old layer's file keeps it and its base",
+			backing: []backend.Backing{{VM: "devvm-p-0123456789abcd", File: h.Dirs.SlimLayers(oldLayer)}},
+			kept:    []string{oldBase, oldLayer}, deleted: []string{"111111111111", gone, legacy},
+		},
+		{
 			name:    "the old layer's own instance keeps nothing, as it goes too",
 			backing: []backend.Backing{{VM: vmname.VM(vmname.ImagePrefix + oldLayer), File: h.Dirs.SlimRoot(oldBase)}},
 			deleted: []string{"111111111111", oldLayer, oldBase, gone, legacy},

@@ -193,7 +193,7 @@ func (s *slimTake) write(to string, r io.Reader, size, limit int64) error {
 		}
 		r = io.TeeReader(r, sum)
 	}
-	if err := writeSparse(to, r, limit); err != nil {
+	if err := writeSparse(to, r, limit, slimRefused); err != nil {
 		return err
 	}
 	// An entry cut short is refused here, not only at the next one.
@@ -208,8 +208,12 @@ func (s *slimTake) write(to string, r io.Reader, size, limit int64) error {
 
 // writeSparse writes r into a new file at name, at most limit bytes,
 // seeking over each 64 KiB block of zeros rather than writing it, so a
-// sparse file stays sparse.
-func writeSparse(name string, r io.Reader, limit int64) error {
+// sparse file stays sparse. More than limit, and a read that fails, are
+// refused, as refused says why. It doesn't wait for the disk: r can be a
+// build's output, whose end must be read soon after the build's own
+// (backend.TakeOut), and a large file's flush can take longer than that.
+// state.PlaceReadOnly does, as each file that's kept goes in its place.
+func writeSparse(name string, r io.Reader, limit int64, refused func(string) error) error {
 	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the build's own folder, a checked name
 	if err != nil {
 		return err
@@ -220,7 +224,7 @@ func writeSparse(name string, r io.Reader, limit int64) error {
 		got, rerr := io.ReadFull(r, buf)
 		if n += int64(got); n > limit {
 			_ = f.Close()
-			return slimRefused(filepath.Base(name) + " is over its cap")
+			return refused(filepath.Base(name) + " is over its cap")
 		}
 		if got == len(buf) && bytes.Equal(buf, zero) {
 			if _, err := f.Seek(int64(got), io.SeekCurrent); err != nil {
@@ -236,14 +240,14 @@ func writeSparse(name string, r io.Reader, limit int64) error {
 		}
 		if rerr != nil {
 			_ = f.Close()
-			return slimRefused(rerr.Error())
+			return refused(rerr.Error())
 		}
 	}
-	if err := f.Truncate(n); err != nil {
-		_ = f.Close()
-		return err
+	err = f.Truncate(n)
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	return f.Close()
+	return err
 }
 
 // check checks each file in dir that s's build gives back: the root and
@@ -391,7 +395,7 @@ func (s *slimTake) keep(dir string, rec kernel.Record) (backend.SlimFiles, error
 		return backend.SlimFiles{}, err
 	}
 	for from, to := range map[string]string{slimRootFile: s.dirs.SlimRoot(s.key), slimTemplateFile: files.Template} {
-		if err := readOnly(filepath.Join(dir, from), to); err != nil {
+		if err := state.PlaceReadOnly(filepath.Join(dir, from), to); err != nil {
 			return backend.SlimFiles{}, err
 		}
 	}
@@ -412,7 +416,7 @@ func (s *slimTake) keepBundle(dir string, rec kernel.Record) (string, error) {
 		return "", err
 	}
 	for _, name := range bundleFiles(s.full) {
-		if err := readOnly(filepath.Join(dir, name), filepath.Join(bdir, name)); err != nil {
+		if err := state.PlaceReadOnly(filepath.Join(dir, name), filepath.Join(bdir, name)); err != nil {
 			return "", err
 		}
 	}
@@ -443,14 +447,6 @@ func (s *slimTake) keepBundle(dir string, rec kernel.Record) (string, error) {
 		}
 	}
 	return kept, nil
-}
-
-// readOnly makes a file read-only (0444), then renames it to to.
-func readOnly(from, to string) error {
-	if err := os.Chmod(from, 0o444); err != nil { //nolint:gosec // G302: read-only, as Lima and every VM's copies only read it
-		return err
-	}
-	return os.Rename(from, to)
 }
 
 func slimRefused(why string) error { return msg.SlimRefused(why) }

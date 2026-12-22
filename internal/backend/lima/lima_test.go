@@ -223,6 +223,7 @@ func limaOn(t *testing.T, goos string) (*Lima, *fakeRunner, *msg.Recorder, *stub
 		t.Fatal(err)
 	}
 	l.Reporter = &msg.Fake{OnWarn: warned.Add}
+	forms(l, goos == "darwin")
 	l.Ubuntu = &testFinder{}
 	// The pinned image as if devvm had downloaded it (cloudimage_test.go
 	// tests the download).
@@ -287,6 +288,21 @@ func pinUbuntu(t *testing.T, l *Lima, url, sum string) ubuntu.Image {
 		t.Fatal(err)
 	}
 	return ubuntu.ImageOf(url, p)
+}
+
+// forms has l's file system make clones of files, as APFS and XFS do, or
+// none, as ext4 does, whatever the test's own makes: a clone is a copy
+// here.
+func forms(l *Lima, clones bool) {
+	l.Reflink = func(src, dst string, perm os.FileMode) error {
+		if !clones {
+			return errors.ErrUnsupported
+		}
+		return platform.CloneFile(src, dst, perm)
+	}
+	l.StatFolder = func(string) (platform.FolderStat, error) {
+		return platform.FolderStat{Clones: clones, Mount: "/Volumes/data"}, nil
+	}
 }
 
 // stubLima is testLima with the real runner, so limactl is the stub.

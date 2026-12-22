@@ -248,6 +248,11 @@ func (d Dirs) SlimRoot(key string) string { return filepath.Join(d.Image(key), "
 // with, in its image's folder.
 func (d Dirs) SlimTemplate(key string) string { return filepath.Join(d.Image(key), "template.raw") }
 
+// SlimLayers is a slim layer's image, in its folder: one file with the
+// images of the layers it's built on and its own (state.LayerStack), which
+// each start of a VM on it makes the VM's layers disk from.
+func (d Dirs) SlimLayers(key string) string { return filepath.Join(d.Image(key), "layers.img") }
+
 // UbuntuImages holds Ubuntu's cloud images as devvm downloads them for
 // base, each under its SHA-256 (UbuntuImage). Not a cache: Ubuntu removes
 // its dated releases after a few months, and building a pinned base again

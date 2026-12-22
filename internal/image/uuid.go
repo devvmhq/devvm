@@ -29,6 +29,17 @@ func RootUUID(key string) [16]byte { return SeedUUID("devvm-root " + key) }
 // system.
 func DiskUUID(key string) [16]byte { return SeedUUID("devvm-disk " + key) }
 
+// LayerUUID is the UUID of the image of the slim layer with key, an EROFS
+// image (build.sh's pack-layer): devvm- and the key itself, so the image's
+// first block names its layer. A key that isn't one gives no layer's UUID.
+func LayerUUID(key string) [16]byte {
+	u := [16]byte{'d', 'e', 'v', 'v', 'm', '-', 0x80, 0, 0x80, 0}
+	if b, err := hex.DecodeString(key); err == nil && len(b) == 6 {
+		copy(u[10:], b)
+	}
+	return u
+}
+
 // ModulesUUID is the UUID of the kernel bundle of key's modules image:
 // set is subset or full.
 func ModulesUUID(key, set string) [16]byte { return SeedUUID("devvm-mods " + key + " " + set) }

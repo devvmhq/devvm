@@ -136,13 +136,16 @@ func flatten(p string, v any, out map[string]string) {
 // VMOf is the VM devvm made for the folder dir, from its state: nothing
 // when there's none.
 func (p Paths) VMOf(dir string) string {
-	m, _ := filepath.Glob(filepath.Join(p.Devvm, "vms", "*", "vm.json"))
-	for _, f := range m {
-		if st := readState(f); st["dir"] == dir {
-			return st["name"]
-		}
+	if f := p.statesOf(dir); len(f) > 0 {
+		return readState(f[0])["name"]
 	}
 	return ""
+}
+
+// statesOf are the vm.json files of the VMs made for dir.
+func (p Paths) statesOf(dir string) []string {
+	m, _ := filepath.Glob(filepath.Join(p.Devvm, "vms", "*", "vm.json"))
+	return slices.DeleteFunc(m, func(f string) bool { return readState(f)["dir"] != dir })
 }
 
 // KeysOf is the keys of the images recorded under that name, sorted.
@@ -213,6 +216,13 @@ func (s *S) NewProject(name string) (string, error) {
 	unlock(s.r.window().ctx, p)
 	if err := os.RemoveAll(p); err != nil {
 		return "", err
+	}
+	// The state a refused or killed VM of an earlier run left for this
+	// folder, with no VM for the run's cleanup to delete, is that run's.
+	for _, f := range s.sb.paths().statesOf(resolved(p)) {
+		if err := os.RemoveAll(filepath.Dir(f)); err != nil {
+			return "", err
+		}
 	}
 	if err := os.MkdirAll(p, 0o755); err != nil { //nolint:gosec // a project folder, as a user's mkdir makes it
 		return "", err

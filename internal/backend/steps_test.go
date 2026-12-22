@@ -83,15 +83,15 @@ func (f *fakeSteps) VM() vmname.VM { return "devvm-img-0123456789ab" }
 // RunSteps runs a recipe as every builder does: the CAs and sudo's proxy
 // first, the packages sent, each step after the CAs', the proxy's and a
 // slim base's root key's variables, a step in the root between the CAs
-// and the proxy added to it and taken out, the packages taken back, the
-// CAs and the proxy taken out, and a slim layer's seal last, with none.
+// and the proxy added to it and taken out, the packages taken back, and
+// the CAs and the proxy taken out; a slim layer's pack isn't its to run.
 func TestRunSteps(t *testing.T) {
 	f := &fakeSteps{out: "packages"}
 	var took string
 	spec := ImageSpec{
 		Root: "fedcba987654",
 		Recipe: image.Recipe{Steps: []image.Step{
-			{Name: "build.sh", Root: true}, {Name: "base.sh", Chroot: SlimRoot}, LayerSealStep([]byte("seal\n")),
+			{Name: "build.sh", Root: true}, {Name: "base.sh", Chroot: SlimRoot}, LayerPackStep([]byte("pack\n"), "foo", "20261128T000000Z"),
 		}},
 		Trust: Trust{Add: Script{Name: "ca-add", Data: []byte("a")}, Remove: Script{Name: "ca-rm", Data: []byte("r")}, Env: []byte("CA; ")},
 		Packages: &Packages{
@@ -111,7 +111,6 @@ func TestRunSteps(t *testing.T) {
 		"in " + SlimRoot + " sudo-off", "in " + SlimRoot + " ca-rm",
 		"exec out", "exec sudo rm -rf " + PackagesDir,
 		"script sudo-off", "script ca-rm",
-		"step " + SlimBuildScript + " ",
 	}
 	if !slices.Equal(f.calls, want) {
 		t.Errorf("ran:\n%s\nwant:\n%s", strings.Join(f.calls, "\n"), strings.Join(want, "\n"))
@@ -128,14 +127,14 @@ func TestRunSteps(t *testing.T) {
 }
 
 // Each script and step around a recipe that fails stops the build there:
-// the CAs', sudo's, a step's in a root and what's around it, the
-// packages' send and take, and the seal; Send's own error is the build's,
-// a tar that fails the packages' message.
+// the CAs', sudo's, a step's in a root and what's around it, and the
+// packages' send and take; Send's own error is the build's, a tar that
+// fails the packages' message.
 func TestRunStepsEachFails(t *testing.T) {
 	spec := ImageSpec{
 		Root: "fedcba987654",
 		Recipe: image.Recipe{Steps: []image.Step{
-			{Name: "build.sh", Root: true}, {Name: "base.sh", Chroot: SlimRoot}, LayerSealStep([]byte("seal\n")),
+			{Name: "build.sh", Root: true}, {Name: "base.sh", Chroot: SlimRoot}, LayerPackStep([]byte("pack\n"), "foo", "20261128T000000Z"),
 		}},
 		Trust: Trust{Add: Script{Name: "ca-add", Data: []byte("a")}, Remove: Script{Name: "ca-rm", Data: []byte("r")}},
 		Packages: &Packages{
@@ -146,7 +145,7 @@ func TestRunStepsEachFails(t *testing.T) {
 	around := Around{On: Script{Name: "sudo-on", Data: []byte("on")}, Off: Script{Name: "sudo-off", Data: []byte("off")}}
 	for _, fail := range []string{
 		"script ca-add", "script sudo-off", "in " + SlimRoot + " ca-add", "in " + SlimRoot + " sudo-off",
-		"step base.sh", "step " + SlimBuildScript, "exec in", "exec out", "exec sudo rm",
+		"step base.sh", "exec in", "exec out", "exec sudo rm",
 	} {
 		f := &fakeSteps{fail: fail}
 		err := RunSteps(t.Context(), f, spec, around)
@@ -177,6 +176,68 @@ func TestTakeSlim(t *testing.T) {
 	}})
 	if err != nil || got != want || took != "files" {
 		t.Errorf("took %q, gave %+v, %v", took, got, err)
+	}
+}
+
+// layerSteps runs a slim layer's pack as a real process: script, with
+// what it's given on its standard input, as bash runs it. It keeps the
+// options it was run with.
+type layerSteps struct {
+	fakeSteps
+	script string
+	argv   []string
+	in     string
+	file   bool // whether its output was a file's own
+	drain  time.Duration
+}
+
+func (p *layerSteps) Exec(ctx context.Context, argv []string, o ExecOpts) error {
+	in, err := io.ReadAll(o.Stdin)
+	if err != nil {
+		return err
+	}
+	p.argv, p.in, p.drain = argv, string(in), o.Drain
+	_, p.file = o.Stdout.(*os.File)
+	cmd := exec.CommandContext(ctx, "sh", "-c", p.script) //nolint:gosec // the test's own scripts
+	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = o.Stdout, o.Stderr, o.Drain
+	return cmd.Run()
+}
+
+// TakeLayer runs the pack with the layer's key as its one variable, not
+// the recipe's others, and hands its output to the layer's Take through a
+// copy, never the pipe itself, so the backend can tell it from what a
+// login shell prints. What Take kept counts only when the pack ends well:
+// one that fails after it sent everything is the script's failure, and one
+// that exits 78 says the layer's files have a flag.
+func TestTakeLayer(t *testing.T) {
+	want := LayerImage{File: "/images/k/layer.part", Size: 5}
+	for name, c := range map[string]struct{ script, id string }{
+		"packed":                  {"printf files", ""},
+		"failed after it was all": {"printf files; exit 1", "script_failed"},
+		"a file with a flag":      {"exit 78", "layer_file_flags"},
+		"killed":                  {"printf files; kill -9 $$", "script_failed"},
+		"refused":                 {"printf other", "slim_layer_refused"},
+	} {
+		p := &layerSteps{script: c.script}
+		spec := ImageSpec{
+			Key: "0123456789ab", Trust: Trust{Env: []byte("CA; ")},
+			Recipe: image.Recipe{Steps: []image.Step{{Name: "foo.sh"}, LayerPackStep([]byte("pack\n"), "foo", "20261128T000000Z")}},
+			Layer: &Layer{Take: func(r io.Reader) (LayerImage, error) {
+				b, err := io.ReadAll(r)
+				if err == nil && string(b) != "files" {
+					err = msg.SlimLayerRefused("foo", "0123456789ab", "other")
+				}
+				return want, err
+			}},
+		}
+		got, err := TakeLayer(t.Context(), p, spec)
+		if msg.IDOf(err) != c.id || c.id == "" && (err != nil || got != want) || c.id != "" && got != (LayerImage{}) {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+		if !slices.Equal(p.argv, []string{"sudo", "bash", "-s", "--", "pack-layer", "foo", "20261128T000000Z"}) ||
+			p.in != "export DEVVM_LAYER_KEY=0123456789ab; pack\n" || p.file || p.drain != takeDrain {
+			t.Errorf("%s: ran %q with %q, a file %v, drained for %v", name, p.argv, p.in, p.file, p.drain)
+		}
 	}
 }
 
@@ -242,7 +303,7 @@ func takeFiles(r io.Reader) error {
 func takeWithin(ctx context.Context, t *testing.T, p *procSteps, drain, within time.Duration, take func(io.Reader) error) error {
 	t.Helper()
 	start := time.Now()
-	err := takeOut(ctx, p, []string{"tar"}, take, msg.SlimTakeFailed(p.VM()), drain)
+	err := takeOut(ctx, p, []string{"tar"}, nil, take, msg.SlimTakeFailed(p.VM()), drain)
 	if d := time.Since(start); d > within {
 		t.Errorf("took %v, want at most %v: %v; logged %q", d, within, err, p.log.String())
 	}

@@ -1,0 +1,73 @@
+# A layer whose record is damaged while a VM is on it: the VM doesn't
+# start, and whatever would delete or build the layer says that its record
+# can't be read, not to update a VM that can't start. devvm rebuild gives
+# new VMs the layer again, and the record put back, the first VM starts.
+# A failed build on a layer keeps that layer, naming the build's own key,
+# and gc deletes what it left.
+[!darwin] [!linux] skip 'the slim layout on macOS and Linux only'
+slim_archive $WORK/archive
+env DEVVM_LAYOUT=
+env IMAGES=$XDG_DATA_HOME/devvm/images
+mkdir $XDG_CONFIG_HOME/devvm/layers
+cp $WORK/foo.sh $XDG_CONFIG_HOME/devvm/layers/foo.sh
+cp $WORK/bar.sh $XDG_CONFIG_HOME/devvm/layers/bar.sh
+mkdir $HOME/src/one $HOME/src/two
+
+cd $HOME/src/one
+exec devvm --network open --no-git-protect --layers foo
+vm_name ONE one
+exec devvm stop
+exec sh -c 'sed -n "s/^  \"chain\": \".* foo=\([0-9a-f]*\)\",$/\1/p" "$1/vm.json" > "$WORK/key"' sh $ONE_dir
+exec sh -c 'cp "$IMAGES/$(cat "$WORK/key")/record.json" "$WORK/record.json" && chmod u+w "$IMAGES/$(cat "$WORK/key")/record.json" && echo "{" > "$IMAGES/$(cat "$WORK/key")/record.json"'
+! exec devvm
+stderr '^devvm: slim_vm_layers_refused .* vm=devvm-one-[0-9a-f]{14} '
+exec sh -c 'devvm images rm --force "$(cat "$WORK/key")" 2>&1 || true'
+stdout '^devvm: layer_record_unread file=\S+/record\.json key=[0-9a-f]{12} vms=devvm-one-[0-9a-f]{14}$'
+! stdout layer_in_use
+
+cd $HOME/src/two
+! exec devvm --network open --no-git-protect --layers foo
+stderr '^devvm: layer_record_unread file=\S+/record\.json key=[0-9a-f]{12} vms=devvm-one-[0-9a-f]{14}$'
+exec devvm rebuild foo
+stdout '^==> image_ready image=foo$'
+stderr '^devvm: layer_record_unread file=\S+/record\.json '
+exec devvm --network open --no-git-protect --layers foo
+
+cd $HOME/src/one
+exec sh -c 'cp "$WORK/record.json" "$IMAGES/$(cat "$WORK/key")/record.json"'
+exec devvm
+exec devvm rm --force --no-export
+
+# Neither VM is on it now but the failed build of foo+bar.
+cd $HOME/src/two
+exec devvm rm --force --no-export
+exec sh -c 'printf "%s" "bar-fails" > "$STUB_DIR/shell-fails-on"'
+! exec devvm build foo+bar
+stderr '^devvm: script_failed script=bar\.sh '
+rm $STUB_DIR/shell-fails-on
+! exec devvm images rm --force foo
+stderr '^devvm: image_in_unfinished builds=[0-9a-f]{12} image=foo key=[0-9a-f]{12}$'
+exec devvm gc --force
+exec devvm images rm --force foo
+
+# A layer's file deleted by hand, its record left: a build in its place
+# that fails isn't taken for the layer, and the next one makes it whole.
+exec devvm build bar
+exec sh -c 'dirname "$(grep -l "\"name\": \"bar\"" "$IMAGES"/*/record.json)" > "$WORK/bar.dir" && rm -f "$(cat "$WORK/bar.dir")/layers.img"'
+exec sh -c 'printf "%s" "bar-fails" > "$STUB_DIR/shell-fails-on"'
+! exec devvm build bar
+stderr '^devvm: script_failed script=bar\.sh '
+rm $STUB_DIR/shell-fails-on
+exec devvm images
+! stdout '^bar '
+stdout ' unfinished '
+exec devvm build bar
+stdout '^==> image_ready image=bar$'
+exec sh -c 'test -f "$(cat "$WORK/bar.dir")/layers.img"'
+
+-- foo.sh --
+#!/bin/bash
+echo foo
+-- bar.sh --
+#!/bin/bash
+echo bar-fails

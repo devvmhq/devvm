@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -304,11 +305,40 @@ func (l *lima) set(in *stubstate.Instance, name, expr string) error {
 				delete(in.Config, key)
 			}
 		}
+	case strings.HasPrefix(expr, cmdlineSet):
+		return setCmdline(in, strings.TrimPrefix(expr, cmdlineSet))
 	case strings.HasPrefix(expr, ".") && strings.Contains(expr, "="):
 		k, v, _ := strings.Cut(expr, "=")
 		in.Config[strings.TrimPrefix(strings.TrimSuffix(k, " "), ".")] = strings.TrimPrefix(v, " ")
 	}
 	return nil
+}
+
+// cmdlineSet starts the --set of the kernel's command line of an
+// instance's first image, the one part of a value that a clone sets.
+const cmdlineSet = ".images[0].kernel.cmdline = "
+
+// setCmdline sets it to value, a JSON string, keeping the image's rest.
+func setCmdline(in *stubstate.Instance, value string) error {
+	var cmdline string
+	if err := json.Unmarshal([]byte(value), &cmdline); err != nil {
+		return err
+	}
+	var imgs []map[string]any
+	if err := json.Unmarshal([]byte(in.Config["images"]), &imgs); err != nil {
+		return err
+	}
+	if len(imgs) == 0 {
+		return errors.New("no image to set the command line of")
+	}
+	k, ok := imgs[0]["kernel"].(map[string]any)
+	if !ok {
+		return errors.New("the image has no kernel")
+	}
+	k["cmdline"] = cmdline
+	b, err := json.Marshal(imgs)
+	in.Config["images"] = string(b)
+	return err
 }
 
 // setEnv sets or deletes the env: line of a VM's lima.yaml.

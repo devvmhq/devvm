@@ -61,6 +61,9 @@ func slimImage(t *testing.T, l *Lima) {
 	if err := l.create(t.Context(), msg.M{}, inst, yaml, createArgs(inst, slimImages(l.OS, l.Arch, files), backend.Size{CPUs: 2, MemoryGiB: 2, DiskGiB: backend.SlimTemplateGiB})); err != nil {
 		t.Fatal(err)
 	}
+	if err := state.WriteImage(l.Dirs, slimKey, state.Image{Name: "base", Chain: "base=" + slimKey, Layout: state.SlimLayout}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // writeReadOnly writes path, read-only, as a build keeps its files.
@@ -118,6 +121,7 @@ func slimStub(t *testing.T, goos string) (*Lima, *stubtest.Stubs) {
 	t.Helper()
 	l, _, stubs := stubLima(t)
 	l.OS = goos
+	forms(l, goos == "darwin")
 	slimImage(t, l)
 	stubs.Reset(t)
 	return l, stubs

@@ -43,6 +43,7 @@ func openFolder(f *os.File) (FolderStat, error) {
 	return FolderStat{
 		ID:       statID(&st),
 		Unique:   uniqueFS(&fs),
+		Clones:   unix.ByteSliceToString(fs.Fstypename[:]) == "apfs",
 		ReadOnly: fs.Flags&(unix.MNT_RDONLY|unix.MNT_SNAPSHOT) != 0,
 		Mount:    unix.ByteSliceToString(fs.Mntonname[:]),
 		Device:   filepath.Base(unix.ByteSliceToString(fs.Mntfromname[:])),

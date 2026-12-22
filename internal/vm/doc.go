@@ -7,7 +7,8 @@
 //
 //   - The start: start.go's starter.bringUp is every path's one start,
 //     with its requirements, confinementFor and hostChecks; root.go is a
-//     slim VM's record of its base's root, which a start checks.
+//     slim VM's record of its base's root and its layers, which a start
+//     checks.
 //   - The finder: finder.go's target finds the VM a command acts on, as
 //     its need says; target.go is that VM, read once, and what a command
 //     does with it; move.go is a VM whose folder moved, devvm adopt VM.

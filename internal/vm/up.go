@@ -179,7 +179,7 @@ type newVM struct {
 	tools []string   // its shared tools
 	size  Size
 	// diskGiven is whether its disk was given, with --disk or typed, which
-	// a smaller image's disk refuses rather than raises (fitImageDisk);
+	// a larger image's disk refuses rather than raises (refuseGivenDisk);
 	// defaultDisk is its default disk once fitDisk raised it.
 	diskGiven   bool
 	defaultDisk string
@@ -400,6 +400,11 @@ func (e creation) create(ctx context.Context, o Options, f project.Folder, b bac
 	if err != nil {
 		return err
 	}
+	if n.diskGiven {
+		if err := refuseGivenDisk(ctx, b, chain.Key(), n.spec.Size.DiskGiB); err != nil {
+			return err
+		}
+	}
 	tg, err := n.builder.ToolTarget()
 	if err != nil {
 		return err
@@ -462,7 +467,7 @@ func (e creation) create(ctx context.Context, o Options, f project.Folder, b bac
 	if n.learn {
 		e.markLearning(vm)
 	}
-	if err := e.makeMachine(ctx, b, st, n.img.String(), chain.Key(), n.spec, diskFit{given: n.diskGiven}); err != nil {
+	if err := e.makeMachine(ctx, b, st, n.img.String(), chain.Key(), n.spec, false); err != nil {
 		return err
 	}
 	// Made: another devvm in the folder opens it from now on, and its
@@ -520,13 +525,13 @@ func (e creation) machineSpec(b backend.Backend, f project.Folder, names []strin
 }
 
 // makeMachine has b make st's VM's machine as spec says, from the image
-// img whose build chain's key is key: its disk fitted to the image's as
-// fit says (fitImageDisk), its ssh port
+// img whose build chain's key is key: its disk raised to the image's, said
+// as a VM made again's with again (fitImageDisk), its ssh port
 // first, as its starts have it (none of its listed ports, recorded),
 // then the machine, then that it was made recorded (created).
-func (e creation) makeMachine(ctx context.Context, b backend.Backend, st *state.VM, img, key string, spec backend.VMSpec, fit diskFit) error {
+func (e creation) makeMachine(ctx context.Context, b backend.Backend, st *state.VM, img, key string, spec backend.VMSpec, again bool) error {
 	defer e.Status(msg.Creating(st.Name()))()
-	if err := fitImageDisk(ctx, e.Reporter, b, st, img, key, &spec, fit); err != nil {
+	if err := fitImageDisk(ctx, e.Reporter, b, st, img, key, &spec, again); err != nil {
 		return err
 	}
 	var err error

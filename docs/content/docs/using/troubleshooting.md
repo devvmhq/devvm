@@ -326,7 +326,7 @@ devvm          # start it again in a terminal, where devvm can ask
 devvm update   # make it again on the current base, keeping its home folder
 ```
 
-Before every start of a VM on the slim layout, devvm checks the files it boots and makes its root and modules disks again from them ([a slim VM's disks](../internals/lima.md#a-slim-vms-disks)). What it says tells you which of these stopped the start:
+Before every start of a VM on the slim layout, devvm checks the files it boots and makes the disks it boots from again from them ([a slim VM's disks](../internals/lima.md#a-slim-vms-disks)). What it says tells you which of these stopped the start:
 
 - **The VM didn't boot.** Its boot stops, without changing its disk, when the disk is damaged, and devvm names the VM's console log, which says why. Read its end before you start the VM again, as in [a VM won't boot](#a-vm-wont-boot).
 - **The VM isn't stopped,** so devvm can't make its disks again. Run `devvm stop`, then the command again.
@@ -335,8 +335,10 @@ Before every start of a VM on the slim layout, devvm checks the files it boots a
 - **Lima's settings for the VM aren't as devvm made them,** or Lima can't read them. devvm names the file, and `devvm update` makes the VM again, while a file Lima can't read also keeps `devvm gc` from deleting any image, kernel or disk of the slim layout until you mend it or delete the VM.
 - **Lima couldn't make or delete the disks.** The run log says why ([a command fails](#a-command-fails)), and the next start tries again.
 - **base was built again with other bytes** since the VM was made, so its own disk, made over the old root, can't go on the new one ([a slim base's root key](../internals/images.md#a-slim-bases-root-key)). Its home folder is only on that disk, and so are a `--clone` VM's commits that you haven't fetched and the agents' worktrees, which `devvm rm` can't check, as it would have to start the VM. Copy the VM's folder first, as below, then delete the VM, and its next launch makes it again, with your project folder as it is.
+- **The VM's layers are gone, or aren't the ones it was made on.** devvm never deletes or replaces a layer that a VM boots, so something else deleted or changed the file it names, `layers.img` in the image's folder. Put that file back from a backup, and the VM starts again. Without one, or once the layer was built again, as the next VM on it does, copy the VM's folder and delete the VM in the same way.
+- **base is gone or only partly built,** on a Linux host, where a VM's disk reads base's. Run `devvm build base`, then start the VM again. If base is out of date by then, that makes a newer one, so copy the VM's folder and delete the VM as above.
 
-When base was built again with other bytes, keep a copy of the VM's disk before you delete it:
+When base was built again with other bytes, or the VM's layers are gone for good, keep a copy of the VM's disk before you delete it:
 
 ```sh
 cp -cR ~/.local/share/devvm/lima/<vm> ~/<vm>-copy           # on macOS: copy the VM's folder in devvm's Lima home, with its disk

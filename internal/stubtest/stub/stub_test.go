@@ -1253,15 +1253,25 @@ func TestHost(t *testing.T) {
 	}
 	// An overlay's backing file, recorded as its instance's.
 	s.ok("", "qemu-img", "create", "-q", "-f", "qcow2", "-b", "/l/img/disk", "-F", "raw", filepath.Join(s.dir, "e", "disk"))
-	if out := s.ok("", "qemu-img", "info", "-U", "--output=json", filepath.Join(s.dir, "e", "disk")); out != `{"format":"qcow2","backing-filename":"/l/img/disk"}`+"\n" {
+	if out := s.ok("", "qemu-img", "info", "-U", "--output=json", filepath.Join(s.dir, "e", "disk")); out != `{"format":"qcow2","backing-filename":"/l/img/disk","backing-filename-format":"raw"}`+"\n" {
 		t.Errorf("an overlay's info %q", out)
 	}
 	// One that isn't an instance's disk names it in its own bytes, which a
 	// copy keeps.
 	s.ok("", "qemu-img", "create", "-q", "-f", "qcow2", "-b", "/l/images/root.erofs", "-F", "raw", filepath.Join(s.dir, "f", "disk.qcow2"))
-	if out := s.ok("", "qemu-img", "info", "-U", "--output=json", filepath.Join(s.dir, "f", "disk.qcow2")); out != `{"format":"qcow2","backing-filename":"/l/images/root.erofs"}`+"\n" {
+	if out := s.ok("", "qemu-img", "info", "-U", "--output=json", filepath.Join(s.dir, "f", "disk.qcow2")); out != `{"format":"qcow2","backing-filename":"/l/images/root.erofs","backing-filename-format":"raw"}`+"\n" {
 		t.Errorf("a datadisk overlay's info %q", out)
 	}
+	// One made with a size, which comes after its name, and an image put in
+	// it, which fails when it's told to.
+	over := filepath.Join(s.dir, "g", "layers.part")
+	s.ok("", "qemu-img", "create", "-q", "-f", "qcow2", "-b", "/l/images/layers.img", "-F", "qcow2", over, "1049600")
+	if out := s.ok("", "qemu-img", "info", "-U", "--output=json", over); out != `{"format":"qcow2","backing-filename":"/l/images/layers.img","backing-filename-format":"qcow2"}`+"\n" {
+		t.Errorf("a sized overlay's info %q", out)
+	}
+	s.ok("", "qemu-img", "convert", "-n", "-f", "raw", "layer.part", "--target-image-opts", "driver=raw")
+	s.write("convert-fails", "")
+	s.fails(1, "qemu-img", "convert", "-n", "-f", "raw", "layer.part", "--target-image-opts", "driver=raw")
 	s.env["STUB_SW_VERS"] = "15.0"
 	s.env["STUB_UNAME_S"] = "Linux"
 	if s.ok("", "sw_vers", "-productVersion") != "15.0\n" || s.ok("", "uname", "-s") != "Linux\n" {

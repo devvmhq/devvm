@@ -76,9 +76,12 @@ type downloads struct{ Builds }
 // another layout, and with no BaseURL, as the tests' Env has. When
 // downloading isn't possible, it says why (fallBackFrom) and returns
 // nil, and base is built on this machine; a download that stalled fails
-// with base_download_stalled, keeping what came. ready is whether this
-// slim base needs no build: it was made from the published base, by this
-// devvm or one it waited for, or it's built at its key already.
+// with base_download_stalled, keeping what came. A base that layers or VMs
+// are on and that isn't whole here any more (needed) is never replaced
+// with a newer one: it's built again at its own snapshot, for them. ready
+// is whether this slim base needs no build: it was made from the published
+// base, by this devvm or one it waited for, or it's built at its key
+// already.
 func (b downloads) try(ctx context.Context) (ready bool, err error) {
 	if !b.wanted() || b.Local {
 		return false, nil
@@ -86,8 +89,15 @@ func (b downloads) try(ctx context.Context) (ready bool, err error) {
 	if done, err := b.baseBuilt(ctx); err != nil || done {
 		return done, err
 	}
+	at, err := b.needed()
+	if err != nil {
+		return false, err
+	}
 	p, err := b.newest(ctx)
 	if err == nil {
+		if at != "" && p.Index.Snapshot != at {
+			return false, nil
+		}
 		if err = b.download(ctx, p); err == nil {
 			return true, nil
 		}
@@ -130,6 +140,38 @@ func (b downloads) on() error {
 		}
 	}
 	return nil
+}
+
+// needed is the pinned snapshot's time when a layer or a VM is on the base
+// made at it, and "" when none is, or no snapshot is pinned: asked when
+// that base isn't built, as the backend lost it, its record is gone or a
+// build of it was cut short. A VM whose state can't be read may be on it.
+func (b downloads) needed() (string, error) {
+	in, err := b.inputs()
+	if err != nil || in.pin == nil {
+		return "", err
+	}
+	c, err := b.chain(in, image.Base)
+	if err != nil || !isThere(b.Dirs.SlimRoot(c.Key())) {
+		return "", err
+	}
+	on := func(chain string) bool {
+		links := image.ParseChain(chain)
+		return len(links) > 0 && links[0].Key == c.Key()
+	}
+	if slices.ContainsFunc(state.ReadableVMs(b.Dirs), func(st *state.VM) bool { return on(st.Chain) }) {
+		return in.pin.Time, nil
+	}
+	if _, unread := state.VMNames(b.Dirs); unread != nil {
+		return in.pin.Time, nil //nolint:nilerr // a state that can't be read may be a VM's on it, which keeps it, as gc's checks do
+	}
+	recs, err := state.Images(b.Dirs)
+	for key, rec := range recs {
+		if key != c.Key() && on(rec.Chain) {
+			return in.pin.Time, nil
+		}
+	}
+	return "", err
 }
 
 // baseBuilt reports whether base is built at its key now: never before a
@@ -199,11 +241,11 @@ func (b downloads) download(ctx context.Context, p Published) error {
 		return pubRefused(fmt.Errorf("its root is %s, not this devvm's %s", p.Root.Key, base.Root))
 	}
 	key := chain.Key()
-	unlock, err := b.lockBuild(ctx, image.Base, key)
+	lock, err := b.lockBuild(ctx, image.Base, key)
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer lock.unlock()
 	done, leftover, err := b.built(ctx, key)
 	switch {
 	case err != nil || done:
@@ -214,7 +256,7 @@ func (b downloads) download(ctx context.Context, p Published) error {
 			return err
 		}
 	}
-	if err := (fetched{Builds: b.Builds, p: p, key: key, chain: chain, recipe: base.Recipe}).make(ctx); err != nil {
+	if err := (fetched{Builds: b.Builds, p: p, key: key, lock: lock, chain: chain, recipe: base.Recipe}).make(ctx); err != nil {
 		return err
 	}
 	// Once base is made: a download that fails falls back to a build,
@@ -230,6 +272,7 @@ type fetched struct {
 	Builds
 	p      Published
 	key    string
+	lock   *buildLock // key's
 	chain  image.Chain
 	recipe image.Recipe
 	// kernel is set for a kernel's files alone, which fetchAll's status
@@ -247,11 +290,11 @@ type fetched struct {
 // downloaded goes once it's taken, and once it's refused; any other
 // failure, such as the backend's, keeps it for the next run.
 func (f fetched) make(ctx context.Context) error {
-	unlock, err := f.lockBuild(ctx, bundleImage, f.p.Kernel.Key)
+	bundle, err := f.lockBuild(ctx, bundleImage, f.p.Kernel.Key)
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer bundle.unlock()
 	files := []baseindex.File{baseindex.FileOf(f.p.Root.Files, baseindex.RoleRecord), baseindex.FileOf(f.p.Root.Files, baseindex.RoleBase)}
 	_, err = kernel.ReadRecord(f.Dirs, f.p.Kernel.Key)
 	kept := err == nil
@@ -295,12 +338,17 @@ func (f fetched) takeAll(ctx context.Context, at []string, files []baseindex.Fil
 		dirs: f.Dirs, assets: f.Assets, key: f.key, root: f.p.Root.Key, arch: archOf(f.Arch), snapshot: f.p.Index.Snapshot,
 		rootOnly: true, bundle: f.p.Kernel.Key, contents: contentsOf(files[1]), templateSize: f.template(),
 	}
+	// As a build does, before anything of the new one is there.
+	if err := (imageMarks{f.Env}).begin(ctx, f.key, false); err != nil {
+		return err
+	}
 	slim, err := readTar(at[1], files[1], take.take)
 	if err != nil {
 		return refusedBy(err)
 	}
 	spec := backend.ImageSpec{
 		Image: image.Base, Key: f.key, Root: f.p.Root.Key, Recipe: f.recipe, Layout: state.SlimLayout, Net: backend.NetInternet,
+		Hold: f.lock.hold,
 	}
 	if err := f.Backend.ImportBase(ctx, spec, slim); err != nil {
 		return err
@@ -355,6 +403,9 @@ func (f fetched) keep(ctx context.Context, pin state.SnapshotPin, rootSHA string
 		Built:  time.Now().UTC().Truncate(time.Second), MadeBy: f.Version,
 	}
 	if err := state.WriteImage(f.Dirs, f.key, rec); err != nil {
+		return err
+	}
+	if err := (imageMarks{f.Env}).clear(f.key); err != nil {
 		return err
 	}
 	if err := PublishedBases(f.Builds).took(ctx, f.p.Index.Snapshot); err != nil {

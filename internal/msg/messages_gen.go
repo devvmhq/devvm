@@ -868,6 +868,11 @@ func BaseFitted(cpus string, memory string) M {
 	return M{id: "base_fitted", vals: []val{{"cpus", cpus}, {"memory", memory}}}
 }
 
+// BaseInUse is [base_in_use]: "The base image ({{.key}}) stays, because these VMs boot it: {{.vms}}. If it's stale, run devvm update in each VM's folder to move it to the new one, and otherwise delete the VM with devvm rm."
+func BaseInUse(key string, vms string) M {
+	return M{id: "base_in_use", vals: []val{{"key", key}, {"vms", vms}}}
+}
+
 // BaseMirrorLacks is [base_mirror_lacks]: "Your mirror doesn't have all of devvm's published base: {{.url}} isn't there. Check the mirror's address in [mirrors] and that it passes on GitHub's releases, or set base-download = false to build base on this machine."
 func BaseMirrorLacks(url string) M {
 	return M{id: "base_mirror_lacks", vals: []val{{"url", url}}}
@@ -881,6 +886,16 @@ func BasePublishedFinding() M {
 // BasePublishedWaiting is [base_published_waiting]: "waiting for another devvm to finish reading the published base"
 func BasePublishedWaiting() M {
 	return M{id: "base_published_waiting"}
+}
+
+// BaseRecordLost is [base_record_lost]: "The base image ({{.key}}) stays, because these VMs boot it, and its record {{.file}} can't be read: {{.vms}}. Run devvm build base, which makes base again in its place or makes a newer one, and then run devvm update in each VM's folder."
+func BaseRecordLost(file string, key string, vms string) M {
+	return M{id: "base_record_lost", vals: []val{{"file", file}, {"key", key}, {"vms", vms}}}
+}
+
+// BaseRecordUnread is [base_record_unread]: "The base image ({{.key}}) stays, because these VMs boot it: {{.vms}}. New VMs can't use it, because its record {{.file}} can't be read, so put that file back from a copy, or wait an hour, run devvm rebuild base to make a newer base, and then run devvm update in each VM's folder."
+func BaseRecordUnread(file string, key string, vms string) M {
+	return M{id: "base_record_unread", vals: []val{{"file", file}, {"key", key}, {"vms", vms}}}
 }
 
 // BaseWillRebuild is [base_will_rebuild]: "The --from bases on this machine, and the images built on them, rebuild with these features when you next use them, and devvm update moves their VMs onto them."
@@ -2883,7 +2898,27 @@ func ImageFrom(from string, image string) M {
 	return M{id: "image_from", vals: []val{{"from", from}, {"image", image}}}
 }
 
-// ImageInUse is [image_in_use]: "Image {{.key}} can't be deleted, because these VMs or images use its disk: {{.vms}}."
+// ImageInBuild is [image_in_build]: "The {{.image}} image ({{.key}}) stays, because another devvm is building an image on it ({{.build}}). Run the command again once that build ends."
+func ImageInBuild(build string, image string, key string) M {
+	return M{id: "image_in_build", vals: []val{{"build", build}, {"image", image}, {"key", key}}}
+}
+
+// ImageInRemake is [image_in_remake]: "The {{.image}} image ({{.key}}) stays, because {{.vm}}, which is being made again, still needs it. If no other devvm is doing that now, run devvm in {{.dir}} to finish it, and then run the command again."
+func ImageInRemake(dir string, image string, key string, vm vmname.VM) M {
+	return M{id: "image_in_remake", vals: []val{{"dir", dir}, {"image", image}, {"key", key}, {"vm", string(vm)}}}
+}
+
+// ImageInTools is [image_in_tools]: "The {{.image}} image ({{.key}}) stays, because a build of shared tools boots it ({{.vms}}). Run the command again once that build ends, or run devvm gc first if it was cut short."
+func ImageInTools(image string, key string, vms string) M {
+	return M{id: "image_in_tools", vals: []val{{"image", image}, {"key", key}, {"vms", vms}}}
+}
+
+// ImageInUnfinished is [image_in_unfinished]: "The {{.image}} image ({{.key}}) stays, because what's left of an unfinished build needs it ({{.builds}}). Delete that with devvm images rm {{.builds}} or devvm gc, and then delete this image."
+func ImageInUnfinished(builds string, image string, key string) M {
+	return M{id: "image_in_unfinished", vals: []val{{"builds", builds}, {"image", image}, {"key", key}}}
+}
+
+// ImageInUse is [image_in_use]: "Image {{.key}} can't be deleted, because these VMs or images use its disk: {{.vms}}. Delete each of them first, or move a VM to a newer image with devvm update."
 func ImageInUse(key string, vms string) M {
 	return M{id: "image_in_use", vals: []val{{"key", key}, {"vms", vms}}}
 }
@@ -2906,6 +2941,11 @@ func ImageMissing(key string) M {
 // ImageReady is [image_ready]: "image {{.image}} ready"
 func ImageReady(image string) M {
 	return M{id: "image_ready", vals: []val{{"image", image}}}
+}
+
+// ImageUnderOthers is [image_under_others]: "The {{.image}} image ({{.key}}) stays, because these images are built on it: {{.above}}. Delete them first with devvm images rm {{.keys}}."
+func ImageUnderOthers(above string, image string, key string, keys string) M {
+	return M{id: "image_under_others", vals: []val{{"above", above}, {"image", image}, {"key", key}, {"keys", keys}}}
 }
 
 // ImagesFailed is [images_failed]: "Listing the images failed: {{.reason}}."
@@ -3238,6 +3278,21 @@ func LayerExists(file string) M {
 	return M{id: "layer_exists", vals: []val{{"file", file}}}
 }
 
+// LayerFileFlags is [layer_file_flags]: "The layer's build in {{.vm}} locked files with chattr +i or +a, which a layer can't keep, and its build log names each one. Take the chattr out of the layer's script, and run it in the project's VM if a file needs it."
+func LayerFileFlags(vm vmname.VM) M {
+	return M{id: "layer_file_flags", vals: []val{{"vm", string(vm)}}}
+}
+
+// LayerInUse is [layer_in_use]: "The {{.image}} image ({{.key}}) stays, because these VMs boot it: {{.vms}}. If it's stale, run devvm update in each VM's folder to move it to the new one, and otherwise take the layer out of the VM with devvm layer rm or delete the VM with devvm rm."
+func LayerInUse(image string, key string, vms string) M {
+	return M{id: "layer_in_use", vals: []val{{"image", image}, {"key", key}, {"vms", vms}}}
+}
+
+// LayerKeptUnread is [layer_kept_unread]: "The {{.image}} image ({{.key}}) stays, because a VM whose state can't be read may need it ({{.why}}). Fix that file, then delete the image again."
+func LayerKeptUnread(image string, key string, why string) M {
+	return M{id: "layer_kept_unread", vals: []val{{"image", image}, {"key", key}, {"why", why}}}
+}
+
 // LayerKernelDeclarationBad is [layer_kernel_declaration_bad]: "Line {{.line}} of the layer {{.layer}}, {{.text}}, isn't a devvm-kernel line devvm reads. Write # devvm-kernel: then the kernel options the layer needs, such as CONFIG_WIREGUARD, at most 64 in all."
 func LayerKernelDeclarationBad(layer string, line string, text string) M {
 	return M{id: "layer_kernel_declaration_bad", vals: []val{{"layer", layer}, {"line", line}, {"text", text}}}
@@ -3268,9 +3323,19 @@ func LayerNewFailed(reason string) M {
 	return M{id: "layer_new_failed", vals: []val{{"reason", reason}}}
 }
 
+// LayerRecordUnread is [layer_record_unread]: "The image {{.key}} stays and its VMs ({{.vms}}) can't start, because its record {{.file}} can't be read. Put that file back from a copy, or run devvm rebuild with the layer's name to build the layer again for new VMs."
+func LayerRecordUnread(file string, key string, vms string) M {
+	return M{id: "layer_record_unread", vals: []val{{"file", file}, {"key", key}, {"vms", vms}}}
+}
+
 // LayersHelp is [layers_help]: "Pick the layers new VMs get. Use up and down to move, space to toggle and enter to confirm."
 func LayersHelp() M {
 	return M{id: "layers_help"}
+}
+
+// LayersTooMany is [layers_too_many]: "{{.image}} has {{.layers}} layers, and a VM can have at most {{.max}}. Join some of their scripts in ~/.config/devvm/layers into one."
+func LayersTooMany(image string, layers string, max string) M {
+	return M{id: "layers_too_many", vals: []val{{"image", image}, {"layers", layers}, {"max", max}}}
 }
 
 // LayoutMigrating is [layout_migrating]: "updating devvm's folders to this version's layout"
@@ -4351,6 +4416,11 @@ func PackagesTakeFailed(vm vmname.VM) M {
 // PackagesWaiting is [packages_waiting]: "waiting for another devvm to finish with the package cache"
 func PackagesWaiting() M {
 	return M{id: "packages_waiting"}
+}
+
+// PackingLayer is [packing_layer]: "packing {{.image}} in {{.vm}}"
+func PackingLayer(image string, vm vmname.VM) M {
+	return M{id: "packing_layer", vals: []val{{"image", image}, {"vm", string(vm)}}}
 }
 
 // PartNoneAlone is [part_none_alone]: "{{.flag}} takes none alone, or a list of names without it."
@@ -5533,6 +5603,11 @@ func SlimBaseNewClone(vm vmname.VM) M {
 	return M{id: "slim_base_new_clone", vals: []val{{"vm", string(vm)}}}
 }
 
+// SlimBaseUnfinished is [slim_base_unfinished]: "{{.vm}} doesn't start, because its disk needs the base image ({{.key}}), which is gone or only partly built. Run devvm build base, and if the VM still doesn't start after that, keep a copy of its folder in devvm's Lima home before you delete it, because its home folder and any commits you haven't fetched are only there."
+func SlimBaseUnfinished(key string, vm vmname.VM) M {
+	return M{id: "slim_base_unfinished", vals: []val{{"key", key}, {"vm", string(vm)}}}
+}
+
 // SlimBootFailed is [slim_boot_failed]: "{{.vm}} didn't boot. Its console log, {{.console}}, says why."
 func SlimBootFailed(console string, vm vmname.VM) M {
 	return M{id: "slim_boot_failed", vals: []val{{"console", console}, {"vm", string(vm)}}}
@@ -5573,27 +5648,27 @@ func SlimDiskSourceRefused(file string, vm vmname.VM, why string) M {
 	return M{id: "slim_disk_source_refused", vals: []val{{"file", file}, {"vm", string(vm)}, {"why", why}}}
 }
 
-// SlimDisks is [slim_disks]: "making {{.vm}}'s root and modules disks again"
+// SlimDisks is [slim_disks]: "making the disks {{.vm}} boots from again"
 func SlimDisks(vm vmname.VM) M {
 	return M{id: "slim_disks", vals: []val{{"vm", string(vm)}}}
 }
 
-// SlimDisksCopied is [slim_disks_copied]: "{{.vm}}'s root and modules disks are full copies at each start, because devvm's Lima home {{.home}} is on another volume than {{.images}}. Starts are faster with DEVVM_LIMA_HOME on the same volume."
+// SlimDisksCopied is [slim_disks_copied]: "The disks {{.vm}} boots from are full copies at each start, because devvm's Lima home {{.home}} is on another volume than {{.images}}. Starts are faster with DEVVM_LIMA_HOME on the same volume."
 func SlimDisksCopied(home string, images string, vm vmname.VM) M {
 	return M{id: "slim_disks_copied", vals: []val{{"home", home}, {"images", images}, {"vm", string(vm)}}}
 }
 
-// SlimDisksDeleteFailed is [slim_disks_delete_failed]: "Deleting {{.vm}}'s root and modules disks failed."
+// SlimDisksDeleteFailed is [slim_disks_delete_failed]: "Deleting the disks {{.vm}} boots from failed."
 func SlimDisksDeleteFailed(vm vmname.VM) M {
 	return M{id: "slim_disks_delete_failed", vals: []val{{"vm", string(vm)}}}
 }
 
-// SlimDisksDeleting is [slim_disks_deleting]: "deleting {{.vm}}'s root and modules disks"
+// SlimDisksDeleting is [slim_disks_deleting]: "deleting the disks {{.vm}} boots from"
 func SlimDisksDeleting(vm vmname.VM) M {
 	return M{id: "slim_disks_deleting", vals: []val{{"vm", string(vm)}}}
 }
 
-// SlimDisksFailed is [slim_disks_failed]: "Making {{.vm}}'s root and modules disks again failed."
+// SlimDisksFailed is [slim_disks_failed]: "Making the disks {{.vm}} boots from again failed."
 func SlimDisksFailed(vm vmname.VM) M {
 	return M{id: "slim_disks_failed", vals: []val{{"vm", string(vm)}}}
 }
@@ -5608,9 +5683,9 @@ func SlimDisksUnnamedFailed() M {
 	return M{id: "slim_disks_unnamed_failed"}
 }
 
-// SlimLayerRefused is [slim_layer_refused]: "devvm refused the {{.image}} image that {{.vm}} built, as its disk can't start the VMs made from it: {{.why}}. Its next launch builds it again."
-func SlimLayerRefused(image string, vm vmname.VM, why string) M {
-	return M{id: "slim_layer_refused", vals: []val{{"image", image}, {"vm", string(vm)}, {"why", why}}}
+// SlimLayerRefused is [slim_layer_refused]: "The {{.image}} image ({{.key}}) that its build gave back isn't one devvm can use, so none of it is kept ({{.why}}). Run the command again to build it again."
+func SlimLayerRefused(image string, key string, why string) M {
+	return M{id: "slim_layer_refused", vals: []val{{"image", image}, {"key", key}, {"why", why}}}
 }
 
 // SlimRefused is [slim_refused]: "devvm refused the files base's build gave back, so it keeps none of them: {{.why}}."
@@ -5628,7 +5703,7 @@ func SlimTakeFailed(vm vmname.VM) M {
 	return M{id: "slim_take_failed", vals: []val{{"vm", string(vm)}}}
 }
 
-// SlimVMBusy is [slim_vm_busy]: "{{.vm}} isn't stopped, so devvm can't make its root and modules disks again before it starts. Run devvm stop, then run the command again."
+// SlimVMBusy is [slim_vm_busy]: "{{.vm}} isn't stopped, so devvm can't make the disks it boots from again before it starts. Run devvm stop, then run the command again."
 func SlimVMBusy(vm vmname.VM) M {
 	return M{id: "slim_vm_busy", vals: []val{{"vm", string(vm)}}}
 }
@@ -5643,9 +5718,24 @@ func SlimVMConfigUnreadable(file string, vm vmname.VM) M {
 	return M{id: "slim_vm_config_unreadable", vals: []val{{"file", file}, {"vm", string(vm)}}}
 }
 
+// SlimVMLayersRebuilt is [slim_vm_layers_rebuilt]: "{{.vm}} doesn't start, because the layers of {{.image}} that it was made on were deleted and built again, with other contents. Keep a copy of the VM's folder in devvm's Lima home before you delete the VM, because its home folder and any commits you haven't fetched are only there."
+func SlimVMLayersRebuilt(image string, vm vmname.VM) M {
+	return M{id: "slim_vm_layers_rebuilt", vals: []val{{"image", image}, {"vm", string(vm)}}}
+}
+
+// SlimVMLayersRefused is [slim_vm_layers_refused]: "{{.vm}} doesn't start, because {{.file}} can't give it the layers of {{.image}} that it was made on ({{.why}}). Put that file back from a copy, or keep a copy of the VM's folder in devvm's Lima home before you delete the VM, because its home folder and any commits you haven't fetched are only there."
+func SlimVMLayersRefused(file string, image string, vm vmname.VM, why string) M {
+	return M{id: "slim_vm_layers_refused", vals: []val{{"file", file}, {"image", image}, {"vm", string(vm)}, {"why", why}}}
+}
+
 // SlimVMRootChanged is [slim_vm_root_changed]: "{{.vm}} doesn't start, because it was made on base's root before base was built again with other bytes, and its disk can't be used on the new one. Its home folder and any commits you haven't fetched are only on that disk, so copy the VM's folder in devvm's Lima home before you delete it."
 func SlimVMRootChanged(vm vmname.VM) M {
 	return M{id: "slim_vm_root_changed", vals: []val{{"vm", string(vm)}}}
+}
+
+// SlimVolumeNoClones is [slim_volume_no_clones]: "The volume {{.volume}} can't share the parts two files have in common, so each image with layers holds its own copy of the layers below it, and each start of a VM copies the disks it boots from. A new setup with devvm's data folder on an APFS volume saves the space and the time."
+func SlimVolumeNoClones(volume string) M {
+	return M{id: "slim_volume_no_clones", vals: []val{{"volume", volume}}}
 }
 
 // SnapshotListUnreachable is [snapshot_list_unreachable]: "Neither Ubuntu's archive nor its snapshot service gave {{.list}} as the snapshot of {{.time}} has it, so devvm can't build from that snapshot. Check that you're online, and if you are, try again later, as the snapshot service may be down."
@@ -5751,6 +5841,16 @@ func SSHIncludeYourself() M {
 // SSHRemoteHint is [ssh_remote_hint]: "The origin remote uses SSH, but {{.vm}} has no SSH agent, so git over SSH won't work in it. Run devvm ssh-agent on to forward yours."
 func SSHRemoteHint(vm vmname.VM) M {
 	return M{id: "ssh_remote_hint", vals: []val{{"vm", string(vm)}}}
+}
+
+// StackingLayer is [stacking_layer]: "putting {{.image}} on the layers below it"
+func StackingLayer(image string) M {
+	return M{id: "stacking_layer", vals: []val{{"image", image}}}
+}
+
+// StackingLayerFailed is [stacking_layer_failed]: "Putting the image {{.image}} in one file with the layers below it failed."
+func StackingLayerFailed(image string) M {
+	return M{id: "stacking_layer_failed", vals: []val{{"image", image}}}
 }
 
 // StartFailed is [start_failed]: "{{.vm}} didn't start."
@@ -6867,9 +6967,12 @@ var specs = map[string]spec{
 	"base_features":                    {fields: []string{"features"}},
 	"base_features_none":               {},
 	"base_fitted":                      {fields: []string{"cpus", "memory"}},
+	"base_in_use":                      {fields: []string{"key", "vms"}},
 	"base_mirror_lacks":                {fields: []string{"url"}},
 	"base_published_finding":           {},
 	"base_published_waiting":           {},
+	"base_record_lost":                 {fields: []string{"file", "key", "vms"}},
+	"base_record_unread":               {fields: []string{"file", "key", "vms"}},
 	"base_will_rebuild":                {},
 	"bashrc_own":                       {fields: []string{"vm"}},
 	"branch_names_invalid":             {fields: []string{"refs"}},
@@ -7270,11 +7373,16 @@ var specs = map[string]spec{
 	"image_build_waiting":              {fields: []string{"image"}},
 	"image_building":                   {fields: []string{"key"}},
 	"image_from":                       {fields: []string{"from", "image"}},
+	"image_in_build":                   {fields: []string{"build", "image", "key"}},
+	"image_in_remake":                  {fields: []string{"dir", "image", "key", "vm"}},
+	"image_in_tools":                   {fields: []string{"image", "key", "vms"}},
+	"image_in_unfinished":              {fields: []string{"builds", "image", "key"}},
 	"image_in_use":                     {fields: []string{"key", "vms"}},
 	"image_layout_unbuilt":             {fields: []string{"backend", "layout", "what"}},
 	"image_leftover":                   {fields: []string{"image", "key"}},
 	"image_missing":                    {fields: []string{"key"}},
 	"image_ready":                      {fields: []string{"image"}},
+	"image_under_others":               {fields: []string{"above", "image", "key", "keys"}},
 	"images_failed":                    {fields: []string{"reason"}},
 	"images_nix_cache":                 {fields: []string{"cap", "size"}},
 	"images_rm_confirm":                {fields: []string{"images"}},
@@ -7341,13 +7449,18 @@ var specs = map[string]spec{
 	"lacks_layers":                     {fields: []string{"layers", "vm"}},
 	"layer_created":                    {fields: []string{"layer", "policy", "script"}},
 	"layer_exists":                     {fields: []string{"file"}},
+	"layer_file_flags":                 {fields: []string{"vm"}},
+	"layer_in_use":                     {fields: []string{"image", "key", "vms"}},
+	"layer_kept_unread":                {fields: []string{"image", "key", "why"}},
 	"layer_kernel_declaration_bad":     {fields: []string{"layer", "line", "text"}},
 	"layer_kernel_feature_missing":     {fields: []string{"layer", "option", "version"}},
 	"layer_kernel_output":              {fields: []string{"vm"}},
 	"layer_name_invalid":               {fields: []string{"layer"}},
 	"layer_name_reserved":              {fields: []string{"layer"}},
 	"layer_new_failed":                 {fields: []string{"reason"}},
+	"layer_record_unread":              {fields: []string{"file", "key", "vms"}},
 	"layers_help":                      {},
+	"layers_too_many":                  {fields: []string{"image", "layers", "max"}},
 	"layout_migrating":                 {},
 	"layout_newer":                     {fields: []string{"current", "path", "version"}},
 	"layout_unchecked":                 {fields: []string{"reason"}},
@@ -7564,6 +7677,7 @@ var specs = map[string]spec{
 	"packages_stale_mirror":            {fields: []string{"date", "mirror", "release", "suite"}},
 	"packages_take_failed":             {fields: []string{"vm"}},
 	"packages_waiting":                 {},
+	"packing_layer":                    {fields: []string{"image", "vm"}},
 	"part_none_alone":                  {fields: []string{"flag"}},
 	"part_other_flag":                  {fields: []string{"flag", "given", "other"}},
 	"password_prompt":                  {},
@@ -7800,6 +7914,7 @@ var specs = map[string]spec{
 	"size_stored_invalid":              {fields: []string{"key", "value", "vm"}},
 	"slim_base_new":                    {fields: []string{"vm"}},
 	"slim_base_new_clone":              {fields: []string{"vm"}},
+	"slim_base_unfinished":             {fields: []string{"key", "vm"}},
 	"slim_boot_failed":                 {fields: []string{"console", "vm"}},
 	"slim_bundle_damaged":              {fields: []string{"file", "folder", "vm", "why"}},
 	"slim_bundle_differs":              {fields: []string{"dir", "file"}},
@@ -7815,14 +7930,17 @@ var specs = map[string]spec{
 	"slim_disks_failed":                {fields: []string{"vm"}},
 	"slim_disks_unnamed_deleting":      {plural: true, fields: []string{"count"}},
 	"slim_disks_unnamed_failed":        {},
-	"slim_layer_refused":               {fields: []string{"image", "vm", "why"}},
+	"slim_layer_refused":               {fields: []string{"image", "key", "why"}},
 	"slim_refused":                     {fields: []string{"why"}},
 	"slim_root_changed":                {fields: []string{"image", "key"}},
 	"slim_take_failed":                 {fields: []string{"vm"}},
 	"slim_vm_busy":                     {fields: []string{"vm"}},
 	"slim_vm_config_refused":           {fields: []string{"file", "vm", "why"}},
 	"slim_vm_config_unreadable":        {fields: []string{"file", "vm"}},
+	"slim_vm_layers_rebuilt":           {fields: []string{"image", "vm"}},
+	"slim_vm_layers_refused":           {fields: []string{"file", "image", "vm", "why"}},
 	"slim_vm_root_changed":             {fields: []string{"vm"}},
+	"slim_volume_no_clones":            {fields: []string{"volume"}},
 	"snapshot_list_unreachable":        {fields: []string{"list", "time"}},
 	"snapshot_lists_fetching":          {fields: []string{"time"}},
 	"snapshot_pin_waiting":             {},
@@ -7844,6 +7962,8 @@ var specs = map[string]spec{
 	"ssh_include_needed":               {fields: []string{"line"}},
 	"ssh_include_yourself":             {},
 	"ssh_remote_hint":                  {fields: []string{"vm"}},
+	"stacking_layer":                   {fields: []string{"image"}},
+	"stacking_layer_failed":            {fields: []string{"image"}},
 	"start_failed":                     {fields: []string{"vm"}},
 	"start_no_ssh":                     {fields: []string{"console", "vm"}},
 	"started_with_warnings":            {fields: []string{"vm"}},

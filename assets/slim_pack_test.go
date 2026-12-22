@@ -1585,6 +1585,8 @@ func TestPackRefused(t *testing.T) {
 		"Lima's block with a user": {put(packUpper+"etc/environment", "#LIMA-START\nhttp_proxy=http://u:p@192.0.2.1\n"), "a proxy in /etc/environment"},
 		"root's ssh keys":          {put(packUpper+"root/.ssh/authorized_keys", "k"), "something in /root/.ssh"},
 		"the build's CA":           {put(packUpper+"usr/local/share/ca-certificates/devvm-extra-1.crt", "x"), "a CA of the build's"},
+		"devvm's CAs":              {put(packUpper+"etc/ssl/devvm.pem", "x"), "etc/ssl/devvm.pem"},
+		"an unshipped CA":          {put(packUpper+"etc/ssl/certs/ca-certificates.crt", "-----BEGIN CERTIFICATE-----\nYOURS\n-----END CERTIFICATE-----\n"), "a CA in /etc/ssl/certs/ca-certificates.crt that none of its files ships"},
 		"a CA's dangling link":     {link("Gone.pem", packUpper+"etc/ssl/certs/0a1b2c3d.0"), "/etc/ssl/certs/0a1b2c3d.0, a link to no CA of its own"},
 		"the build's sudo rule":    {put(packUpper+"etc/sudoers.d/devvm-build-proxy", "x"), "etc/sudoers.d/devvm-build-proxy"},
 		"two disks": {func(h *slimHarness) {

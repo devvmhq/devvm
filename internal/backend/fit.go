@@ -8,8 +8,8 @@ const gib = 1 << 30
 // Base's size, which every backend gives base: its CPUs and memory, which
 // FitCPUs and FitMemory fit to the host. BaseDiskGiB is the disk a slim
 // base's recipe names, which its image key and the kernel bundle's hash,
-// so it stays as it was; the disk of a slim layer's build VM, and so of
-// its image, of a shared tool's build VM and, at least, of a --from
+// so it stays as it was; the disk of a slim layer's build VM, which
+// nothing keeps, of a shared tool's build VM and, at least, of a --from
 // conversion's VM; and the disk an older devvm gave a VM that kept its
 // image's size.
 const (
@@ -28,20 +28,23 @@ const ImageDiskGiB = 20 // GiB
 // takes only the space the VM writes, and devvm size --disk grows it.
 const DefaultDiskGiB = 20 // GiB
 
-// MinDiskGiB is the smallest disk in GiB a new VM of layout can have, on
-// layers when layered: its image's disk, as disks can't shrink. A slim
-// base's disk is its template (SlimTemplateGiB), and a slim layer's
-// BaseDiskGiB, its build VM's; a legacy base's is ImageDiskGiB, which its
-// layers keep. An image an older devvm built can be larger, which the
-// VM's creation finds (Images.ImageDisk).
-func MinDiskGiB(layout state.ImageLayout, layered bool) float64 {
-	switch {
-	case layout != state.SlimLayout:
+// MinDiskGiB is the smallest disk in GiB a new VM of layout can have
+// before its image is built: a slim base's template (SlimTemplateGiB), or
+// a legacy base's ImageDiskGiB, which its layers keep, as disks can't
+// shrink. A slim layer's Docker data, or an image an older devvm built,
+// can ask for more, which the VM's creation finds (Images.ImageDisk).
+func MinDiskGiB(layout state.ImageLayout) float64 {
+	if layout != state.SlimLayout {
 		return ImageDiskGiB
-	case layered:
-		return BaseDiskGiB
 	}
 	return SlimTemplateGiB
+}
+
+// LayeredDiskGiB is the smallest disk in GiB of a VM on a stack of slim
+// layers whose Docker data takes seed bytes, which the VM's first boot
+// copies to its disk: the template, and the data in whole GiB.
+func LayeredDiskGiB(seed int64) float64 {
+	return SlimTemplateGiB + float64((seed+gib-1)/gib)
 }
 
 // FitCPUs is the CPUs a VM asking for want gets on a host with hostCPUs:

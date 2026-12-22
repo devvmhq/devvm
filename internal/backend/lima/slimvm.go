@@ -26,16 +26,17 @@ import (
 
 // A slim VM (design.md's "The disks Lima attaches") is a clone of its
 // slim base's image instance, whose main disk, the VM's own, starts as
-// the base's template. Its root and its modules are Lima disks of its
-// own, devvm-<hash>-<random>-root and -mods (slimDisks.names), which its
-// config names (additionalDisks, neither formatted nor mounted by Lima)
-// and which devvm makes again before every start (slimDisks.remake): Lima
-// converts an additional disk in place at each start on vz, following a
-// backing file a header names, so no disk a VM wrote is one at its next
-// start. Each is copied from a file nothing writes once it's built, the
-// base's root and its kernel bundle's modules (slimDisks.of): with APFS's
-// clone on macOS, and on Linux as a qcow2 overlay of devvm's, whose
-// header devvm wrote. On macOS the main disk's first bytes are checked
+// the base's template. Its root, its modules and, on an image with layers,
+// its layers are Lima disks of its own, devvm-<hash>-<random>-root, -mods
+// and -layers (slimDisks.names), which its config names (additionalDisks,
+// neither formatted nor mounted by Lima) and which devvm makes again
+// before every start (slimDisks.remake): Lima converts an additional disk
+// in place at each start on vz, following a backing file a header names,
+// so no disk a VM wrote is one at its next start. Each is copied from a
+// file nothing writes once it's built, the base's root, its kernel
+// bundle's modules and its image's layers (slimDisks.of, slimstack.go):
+// with APFS's clone on macOS, and on Linux as a qcow2 overlay of devvm's,
+// whose header devvm wrote. On macOS the main disk's first bytes are checked
 // before every start too (slimDisks.checkHead), as Lima parses it.
 
 // slimDisks is what Lima does with slim VMs' disks, on the Lima it's part
@@ -43,11 +44,11 @@ import (
 type slimDisks struct{ *Lima }
 
 // slimDiskRE is a slim VM's disk's name: devvm-, the 14 hex digits that
-// end the VM's name, 8 random hex digits and its role, root or mods; or a
+// end the VM's name, 8 random hex digits and its role (slimRoles); or a
 // build VM's (an image's or a shared tool's, slimbuild.go), with build
 // in the place of the hash, which no project VM's name ends with, so the
 // first group is "", as vmname.VM's Hash is for a build VM.
-var slimDiskRE = regexp.MustCompile(`^` + regexp.QuoteMeta(vmname.Prefix) + `(?:([0-9a-f]{` + fmt.Sprint(vmname.HashLen) + `})|` + buildDisk + `)-[0-9a-f]{8}-(root|mods)$`)
+var slimDiskRE = regexp.MustCompile(`^` + regexp.QuoteMeta(vmname.Prefix) + `(?:([0-9a-f]{` + fmt.Sprint(vmname.HashLen) + `})|` + buildDisk + `)-[0-9a-f]{8}-(` + roleRoot + `|` + roleMods + `|` + roleLayers + `)$`)
 
 // buildDisk is what names a build VM's disk in the place of a project
 // VM's hash.
@@ -55,9 +56,19 @@ const buildDisk = "build"
 
 // The roles of a slim VM's disks, which end their names.
 const (
-	roleRoot = "root"
-	roleMods = "mods"
+	roleRoot   = "root"
+	roleMods   = "mods"
+	roleLayers = "layers"
 )
+
+// slimRoles are the roles of a slim VM's disks, in its config's order:
+// the layers' last, only for a VM on them.
+func slimRoles(layered bool) []string {
+	if layered {
+		return []string{roleRoot, roleMods, roleLayers}
+	}
+	return []string{roleRoot, roleMods}
+}
 
 // limaDisk is one of a VM's additionalDisks as Lima's config and --set
 // have it: devvm's are neither formatted nor mounted by Lima's own boot
@@ -80,11 +91,11 @@ func (d *limaDisk) UnmarshalJSON(b []byte) error {
 	return json.Unmarshal(b, (*plain)(d))
 }
 
-// names names a new slim VM's root and modules disks, in that order,
-// with a random part no disk in Lima's home has: no VM, nor a VM made
-// again while its old machine is aside, ever names another's. A build
-// VM's, which isn't a project VM, have build in the place of its hash.
-func (d slimDisks) names(vm vmname.VM) ([]string, error) {
+// names names a new slim VM's disks, by their roles (slimRoles), with a
+// random part no disk in Lima's home has: no VM, nor a VM made again while
+// its old machine is aside, ever names another's. A build VM's, which
+// isn't a project VM, have build in the place of its hash.
+func (d slimDisks) names(vm vmname.VM, layered bool) ([]string, error) {
 	h, ok := vm.Hash()
 	if !ok {
 		h = buildDisk
@@ -94,11 +105,11 @@ func (d slimDisks) names(vm vmname.VM) ([]string, error) {
 		if _, err := rand.Read(r[:]); err != nil {
 			return nil, err
 		}
-		names := []string{
-			vmname.Prefix + h + "-" + hex.EncodeToString(r[:]) + "-" + roleRoot,
-			vmname.Prefix + h + "-" + hex.EncodeToString(r[:]) + "-" + roleMods,
+		names := slimRoles(layered)
+		for i, role := range names {
+			names[i] = vmname.Prefix + h + "-" + hex.EncodeToString(r[:]) + "-" + role
 		}
-		if !exists(d.dir(names[0])) && !exists(d.dir(names[1])) {
+		if !slices.ContainsFunc(names, func(n string) bool { return exists(d.dir(n)) }) {
 			return names, nil
 		}
 	}
@@ -112,12 +123,14 @@ func exists(path string) bool {
 }
 
 // sets is clone's --set edits that make vm, a clone of img in layout, a
-// slim VM: its ID and its disks' names (slim.yaml's param and
-// additionalDisks). None for a legacy VM. An image of the other layout
+// slim VM on stack, nil for base alone: its ID and its disks' names
+// (slim.yaml's param and additionalDisks), and the stack on its kernel's
+// command line, which its first start puts where Lima boots it
+// (placeCmdline). None for a legacy VM. An image of the other layout
 // than the VM's is refused: a slim VM from a legacy image would get disks
 // it doesn't boot, and a legacy VM from a slim image none of the disks it
 // needs.
-func (d slimDisks) sets(vm vmname.VM, img instance, layout state.ImageLayout) ([]string, error) {
+func (d slimDisks) sets(vm vmname.VM, img instance, layout state.ImageLayout, stack *state.LayerStack) ([]string, error) {
 	_, slim := slimBaseOf(img)
 	if slim != (layout == state.SlimLayout) {
 		return nil, fmt.Errorf("lima: %s is an image of another layout than %s's, %s", img.Name, vm, layout)
@@ -125,11 +138,14 @@ func (d slimDisks) sets(vm vmname.VM, img instance, layout state.ImageLayout) ([
 	if !slim {
 		return nil, nil
 	}
+	if layersOf(img) != "" {
+		return nil, fmt.Errorf("lima: %s is an image that names layers itself", img.Name)
+	}
 	id, err := newVMID()
 	if err != nil {
 		return nil, err
 	}
-	names, err := d.names(vm)
+	names, err := d.names(vm, stack != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +153,11 @@ func (d slimDisks) sets(vm vmname.VM, img instance, layout state.ImageLayout) ([
 	for i, n := range names {
 		disks[i] = limaDisk{Name: n, Format: ptr(false), Mount: ptr(false)}
 	}
-	return []string{"--set", ".param.devvm_vm_id=" + yqJSON(id), "--set", ".additionalDisks = " + yqJSON(disks)}, nil
+	opts := []string{"--set", ".param.devvm_vm_id=" + yqJSON(id), "--set", ".additionalDisks = " + yqJSON(disks)}
+	if stack != nil {
+		opts = append(opts, "--set", ".images[0].kernel.cmdline = "+yqJSON(img.Config.Images[0].Kernel.Cmdline+" "+layersParam+stack.Cmdline()))
+	}
+	return opts, nil
 }
 
 // newVMID is a slim VM's ID, which devvm-init tells its first boot by
@@ -181,16 +201,19 @@ func slimNamed(in instance) []string {
 }
 
 // slimVM is a slim VM's disks as its start makes them, each Lima disk's
-// name and the file on this machine it's made from, and the kernel and
-// initrd its start puts in its Lima folder, which Lima boots.
+// name and the file on this machine it's made from, the stack its layers'
+// disk holds ("" for a VM on base alone, which has none), and the kernel
+// and initrd its start puts in its Lima folder, which Lima boots.
 type slimVM struct {
 	names, sources []string
+	layers         string
 	kernel, initrd string
 }
 
 // of reads a VM's disks from its config (in), and whether it's slim: it
-// names devvm's disks. A slim VM must name its own two disks and no
-// other, unformatted and unmounted, and boot a slim base whose files are
+// names devvm's disks. A slim VM must name its own disks and no other, the
+// root's and the modules', and the layers' when its kernel's command line
+// names any, unformatted and unmounted, and boot a slim base whose files are
 // in devvm's images folder: the root of the base its command line names,
 // and the kernel, initrd and modules of the kernel bundle k names, with
 // its module set, or else of the bundle its kernel came from, the subset.
@@ -202,14 +225,18 @@ func (d slimDisks) of(in instance, k backend.Kernel) (slimVM, bool, error) {
 	bad := func(why string) (slimVM, bool, error) {
 		return slimVM{}, true, msg.SlimVMConfigRefused(filepath.Join(d.Dirs.LimaVM(in.Name), "lima.yaml"), in.Name, why)
 	}
-	disks := in.Config.AdditionalDisks
-	if len(disks) != 2 {
-		return bad("it names other disks than its root and modules")
+	disks, layers := in.Config.AdditionalDisks, layersOf(in)
+	roles := slimRoles(layers != "")
+	if len(disks) != len(roles) {
+		return bad("it names other disks than its " + strings.Join(roles, ", "))
 	}
-	s := slimVM{names: make([]string, 2), sources: make([]string, 2)}
+	if layers != "" && topLayer(layers) == "" {
+		return bad("its kernel's command line names no layer of devvm's")
+	}
+	s := slimVM{names: make([]string, len(roles)), sources: make([]string, len(roles)), layers: layers}
 	for i, disk := range disks {
 		m := slimDiskRE.FindStringSubmatch(disk.Name)
-		role := []string{roleRoot, roleMods}[i]
+		role := roles[i]
 		switch {
 		case m == nil || m[1] != h || m[2] != role:
 			return bad("its disk " + disk.Name + " isn't its own " + role)
@@ -238,6 +265,9 @@ func (d slimDisks) of(in instance, k backend.Kernel) (slimVM, bool, error) {
 		}
 	}
 	s.sources[0], s.sources[1] = d.Dirs.SlimRoot(key), d.Dirs.KernelFile(bundle, mods)
+	if layers != "" {
+		s.sources[2] = d.Dirs.SlimLayers(topLayer(layers))
+	}
 	s.kernel, s.initrd = d.Dirs.KernelFile(bundle, paths.KernelImageFile), d.Dirs.KernelFile(bundle, paths.KernelInitrdFile)
 	return s, true, nil
 }
@@ -245,8 +275,8 @@ func (d slimDisks) of(in instance, k backend.Kernel) (slimVM, bool, error) {
 // format is the format of a slim image's disk, src's, on Linux, where
 // the guest of a VM made from it reaches its data and never a header:
 // raw for a slim base's, the template, which Lima's QEMU keeps raw, and
-// qcow2 for a slim layer's, which is devvm's overlay of its parent
-// image's disk (imageDisk). Any other is refused, as then a guest would
+// qcow2 for a slim layer's that devvm 0.2.1 built, which is devvm's
+// overlay of its parent image's disk (imageDisk). Any other is refused, as then a guest would
 // reach a header devvm didn't write.
 func (d slimDisks) format(ctx context.Context, src vmname.VM) (string, error) {
 	info, err := d.diskInfo(ctx, d.disk(src))
@@ -285,15 +315,46 @@ func (d slimDisks) dir(name string) string { return filepath.Join(disksDir(d.Dir
 // file is a Lima disk's file, which the VM writes.
 func (d slimDisks) file(name string) string { return filepath.Join(d.dir(name), "datadisk") }
 
-// remake makes a slim VM's root and modules disks again, as in, stopped,
-// has them, from the kernel bundle k names (of): nothing for any other
-// VM. Only once it's stopped, as Lima has them in use otherwise. On macOS
-// it checks the VM's main disk first (checkHead). It puts the bundle's
+// whole refuses the slim VM in on a Linux host while its base's instance is
+// gone, or a build of it is under way or was cut short (state.ImageMark):
+// its own disk is an overlay of that instance's disk, by its path, where
+// that build's VM is, so a start would read the file system it was made
+// over from another disk and write on over it (baseWhole). On macOS a VM's
+// disk reads no other.
+func (d slimDisks) whole(in instance) error {
+	base, ok := slimBaseOf(in)
+	if !ok || !d.overlays() {
+		return nil
+	}
+	if whole, err := d.baseWhole(base); err != nil || whole {
+		return err
+	}
+	return msg.SlimBaseUnfinished(base, in.Name)
+}
+
+// baseWhole reports whether the instance of the slim base with key is there
+// and finished. Its disk is looked for first, as a build marks base before
+// it makes one: a disk with no mark is base's own, which nothing replaces
+// under an overlay (DeleteUnfinished).
+func (d slimDisks) baseWhole(key string) (bool, error) {
+	inst, err := vmname.Image(key)
+	if err != nil || !exists(d.disk(inst)) {
+		return false, err
+	}
+	mark, err := state.ImageMark(d.Dirs, key, backend.HomeOf(d.Lima))
+	return err == nil && !exists(mark), err
+}
+
+// remake makes a slim VM's disks but its own again, as in, stopped, has
+// them, from the kernel bundle k names (of): nothing for any other VM.
+// Only once it's stopped, as Lima has them in use otherwise. On macOS it
+// checks the VM's main disk first (checkHead). It puts the bundle's
 // kernel and initrd, checked, in the VM's Lima folder (placeKernel), so
-// a VM moves to another kernel with no edit, then on macOS zeroes the
-// first bytes of the copies the VM wrote, so Lima reads nothing the VM
-// put there, then deletes both in one call and imports each from its
-// file, checked (backend.CheckDiskSource). A start cut short between the delete and
+// a VM moves to another kernel with no edit, and the command line of a VM
+// on layers (placeCmdline), then on macOS zeroes the first bytes of the
+// copies the VM wrote, so Lima reads nothing the VM put there, then
+// deletes them in one call and imports each from its file, checked
+// (backend.CheckDiskSource, slimStacks.source). A start cut short between the delete and
 // the imports finds them gone, and the next start makes them.
 func (d slimDisks) remake(ctx context.Context, in instance, stopped bool, k backend.Kernel) error {
 	s, ok, err := d.of(in, k)
@@ -304,16 +365,19 @@ func (d slimDisks) remake(ctx context.Context, in instance, stopped bool, k back
 	if !stopped {
 		return msg.SlimVMBusy(vm)
 	}
+	if err := d.whole(in); err != nil {
+		return err
+	}
 	if err := backend.CheckDiskSource(s.sources[0]); err != nil {
 		return msg.SlimDiskSourceRefused(s.sources[0], vm, err.Error()).Because(err)
 	}
-	same := d.SameVolume
-	if same == nil {
-		same = sameVolume
+	formats := []string{"raw", "raw", "raw"}
+	if s.layers != "" {
+		if _, formats[2], err = slimStacks(d).source(ctx, vm, s.layers); err != nil {
+			return err
+		}
 	}
-	if d.OS == "darwin" && !same(s.sources[0], d.Dirs.Lima) {
-		d.Warn(msg.SlimDisksCopied(d.Dirs.Lima, d.Dirs.Images(), vm))
-	}
+	d.warnCopied(s.sources[0], vm)
 	// The kernel bundle's files: one that's damaged is built again by
 	// devvm update once its folder is gone.
 	for src, check := range map[string]func(string) error{
@@ -333,15 +397,37 @@ func (d slimDisks) remake(ctx context.Context, in instance, stopped bool, k back
 	if err := d.placeKernel(vm, s); err != nil {
 		return err
 	}
+	if s.layers != "" {
+		if err := placeCmdline(d.Dirs, in); err != nil {
+			return err
+		}
+	}
 	if err := d.drop(ctx, msg.SlimDisks(vm), msg.SlimDisksFailed(vm), s.names); err != nil {
 		return err
 	}
 	for i, name := range s.names {
-		if err := d.importDisk(ctx, vm, name, s.sources[i]); err != nil {
+		if err := d.importDisk(ctx, vm, name, s.sources[i], formats[i]); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// warnCopied says once a start on macOS, where Lima makes each of vm's
+// disks from its file, that they're full copies, and why: the volume
+// devvm's images are on makes no clones (slimStacks.warnNoClones), or
+// Lima's home is on another than src, one of them.
+func (d slimDisks) warnCopied(src string, vm vmname.VM) {
+	if d.OS != "darwin" || slimStacks(d).warnNoClones() {
+		return
+	}
+	same := d.SameVolume
+	if same == nil {
+		same = sameVolume
+	}
+	if !same(src, d.Dirs.Lima) {
+		d.Warn(msg.SlimDisksCopied(d.Dirs.Lima, d.Dirs.Images(), vm))
+	}
 }
 
 // placeKernel puts s's kernel and initrd in vm's Lima folder, which Lima
@@ -541,10 +627,11 @@ func (d slimDisks) forced(ctx context.Context, vm vmname.VM) error {
 
 // importDisk makes vm's Lima disk name from src: on macOS the file
 // itself, which Lima clones on APFS, and on Linux a qcow2 overlay of it
-// that devvm writes, with its backing format named (raw), as a copy there
-// would be a full one. The copy is the user's alone (0600), as a clone
-// keeps its source's 0444, which vz can't open for writing.
-func (d slimDisks) importDisk(ctx context.Context, vm vmname.VM, name, src string) error {
+// that devvm writes, with src's format named, raw or a stack's qcow2
+// (stackFormat), as a copy there would be a full one. The copy is the
+// user's alone (0600), as a clone keeps its source's 0444, which vz can't
+// open for writing.
+func (d slimDisks) importDisk(ctx context.Context, vm vmname.VM, name, src, format string) error {
 	file := src
 	if d.overlays() {
 		dir, err := os.MkdirTemp("", "devvm-disk.")
@@ -553,7 +640,7 @@ func (d slimDisks) importDisk(ctx context.Context, vm vmname.VM, name, src strin
 		}
 		defer func() { _ = os.RemoveAll(dir) }()
 		file = filepath.Join(dir, "disk.qcow2")
-		if err := d.Runner.Run(ctx, msg.SlimDisks(vm), qemuImg(ctx, "create", "-q", "-f", "qcow2", "-b", src, "-F", "raw", file)); err != nil {
+		if err := d.Runner.Run(ctx, msg.SlimDisks(vm), qemuImg(ctx, "create", "-q", "-f", "qcow2", "-b", src, "-F", format, file)); err != nil {
 			return backend.Logged(msg.SlimDisksFailed(vm))
 		}
 	}

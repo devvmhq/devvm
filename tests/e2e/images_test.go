@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -191,10 +192,10 @@ func imagesFixture(s *S, kb string) string {
 		kb = CaptureLine(s.Paths.Record(kf, "chain"), `^base=([0-9a-f]*) e2efix=.*$`)
 	}
 	imagesRecord(s, kb)
-	s.Check("its script ran in its image, cloned from base's", func() error {
+	s.Check("its script ran in its image, built on base's", func() error {
 		switch {
-		case kf == "" || s.Status("devvm-img-"+kf) != "Stopped":
-			return errors.New("the fixture's image isn't there, stopped")
+		case !hasImage(s, kf):
+			return errors.New("the fixture's image isn't there")
 		case s.Paths.Record(kf, "chain") != "base="+kb+" e2efix="+kf:
 			return errors.New("the fixture's chain isn't base's and its own")
 		case !s.Paths.RunLogHas(ran):
@@ -210,7 +211,7 @@ func imagesFixture(s *S, kb string) string {
 		switch {
 		case len(s.Paths.KeysOf("e2efix")) != 2:
 			return errors.New("there aren't two e2efix images")
-		case s.Status("devvm-img-"+kf) != "Stopped" || !Exists(filepath.Join(s.Paths.Images, kb, "record.json")):
+		case !hasImage(s, kf) || !Exists(filepath.Join(s.Paths.Images, kb, "record.json")):
 			return errors.New("the old image or base's record is gone")
 		}
 		return nil
@@ -223,7 +224,7 @@ func imagesFixture(s *S, kb string) string {
 		keys := s.Paths.KeysOf("e2efix")
 		rebuilds, _ := os.ReadFile(filepath.Join(s.Paths.Images, "rebuilds.json"))
 		switch {
-		case len(keys) != 1 || keys[0] == kf || s.Status("devvm-img-"+kf) != "":
+		case len(keys) != 1 || keys[0] == kf || hasImage(s, kf) || !hasImage(s, keys[0]):
 			return errors.New("there isn't one new e2efix image alone")
 		case s.Status("devvm-img-"+kb) != "Stopped":
 			return errors.New("base isn't there, stopped")
@@ -348,12 +349,21 @@ func runToken(prefix string) string {
 // slim image's copy gets, as devvm gives a VM, an ID of its own and its
 // base's root, in the folder its command line's devvm.image= names, and
 // its kernel's modules as Lima disks of its own, which
-// dropCheckVM deletes with it.
+// dropCheckVM deletes with it. A slim layer on base is a copy of base's
+// image with the layer's file as one more disk, named on the command line.
 func checkVM(s *S, key, name string) error {
 	if key == "" {
 		return errNo
 	}
-	img := "devvm-img-" + key
+	img, layers := "devvm-img-"+key, ""
+	if rec := readState(filepath.Join(s.Paths.Images, key, "record.json")); rec["stack.layers.0.key"] != "" {
+		img = "devvm-img-" + CaptureLine(rec["chain"], `^base=([0-9a-f]{12}) \S+$`)
+		size, err := strconv.ParseInt(rec["stack.layers.0.size"], 10, 64)
+		if err != nil {
+			return err
+		}
+		layers = fmt.Sprintf("devvm.layers=%s@0+%d", key, (size+1<<20-1)>>20)
+	}
 	args := []string{"clone", "--tty=false", "--mount-none", img, name}
 	conf := readText(filepath.Join(s.sb.lima, img, "lima.yaml"))
 	// The base's folder is its image key's (devvm.image=); devvm.base= is
@@ -363,10 +373,17 @@ func checkVM(s *S, key, name string) error {
 		if bundle == nil {
 			return errors.New(img + " names no kernel")
 		}
-		for role, src := range map[string]string{
+		srcs := map[string]string{
 			"root": filepath.Join(s.Paths.Images, base[1], "root.erofs"),
 			"mods": filepath.Join(s.Paths.Images, "kernels", bundle[1], "modules.erofs"),
-		} {
+		}
+		disks := fmt.Sprintf(`{"name":"%s-root","format":false,"mount":false},{"name":"%s-mods","format":false,"mount":false}`, name, name)
+		if layers != "" {
+			srcs["layers"] = s.Paths.LayerFile(key)
+			disks += fmt.Sprintf(`,{"name":"%s-layers","format":false,"mount":false}`, name)
+			args = append(args, "--set", `.images[0].kernel.cmdline += " `+layers+`"`)
+		}
+		for role, src := range srcs {
 			disk := name + "-" + role
 			_, _ = s.Limactl("disk", "delete", "--tty=false", "--force", disk)
 			if _, err := s.Limactl("disk", "import", "--tty=false", disk, src); err != nil {
@@ -379,10 +396,16 @@ func checkVM(s *S, key, name string) error {
 		}
 		args = append(args,
 			"--set", fmt.Sprintf(`.param.devvm_vm_id="%032x"`, time.Now().UnixNano()),
-			"--set", `.additionalDisks = [{"name":"`+name+`-root","format":false,"mount":false},{"name":"`+name+`-mods","format":false,"mount":false}]`)
+			"--set", ".additionalDisks = ["+disks+"]")
 	}
 	if _, err := s.Limactl(args...); err != nil {
 		return err
+	}
+	if layers != "" {
+		// Lima boots a clone with its source's command line, which names no layer.
+		if err := AppendFile(filepath.Join(s.sb.lima, name, "kernel.cmdline"), " "+layers); err != nil {
+			return err
+		}
 	}
 	_, err := s.Limactl("start", "--tty=false", name)
 	return err
@@ -391,7 +414,7 @@ func checkVM(s *S, key, name string) error {
 // dropCheckVM deletes checkVM's copy name, and a slim copy's disks.
 func dropCheckVM(s *S, name string) {
 	_, _ = s.Limactl("delete", "-f", name)
-	_, _ = s.Limactl("disk", "delete", "--tty=false", "--force", name+"-root", name+"-mods")
+	_, _ = s.Limactl("disk", "delete", "--tty=false", "--force", name+"-root", name+"-mods", name+"-layers")
 }
 
 // imagesCA: the user's CAs. A build trusts them while its scripts run,
@@ -533,9 +556,8 @@ func imagesJava(s *S) {
 // keeping them, and its image keeps none of it (Lima writes the settings
 // it propagates into the guest's /etc/environment). The host's proxy is a
 // closed port with a password of this run's, and NO_PROXY=* keeps every
-// tool off the proxies, as the layer needs no network. Its disk and
-// Lima's files for it are read wherever they have data, free space
-// included, skipping only the disk's holes.
+// tool off the proxies, as the layer needs no network. Every file of its
+// image is read (imageHolds), and every log of its build.
 func imagesProxy(s *S) {
 	pxpass := runToken("e2e-proxy-pw")
 	pxtoken := runToken("e2e-proxy-seen")
@@ -567,13 +589,13 @@ func imagesProxy(s *S) {
 	})
 	s.Own("e2eproxy")
 	kp := first(s.Paths.KeysOf("e2eproxy"))
-	s.Check("its image keeps none of them: not its disk, Lima's files for it or devvm's logs", func() error {
-		disk := filepath.Join(s.sb.lima, "devvm-img-"+kp)
-		if fi, err := os.Stat(disk); kp == "" || err != nil || !fi.IsDir() {
+	s.Check("its image keeps none of them, and nor do devvm's logs", func() error {
+		if kp == "" {
 			return errNo
 		}
-		return NoLeak([]string{pxpass}, disk, filepath.Join(s.Paths.Devvm, "logs"), filepath.Join(s.Paths.VMDir("devvm-img-"+kp), "logs"))
-	})
+		return errors.Join(imageHolds(s, "e2eproxy", kp, pxpass, "http://devvm:"),
+			NoLeak([]string{pxpass}, filepath.Join(s.Paths.Devvm, "logs"), filepath.Join(s.Paths.VMDir("devvm-img-"+kp), "logs")))
+	}, Tail(20))
 	_ = os.Remove(lf)
 }
 

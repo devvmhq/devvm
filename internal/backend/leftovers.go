@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"path/filepath"
 
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -18,6 +19,35 @@ func LocationOf(h Host) (string, bool) {
 	}
 	sum := sha256.Sum256([]byte(where))
 	return hex.EncodeToString(sum[:8]), isDefault
+}
+
+// HomeOf names where h's VMs live in this run, as LocationOf does, but one
+// home has one name whichever path, through links or not, leads to it: for
+// what's said of the home itself (state.ImageMark), never for a VM's state,
+// whose BackendAt is LocationOf's. "" for a backend whose VMs can't move.
+func HomeOf(h Host) string {
+	where, _ := h.Location()
+	if where == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(realPath(where)))
+	return hex.EncodeToString(sum[:8])
+}
+
+// realPath is path with the links in it resolved, as far as it's there, so
+// it's the same before the last of it is made as after.
+func realPath(path string) string {
+	rest := ""
+	for {
+		if r, err := filepath.EvalSymlinks(path); err == nil {
+			return filepath.Join(r, rest)
+		}
+		dir := filepath.Dir(path)
+		if dir == path {
+			return filepath.Join(path, rest)
+		}
+		path, rest = dir, filepath.Join(filepath.Base(path), rest)
+	}
 }
 
 // Forgetter is a backend that keeps files or resources of its own for a

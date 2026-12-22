@@ -36,15 +36,16 @@ func layoutBuilt(what string, layout state.ImageLayout) error {
 // the image: base is a VM made from Ubuntu's cloud image with base.yaml's
 // settings and base's size (buildSize) (with spec.From, from that image converted into a disk:
 // convert), all from its recipe's origin (Origin, checked by originOf), a
-// layer a clone of its parent's instance. Neither mounts anything from the
+// layer a clone of its parent's instance; a slim layer is a file instead
+// (buildSlimLayer). Neither mounts anything from the
 // host. It starts confined as spec.Net asks (no port forwards, and on
 // macOS a sandbox), runs its recipe's steps in order, and stops.
 //
 // Until it's built, an interrupted run deletes the instance, and so does a
-// failed create or clone: a cleanup on the ui stack, which runs after the
-// caller has shown the run log's end. Once it exists, a failure keeps it,
-// stopped, for inspection; the next build deletes it (it has no record).
-// The registry's guard has checked spec (ImageSpec.Validate). The legacy
+// failed create or clone: a cleanup on the ui stack (cleanUnfinished),
+// which runs after the caller has shown the run log's end. Once it exists,
+// a failure keeps it, stopped, for inspection; the next build deletes it
+// (it has no record). The registry's guard has checked spec (ImageSpec.Validate). The legacy
 // layout is built, and a slim base (buildable, slim.go): its build VM
 // goes once its files are taken, and its instance is made again from
 // them.
@@ -61,14 +62,16 @@ func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backen
 	} else if !errors.Is(err, backend.ErrNotFound) {
 		return backend.Built{}, err
 	}
+	if spec.SlimLayer() {
+		return buildSlimLayer(ctx, l, inst, spec)
+	}
 	var parent vmname.VM
-	var parentIn instance
 	if spec.Parent != "" {
 		if parent, err = vmname.Image(spec.Parent); err != nil {
 			return backend.Built{}, msg.ImageMissing(spec.Parent)
 		}
 		// Its parent stays as it is: stopped, as clones need.
-		parentIn, err = l.inspect(ctx, parent)
+		parentIn, err := l.inspect(ctx, parent)
 		if errors.Is(err, backend.ErrNotFound) {
 			return backend.Built{}, msg.ImageMissing(spec.Parent)
 		} else if err != nil {
@@ -82,11 +85,7 @@ func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backen
 	}
 
 	var created atomic.Bool // an interrupt's cleanups may run while this goes on
-	remove := l.AddCleanup(func(ctx context.Context) {
-		if !created.Load() || l.Interrupted() {
-			l.unfinished(ctx, inst)
-		}
-	})
+	remove := cleanUnfinished(l, spec, inst, &created, func() {})
 	// Its steps: create or clone, configure (its new ssh port, at each
 	// start) and start, each of its recipe's, stop; with --from, the
 	// conversion's first, and an image only Docker has its export.
@@ -100,7 +99,7 @@ func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backen
 	if err != nil {
 		return backend.Built{}, err
 	}
-	steps += proxySteps(host) + slimSteps(spec, host) + slimBuilds{l.Lima}.layerSteps(spec)
+	steps += proxySteps(host) + slimSteps(spec, host)
 	if spec.From != nil {
 		steps += ociSteps
 		if !spec.Trust.None() {
@@ -142,8 +141,8 @@ func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backen
 			built = backend.Built{Origin: spec.From.Digest, Libc: conv.libc, Glibc: conv.glibc}
 		}
 		built.Fitted = backend.Fitted(want, size)
-	} else if err := cloneLayer(ctx, l.Lima, spec, parent, parentIn, inst); err != nil {
-		return backend.Built{}, err
+	} else if err := l.Runner.Run(ctx, msg.CloningImage(image.Name(spec.Image).Parent().String()), l.limactl(ctx, layerArgs(parent, inst)...)); err != nil {
+		return backend.Built{}, backend.Logged(msg.VMCreateFailed(inst))
 	}
 	created.Store(true)
 	// Its proxy ends with it, or with the run.
@@ -168,7 +167,7 @@ func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backen
 	// interrupted: then it's deleted).
 	failed := func(err error) (backend.Built, error) {
 		if ctx.Err() == nil {
-			stopFailed(ctx, l.Lima, inst, spec)
+			_ = l.stop(ctx, inst)
 		}
 		return backend.Built{}, err
 	}
@@ -179,7 +178,12 @@ func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backen
 	if err != nil {
 		return failed(err)
 	}
-	if err := stopBuilt(ctx, l.Lima, inst, spec, failed); err != nil {
+	// Flushed first, as a guest that ignores Lima's stop request is
+	// stopped hard.
+	if err := l.Runner.Run(ctx, msg.M{}, l.limactl(ctx, "shell", "--workdir", "/", inst.String(), "sync")); err != nil {
+		return failed(backend.Logged(msg.StopFailed(inst)))
+	}
+	if err := l.stop(ctx, inst); err != nil {
 		return backend.Built{}, err
 	}
 	proxyDone(true)
@@ -190,11 +194,6 @@ func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backen
 	}
 	if err := remakeSlim(ctx, l, inst, spec, o.slimYAML, size, files, &created); err != nil {
 		return backend.Built{}, err
-	}
-	if spec.SlimLayer() {
-		if err := (slimBuilds{l.Lima}).sealed(ctx, inst, spec.Image); err != nil {
-			return backend.Built{}, err
-		}
 	}
 	if err := readOnlyDisk(l, inst); err != nil {
 		return backend.Built{}, err
@@ -406,6 +405,29 @@ func (l *images) runStep(ctx context.Context, vm vmname.VM, s image.Step, env []
 		return backend.Logged(msg.ScriptFailed(s.Name, vm))
 	}
 	return nil
+}
+
+// cleanUnfinished registers the run's cleanup of spec's image, built in
+// inst: until made, or on an interrupt, it deletes the instance
+// (unfinished), then has rest delete what else there is. It holds the
+// image's lock meanwhile (spec's Hold), as a failed build has let go of it
+// by then, and a devvm that waited for it names its instance and files the
+// same.
+func cleanUnfinished(l *images, spec backend.ImageSpec, inst vmname.VM, made *atomic.Bool, rest func()) (remove func()) {
+	return l.AddCleanup(func(ctx context.Context) {
+		if made.Load() && !l.Interrupted() {
+			return
+		}
+		if spec.Hold != nil {
+			release, ok := spec.Hold(ctx)
+			if !ok {
+				return
+			}
+			defer release()
+		}
+		l.unfinished(ctx, inst)
+		rest()
+	})
 }
 
 // unfinished deletes an image's instance whose build didn't finish: on an

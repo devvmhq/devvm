@@ -775,10 +775,9 @@ func TestSlimLayerOnItsRoot(t *testing.T) {
 	}
 }
 
-// A built slim layer whose base's record is missing or damaged isn't
-// checked against base's root, as building base again in its place is
-// refused while the layer's image boots it: the layer goes on as it was,
-// with nothing built, rather than failing on the record's error.
+// A built slim layer whose base's record is missing or damaged has base
+// built again in its place at its next use, as a VM on the layer needs the
+// record: base's VM alone is deleted, and the layer isn't built.
 func TestSlimLayerBaseRecordLost(t *testing.T) {
 	for name, lose := range map[string]func(t *testing.T, path string){
 		"missing": func(t *testing.T, path string) {
@@ -805,8 +804,17 @@ func TestSlimLayerBaseRecordLost(t *testing.T) {
 			if err := builds.Build(t.Context(), "wg"); err != nil {
 				t.Fatalf("Build: %v", msg.NamesOf(err))
 			}
-			if slices.ContainsFunc(st.f.Calls()[n:], func(c backendtest.Call) bool { return c.Method == "BuildImage" || c.Method == "DeleteImage" }) {
-				t.Errorf("built or deleted: %v", st.f.Calls()[n:])
+			var did []string
+			for _, c := range st.f.Calls()[n:] {
+				if c.Method == "BuildImage" || strings.HasPrefix(c.Method, "Delete") {
+					did = append(did, c.Method)
+				}
+			}
+			if !slices.Equal(did, []string{"DeleteUnfinished", "BuildImage"}) || lastSpec(t, st.f).Key != chain[0].Key {
+				t.Errorf("built or deleted: %v", did)
+			}
+			if _, err := state.ReadImage(st.b.Dirs, chain[0].Key); err != nil {
+				t.Errorf("base's record: %v", err)
 			}
 		})
 	}

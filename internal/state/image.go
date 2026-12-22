@@ -46,6 +46,11 @@ type Image struct {
 	// give other bytes, and an image or VM made on the first stays on
 	// them. "" for every other image.
 	RootSHA256 string `json:"root_sha256,omitempty"`
+	// Stack is a slim layer's image's file, its layers and the ones it's
+	// built on (paths.Dirs' SlimLayers): nil for every other image, and
+	// for a slim layer that devvm 0.2.1 built, whose image is a disk of
+	// its backend's.
+	Stack *LayerStack `json:"stack,omitempty"`
 	// Source is where a slim base came from: nil for every other image.
 	Source *ImageSource `json:"source,omitempty"`
 	Built  time.Time    `json:"built"`   // when its build finished
@@ -133,6 +138,11 @@ func ReadImage(d paths.Dirs, key string) (Image, error) {
 	if !img.Layout.known() {
 		return Image{}, &CorruptError{Path: path, Reason: "unknown layout " + strconv.Quote(string(img.Layout))}
 	}
+	if img.Stack != nil {
+		if err := img.Stack.check(key); err != nil {
+			return Image{}, &CorruptError{Path: path, Reason: "its stack has " + err.Error()}
+		}
+	}
 	return img, nil
 }
 
@@ -147,6 +157,11 @@ func WriteImage(d paths.Dirs, key string, img Image) error {
 	if !img.Layout.known() {
 		return fmt.Errorf("unknown layout %q", img.Layout)
 	}
+	if img.Stack != nil {
+		if err := img.Stack.check(key); err != nil {
+			return fmt.Errorf("the image %s's stack has %w", key, err)
+		}
+	}
 	return writeJSON(d.ImageRecord(key), img)
 }
 
@@ -154,7 +169,7 @@ func WriteImage(d paths.Dirs, key string, img Image) error {
 // folder named like a key whose record reads. A folder without one is a
 // build that didn't finish, or one an older record can't be read in.
 func Images(d paths.Dirs) (map[string]Image, error) {
-	keys, err := imageKeys(d)
+	keys, err := ImageKeys(d)
 	if err != nil {
 		return nil, err
 	}
@@ -167,8 +182,8 @@ func Images(d paths.Dirs) (map[string]Image, error) {
 	return out, nil
 }
 
-// imageKeys are the folders in the images folder named like a key.
-func imageKeys(d paths.Dirs) ([]string, error) {
+// ImageKeys are the folders in the images folder named like a key, sorted.
+func ImageKeys(d paths.Dirs) ([]string, error) {
 	entries, err := os.ReadDir(d.Images())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -196,6 +211,52 @@ func ImageLock(d paths.Dirs, key string) (string, error) {
 	return filepath.Join(d.ImageLocks(), key), nil
 }
 
+// ImageMark returns the path of the mark that a build of the image with
+// this key is under way, or was cut short, in the backend's home where
+// (backend.HomeOf's, "" for a backend with one), making its folder. An
+// image that's a VM is in one home, while its record is in devvm's folder,
+// which every home shares, so a record alone never says that this home's
+// VM is whole.
+func ImageMark(d paths.Dirs, key, where string) (string, error) {
+	lock, err := ImageLock(d, key)
+	if err != nil {
+		return "", err
+	}
+	ends, err := markEnd(where)
+	return lock + ends, err
+}
+
+// markEnd is the end of the name of each mark of the home where, after its
+// image's key.
+func markEnd(where string) (string, error) {
+	if where == "" {
+		where = "here"
+	}
+	return ".unfinished." + where, checkName("backend's home", where)
+}
+
+// MarkedImages are the keys of the images with a mark (ImageMark) of the
+// home where.
+func MarkedImages(d paths.Dirs, where string) ([]string, error) {
+	ends, err := markEnd(where)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(d.ImageLocks())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var keys []string
+	for _, e := range entries {
+		if key, ok := strings.CutSuffix(e.Name(), ends); ok && baseindex.IsKey(key) {
+			keys = append(keys, key)
+		}
+	}
+	return keys, nil
+}
+
 // RemoveImage deletes the folder of the image with this key, its record
 // with it, if there is one.
 func RemoveImage(d paths.Dirs, key string) error {
@@ -203,6 +264,18 @@ func RemoveImage(d paths.Dirs, key string) error {
 		return err
 	}
 	return os.RemoveAll(d.Image(key))
+}
+
+// RemoveImageRecord deletes the record of the image with this key, if
+// there is one, and leaves its files: before a slim layer is built again in
+// its place, as a record left from before would vouch for a build that
+// didn't finish. An image that's a VM has a mark for that (ImageMark), and
+// its record stays for the other homes'.
+func RemoveImageRecord(d paths.Dirs, key string) error {
+	if err := checkName("image key", key); err != nil {
+		return err
+	}
+	return removeFile(d.ImageRecord(key))
 }
 
 // AnyFromImage reports whether any image whose record reads (Images) is

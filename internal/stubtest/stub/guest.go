@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"path/filepath"
 	"regexp"
@@ -46,6 +48,8 @@ import (
 //	history-floods      an export of agents' history writes, stdout and stderr, until they're gone
 //	packages-out.tar    the packages a base build gives back, else none
 //	slim-out.tar        the files a slim base's build gives back (build.sh out), else none
+//	layer-seed          the bytes a slim layer's pack says its Docker data takes, else 0
+//	layer-flags         a slim layer's pack finds files chattr locked, and exits 78
 //	agent-save.tar      the stream devvm agent save reads of the VM's agents' settings, else
 //	                    an empty one
 //	net-direct          a direct connection (curl --noproxy, past the VM's proxy) works,
@@ -308,6 +312,8 @@ func (g *guest) files() (code int, done bool) {
 	case strings.Contains(g.joined(), "tar -c -C "):
 		g.print(string(g.raw("packages-out.tar", string(make([]byte, 1024)))))
 		return 0, true
+	case strings.Contains(g.joined(), " 'pack-layer' "):
+		return g.packLayer(), true
 	case strings.Contains(all, "/files/build.sh' 'out'"):
 		g.print(string(g.raw("slim-out.tar", string(make([]byte, 1024)))))
 		return 0, true
@@ -320,6 +326,48 @@ func (g *guest) files() (code int, done bool) {
 		}
 	}
 	return 0, false
+}
+
+// packLayer is a slim layer's pack (build.sh pack-layer): the line that
+// names the layer, by the key its script exports, the image's size and its
+// Docker data's ($STUB_DIR/layer-seed, else none), then the image, an
+// EROFS superblock with the layer's label and UUID whose last bytes count
+// the packs so far, as no two builds of a layer give the same. With
+// $STUB_DIR/layer-flags it exits 78, as for a file chattr locked.
+func (g *guest) packLayer() int {
+	if g.on("shell-fails") || g.mentions("shell-fails-on") {
+		return 1
+	}
+	if g.on("layer-flags") {
+		return 78
+	}
+	export := "export DEVVM_LAYER_KEY="
+	head := make([]byte, len(export)+12)
+	if _, err := io.ReadFull(g.stdin, head); err != nil {
+		return 1
+	}
+	g.drain()
+	hexKey, ok := strings.CutPrefix(string(head), export)
+	key, err := hex.DecodeString(hexKey)
+	if !ok || err != nil {
+		return 1
+	}
+	img := make([]byte, 8192)
+	copy(img[1024:], "\xe2\xe1\xf5\xe0")
+	img[1024+12], img[1024+36] = 12, 2 // 4 KiB blocks, two of them
+	copy(img[1024+48:], "devvm-\x80\x00\x80\x00")
+	copy(img[1024+58:], key)
+	copy(img[1024+64:], "devvm-layer")
+	n, err := strconv.Atoi(g.textOr("layers-packed", "0"))
+	if err != nil {
+		return g.status(err)
+	}
+	if err := g.put("layers-packed", []byte(strconv.Itoa(n+1))); err != nil {
+		return g.status(err)
+	}
+	copy(img[8192-8:], fmt.Sprintf("%08d", n+1))
+	g.print(fmt.Sprintf("devvm-layer %x %d %s\n", key, len(img), g.textOr("layer-seed", "0")) + string(img))
+	return 0
 }
 
 // flood prints line on stdout, and eight times as much on stderr, until

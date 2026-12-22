@@ -193,6 +193,28 @@ func WriteFileIn(root *os.Root, name string, data []byte, mode os.FileMode) erro
 	return finishTemp(f, data, mode.Perm(), name, func() error { return root.Rename(tmp, name) }, func() error { return root.Remove(tmp) })
 }
 
+// PlaceReadOnly puts from, a finished file in devvm's own folders, at to,
+// read-only (0444), once its bytes are on the disk: so a record of it,
+// written after, never outlives them in a power cut. It can take as long
+// as the disk needs for the whole file.
+func PlaceReadOnly(from, to string) error {
+	f, err := os.OpenFile(from, os.O_RDWR, 0) //nolint:gosec // devvm's own new file, in its own folder
+	if err != nil {
+		return err
+	}
+	err = f.Sync()
+	if err == nil {
+		err = f.Chmod(0o444)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(from, to)
+}
+
 // finishTemp is the end of every whole-file write: it writes data to f, a
 // new temporary file of mode 600, gives it perm, syncs and closes it, and
 // puts it in place (rename). On any failure it takes the temporary file

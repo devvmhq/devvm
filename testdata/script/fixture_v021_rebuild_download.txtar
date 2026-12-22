@@ -32,8 +32,7 @@ stdout '^==> base_downloaded tag=base-\d{14}$'
 # 0.2.1's base stays, as every VM boots its root. The layer foo goes on
 # a Mac, where scratch's disk is a clone of its image's, and stays on
 # Linux, where scratch's disk is an overlay of it, as foo's is of base's.
-[darwin] stderr '^devvm: image_in_use key=[0-9a-f]{12} vms=devvm-app-[0-9a-f]{14} devvm-db-[0-9a-f]{14} devvm-scratch-[0-9a-f]{14} devvm-web-[0-9a-f]{14}$'
-[linux] stderr '^devvm: image_in_use key=[0-9a-f]{12} vms=devvm-app-[0-9a-f]{14} devvm-db-[0-9a-f]{14} devvm-img-[0-9a-f]{12} devvm-scratch-[0-9a-f]{14} devvm-web-[0-9a-f]{14}$'
+stderr '^devvm: base_in_use key=[0-9a-f]{12} vms=devvm-app-[0-9a-f]{14} devvm-db-[0-9a-f]{14} devvm-scratch-[0-9a-f]{14} devvm-web-[0-9a-f]{14}$'
 [darwin] stdout '^==> deleted_old_image image=foo key=[0-9a-f]{12}$'
 [linux] stderr '^devvm: image_in_use key=[0-9a-f]{12} vms=devvm-scratch-[0-9a-f]{14}$'
 [linux] ! stdout deleted_old_image

@@ -152,11 +152,7 @@ func (l *images) ImportBase(ctx context.Context, spec backend.ImageSpec, files b
 	// Made only once its disk is read-only too: until then a failure's
 	// cleanup deletes what there is of it.
 	var created, done atomic.Bool
-	remove := l.AddCleanup(func(ctx context.Context) {
-		if !done.Load() || l.Interrupted() {
-			l.unfinished(ctx, inst)
-		}
-	})
+	remove := cleanUnfinished(l, spec, inst, &done, func() {})
 	if err := makeSlim(ctx, l, inst, o.slimYAML, size, files, &created); err != nil {
 		return err
 	}

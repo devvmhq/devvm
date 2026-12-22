@@ -4,13 +4,13 @@ package e2e
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -113,16 +113,17 @@ func imagesSlim(s *S) {
 	imagesSlimLayer(s, slim)
 }
 
-// imagesSlimLayer builds a slim layer on the slim base: its seal runs
-// last in its build VM, whose disks go once it's built, and on macOS its
-// disk's first 1024 bytes are zero. Two VMs made from it each get their
-// own ssh host keys, machine ID and file system UUID, and the journal of
-// their first boot alone. The layer and its image go at the end.
+// imagesSlimLayer builds a slim layer on the slim base: its pack runs last
+// in its build VM, which goes with its disks once it's built, and its
+// image is one read-only file that names its own key. Two VMs made from it
+// each get their own ssh host keys, machine ID and file system UUID, and
+// the journal of their first boot alone. The layer and its image go at the
+// end.
 func imagesSlimLayer(s *S, slim []string) {
 	var built Res
 	layer := "e2eslimid"
-	s.Check("a slim layer builds in a slim build VM, its seal last, its disks gone after it", func() error {
-		// A line of its own each run, so it builds and seals every time.
+	s.Check("a slim layer builds in a slim build VM, its pack last, the VM and its disks gone after it", func() error {
+		// A line of its own each run, so it builds and packs every time.
 		// It installs a package that base doesn't have, for the check of its package list.
 		if _, err := s.Layer(layer+".sh", fmt.Sprintf("#!/bin/bash\n# run %d\nset -e\nsudo apt-get install -y hello\n", time.Now().UnixNano())); err != nil {
 			return err
@@ -135,13 +136,15 @@ func imagesSlimLayer(s *S, slim []string) {
 		}
 		runlog := CaptureLine(built.Out, `^ *log_details file=(.*)$`)
 		b, err := os.ReadFile(runlog)
-		switch {
-		case err != nil:
+		if err != nil {
 			return err
-		case !Matches(string(b), `^\+ limactl shell .* sudo bash -s -- seal-layer$`):
-			return errors.New("the seal didn't run")
-		case !Matches(string(b), `^\+ limactl edit .*additionalDisks = \[\]`):
-			return errors.New("its config's disks weren't emptied")
+		}
+		pack := regexp.MustCompile(`(?m)^# \[[0-9]+/[0-9]+\] packing_layer image=` + layer + ` vm=devvm-img-[0-9a-f]{12}$`).FindIndex(b)
+		switch {
+		case pack == nil:
+			return errors.New("the pack didn't run")
+		case Matches(string(b[pack[1]:]), `^# \[[0-9]+/[0-9]+\] running_script `):
+			return errors.New("a script ran after the pack")
 		}
 		left, _ := filepath.Glob(filepath.Join(s.sb.lima, "_disks", "devvm-build-*"))
 		if left = slices.DeleteFunc(left, func(d string) bool { return slices.Contains(before, d) }); len(left) > 0 {
@@ -155,28 +158,33 @@ func imagesSlimLayer(s *S, slim []string) {
 			_, _ = s.Devvm(s.sb.work, "images", "rm", "--force", key)
 		}
 	}()
-	s.Check("on macOS the layer's disk has its first 1024 bytes zero, and its image names no disk", func() error {
+	s.Check("the layer's image is one read-only file that names its key, with no VM kept for it", func() error {
 		if key == "" {
 			return errNo
 		}
-		inst := filepath.Join(s.sb.lima, "devvm-img-"+key)
-		if Matches(readText(filepath.Join(inst, "lima.yaml")), `devvm-build-`) {
-			return errors.New("its image names its build's disks")
+		file := s.Paths.LayerFile(key)
+		fi, err := os.Stat(file)
+		if err != nil {
+			return err
 		}
-		if runtime.GOOS != "darwin" {
-			return nil
-		}
-		f, err := os.Open(filepath.Join(inst, "disk"))
+		f, err := os.Open(file)
 		if err != nil {
 			return err
 		}
 		defer f.Close()
-		head := make([]byte, 1024)
+		head := make([]byte, 1104)
 		if _, err := io.ReadFull(f, head); err != nil {
 			return err
 		}
-		if !bytes.Equal(head, make([]byte, 1024)) {
-			return errors.New("its disk's first 1024 bytes aren't zero")
+		// An EROFS superblock's UUID and label, at 1072 and 1088.
+		uuid := hex.EncodeToString(head[1072:1088])
+		switch {
+		case s.Status("devvm-img-"+key) != "":
+			return errors.New("its build VM is still there")
+		case fi.Mode().Perm() != 0o444:
+			return fmt.Errorf("its mode is %v", fi.Mode().Perm())
+		case uuid != "646576766d2d80008000"+key || !bytes.HasPrefix(head[1088:], []byte("devvm-layer\x00")):
+			return fmt.Errorf("its UUID is %s, its label %q", uuid, head[1088:])
 		}
 		return nil
 	})

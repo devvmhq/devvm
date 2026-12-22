@@ -74,7 +74,7 @@ func nixPlanted(s *S) {
 
 // Behind a company proxy, the layer's script (as a layer of the run's own,
 // so it builds each run) gets its build proxy's settings, which Nix's
-// installer would write into nix-daemon's: none is anywhere on its disk.
+// installer would write into nix-daemon's: no file of its image has one.
 // A layer of yours gets the prelude as nix.sh does.
 func nixImage(s *S) {
 	corp, cerr := StartCorp(s)
@@ -87,13 +87,13 @@ func nixImage(s *S) {
 			return err
 		}
 		keys := s.Paths.KeysOf("e2enix")
-		if len(keys) == 0 || !Exists(filepath.Join(s.sb.lima, "devvm-img-"+keys[0])) {
+		if len(keys) == 0 || !hasImage(s, keys[0]) {
 			return errors.New("no e2enix image")
 		}
 		if !corp.Saw(`releases\.nixos\.org`) {
 			return errors.New("the build didn't reach releases.nixos.org through the company proxy")
 		}
-		return NoLeak([]string{"Environment=http_proxy=", "Environment=https_proxy=", corp.Password()}, filepath.Join(s.sb.lima, "devvm-img-"+keys[0]))
+		return imageHolds(s, "e2enix", keys[0], "Environment=http_proxy=", "Environment=https_proxy=", corp.Password())
 	}, Builds())
 	s.Own("e2enix")
 	if corp != nil {

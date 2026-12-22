@@ -279,7 +279,7 @@ Every lock devvm takes is an OS file lock on an open file, which the system lets
 | `vms/<hash>/run/ca/lock` | each launch readying the VM's [CAs](network.md#the-vms-ca) |
 | `vms/<hash>/run/remake.lock` | the devvm [making a VM again](#making-a-vm-again) or finishing its remake, which a second devvm finds held and refuses |
 | `run/create-<hash>.lock` | the devvm making a project folder's [new VM](#a-new-vm), from before its questions until it has recorded that it made the VM, and `devvm rm` deleting a VM, which a second devvm finds held and refuses |
-| `images/locks/<key>` | the devvm [building an image](images.md#building) |
+| `images/locks/<key>` | the devvm [building an image](images.md#building), or any number of devvms [putting a slim layer on it](images.md#slim-layers) |
 | `images/locks/rebuilds` | a devvm [changing a rebuild counter](images.md#rebuilding) |
 | `images/locks/ubuntu` | the devvm [pinning Ubuntu's cloud image](images.md#ubuntus-cloud-image) |
 | `images/locks/ubuntu-image` | the devvm [downloading Ubuntu's cloud image](images.md#ubuntus-cloud-image) or taking it from Lima's cache |

@@ -97,6 +97,16 @@ type Lima struct {
 	// SameVolume reports whether two files are on one volume, where a
 	// disk import clones (sameVolume, when nil).
 	SameVolume func(a, b string) bool
+	// Reflink clones a file or fails (platform.Reflink, when nil), and
+	// StatFolder says whether a folder's volume makes clones
+	// (platform.StatFolder, when nil): how a slim layer's file is made
+	// (slimStacks).
+	Reflink    func(src, dst string, perm os.FileMode) error
+	StatFolder func(dir string) (platform.FolderStat, error)
+	// FreeSpace returns the free space on the volume holding a path
+	// (platform.Host's), which a slim layer's file is checked against;
+	// nothing is checked when nil.
+	FreeSpace func(path string) (uint64, error)
 	// Getenv reads the environment (the proxy settings, USER).
 	Getenv func(string) string
 	// Company is the company proxy builds go through (buildUpstream).
@@ -190,7 +200,7 @@ func New(d paths.Dirs, assets fs.FS, r msg.Reporter, host platform.Host, ubuntuU
 	l := withRoles(&Lima{
 		Dirs: d, Runner: logRunner{r.LoggedCmd}, OS: runtime.GOOS, Arch: runtime.GOARCH, Company: cp, Ports: ports.Allocator{Dirs: d, Listening: ports.Listening},
 		Self: self, Spawn: daemon.Spawn, Tick: 500 * time.Millisecond, Assets: assets, SSHTimeout: sshTimeout, DriverWait: driverWait, ForceWait: forceWait, Getenv: os.Getenv,
-		Ubuntu: finder, UbuntuURL: ubuntuURL, Memory: host.Memory, CPUs: host.CPUs,
+		Ubuntu: finder, UbuntuURL: ubuntuURL, Memory: host.Memory, CPUs: host.CPUs, FreeSpace: host.FreeSpace,
 		MacOS: platform.MacOSVersion, KVM: "/dev/kvm",
 		DockerRunning: from.DockerRunning,
 		User:          user.Current,
@@ -446,7 +456,9 @@ func (l *host) NameMax() int {
 	return max(0, paths.SocketMax-1-sshSocketExtra-len(l.Dirs.Lima)-len("/")-len("/ssh.sock"))
 }
 
-// Images lists the keys of the images in devvm's Lima home.
+// Images lists the keys of the images in devvm's Lima home, and of the
+// slim layers' files in devvm's images folder (slimStacks), each once: a
+// slim layer being built, or whose build was cut short, can have both.
 func (l *images) Images(ctx context.Context) ([]string, error) {
 	ins, err := l.list(ctx)
 	if err != nil {
@@ -458,30 +470,57 @@ func (l *images) Images(ctx context.Context) ([]string, error) {
 			keys = append(keys, k)
 		}
 	}
+	layers, err := slimStacks{l.Lima}.keys()
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range layers {
+		if !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
 	return keys, nil
 }
 
 // ImageSize is the disk space of the image's instance folder: its disk
 // and Lima's files, and a slim base's root and template in its folder of
 // devvm's. On macOS an image's disk is an APFS clone of its parent's, so
-// the blocks they share count for both.
+// the blocks they share count for both. A slim layer's is what it adds
+// (slimStacks.size), as its file shares the rest.
 func (l *images) ImageSize(_ context.Context, key string) (int64, error) {
 	name, err := vmname.Image(key)
 	if err != nil {
 		return 0, msg.NotAnImage(vmname.ImagePrefix + key)
 	}
 	n, err := platform.DiskUsage(l.Dirs.LimaVM(name))
+	if exists(l.Dirs.SlimLayers(key)) {
+		if errors.Is(err, fs.ErrNotExist) {
+			n, err = 0, nil
+		}
+		n += slimStacks{l.Lima}.size(key)
+	}
 	if err != nil {
 		return 0, err
 	}
 	return n + platform.Du(l.Dirs.SlimRoot(key)) + platform.Du(l.Dirs.SlimTemplate(key)), nil
 }
 
-// ImageDisk is the disk Lima has for the image's instance, in GiB.
+// ImageDisk is the disk Lima has for the image's instance, in GiB, and a
+// slim layer's is its base's, with room for the Docker data the layers
+// give a new VM (backend.LayeredDiskGiB).
 func (l *images) ImageDisk(ctx context.Context, key string) (float64, error) {
 	name, err := vmname.Image(key)
 	if err != nil {
 		return 0, msg.NotAnImage(vmname.ImagePrefix + key)
+	}
+	if exists(l.Dirs.SlimLayers(key)) {
+		_, stack, err := slimStacks{l.Lima}.on(key)
+		if err != nil {
+			return 0, err
+		}
+		if stack != nil {
+			return backend.LayeredDiskGiB(stack.Seed()), nil
+		}
 	}
 	in, err := l.inspect(ctx, name)
 	if errors.Is(err, backend.ErrNotFound) {
@@ -494,8 +533,10 @@ func (l *images) ImageDisk(ctx context.Context, key string) (float64, error) {
 
 // DeleteImage deletes an image, under a status line. On Linux hosts, an
 // image whose disk project VMs are overlays of is refused, and so is a
-// slim base whose root another instance boots, its layers' images or its
-// VMs (slimUsers).
+// slim base whose root another instance boots (slimDisks.users) or that a
+// slim layer's image is on, and a slim layer whose file a VM or another
+// layer's image reads (slimStacks.users), with what frees it
+// (slimStacks.inUse).
 func (l *images) DeleteImage(ctx context.Context, key string) error {
 	name, err := vmname.Image(key)
 	if err != nil {
@@ -510,14 +551,22 @@ func (l *images) DeleteImage(ctx context.Context, key string) error {
 	// A slim base has its root in its record's folder, which VMs on it
 	// boot, whether its instance is there, gone outside devvm, or has a
 	// config Lima can't read.
+	var boots []vmname.VM
 	if exists(l.Dirs.SlimRoot(key)) {
-		users, err := slimDisks{l.Lima}.users(ctx, name, key)
-		if err != nil {
+		if boots, err = (slimDisks{l.Lima}).users(ctx, name, key); err != nil {
 			return err
 		}
-		if len(users) > 0 {
-			return msg.ImageInUse(key, vmname.Join(users, " "))
-		}
+	}
+	stacks := slimStacks{l.Lima}
+	vms, above, err := stacks.users(ctx, key)
+	if err != nil {
+		return err
+	}
+	if err := stacks.inUse(key, slices.Concat(boots, vms), above); err != nil {
+		return err
+	}
+	if err := stacks.remove(key); err != nil {
+		return err
 	}
 	if gone {
 		return nil
@@ -534,10 +583,41 @@ func (l *images) DeleteImage(ctx context.Context, key string) error {
 	return l.delete(ctx, name)
 }
 
+// DeleteUnfinished deletes the image's instance, under a status line, and
+// nothing in devvm's images folder. What boots a slim base's root or is
+// built on it reads that folder, so on macOS nothing keeps the instance. On
+// Linux hosts an overlay of its disk does, with what frees it
+// (slimStacks.inUse), but not with cut: an overlay names its disk by its
+// path, where there was a whole one before, and can't start on this one
+// (slimDisks.whole).
+func (l *images) DeleteUnfinished(ctx context.Context, key string, cut bool) error {
+	name, err := vmname.Image(key)
+	if err != nil {
+		return msg.NotAnImage(vmname.ImagePrefix + key)
+	}
+	defer l.Status(msg.Deleting(name.String()))()
+	if _, err := l.inspect(ctx, name); errors.Is(err, backend.ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if !cut && l.overlays() {
+		users, err := l.overlayUsers(ctx, name)
+		if err != nil {
+			return err
+		}
+		if err := (slimStacks{l.Lima}).inUse(key, users, nil); err != nil {
+			return err
+		}
+	}
+	return l.delete(ctx, name)
+}
+
 // CreateVM clones the image's instance into a new, stopped VM. On Linux
 // hosts the VM's disk is then an overlay of the image's. A slim VM gets
-// an ID and root and modules disks of its own (slimDisks.sets), which
-// its first start makes.
+// an ID and disks of its own besides its own one (slimDisks.sets), which
+// its first start makes, and on a slim layer it's a clone of its base's
+// instance, its layers on its kernel's command line (slimStacks.on).
 func (l *machines) CreateVM(ctx context.Context, image string, spec backend.VMSpec) error {
 	vm := spec.Name
 	if spec.Layout != state.SlimLayout {
@@ -548,19 +628,30 @@ func (l *machines) CreateVM(ctx context.Context, image string, spec backend.VMSp
 	if len(vm) > l.NameMax() {
 		return msg.LimaHomeTooLong(l.Dirs.Lima, vm)
 	}
-	src, err := vmname.Image(image)
+	from, stack, err := slimStacks{l.Lima}.on(image)
 	if err != nil {
+		return err
+	}
+	if stack != nil && !exists(l.Dirs.SlimLayers(image)) {
 		return msg.ImageMissing(image)
+	}
+	src, err := vmname.Image(from)
+	if err != nil {
+		return msg.ImageMissing(from)
 	}
 	img, err := l.inspect(ctx, src)
 	if errors.Is(err, backend.ErrNotFound) {
-		return msg.ImageMissing(image)
+		return msg.ImageMissing(from)
 	} else if err != nil {
 		return err
 	}
-	// Its disk starts as its image's, which can't shrink; devvm fitted it
-	// to the image's already (ImageDisk).
+	// Its disk starts as its image's, which can't shrink, and holds its
+	// layers' Docker data from its first boot; devvm fitted it to the
+	// image's already (ImageDisk).
 	imgDisk := float64(img.Disk) / gib
+	if stack != nil {
+		imgDisk = max(imgDisk, backend.LayeredDiskGiB(stack.Seed()))
+	}
 	if want := spec.Size.DiskGiB; want > 0 && want < imgDisk {
 		return msg.DiskBelowImage(gibString(imgDisk), gibString(want))
 	}
@@ -599,7 +690,7 @@ func (l *machines) CreateVM(ctx context.Context, image string, spec backend.VMSp
 	if len(spec.Env) > 0 {
 		args = append(args, "--set", ".env = "+yqJSON(spec.Env))
 	}
-	slim, err := slimDisks{l.Lima}.sets(vm, img, spec.Layout)
+	slim, err := slimDisks{l.Lima}.sets(vm, img, spec.Layout, stack)
 	if err != nil {
 		return err
 	}
@@ -614,8 +705,9 @@ func (l *machines) CreateVM(ctx context.Context, image string, spec backend.VMSp
 	}
 	// Its size, which the clone has from its image, where it differs:
 	// what's left of the spec's (wantEdits), so its first start edits
-	// nothing of it. A slim VM's disk, the base's small template or a
-	// layer's, grows to the default disk when the spec keeps the image's.
+	// nothing of it. A slim VM's disk, the base's small template, grows to
+	// the default disk when the spec keeps the image's, or to what its
+	// layers need.
 	in, err := l.inspect(ctx, vm)
 	if err != nil {
 		return err
@@ -691,9 +783,9 @@ func (l *Lima) stop(ctx context.Context, vm vmname.VM, opts ...string) error {
 	return nil
 }
 
-// Delete deletes a VM, stopping it first, and a slim VM's root and
-// modules disks after it, which limactl delete leaves: they hold nothing
-// of the VM's own, as its every start makes them again.
+// Delete deletes a VM, stopping it first, and the disks a slim VM boots
+// from after it, which limactl delete leaves: they hold nothing of the
+// VM's own, as its every start makes them again.
 //
 // On macOS, limactl delete parses each additional disk as it goes, so a
 // slim VM is stopped first, with --force when its stop fails, as
@@ -832,10 +924,10 @@ func (in instance) backend() backend.Instance {
 // (the folder, then o.ColorTerm's COLORTERM when it's set (colorTerm),
 // then argv) is quoted word by word too. Its output is argv's alone, never
 // what the VM's ~/.profile prints (inGuest). Its output's pipes close a
-// second after it ends or ctx does (bounded), so a child that limactl
-// shell's ssh leaves behind, which holds them, never holds the caller past
-// ctx; output cut short then is an error (exec.ErrWaitDelay), never a
-// success.
+// second after it ends or ctx does (bounded), or o.Drain after, so a child
+// that limactl shell's ssh leaves behind, which holds them, never holds
+// the caller past ctx; output cut short then is an error
+// (exec.ErrWaitDelay), never a success.
 func (l *machines) Exec(ctx context.Context, vm vmname.VM, argv []string, o backend.ExecOpts) error {
 	dir := o.Dir
 	if dir == "" {
@@ -1031,8 +1123,9 @@ func qemuImg(ctx context.Context, args ...string) *exec.Cmd {
 
 // qemuImgInfo is what qemu-img info --output=json says about a disk.
 type qemuImgInfo struct {
-	Format  string `json:"format"`
-	Backing string `json:"backing-filename"`
+	Format        string `json:"format"`
+	Backing       string `json:"backing-filename"`
+	BackingFormat string `json:"backing-filename-format"`
 }
 
 // diskInfo reads a disk's format and backing file, sharing it (-U): a

@@ -129,7 +129,7 @@ func gcSection(s *S) {
 // a kernel bundle no VM boots, an hour old, and keeps the current one,
 // which the slim VM boots; gc --orphans deletes a slim disk no instance
 // names and keeps the VM's own; the slim base can't be deleted while the
-// VM boots its root (image_in_use); and the slim and legacy VMs start
+// VM boots its root (base_in_use); and the slim and legacy VMs start
 // again after each, the other VM running throughout. The legacy base is
 // stale to gc, as new VMs get the slim base: on macOS gc deletes it, and
 // the legacy VM, a clone of its disk, still starts; on Linux it stays, as
@@ -238,7 +238,7 @@ func gcSlim(s *S, other string) {
 			return errNo
 		}
 		r, err := s.DevvmNames("", "images", "rm", "--force", base)
-		if err == nil || !strings.Contains(r.Out, "image_in_use key="+base) || !strings.Contains(r.Out, vm) {
+		if err == nil || !strings.Contains(r.Out, "base_in_use key="+base) || !strings.Contains(r.Out, vm) {
 			return fmt.Errorf("images rm wasn't refused (%w):\n%s", err, lastLines(r.Out, 10))
 		}
 		if !Exists(filepath.Join(s.Paths.Images, base, "root.erofs")) {

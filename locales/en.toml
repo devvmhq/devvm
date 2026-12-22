@@ -294,8 +294,52 @@ other = "couldn't read the free space on the disk holding {{.dir}}"
 other = "Image {{.key}} is missing. Run devvm build to build it again."
 
 [image_in_use]
-description = "vms is a space-separated list of the names of the VMs and images (devvm-img-<key>, a slim layer's) whose disks are overlays of its"
-other = "Image {{.key}} can't be deleted, because these VMs or images use its disk: {{.vms}}."
+description = "vms is a space-separated list of the names of the VMs and images (devvm-img-<key>, a slim layer's) that read its files or whose disks are overlays of its"
+other = "Image {{.key}} can't be deleted, because these VMs or images use its disk: {{.vms}}. Delete each of them first, or move a VM to a newer image with devvm update."
+
+[base_in_use]
+description = "key is a slim base's image's key; vms is a space-separated list of the VMs that boot it"
+other = "The base image ({{.key}}) stays, because these VMs boot it: {{.vms}}. If it's stale, run devvm update in each VM's folder to move it to the new one, and otherwise delete the VM with devvm rm."
+
+[base_record_unread]
+description = "key is a slim base's image's key; file is its record on this machine, which can't be read; vms is a space-separated list of the VMs that boot it"
+other = "The base image ({{.key}}) stays, because these VMs boot it: {{.vms}}. New VMs can't use it, because its record {{.file}} can't be read, so put that file back from a copy, or wait an hour, run devvm rebuild base to make a newer base, and then run devvm update in each VM's folder."
+
+[base_record_lost]
+description = "as base_record_unread, where base can be built again in its place under its VMs: on macOS, when the VMs are in another Lima home, or when base's own VM is gone or only partly built"
+other = "The base image ({{.key}}) stays, because these VMs boot it, and its record {{.file}} can't be read: {{.vms}}. Run devvm build base, which makes base again in its place or makes a newer one, and then run devvm update in each VM's folder."
+
+[layer_in_use]
+description = "image is a slim layer's image's name (base+docker), or its key when it has no name; key is its key; vms is a space-separated list of the VMs that boot it"
+other = "The {{.image}} image ({{.key}}) stays, because these VMs boot it: {{.vms}}. If it's stale, run devvm update in each VM's folder to move it to the new one, and otherwise take the layer out of the VM with devvm layer rm or delete the VM with devvm rm."
+
+[image_in_build]
+description = "image is a slim image's name (base+docker), or its key when it has no name; key is its key; build is the key of the image on it that another devvm is building now"
+other = "The {{.image}} image ({{.key}}) stays, because another devvm is building an image on it ({{.build}}). Run the command again once that build ends."
+
+[image_in_unfinished]
+description = "image is a slim image's name (base+docker), or its key when it has no name; key is its key; builds is a space-separated list of the keys of the unfinished images built on it, whose VM or file a build that was cut short left"
+other = "The {{.image}} image ({{.key}}) stays, because what's left of an unfinished build needs it ({{.builds}}). Delete that with devvm images rm {{.builds}} or devvm gc, and then delete this image."
+
+[image_in_tools]
+description = "image is a slim image's name (base), or its key when it has no name; key is its key; vms is a space-separated list of the build VMs of shared tools that boot it"
+other = "The {{.image}} image ({{.key}}) stays, because a build of shared tools boots it ({{.vms}}). Run the command again once that build ends, or run devvm gc first if it was cut short."
+
+[image_in_remake]
+description = "image is a slim image's name (base+docker), or its key when it has no name; key is its key; vm is the VM that's being made again, whose old machine boots the image; dir is the VM's project folder"
+other = "The {{.image}} image ({{.key}}) stays, because {{.vm}}, which is being made again, still needs it. If no other devvm is doing that now, run devvm in {{.dir}} to finish it, and then run the command again."
+
+[image_under_others]
+description = "image is a slim image's name (base+docker), or its key when it has no name; key is its key; above is a comma-separated list of the images built on it, each with its key (docker (0123456789ab)); keys is those keys, space-separated"
+other = "The {{.image}} image ({{.key}}) stays, because these images are built on it: {{.above}}. Delete them first with devvm images rm {{.keys}}."
+
+[layer_record_unread]
+description = "key is a slim layer's image's key; file is its record on this machine, which can't be read; vms is a space-separated list of the VMs that boot it"
+other = "The image {{.key}} stays and its VMs ({{.vms}}) can't start, because its record {{.file}} can't be read. Put that file back from a copy, or run devvm rebuild with the layer's name to build the layer again for new VMs."
+
+[layer_kept_unread]
+description = "image is a slim layer's image's name (base+docker), or its key when it has no name; key is its key; why is the error, which names the state file of a VM that can't be read"
+other = "The {{.image}} image ({{.key}}) stays, because a VM whose state can't be read may need it ({{.why}}). Fix that file, then delete the image again."
 
 [not_an_image]
 other = "{{.name}} isn't an image, so devvm won't delete it."
@@ -308,7 +352,7 @@ description = "have and want are sizes in GiB"
 other = "{{.vm}}'s disk is {{.have}} GiB, and a disk can't shrink to {{.want}} GiB."
 
 [disk_below_image]
-description = "for a VM not made yet: min is its image's disk in GiB (4 for devvm's own base, 20 for a --from one, 100 for one with layers on devvm's base or one an older devvm built), which a disk can't shrink from, and want the disk given in GiB, by --disk or the answer typed"
+description = "for a VM not made yet: min is its image's disk in GiB (4 for devvm's own base and layers on it, with the size of the layers' Docker data added, 20 for a --from one, 100 for one an older devvm built), which a disk can't shrink from, and want the disk given in GiB, by --disk or the answer typed"
 other = "A new VM's disk can't be smaller than its image's {{.min}} GiB, so devvm can't make this VM with {{.want}} GiB. Ask for {{.min}} GiB or more with --disk, or leave it out to get new VMs' default."
 
 [disk_too_small]
@@ -793,6 +837,25 @@ other = "{{.script}} in {{.vm}} reached Ubuntu's archive but not Ubuntu's snapsh
 [layer_kernel_output]
 other = "The layer's build in {{.vm}} left kernel modules or a kernel package in the image, which the VMs made from it can't use, as they boot devvm's kernel: its build log names each. Install DKMS modules and kernel packages in the project's VM instead."
 
+[layer_file_flags]
+other = "The layer's build in {{.vm}} locked files with chattr +i or +a, which a layer can't keep, and its build log names each one. Take the chattr out of the layer's script, and run it in the project's VM if a file needs it."
+
+[layers_too_many]
+description = "layers is how many layers image, an image's name (docker+foo), has; max is the most a VM stacks"
+other = "{{.image}} has {{.layers}} layers, and a VM can have at most {{.max}}. Join some of their scripts in ~/.config/devvm/layers into one."
+
+[packing_layer]
+description = "image is the layer's image name (base+docker); vm is its build VM"
+other = "packing {{.image}} in {{.vm}}"
+
+[stacking_layer]
+description = "image is the key of the layer's image, put in one file with the layers it's built on"
+other = "putting {{.image}} on the layers below it"
+
+[stacking_layer_failed]
+description = "image is the key of the layer's image"
+other = "Putting the image {{.image}} in one file with the layers below it failed."
+
 [layer_kernel_declaration_bad]
 description = "line is the line's number in the layer's script; text is the line"
 other = "Line {{.line}} of the layer {{.layer}}, {{.text}}, isn't a devvm-kernel line devvm reads. Write # devvm-kernel: then the kernel options the layer needs, such as CONFIG_WIREGUARD, at most 64 in all."
@@ -834,8 +897,8 @@ description = "why is what devvm found wrong with the files a slim base's build 
 other = "devvm refused the files base's build gave back, so it keeps none of them: {{.why}}."
 
 [slim_layer_refused]
-description = "image is the layer's image name (base+docker); vm is its build VM, which is kept; why is what's wrong with its disk"
-other = "devvm refused the {{.image}} image that {{.vm}} built, as its disk can't start the VMs made from it: {{.why}}. Its next launch builds it again."
+description = "image is the layer's image name (base+docker); key is its key; why is what devvm found wrong with the image its build gave back"
+other = "The {{.image}} image ({{.key}}) that its build gave back isn't one devvm can use, so none of it is kept ({{.why}}). Run the command again to build it again."
 
 [slim_bundle_differs]
 description = "dir is the folder of the kernel bundle kept already under the key of the one base's build made; file is the bundle's file that differs from the build's, or is missing there"
@@ -851,6 +914,18 @@ other = "The {{.image}} image ({{.key}}) was built on base's root as it was befo
 [slim_vm_root_changed]
 description = "vm is the slim VM, made on base's root as it was before base was built again with other bytes"
 other = "{{.vm}} doesn't start, because it was made on base's root before base was built again with other bytes, and its disk can't be used on the new one. Its home folder and any commits you haven't fetched are only on that disk, so copy the VM's folder in devvm's Lima home before you delete it."
+
+[slim_vm_layers_refused]
+description = "vm is the slim VM; image is its image's name (base+docker); file is the image's file on this machine, with every layer the VM was made on; why is what devvm found wrong with it"
+other = "{{.vm}} doesn't start, because {{.file}} can't give it the layers of {{.image}} that it was made on ({{.why}}). Put that file back from a copy, or keep a copy of the VM's folder in devvm's Lima home before you delete the VM, because its home folder and any commits you haven't fetched are only there."
+
+[slim_vm_layers_rebuilt]
+description = "vm is the slim VM; image is its image's name (base+docker), whose layers were lost outside devvm and built again, so they differ from the ones the VM's own disk was made over"
+other = "{{.vm}} doesn't start, because the layers of {{.image}} that it was made on were deleted and built again, with other contents. Keep a copy of the VM's folder in devvm's Lima home before you delete the VM, because its home folder and any commits you haven't fetched are only there."
+
+[slim_base_unfinished]
+description = "vm is the slim VM, on a Linux host; key is its base's image's key, whose VM is gone, or is what a build that runs or was cut short left"
+other = "{{.vm}} doesn't start, because its disk needs the base image ({{.key}}), which is gone or only partly built. Run devvm build base, and if the VM still doesn't start after that, keep a copy of its folder in devvm's Lima home before you delete it, because its home folder and any commits you haven't fetched are only there."
 
 [packages_stale]
 description = "suite is the archive's suite (resolute-updates), date its InRelease's date, release the pinned cloud image's (release-YYYYMMDD)"
@@ -878,16 +953,16 @@ other = "Taking the packages base downloaded out of {{.vm}} failed."
 other = "Taking base's root, template and kernel out of {{.vm}} failed."
 
 [slim_disks]
-other = "making {{.vm}}'s root and modules disks again"
+other = "making the disks {{.vm}} boots from again"
 
 [slim_disks_failed]
-other = "Making {{.vm}}'s root and modules disks again failed."
+other = "Making the disks {{.vm}} boots from again failed."
 
 [slim_disks_deleting]
-other = "deleting {{.vm}}'s root and modules disks"
+other = "deleting the disks {{.vm}} boots from"
 
 [slim_disks_delete_failed]
-other = "Deleting {{.vm}}'s root and modules disks failed."
+other = "Deleting the disks {{.vm}} boots from failed."
 
 [slim_disks_unnamed_deleting]
 one = "deleting {{.count}} disk that no VM names"
@@ -898,10 +973,14 @@ other = "Deleting the disks that no VM names failed."
 
 [slim_disks_copied]
 description = "home is devvm's Lima home; images is devvm's images folder"
-other = "{{.vm}}'s root and modules disks are full copies at each start, because devvm's Lima home {{.home}} is on another volume than {{.images}}. Starts are faster with DEVVM_LIMA_HOME on the same volume."
+other = "The disks {{.vm}} boots from are full copies at each start, because devvm's Lima home {{.home}} is on another volume than {{.images}}. Starts are faster with DEVVM_LIMA_HOME on the same volume."
+
+[slim_volume_no_clones]
+description = "volume is the mount point of the volume that holds devvm's images folder, which isn't APFS"
+other = "The volume {{.volume}} can't share the parts two files have in common, so each image with layers holds its own copy of the layers below it, and each start of a VM copies the disks it boots from. A new setup with devvm's data folder on an APFS volume saves the space and the time."
 
 [slim_vm_busy]
-other = "{{.vm}} isn't stopped, so devvm can't make its root and modules disks again before it starts. Run devvm stop, then run the command again."
+other = "{{.vm}} isn't stopped, so devvm can't make the disks it boots from again before it starts. Run devvm stop, then run the command again."
 
 [slim_vm_config_refused]
 description = "file is the VM's lima.yaml; why is what devvm found wrong with its disks or what it boots"

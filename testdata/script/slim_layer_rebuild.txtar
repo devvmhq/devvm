@@ -1,0 +1,95 @@
+# A layer rebuilt under two VMs on it, one of them running: the old layer
+# stays, with what to do about the VMs, on every host, through devvm
+# rebuild, devvm images rm and devvm gc alike, and each VM goes on starting
+# on it. A new VM gets the new layer. devvm update moves one VM to it, and
+# the old layer goes once no VM is on it. A VM whose layer's file was
+# deleted by hand doesn't start, and nor does it on one built again, which
+# holds other files.
+[!darwin] [!linux] skip 'the slim layout on macOS and Linux only'
+slim_archive $WORK/archive
+env DEVVM_LAYOUT=
+env IMAGES=$XDG_DATA_HOME/devvm/images
+mkdir $XDG_CONFIG_HOME/devvm/layers
+cp $WORK/foo.sh $XDG_CONFIG_HOME/devvm/layers/foo.sh
+mkdir $HOME/src/one $HOME/src/two $HOME/src/three
+
+cd $HOME/src/one
+exec devvm --network open --no-git-protect --layers foo
+vm_name ONE one
+cd $HOME/src/two
+exec devvm --network open --no-git-protect --layers foo
+vm_name TWO two
+exec sh -c 'sed -n "s/^  \"chain\": \".* foo=\([0-9a-f]*\)\",$/\1/p" "$1/vm.json" > "$WORK/old"' sh $ONE_dir
+exec sh -c 'test -s "$WORK/old" && test -f "$IMAGES/$(cat "$WORK/old")/layers.img"'
+exec devvm stop
+
+# One runs, two is stopped: both keep the old layer.
+exec devvm rebuild foo
+stderr '^devvm: layer_in_use image=foo key=[0-9a-f]{12} vms=devvm-one-[0-9a-f]{14} devvm-two-[0-9a-f]{14}$'
+stdout '^==> image_ready image=foo$'
+exec sh -c 'grep -l "\"name\": \"foo\"" "$IMAGES"/*/record.json | wc -l'
+stdout '^ *2$'
+exec devvm images
+stdout '^foo .* +current +\S+\nfoo .* +stale +\S+$|^foo .* +stale +\S+\nfoo .* +current +\S+$'
+exec sh -c 'devvm images rm --force "$(cat "$WORK/old")" 2>&1 || true'
+stdout '^devvm: layer_in_use image=foo key=[0-9a-f]{12} vms=devvm-one-[0-9a-f]{14} devvm-two-[0-9a-f]{14}$'
+exec devvm gc --force
+! stdout 'deleted_image'
+exec sh -c 'test -f "$IMAGES/$(cat "$WORK/old")/layers.img"'
+
+# Both start on the layer they were made on, outdated as after any rebuild.
+cd $HOME/src/one
+exec devvm stop
+stub_reset
+exec devvm
+stderr '^devvm: vm_outdated changed=foo$'
+exec sh -c 'grep -c "/images/$(cat "$WORK/old")/layers.img" "$STUB_LOG"'
+cd $HOME/src/two
+stub_reset
+exec devvm
+stderr '^devvm: vm_outdated changed=foo$'
+exec sh -c 'grep -c "/images/$(cat "$WORK/old")/layers.img" "$STUB_LOG"'
+
+# A third gets the new one, and gc still keeps the old.
+cd $HOME/src/three
+stub_reset
+exec devvm --network open --no-git-protect --layers foo
+! stderr vm_outdated
+! exec sh -c 'grep "/images/$(cat "$WORK/old")/layers.img" "$STUB_LOG"'
+exec devvm gc --force
+! stdout 'deleted_image'
+
+# Two moves to the new one: one alone keeps the old.
+cd $HOME/src/two
+exec devvm update --force
+exec sh -c '! grep -q "foo=$(cat "$WORK/old")" "$1/vm.json"' sh $TWO_dir
+exec sh -c 'devvm images rm --force "$(cat "$WORK/old")" 2>&1 || true'
+stdout '^devvm: layer_in_use image=foo key=[0-9a-f]{12} vms=devvm-one-[0-9a-f]{14}$'
+exec devvm gc --force
+! stdout 'deleted_image'
+
+# Its file deleted by hand, the first VM doesn't start, and says which
+# image's it was; nor does it on another build's file under that key.
+cd $HOME/src/one
+exec devvm stop
+exec sh -c 'cp -R "$IMAGES/$(cat "$WORK/old")" "$WORK/kept" && rm -f "$IMAGES/$(cat "$WORK/old")/layers.img"'
+stub_reset
+! exec devvm
+stderr '^devvm: slim_vm_layers_refused file=\S+/layers\.img image=foo vm=devvm-one-[0-9a-f]{14} why=it isn''t there$'
+stub_calls
+! stdout '^limactl (start|disk)'
+exec sh -c 'cp "$WORK/kept/layers.img" "$IMAGES/$(cat "$WORK/old")/layers.img" && sed "s/\"sha256\": \"[0-9a-f]*\"/\"sha256\": \"$(printf %064d 0)\"/" "$WORK/kept/record.json" > "$IMAGES/$(cat "$WORK/old")/record.json"'
+! exec devvm
+stderr '^devvm: slim_vm_layers_rebuilt image=foo vm=devvm-one-[0-9a-f]{14}$'
+exec sh -c 'cp "$WORK/kept/record.json" "$IMAGES/$(cat "$WORK/old")/record.json"'
+exec devvm
+
+# Once no VM is on it, the old layer goes.
+exec devvm rm --force --no-export
+exec devvm gc --force
+stdout '^==> deleted_image image=foo key=[0-9a-f]{12}$'
+exec sh -c 'test ! -e "$IMAGES/$(cat "$WORK/old")"'
+
+-- foo.sh --
+#!/bin/bash
+echo foo

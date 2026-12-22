@@ -69,15 +69,19 @@ func TestImageSpecValidate(t *testing.T) {
 			s.Image, s.Key, s.Parent, s.Kernel = "base+foo", layerKey, baseKey, backend.Kernel{Bundle: baseKey}
 		}, "kernel"},
 		{"a slim base's kernel", func(s *backend.ImageSpec) { slimBase(s); s.Kernel = backend.Kernel{Bundle: baseKey} }, "kernel"},
-		{"a slim layer without its seal", func(s *backend.ImageSpec) { slimLayer(s); s.Recipe.Steps = s.Recipe.Steps[:1] }, "seal"},
-		{"a slim layer's seal before a step", func(s *backend.ImageSpec) {
+		{"a slim layer without its pack", func(s *backend.ImageSpec) { slimLayer(s); s.Recipe.Steps = s.Recipe.Steps[:1] }, "pack"},
+		{"a slim layer that takes no image", func(s *backend.ImageSpec) { slimLayer(s); s.Layer = nil }, "gives back a layer's image"},
+		{"a legacy layer that takes an image", func(s *backend.ImageSpec) {
+			s.Image, s.Key, s.Parent, s.Layer = "base+foo", layerKey, baseKey, &backend.Layer{}
+		}, "gives back a layer's image"},
+		{"a slim layer's pack before a step", func(s *backend.ImageSpec) {
 			slimLayer(s)
 			s.Recipe.Steps = append(s.Recipe.Steps, image.Step{Name: "late.sh"})
-		}, "seal"},
-		{"a legacy layer's seal", func(s *backend.ImageSpec) {
+		}, "pack"},
+		{"a legacy layer's pack", func(s *backend.ImageSpec) {
 			s.Image, s.Key, s.Parent = "base+foo", layerKey, baseKey
-			s.Recipe.Steps = []image.Step{backend.LayerSealStep([]byte("seal\n"))}
-		}, "seal"},
+			s.Recipe.Steps = []image.Step{packStep()}
+		}, "pack"},
 		{"a legacy base's chroot", func(s *backend.ImageSpec) {
 			s.Recipe.Steps = []image.Step{{Name: "base.sh", Chroot: backend.SlimRoot}}
 		}, "chroot"},
@@ -105,9 +109,12 @@ func slimBase(s *backend.ImageSpec) {
 // bundle.
 func slimLayer(s *backend.ImageSpec) {
 	s.Image, s.Key, s.Parent, s.Layout = "base+foo", layerKey, baseKey, state.SlimLayout
-	s.Kernel = backend.Kernel{Bundle: "bbbbbbbbbbbb"}
-	s.Recipe.Steps = []image.Step{{Name: "foo.sh"}, backend.LayerSealStep([]byte("seal\n"))}
+	s.Kernel, s.Layer = backend.Kernel{Bundle: "bbbbbbbbbbbb"}, &backend.Layer{}
+	s.Recipe.Steps = []image.Step{{Name: "foo.sh"}, packStep()}
 }
+
+// packStep is the pack that ends a slim layer's recipe.
+func packStep() image.Step { return backend.LayerPackStep([]byte("pack\n"), "foo", "20261128T000000Z") }
 
 func toolsSpec() backend.ToolsSpec {
 	return backend.ToolsSpec{

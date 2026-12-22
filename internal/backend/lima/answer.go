@@ -192,7 +192,8 @@ func (s sharing) Write(p []byte) (int, error) {
 // a success means the script ran (answer.ran), for one with no output to
 // read too. One with a file for its output, such as a terminal's, runs
 // without a mark, as limactl shell must get a terminal's file as it is.
-// Its output's pipes close a second after it ends or ctx does (bounded).
+// Its output's pipes close a second after it ends or ctx does (bounded),
+// or o.Drain after.
 func inGuest(ctx context.Context, l *machines, vm vmname.VM, script string, o backend.ExecOpts) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -216,6 +217,9 @@ func inGuest(ctx context.Context, l *machines, vm vmname.VM, script string, o ba
 		}
 	}
 	cmd := bounded(l.limactl(ctx, "shell", "--workdir", "/", vm.String(), "sh", "-c", script))
+	if o.Drain > 0 {
+		cmd.WaitDelay = o.Drain
+	}
 	withAgent(cmd, o.Agent)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = o.Stdin, stdout, stderr
 	err := l.Runner.Attach(cmd)

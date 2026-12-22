@@ -277,7 +277,7 @@ func summarize(out *output, slots []*slotRun, started time.Time) bool {
 
 // seed gives slot k what slot 0 has and it lacks, cloned (cloneTree),
 // never copied whole: each image's Lima instance (then its record, small,
-// copied), each tool image (then its record), devvm's caches (the --from
+// copied), or for a slim layer its folder, each tool image (then its record), devvm's caches (the --from
 // digests, small, copied) and base's package cache. What can't be cloned
 // is said, and slot k builds its own.
 func seed(ctx context.Context, out *output, k int) {
@@ -293,6 +293,17 @@ func seed(ctx context.Context, out *output, k int) {
 	for _, r := range recs {
 		key := filepath.Base(filepath.Dir(r))
 		inst := "devvm-img-" + key
+		if Exists(filepath.Join(d0, "images", key, "layers.img")) && !Exists(filepath.Join(dk, "images", key)) {
+			// A slim layer's image is a file beside its record, with no VM.
+			// An overlay reads its parent's file in slot 0, so the slot
+			// builds its own.
+			if readState(r)["stack.form"] == "overlay" || cloneTree(ctx, filepath.Join(d0, "images", key), filepath.Join(dk, "images", key)) != nil {
+				cold = append(cold, "a layer")
+				continue
+			}
+			images++
+			continue
+		}
 		if !Exists(filepath.Join(l0, inst)) || Exists(filepath.Join(lk, inst)) || Exists(filepath.Join(dk, "images", key)) {
 			continue
 		}

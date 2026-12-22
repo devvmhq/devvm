@@ -246,7 +246,7 @@ func TestWriteSparse(t *testing.T) {
 	copy(data[70<<10:], "data")
 	copy(data[len(data)-3:], "end")
 	p := filepath.Join(dir, "f")
-	if err := writeSparse(p, bytes.NewReader(data), int64(len(data))); err != nil {
+	if err := writeSparse(p, bytes.NewReader(data), int64(len(data)), slimRefused); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(p) //nolint:gosec // the test's own
@@ -254,13 +254,13 @@ func TestWriteSparse(t *testing.T) {
 		t.Errorf("read back %d bytes, %v", len(got), err)
 	}
 	zeros := filepath.Join(dir, "zeros")
-	if err := writeSparse(zeros, bytes.NewReader(make([]byte, 1<<20)), 1<<20); err != nil {
+	if err := writeSparse(zeros, bytes.NewReader(make([]byte, 1<<20)), 1<<20, slimRefused); err != nil {
 		t.Fatal(err)
 	}
 	if fi, err := os.Stat(zeros); err != nil || fi.Size() != 1<<20 {
 		t.Errorf("zeros: %v, %v", fi, err)
 	}
-	if err := writeSparse(filepath.Join(dir, "big"), bytes.NewReader(data), 1<<10); msg.IDOf(err) != "slim_refused" {
+	if err := writeSparse(filepath.Join(dir, "big"), bytes.NewReader(data), 1<<10, slimRefused); msg.IDOf(err) != "slim_refused" {
 		t.Errorf("over its cap: %v", err)
 	}
 }

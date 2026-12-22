@@ -30,21 +30,18 @@ func TestBaseSize(t *testing.T) {
 }
 
 // A new VM's smallest disk is its image's: a slim base's 4 GiB template,
-// a slim layer's 100 GiB, a legacy or --from base's 20 GiB, which its
-// layers keep; a new VM gets 20 GiB when nothing sets its disk.
+// with the Docker data of a slim layer in whole GiB, a legacy or --from
+// base's 20 GiB, which its layers keep; a new VM gets 20 GiB when nothing
+// sets its disk.
 func TestMinDiskGiB(t *testing.T) {
-	for _, c := range []struct {
-		layout  state.ImageLayout
-		layered bool
-		want    float64
-	}{
-		{state.SlimLayout, false, 4},
-		{state.SlimLayout, true, 100},
-		{state.LegacyLayout, false, 20},
-		{state.LegacyLayout, true, 20},
-	} {
-		if got := MinDiskGiB(c.layout, c.layered); got != c.want {
-			t.Errorf("MinDiskGiB(%q, %v) = %g, want %g", c.layout, c.layered, got, c.want)
+	for layout, want := range map[state.ImageLayout]float64{state.SlimLayout: 4, state.LegacyLayout: 20} {
+		if got := MinDiskGiB(layout); got != want {
+			t.Errorf("MinDiskGiB(%q) = %g, want %g", layout, got, want)
+		}
+	}
+	for seed, want := range map[int64]float64{0: 4, 1: 5, gib: 5, gib + 1: 6, 100 * gib: 104} {
+		if got := LayeredDiskGiB(seed); got != want {
+			t.Errorf("LayeredDiskGiB(%d) = %g, want %g", seed, got, want)
 		}
 	}
 	if DefaultDiskGiB != 20 || SlimTemplateGiB != 4 {

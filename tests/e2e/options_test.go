@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ type options struct {
 	legacy bool     // the sections on legacy VMs (DEVVM_LAYOUT=legacy)
 	slots  int      // the sections spread over this many slots
 	slot   int      // this run's slot
+	state  string   // a state folder in place of the slot's own, "" for that
 }
 
 // legacySections are the sections --legacy runs on legacy VMs, the ones
@@ -44,6 +46,7 @@ const (
 	flagLegacy = "legacy"
 	flagSlots  = "slots"
 	flagSlot   = "slot"
+	flagState  = "state"
 )
 
 // slotMax is the last slot, and the most --slots runs.
@@ -61,6 +64,7 @@ func registerFlags(fs *flag.FlagSet) {
 	fs.Bool(flagLegacy, false, "the sections on legacy VMs (DEVVM_LAYOUT=legacy): "+strings.Join(legacySections(), ", ")+" by default")
 	fs.Int(flagSlots, 1, "the chosen sections spread over this many slots (1-9), run at once")
 	fs.Int(flagSlot, 0, "run in this slot's sandbox (0-9)")
+	fs.String(flagState, "", "keep the sandbox in this folder, its Lima home too, to test on another file system")
 }
 
 // readOptions reads the flags registerFlags put on fs and checks them.
@@ -71,7 +75,10 @@ func readOptions(fs *flag.FlagSet, secs []section) (options, error) {
 	num := func(name string) int { n, _ := strconv.Atoi(get(name)); return n }
 	o := options{
 		clean: on(flagClean), every: on(flagEvery), newest: on(flagNewest), golden: on(flagGolden),
-		reuse: on(flagReuse), legacy: on(flagLegacy), slots: num(flagSlots), slot: num(flagSlot),
+		reuse: on(flagReuse), legacy: on(flagLegacy), slots: num(flagSlots), slot: num(flagSlot), state: get(flagState),
+	}
+	if o.state != "" && (!filepath.IsAbs(o.state) || o.slots != 1 || o.newest) {
+		return o, errors.New("--state takes a folder's whole path, for one slot and not --newest-base")
 	}
 	if o.slots < 1 || o.slots > slotMax || o.slot < 0 || o.slot > slotMax || (o.slots > 1 && o.slot != 0) {
 		return o, errors.New("--slots is 1 to 9, --slot 0 to 9, and --slots runs from slot 0")

@@ -13,6 +13,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/stubtest"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -76,7 +77,7 @@ func (r *stepRunner) Run(ctx context.Context, step msg.M, cmd *exec.Cmd) error {
 }
 
 // A slim base's image can't be deleted while another instance boots its
-// root, a VM on it or a layer's image, naming each (image_in_use), on
+// root, as a VM on it does, naming each (base_in_use), on
 // macOS too; once none does it goes. A legacy image is deleted as it was,
 // with no more asked of Lima.
 func TestSlimBaseInUse(t *testing.T) {
@@ -87,7 +88,7 @@ func TestSlimBaseInUse(t *testing.T) {
 	}
 	stubs.Reset(t)
 	err := l.DeleteImage(ctx, slimKey)
-	if got := msg.NamesOf(err); got != "image_in_use key="+slimKey+" vms="+slimVMName.String() {
+	if got := msg.NamesOf(err); got != "base_in_use key="+slimKey+" vms="+slimVMName.String() {
 		t.Errorf("a slim VM's base: %q", got)
 	}
 	if got := stubCalls(t, stubs); slices.ContainsFunc(got, func(c string) bool { return c != "limactl list --json" }) {
@@ -99,8 +100,34 @@ func TestSlimBaseInUse(t *testing.T) {
 	if err := l.delete(ctx, img); err != nil {
 		t.Fatal(err)
 	}
-	if got := msg.NamesOf(l.DeleteImage(ctx, slimKey)); got != "image_in_use key="+slimKey+" vms="+slimVMName.String() {
+	if got := msg.NamesOf(l.DeleteImage(ctx, slimKey)); got != "base_in_use key="+slimKey+" vms="+slimVMName.String() {
 		t.Errorf("a slim VM's base with no instance: %q", got)
+	}
+	// With its record gone, its VM can't be moved to the same base built
+	// again.
+	if err := state.RemoveImageRecord(l.Dirs, slimKey); err != nil {
+		t.Fatal(err)
+	}
+	if got := msg.NamesOf(l.DeleteImage(ctx, slimKey)); got != "base_record_lost file="+l.Dirs.ImageRecord(slimKey)+" key="+slimKey+" vms="+slimVMName.String() {
+		t.Errorf("a slim VM's base with no record: %q", got)
+	}
+	// The same on Linux while its instance is gone, as base is built again
+	// there. A whole one is the VM's disk's, so its record is what's asked.
+	l.OS = "linux"
+	if got := msg.NamesOf(slimStacks{l}.inProjects("base", slimKey, []vmname.VM{slimVMName})); !strings.HasPrefix(got, "base_record_lost ") {
+		t.Errorf("on Linux, its instance gone: %q", got)
+	}
+	writeTestFile(t, slimDisks{l}.disk(img), "disk")
+	if got := msg.NamesOf(slimStacks{l}.inProjects("base", slimKey, []vmname.VM{slimVMName})); !strings.HasPrefix(got, "base_record_unread ") {
+		t.Errorf("on Linux, its instance whole: %q", got)
+	}
+	// An image with neither file is a legacy or --from one.
+	if got := msg.NamesOf(slimStacks{l}.inProjects("base", layerKey, []vmname.VM{slimVMName})); got != "image_in_use key="+layerKey+" vms="+slimVMName.String() {
+		t.Errorf("a legacy image: %q", got)
+	}
+	l.OS = "darwin"
+	if err := os.RemoveAll(filepath.Dir(slimDisks{l}.disk(img))); err != nil {
+		t.Fatal(err)
 	}
 	if err := l.Delete(ctx, slimVMName); err != nil {
 		t.Fatal(err)
@@ -156,7 +183,7 @@ func TestSlimConfigUnreadable(t *testing.T) {
 	if err := os.Remove(stubs.Path("config-unreadable-" + slimVMName.String())); err != nil {
 		t.Fatal(err)
 	}
-	if got := msg.NamesOf(l.DeleteImage(ctx, slimKey)); got != "image_in_use key="+slimKey+" vms="+slimVMName.String() {
+	if got := msg.NamesOf(l.DeleteImage(ctx, slimKey)); got != "base_in_use key="+slimKey+" vms="+slimVMName.String() {
 		t.Errorf("once Lima reads it: %q", got)
 	}
 }

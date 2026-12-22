@@ -22,7 +22,7 @@ func (l *housekeeping) downloadCache() (string, error) {
 }
 
 // Usage is the disk each VM's folder in devvm's Lima home takes, with a
-// slim VM's root and modules disks (a clone shares its image's blocks on
+// slim VM's root, modules and layers disks (a clone shares its image's blocks on
 // macOS, which du counts for both), and Lima's download cache, by entry.
 func (l *housekeeping) Usage(ctx context.Context) (backend.Usage, error) {
 	u := backend.Usage{VMs: map[vmname.VM]int64{}}

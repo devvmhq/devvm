@@ -711,7 +711,7 @@ func (e remaking) finish(ctx context.Context, t *target, p remakeInVM, c chainOf
 	}
 	spec.Layout = c.layout
 	// Growing is always safe, so its disk grows to the new image's.
-	if err := e.creation.makeMachine(ctx, b, st, p.Image, c.key, spec, diskFit{again: true}); err != nil {
+	if err := e.creation.makeMachine(ctx, b, st, p.Image, c.key, spec, true); err != nil {
 		return err
 	}
 	t.exists = true

@@ -16,6 +16,7 @@ import (
 	"github.com/devvmhq/devvm/internal/kernel"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/state"
 )
 
 // A kernel bundle comes from the published base too, when downloading is
@@ -120,11 +121,11 @@ func (b PublishedKernels) SayFallback(ctx context.Context, err error) error {
 // go once it's kept, or refused; a stall keeps them.
 func (b PublishedKernels) Download(ctx context.Context, k PublishedKernel) (string, error) {
 	key := k.Kernel.Key
-	unlock, err := b.lockBuild(ctx, bundleImage, key)
+	lock, err := b.lockBuild(ctx, bundleImage, key)
 	if err != nil {
 		return "", err
 	}
-	defer unlock()
+	defer lock.unlock()
 	if _, err := kernel.ReadRecord(b.Dirs, key); err == nil {
 		return key, nil
 	}
@@ -271,5 +272,5 @@ func (f fetched) takeFullSet(name string, file baseindex.File, key string) error
 	if err := checkErofs(at, "devvm-mods", full[:]); err != nil {
 		return refusedBy(slimRefused(slimFull + ": " + err.Error()))
 	}
-	return readOnly(at, f.Dirs.KernelFile(key, paths.KernelFullFile))
+	return state.PlaceReadOnly(at, f.Dirs.KernelFile(key, paths.KernelFullFile))
 }

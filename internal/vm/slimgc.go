@@ -168,7 +168,8 @@ func slimKernels(inv *Inventory) (vms []kernel.InVM, unknown bool) {
 // keptSlim is the keys of the candidates, stale slim images, that gc
 // keeps: those a slim VM's state names in its chain, an image that isn't
 // a candidate names in its record's chain (a layer, its parent), or an
-// instance that isn't a candidate's boots the root of.
+// instance that isn't a candidate's boots the root or the layers of; and
+// those in a kept one's own chain.
 func keptSlim(d paths.Dirs, inv *Inventory, imgs, candidates []ListedImage, backing []backend.Backing) []string {
 	isCandidate := map[string]bool{}
 	for _, c := range candidates {
@@ -194,13 +195,21 @@ func keptSlim(d paths.Dirs, inv *Inventory, imgs, candidates []ListedImage, back
 			continue
 		}
 		for _, c := range candidates {
-			if b.File == d.SlimRoot(c.Key) {
+			if b.File == d.SlimRoot(c.Key) || b.File == d.SlimLayers(c.Key) {
 				need[c.Key] = true
 			}
 		}
 	}
-	// Each chain names every image under its own, so a kept layer's base
-	// is needed already: an instance boots only a base's root.
+	// Each chain names every image under its own, and a kept layer's are
+	// kept with it: its VMs boot its base's root and, where its file is an
+	// overlay, read its parents' files.
+	for _, c := range candidates {
+		if need[c.Key] {
+			for _, link := range c.Chain {
+				need[link.Key] = true
+			}
+		}
+	}
 	var out []string
 	for _, c := range candidates {
 		if need[c.Key] {

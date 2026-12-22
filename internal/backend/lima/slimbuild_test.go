@@ -76,14 +76,16 @@ func (r *stubRecorder) Output(cmd *exec.Cmd) ([]byte, error) {
 var buildDiskSetRE = regexp.MustCompile(`--set \.additionalDisks = \[\{"name":"(devvm-build-[0-9a-f]{8}-root)","format":false,"mount":false\},\{"name":"(devvm-build-[0-9a-f]{8}-mods)","format":false,"mount":false\}\]`)
 
 // slimLayerSpec is the build of a slim layer, foo, on the stubs' slim
-// base, booting its bundle: its script, then its seal.
-func slimLayerSpec() backend.ImageSpec {
+// base, booting its bundle: its script, then its pack, whose image is
+// takes' of 5000 bytes.
+func slimLayerSpec(t *testing.T, l *Lima) backend.ImageSpec {
+	t.Helper()
 	return backend.ImageSpec{
 		Image: "foo", Key: layerKey, Parent: slimKey, Layout: state.SlimLayout, Net: backend.NetInternet,
-		Kernel: backend.Kernel{Bundle: bundleKey},
+		Kernel: backend.Kernel{Bundle: bundleKey}, Layer: takes(t, l, layerKey, layerBytes(layerKey, 5000), 0),
 		Recipe: image.Recipe{Steps: []image.Step{
 			{Name: "foo.sh", Data: []byte("echo foo\n")},
-			backend.LayerSealStep([]byte("seal\n")),
+			backend.LayerPackStep([]byte("pack\n"), "foo", "20261128T000000Z"),
 		}},
 		Trust: backend.Trust{
 			Add: backend.Script{Name: "ca.sh", Data: []byte("add\n")}, Remove: backend.Script{Name: "ca.sh", Data: []byte("rm\n")},
@@ -92,14 +94,14 @@ func slimLayerSpec() backend.ImageSpec {
 	}
 }
 
-// A slim layer builds in a clone of its parent's image made a slim VM of
+// A slim layer builds in a clone of its base's image made a slim VM of
 // its own: an ID and root and modules disks named for it, its disk grown
-// to base's, on Linux an overlay of its parent's raw disk; its disks made
+// to base's, on Linux an overlay of its base's raw disk; its disks made
 // again from the base's root and the bundle its spec names before it
-// starts. Its seal runs last, once the build's CAs are out, with none of
-// the build's variables, and nothing runs in the VM after it. Once it's
-// stopped, its disks go: its config names none, and Lima has none of
-// them. Its steps are counted.
+// starts. Its pack runs last, once the build's CAs are out, with its key
+// as its one variable, and nothing runs in the VM after it. Once it's
+// stopped, its image goes in the layer's file, and the VM goes with its
+// disks. Its steps are counted.
 func TestBuildSlimLayer(t *testing.T) {
 	for _, goos := range []string{"darwin", "linux"} {
 		t.Run(goos, func(t *testing.T) {
@@ -111,8 +113,15 @@ func TestBuildSlimLayer(t *testing.T) {
 			l.Runner = rec
 			const inst = vmname.VM(vmname.ImagePrefix + layerKey)
 			base := vmname.VM(vmname.ImagePrefix + slimKey)
-			if _, err := l.BuildImage(t.Context(), slimLayerSpec()); err != nil {
+			built, err := l.BuildImage(t.Context(), slimLayerSpec(t, l))
+			if err != nil {
 				t.Fatal(err)
+			}
+			if st := built.Stack; st == nil || st.Form != state.StackImage || len(st.Layers) != 1 || st.Own().Key != layerKey || st.Own().Size != 5000 {
+				t.Errorf("its stack: %+v", built.Stack)
+			}
+			if b, err := os.ReadFile(l.Dirs.SlimLayers(layerKey)); err != nil || !bytes.Equal(b, layerBytes(layerKey, 5000)) {
+				t.Errorf("its file: %d bytes, %v", len(b), err)
 			}
 			calls := stubCalls(t, stubs)
 			clone := cloneOf(t, calls, inst)
@@ -127,7 +136,7 @@ func TestBuildSlimLayer(t *testing.T) {
 			}
 			if goos == "linux" {
 				if !slices.Contains(calls, "qemu-img create -q -f qcow2 -b "+l.disk(base)+" -F raw "+l.disk(inst)) {
-					t.Errorf("no overlay of its parent's disk: %q", calls)
+					t.Errorf("no overlay of its base's disk: %q", calls)
 				}
 				want = []string{want[0], "qemu-img create", want[1][:strings.LastIndex(want[1], " ")], "qemu-img create", want[2][:strings.LastIndex(want[2], " ")]}
 			}
@@ -145,28 +154,28 @@ func TestBuildSlimLayer(t *testing.T) {
 				t.Errorf("not started after its disks: %q", calls[i:])
 			}
 			tail := calls[len(calls)-3:]
-			if !strings.HasPrefix(tail[0], "limactl stop") || tail[1] != "limactl disk delete --tty=false --force "+names[1]+" "+names[2] ||
-				tail[2] != "limactl edit --tty=false "+inst.String()+" --set .additionalDisks = []" {
+			if !strings.HasPrefix(tail[0], "limactl stop") || tail[1] != "limactl delete -f "+inst.String() ||
+				tail[2] != "limactl disk delete --tty=false --force "+names[1]+" "+names[2] {
 				t.Errorf("after its build: %q", tail)
 			}
-			if slices.ContainsFunc(calls, func(c string) bool { return strings.HasSuffix(c, " sync") }) {
-				t.Errorf("ran something after the seal: %q", calls)
+			if shells := slices.DeleteFunc(slices.Clone(calls), func(c string) bool { return !strings.HasPrefix(c, "limactl shell ") }); !strings.HasSuffix(shells[len(shells)-1], "exec 'sudo' 'bash' '-s' '--' 'pack-layer' 'foo' '20261128T000000Z'") {
+				t.Errorf("ran something after the pack: %q", shells)
 			}
 			for _, n := range names[1:] {
 				if _, err := os.Lstat(slimDisks{l}.dir(n)); err == nil {
 					t.Errorf("%s is still there", n)
 				}
 			}
-			in, err := l.inspect(t.Context(), inst)
-			if err != nil || len(slimNamed(in)) != 0 {
-				t.Errorf("the image names disks: %+v, %v", in.Config, err)
+			if _, err := l.inspect(t.Context(), inst); !errors.Is(err, backend.ErrNotFound) {
+				t.Errorf("its build VM is still there: %v", err)
 			}
-			// The seal's input is the script alone, after the CAs' removal.
-			if want := []string{"add\n", "export CA=1; echo foo\n", "rm\n", "seal\n"}; !slices.Equal(rec.inputs, want) {
+			// The pack's input, which TakeLayer gives it, isn't a step's.
+			if want := []string{"add\n", "export CA=1; echo foo\n", "rm\n"}; !slices.Equal(rec.inputs, want) {
 				t.Errorf("the scripts %q, want %q", rec.inputs, want)
 			}
-			if len(totals) != 1 || totals[0] != rec.labelled {
-				t.Errorf("counted %v steps, ran %d", totals, rec.labelled)
+			// The pack shows a status, which isn't a command's.
+			if len(totals) != 1 || totals[0] != rec.labelled+1 {
+				t.Errorf("counted %v steps, ran %d and the pack", totals, rec.labelled)
 			}
 		})
 	}
@@ -183,7 +192,7 @@ func slimLayerVM(t *testing.T, l *Lima, stubs *stubtest.Stubs) (vmname.VM, []str
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cloneLayer(t.Context(), l, slimLayerSpec(), base, in, inst); err != nil {
+	if err := cloneLayer(t.Context(), l, slimLayerSpec(t, l), in, nil, inst); err != nil {
 		t.Fatal(err)
 	}
 	if err := boot(t.Context(), &l.machines, inst, nil, backend.Kernel{Bundle: bundleKey}, backend.Confinement{}); err != nil {
@@ -204,77 +213,170 @@ func slimLayerVM(t *testing.T, l *Lima, stubs *stubtest.Stubs) (vmname.VM, []str
 	return inst, names[1:]
 }
 
-// On macOS a slim layer whose disk's first bytes aren't zero, as
-// something in its build wrote past its file system, is refused, and its
-// build VM kept with its disks for inspection; a deletion of that image,
-// as the next build makes, deletes its disks too, their first bytes
-// zeroed first. One whose first bytes are zero is the image, naming no
-// disk.
-func TestSlimLayerHead(t *testing.T) {
-	l, stubs := slimStub(t, "darwin")
-	inst, names := slimLayerVM(t, l, stubs)
-	if err := os.WriteFile(l.disk(inst), qcow2Head(), 0o600); err != nil {
-		t.Fatal(err)
+// What the build VM's ~/.profile prints, which a layer's script can write,
+// is never taken for the pack's: not text with no line break at its end,
+// and not a line as the pack's own, with an image after it.
+func TestBuildSlimLayerNoisyProfile(t *testing.T) {
+	sandboxed(t, "darwin")
+	for name, prints := range map[string]string{
+		"text":          "welcome",
+		"a forged pack": "devvm-layer " + layerKey + " 5000 9\n" + string(layerBytes(layerKey, 4000)),
+	} {
+		l, stubs := slimStub(t, "darwin")
+		stubs.Write(t, "guest-profile", prints)
+		built, err := l.BuildImage(t.Context(), slimLayerSpec(t, l))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if own := built.Stack.Own(); own.Size != 5000 || own.Seed != 0 {
+			t.Errorf("%s: its layer: %+v", name, own)
+		}
+		if b, err := os.ReadFile(l.Dirs.SlimLayers(layerKey)); err != nil || !bytes.Equal(b, layerBytes(layerKey, 5000)) {
+			t.Errorf("%s: its file: %d bytes, %v", name, len(b), err)
+		}
 	}
-	err := slimBuilds{l}.sealed(t.Context(), inst, "base+foo")
-	if got := msg.NamesOf(err); !strings.HasPrefix(got, "slim_layer_refused image=base+foo vm="+inst.String()+" why=") {
-		t.Errorf("got %q", got)
+}
+
+// A build's cleanup deletes the image's instance and files only under the
+// image's lock (Hold), which it holds meanwhile: while another devvm that
+// waited for the lock has it, or has built the image, what's there under
+// those names is that devvm's, and stays, whether the clone failed or the
+// run was interrupted.
+func TestUnfinishedCleanupHolds(t *testing.T) {
+	const inst = vmname.VM(vmname.ImagePrefix + layerKey)
+	for _, interrupted := range []bool{false, true} {
+		for _, free := range []bool{true, false} {
+			l, stubs := slimStub(t, "darwin")
+			var cleanups []func(context.Context)
+			l.Reporter = &msg.Fake{Interrupt: interrupted, OnCleanup: func(c func(context.Context)) func() {
+				cleanups = append(cleanups, c)
+				return func() {}
+			}}
+			stubs.Write(t, "clone-fails", "")
+			released := false
+			spec := slimLayerSpec(t, l)
+			spec.Hold = func(ctx context.Context) (func(), bool) {
+				return func() {
+					released = true
+					if _, err := l.inspect(ctx, inst); !errors.Is(err, backend.ErrNotFound) {
+						t.Errorf("the lock let go before the instance went: %v", err)
+					}
+				}, free
+			}
+			if _, err := l.BuildImage(t.Context(), spec); msg.IDOf(err) != "vm_create_failed" {
+				t.Fatalf("BuildImage: %v", err)
+			}
+			// The clone's instance is there, and a layer's file.
+			writeTestFile(t, l.Dirs.SlimLayers(layerKey), "layers")
+			for _, c := range cleanups {
+				c(t.Context())
+			}
+			_, err := l.inspect(t.Context(), inst)
+			if gone := errors.Is(err, backend.ErrNotFound); gone != free || exists(l.Dirs.SlimLayers(layerKey)) == free || released != free {
+				t.Errorf("interrupted %v, the lock free %v: its instance gone %v, released %v", interrupted, free, gone, released)
+			}
+		}
 	}
-	in, _ := l.inspect(t.Context(), inst)
-	if got := slimNamed(in); !slices.Equal(got, names) {
-		t.Errorf("the refused image names %q, want %q", got, names)
-	}
-	// Root in the build VM wrote into its copies too.
-	for _, n := range names {
-		if err := os.WriteFile(slimDisks{l}.file(n), qcow2Head(), 0o600); err != nil {
+}
+
+// A layer whose pack finds files it can't keep says so, and one whose pack
+// fails any other way is its script's failure: each keeps its build VM,
+// stopped, for inspection, and no file of the layer's. The next build's
+// deletion of it deletes the VM's disks too, their first bytes zeroed.
+func TestSlimLayerPackFails(t *testing.T) {
+	sandboxed(t, "darwin")
+	for touch, want := range map[string]string{"layer-flags": "layer_file_flags", "shell-fails-on": "script_failed"} {
+		l, stubs := slimStub(t, "darwin")
+		stubs.Write(t, touch, "'pack-layer'")
+		const inst = vmname.VM(vmname.ImagePrefix + layerKey)
+		if _, err := l.BuildImage(t.Context(), slimLayerSpec(t, l)); msg.IDOf(err) != want {
+			t.Errorf("%s: %v, want %s", touch, err, want)
+		}
+		in, err := l.inspect(t.Context(), inst)
+		if err != nil || in.Status != "Stopped" || len(slimNamed(in)) != 2 || exists(l.Dirs.SlimLayers(layerKey)) {
+			t.Errorf("%s: its build VM %+v, %v", touch, in, err)
+		}
+		names := slimNamed(in)
+		for _, n := range names {
+			if err := os.WriteFile(slimDisks{l}.file(n), qcow2Head(), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stubs.Reset(t)
+		if err := l.DeleteImage(t.Context(), layerKey); err != nil {
 			t.Fatal(err)
 		}
+		if got, want := stubCalls(t, stubs), []string{
+			"limactl delete -f " + inst.String(), "limactl disk delete --tty=false --force " + names[0] + " " + names[1],
+		}; !slices.Equal(got, want) {
+			t.Errorf("%s: DeleteImage: %q, want %q", touch, got, want)
+		}
 	}
-	stubs.Reset(t)
-	if err := l.DeleteImage(t.Context(), layerKey); err != nil {
+}
+
+// A layer on another builds in a VM that boots its parent's stack: a clone
+// of base's image, the parent's layers on its kernel's command line and
+// its file as a third disk, which goes with the VM. Its image is put on
+// the parent's in the new layer's file, and its steps are counted on each
+// host, whichever form the file has.
+func TestBuildSlimLayerOnLayer(t *testing.T) {
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			sandboxed(t, goos)
+			l, stubs := slimStub(t, goos)
+			one := stackLayer(t, l, "foo", layerKey, slimKey, layerBytes(layerKey, 5000), 0)
+			stubs.Reset(t)
+			var totals []int
+			l.Reporter = &msg.Fake{OnSteps: func(n int) { totals = append(totals, n) }}
+			rec := &stubRecorder{}
+			l.Runner = rec
+			built, err := l.BuildImage(t.Context(), layerOn(t, l, "foo+bar", topKey, layerKey, layerBytes(topKey, 6000), 9))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st := built.Stack; st == nil || len(st.Layers) != 2 || st.Layers[0] != one.Layers[0] || st.Own().Offset != 1<<20 || st.Own().Seed != 9 {
+				t.Errorf("its stack: %+v", built.Stack)
+			}
+			calls := stubCalls(t, stubs)
+			clone := cloneOf(t, calls, vmname.VM(vmname.ImagePrefix+topKey))
+			if !strings.Contains(clone, vmname.ImagePrefix+slimKey+" ") || !strings.Contains(clone, " devvm.layers="+one.Cmdline()+`"`) || !strings.Contains(clone, `-layers","format":false`) {
+				t.Errorf("the clone: %s", clone)
+			}
+			if goos == "darwin" && !slices.ContainsFunc(calls, func(c string) bool {
+				return strings.HasPrefix(c, "limactl disk import ") && strings.HasSuffix(c, "-layers "+l.Dirs.SlimLayers(layerKey))
+			}) {
+				t.Errorf("its parent's layers aren't its disk: %q", calls)
+			}
+			if left, _ := os.ReadDir(disksDir(l.Dirs.Lima)); len(left) != 0 {
+				t.Errorf("left %d disks", len(left))
+			}
+			// The layer's own step shows a status, which isn't a command's.
+			if len(totals) != 1 || totals[0] != rec.labelled+2 {
+				t.Errorf("counted %v steps, ran %d and the pack and the stack", totals, rec.labelled)
+			}
+		})
+	}
+}
+
+// A layer isn't built on one whose file is gone, nor on one that devvm
+// 0.2.1 built, whose image is an instance, which no key of today's names.
+func TestSlimLayerParentMissing(t *testing.T) {
+	l, stubs := slimStub(t, "darwin")
+	st := stackLayer(t, l, "foo", layerKey, slimKey, layerBytes(layerKey, 5000), 0)
+	if err := os.Remove(l.Dirs.SlimLayers(layerKey)); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := stubCalls(t, stubs), []string{
-		"limactl delete -f " + inst.String(), "limactl disk delete --tty=false --force " + names[0] + " " + names[1],
-	}; !slices.Equal(got, want) {
-		t.Errorf("DeleteImage: %q, want %q", got, want)
+	spec := layerOn(t, l, "foo+bar", topKey, layerKey, layerBytes(topKey, 5000), 0)
+	if _, err := l.BuildImage(t.Context(), spec); msg.NamesOf(err) != "image_missing key="+layerKey {
+		t.Errorf("a file that's gone: %v", msg.NamesOf(err))
 	}
-	for _, n := range names {
-		if _, err := os.Lstat(slimDisks{l}.dir(n)); err == nil {
-			t.Errorf("%s is still there", n)
-		}
-	}
-	// Zero: its disks go before its config forgets them, so a failure
-	// there leaves no disk that no instance names, and a second try
-	// empties its config.
-	inst, names = slimLayerVM(t, l, stubs)
-	// Lima pinned the build VM's host key, which its clones mustn't get.
-	pin := filepath.Join(l.Dirs.LimaVM(inst), knownHosts)
-	writeTestFile(t, pin, "[127.0.0.1]:60022 ssh-ed25519 AAAA\n")
-	l.Runner = &stubRecorder{fail: "edit"}
-	if err := (slimBuilds{l}).sealed(t.Context(), inst, "base+foo"); err == nil {
-		t.Error("a failed edit passed")
-	}
-	for _, n := range names {
-		if _, err := os.Lstat(slimDisks{l}.dir(n)); err == nil {
-			t.Errorf("%s is still there after a failed edit", n)
-		}
-	}
-	if _, err := os.Lstat(pin); err == nil {
-		t.Error("the image keeps Lima's pin of its build VM's host key")
-	}
-	l.Runner = stubtest.ExecRunner{}
-	if err := (slimBuilds{l}).sealed(t.Context(), inst, "base+foo"); err != nil {
+	if err := state.WriteImage(l.Dirs, layerKey, state.Image{Name: "foo", Chain: "base=" + slimKey + " foo=" + st.Own().Key, Layout: state.SlimLayout}); err != nil {
 		t.Fatal(err)
 	}
-	in, _ = l.inspect(t.Context(), inst)
-	if got := slimNamed(in); len(got) != 0 {
-		t.Errorf("the image names %q", got)
-	}
-	for _, n := range names {
-		if _, err := os.Lstat(slimDisks{l}.dir(n)); err == nil {
-			t.Errorf("%s is still there", n)
-		}
+	stubs.VM(t, vmname.ImagePrefix+layerKey, "Stopped")
+	if _, err := l.BuildImage(t.Context(), spec); err == nil || !strings.Contains(err.Error(), "can be stacked on") {
+		t.Errorf("devvm 0.2.1's: %v", err)
 	}
 }
 
@@ -341,7 +443,7 @@ func TestSlimLayerFailedStops(t *testing.T) {
 	l, stubs := slimStub(t, "darwin")
 	l.Runner = &stubRecorder{fail: "shell"}
 	stubs.Touch(t, "stop-fails")
-	if _, err := l.BuildImage(t.Context(), slimLayerSpec()); err == nil {
+	if _, err := l.BuildImage(t.Context(), slimLayerSpec(t, l)); err == nil {
 		t.Fatal("a failed step passed")
 	}
 	if got := stubCalls(t, stubs); !slices.Contains(got, "limactl stop --force "+vmname.ImagePrefix+layerKey) {
@@ -354,26 +456,30 @@ func TestSlimLayerOnLegacy(t *testing.T) {
 	l, stubs := slimStub(t, "darwin")
 	const legacy = "fedcba987654"
 	stubs.VM(t, "devvm-img-"+legacy, "Stopped")
-	spec := slimLayerSpec()
+	spec := slimLayerSpec(t, l)
 	spec.Parent = legacy
 	if _, err := l.BuildImage(t.Context(), spec); err == nil || !strings.Contains(err.Error(), "isn't a slim image") {
 		t.Errorf("got %v", err)
 	}
 }
 
-// On Linux a slim layer's disk is devvm's overlay of its parent's, and a
-// VM made from it gets an overlay of that, with qcow2 as its backing
-// format; a qcow2 image disk backed by anything but an image's disk is
-// refused. The base's disk can't be deleted while the layer's is an
-// overlay of it.
-func TestSlimLayerOverlays(t *testing.T) {
+// A layer that devvm 0.2.1 built is an instance, as its build VM was left,
+// with a record that names no stack: on Linux its disk is devvm's overlay
+// of its base's, and a VM made from it has an overlay of that, with qcow2
+// as its backing format, starts with two disks and no layers, and keeps
+// both images; a qcow2 image disk backed by anything but an image's disk
+// is refused.
+func TestOldLayerOverlays(t *testing.T) {
 	l, stubs := slimStub(t, "linux")
 	ctx := t.Context()
 	base := vmname.VM(vmname.ImagePrefix + slimKey)
-	if _, err := l.BuildImage(ctx, slimLayerSpec()); err != nil {
+	inst, _ := slimLayerVM(t, l, stubs)
+	if err := l.edit(ctx, inst, "--set", ".additionalDisks = []"); err != nil {
 		t.Fatal(err)
 	}
-	const inst = vmname.VM(vmname.ImagePrefix + layerKey)
+	if err := state.WriteImage(l.Dirs, layerKey, state.Image{Name: "foo", Chain: "base=" + slimKey + " foo=" + layerKey, Layout: state.SlimLayout}); err != nil {
+		t.Fatal(err)
+	}
 	stubs.Write(t, "backing-"+inst.String(), l.disk(base))
 	stubs.Reset(t)
 	if err := l.CreateVM(ctx, layerKey, slimVMSpec(slimVMName)); err != nil {
@@ -382,9 +488,21 @@ func TestSlimLayerOverlays(t *testing.T) {
 	if got := stubCalls(t, stubs); !slices.Contains(got, "qemu-img create -q -f qcow2 -b "+l.disk(inst)+" -F qcow2 "+l.disk(slimVMName)) {
 		t.Errorf("no qcow2 overlay: %q", got)
 	}
+	if err := l.Start(ctx, slimVMName, backend.Want{}, backend.Confinement{}); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if in, err := l.inspect(ctx, slimVMName); err != nil || layersOf(in) != "" || len(slimNamed(in)) != 2 {
+		t.Errorf("its layers %q, its disks %v, %v", layersOf(in), slimNamed(in), err)
+	}
+	if exists(filepath.Join(l.Dirs.LimaVM(slimVMName), "kernel.cmdline")) {
+		t.Error("its command line was written again")
+	}
+	if got, want := msg.NamesOf(l.DeleteImage(ctx, layerKey)), "image_in_use key="+layerKey+" vms="+slimVMName.String(); got != want {
+		t.Errorf("the layer under its VM: %q, want %q", got, want)
+	}
 	// The layer's image and the VM boot the base's root, as on macOS.
 	err := l.DeleteImage(ctx, slimKey)
-	if got := msg.NamesOf(err); got != "image_in_use key="+slimKey+" vms="+inst.String()+" "+slimVMName.String() {
+	if got := msg.NamesOf(err); got != "base_in_use key="+slimKey+" vms="+slimVMName.String() {
 		t.Errorf("the base under a layer: %q", got)
 	}
 	stubs.Write(t, "backing-"+inst.String(), "/etc/shadow")

@@ -1,0 +1,97 @@
+# Base's VM lost outside devvm under a finished layer, and its build in its
+# place failing once: what the failed build left is never taken for base,
+# gc clears it away, and the next new VM on the layer builds base again and
+# opens. The same with a VM on the layer: on Linux, where the VM's disk
+# reads base's by its path, the VM doesn't start on what the failed build
+# left, and devvm build base puts it right on either host. Then base's
+# record lost: on macOS base is built again in its place. On Linux, where
+# base's VM is whole and the VM's disk needs it, a new VM and devvm update
+# are refused before anything is made, saying what to do, and the VM still
+# opens.
+[!darwin] [!linux] skip 'the slim layout on macOS and Linux only'
+slim_archive $WORK/archive
+env DEVVM_LAYOUT=
+env IMAGES=$XDG_DATA_HOME/devvm/images
+mkdir $XDG_CONFIG_HOME/devvm/layers
+cp $WORK/foo.sh $XDG_CONFIG_HOME/devvm/layers/foo.sh
+exec devvm build foo
+exec sh -c 'basename "$(dirname "$(grep -l "\"name\": \"base\"" "$IMAGES"/*/record.json)")" > "$WORK/base"'
+exec sh -c 'limactl delete -f devvm-img-$(cat "$WORK/base")'
+
+mkdir $HOME/src/one $HOME/src/two
+cd $HOME/src/one
+cp $WORK/failson $STUB_DIR/shell-fails-on
+! exec devvm --network open --no-git-protect --layers foo
+stderr '^devvm: script_failed '
+rm $STUB_DIR/shell-fails-on
+exec devvm images
+stdout ' unfinished '
+! stdout '^base '
+exec devvm gc --force
+stdout '^==> deleted_unfinished_build key=[0-9a-f]{12}$'
+exec sh -c 'test -f "$IMAGES/$(cat "$WORK/base")/root.erofs" && test -f "$IMAGES/$(cat "$WORK/base")/record.json"'
+cp $WORK/failson $STUB_DIR/shell-fails-on
+! exec devvm --network open --no-git-protect --layers foo
+rm $STUB_DIR/shell-fails-on
+exec devvm --network open --no-git-protect --layers foo
+stdout '^==> image_leftover image=base key=[0-9a-f]{12}$'
+stdout '^==> image_ready image=base$'
+! stdout 'building_image image=foo'
+exec devvm stop
+
+exec sh -c 'limactl delete -f devvm-img-$(cat "$WORK/base")'
+[linux] ! exec devvm
+[linux] stderr '^devvm: slim_base_unfinished key=[0-9a-f]{12} vm=devvm-one-[0-9a-f]{14}$'
+cp $WORK/failson $STUB_DIR/shell-fails-on
+! exec devvm build base
+stderr '^devvm: script_failed '
+[linux] ! exec devvm
+[linux] stderr '^devvm: slim_base_unfinished key=[0-9a-f]{12} vm=devvm-one-[0-9a-f]{14}$'
+! exec devvm build base
+stderr '^devvm: script_failed '
+! stderr 'in_use|unread'
+rm $STUB_DIR/shell-fails-on
+exec devvm build base
+stdout '^==> image_ready image=base$'
+exec devvm
+! stderr 'refused|failed|unfinished'
+exec devvm stop
+
+exec sh -c 'rm -f "$IMAGES/$(cat "$WORK/base")/record.json"'
+exec sh -c 'devvm images rm --force "$(cat "$WORK/base")" 2>&1 || true'
+stdout '^devvm: (base_record_(lost|unread)|image_under_others) '
+[darwin] ! stdout base_record_unread
+[linux] ! stdout base_record_lost
+cd $HOME/src/two
+[darwin] exec devvm --network open --no-git-protect --layers foo
+[darwin] stdout '^==> image_ready image=base$'
+[linux] ! exec devvm --network open --no-git-protect --layers foo
+[linux] stderr '^devvm: base_record_unread file=\S+/record\.json key=[0-9a-f]{12} vms=devvm-one-[0-9a-f]{14}$'
+[linux] ! stdout creating_from
+cd $HOME/src/one
+[linux] cp $WORK/foo2.sh $XDG_CONFIG_HOME/devvm/layers/foo.sh
+[linux] ! exec devvm update --force
+[linux] stderr '^devvm: base_record_unread '
+exec devvm
+! stderr 'refused|failed'
+exec devvm stop
+
+# Base's VM and its record both gone: the advice is to build base again, on
+# either host, and that opens the VM.
+exec sh -c 'rm -f "$IMAGES/$(cat "$WORK/base")/record.json"'
+exec sh -c 'limactl delete -f devvm-img-$(cat "$WORK/base")'
+exec sh -c 'devvm images rm --force "$(cat "$WORK/base")" 2>&1 || true'
+! stdout base_record_unread
+exec devvm build base
+stdout '^==> image_ready image=base$'
+exec devvm
+! stderr 'refused|failed|unfinished'
+
+-- failson --
+Essentials, and mise for the shared tools
+-- foo.sh --
+#!/bin/bash
+echo foo
+-- foo2.sh --
+#!/bin/bash
+echo foo again

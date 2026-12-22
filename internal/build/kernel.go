@@ -67,11 +67,12 @@ func (b Builds) Kernel(ctx context.Context, at string, full bool) (string, error
 	spec := backend.ImageSpec{
 		Image: bundleImage, Key: key, Recipe: image.Recipe{Origin: origin, Steps: steps}, Layout: state.SlimLayout, Net: backend.NetInternet, Bundle: true,
 	}
-	unlock, err := b.lockBuild(ctx, bundleImage, key)
+	lock, err := b.lockBuild(ctx, bundleImage, key)
 	if err != nil {
 		return "", err
 	}
-	defer unlock()
+	defer lock.unlock()
+	spec.Hold = lock.hold
 	// A build of the same key that didn't finish left its build VM.
 	if _, leftover, err := b.built(ctx, key); err != nil {
 		return "", err
@@ -146,11 +147,11 @@ func (b Builds) FullSet(ctx context.Context, key string) error {
 	// Under the bundle's own lock, looked for again: two launches that both
 	// need it build it once. The lock is on the bundle's key; Kernel's own
 	// is on its build's key, which hashes the recipe, so the two never meet.
-	unlock, err := b.lockBuild(ctx, bundleImage, key)
+	lock, err := b.lockBuild(ctx, bundleImage, key)
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer lock.unlock()
 	if ok, err := kept(); ok || err != nil {
 		return err
 	}

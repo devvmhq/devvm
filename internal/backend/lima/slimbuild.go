@@ -4,9 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"path/filepath"
+	"sync/atomic"
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/image"
@@ -16,33 +15,30 @@ import (
 )
 
 // A slim layer's or a shared tool's build VM (design.md's "Layers") is a
-// slim VM of its own: a clone of its parent's image with an ID and root
-// and modules disks named for it (slimDisks.names), made again before its
-// start from its base's root and the kernel bundle its spec names, its
-// disk grown to base's, and on Linux an overlay of its parent's. A layer's
-// build ends with its seal (backend.LayerSealStep), and then its disks go,
-// emptied from its config and deleted (slimBuilds.sealed), so an image's
-// instance names none; on macOS the layer's disk, which every VM made
-// from it starts from, must have a zero head, as Lima parses a main disk
-// at every start. A tool's build VM is deleted with its disks (delete).
-
-// knownHosts is the file in a Lima instance's folder in which Lima pins
-// its guest's ssh host key.
-const knownHosts = "ssh.known_hosts"
+// slim VM of its own: a clone of its base's image with an ID and disks
+// named for it (slimDisks.names), made again before its start from its
+// base's root, the kernel bundle its spec names and, for a layer on
+// others, their stack's file; its disk grown to base's, and on Linux an
+// overlay of its base's. A layer's is named as its image's instance would
+// be, so a build that's cut short leaves one devvm finds as that image's.
+// Its build ends with the pack (backend.TakeLayer), whose image goes in
+// the layer's file (slimStacks.add), and then the VM is deleted with its
+// disks, as a tool's is once it has built (delete).
 
 // slimBuilds is what Lima does with slim build VMs, on the Lima it's part
 // of: a type of its own, as slimDisks is.
 type slimBuilds struct{ *Lima }
 
 // sets is the clone's --set options and size that make vm, a build VM
-// cloned from the image from, a slim build VM: its ID and disks
-// (slimDisks.sets) and base's disk, as the slim base's template is the
-// smallest disk a slim VM has. None for a legacy image.
-func (b slimBuilds) sets(vm vmname.VM, from instance) ([]string, error) {
+// cloned from the image from, a slim build VM on stack (nil for base
+// alone): its ID and disks (slimDisks.sets) and base's disk, as the slim
+// base's template is the smallest disk a slim VM has. None for a legacy
+// image.
+func (b slimBuilds) sets(vm vmname.VM, from instance, stack *state.LayerStack) ([]string, error) {
 	if _, slim := slimBaseOf(from); !slim {
 		return nil, nil
 	}
-	sets, err := slimDisks(b).sets(vm, from, state.SlimLayout)
+	sets, err := slimDisks(b).sets(vm, from, state.SlimLayout, stack)
 	if err != nil {
 		return nil, err
 	}
@@ -50,112 +46,149 @@ func (b slimBuilds) sets(vm vmname.VM, from instance) ([]string, error) {
 }
 
 // steps is how many steps a slim build VM adds to its build's count: its
-// disks made again before its start (one delete and two imports, and on
-// Linux the overlay each import is of) and deleted after it.
-func (b slimBuilds) steps() int {
+// disks made again before its start (one delete and an import each, the
+// layers' among them when layered, and on Linux the overlay each import is
+// of) and deleted after it.
+func (b slimBuilds) steps(layered bool) int {
+	n := len(slimRoles(layered))
 	if b.overlays() {
-		return 6
+		n *= 2
 	}
-	return 4
+	return n + 2
 }
 
-// layerSteps is how many steps spec's build adds when it's a slim
-// layer's: its disks (steps), and its config emptied of them (sealed);
-// none for any other image.
-func (b slimBuilds) layerSteps(spec backend.ImageSpec) int {
-	if !spec.SlimLayer() {
-		return 0
+// layerSteps is how many steps spec's build has, a slim layer's on a
+// stack when layered: clone, configure and start, each of its recipe's but
+// the pack, the pack, stop and delete, its disks, and the layer put on the
+// ones below it.
+func (b slimBuilds) layerSteps(spec backend.ImageSpec, host backend.HostProxy, layered bool) int {
+	n := 5 + len(spec.Recipe.Steps) + proxySteps(host) + b.steps(layered)
+	if layered {
+		n++
 	}
-	return b.steps() + 1
+	if !spec.Trust.None() {
+		n += 2
+	}
+	return n
 }
 
-// sealed ends a slim layer's build, its VM inst stopped and sealed: on
-// macOS, its disk's first bytes must be zero, or the image is refused
-// (slim_layer_refused), kept for inspection until the next build deletes
-// it; then Lima's pin of the build VM's host key goes, and its disks,
-// deleted before its config is emptied of them, so the image names none.
-// Nothing for a legacy layer.
-func (b slimBuilds) sealed(ctx context.Context, inst vmname.VM, image string) error {
-	in, err := b.inspect(ctx, inst)
+// cloneLayer makes a slim layer's build VM, inst, a clone of its base's
+// instance in, stopped, on stack (slimBuilds.sets), on Linux an overlay of
+// its base's disk, as its VMs' are.
+func cloneLayer(ctx context.Context, l *Lima, spec backend.ImageSpec, in instance, stack *state.LayerStack, inst vmname.VM) error {
+	sets, err := slimBuilds{l}.sets(inst, in, stack)
 	if err != nil {
 		return err
 	}
-	names := slimNamed(in)
-	if len(names) == 0 {
-		return nil
+	if sets == nil {
+		return fmt.Errorf("lima: %s isn't a slim image, so the slim layer %s can't be built on it", in.Name, spec.Image)
 	}
-	if b.OS == "darwin" {
-		head, _, err := backend.ReadHead(b.disk(inst), backend.DiskHeadLen)
-		if err == nil {
-			err = backend.ZeroHead(head)
-		}
-		if err != nil {
-			return msg.SlimLayerRefused(image, inst, err.Error()).Because(err)
-		}
-	}
-	// Lima's pin of the build VM's host key, which every clone would copy
-	// and devvm-init makes anew in each, so Lima's hostagent would refuse
-	// it: each clone pins its own at its first start.
-	if err := os.Remove(filepath.Join(b.Dirs.LimaVM(inst), knownHosts)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	// Deleted first (drop zeroes their first bytes, and --force deletes
-	// disks a config names), so a run cut short between the two leaves no
-	// disk that no instance names; a config naming deleted disks is
-	// replaced in every clone.
-	if err := slimDisks(b).dropOf(ctx, inst, names); err != nil {
-		return err
-	}
-	return b.edit(ctx, inst, "--set", ".additionalDisks = []")
-}
-
-// cloneLayer makes a layer's instance, inst, a clone of its parent's
-// (parentIn, stopped): a slim layer's a slim build VM (slimBuilds.sets),
-// on Linux an overlay of its parent's disk, as its VMs' are.
-func cloneLayer(ctx context.Context, l *Lima, spec backend.ImageSpec, parent vmname.VM, parentIn instance, inst vmname.VM) error {
-	args := layerArgs(parent, inst)
-	if spec.SlimLayer() {
-		sets, err := slimBuilds{l}.sets(inst, parentIn)
-		if err != nil {
-			return err
-		}
-		if sets == nil {
-			return fmt.Errorf("lima: %s isn't a slim image, so the slim layer %s can't be built on it", parent, spec.Image)
-		}
-		args = append(args, sets...)
-	}
-	if err := l.Runner.Run(ctx, msg.CloningImage(image.Name(spec.Image).Parent().String()), l.limactl(ctx, args...)); err != nil {
+	if err := l.Runner.Run(ctx, msg.CloningImage(image.Name(spec.Image).Parent().String()), l.limactl(ctx, append(layerArgs(in.Name, inst), sets...)...)); err != nil {
 		return backend.Logged(msg.VMCreateFailed(inst))
 	}
-	if spec.SlimLayer() && l.overlays() {
-		return l.overlay(ctx, parent, inst, spec.Layout)
+	if l.overlays() {
+		return l.overlay(ctx, in.Name, inst, spec.Layout)
 	}
 	return nil
 }
 
-// stopFailed stops an image's build VM, inst, whose build failed once it
-// ran, leaving it for inspection: a slim layer's as a slim VM is stopped
-// (Stop), as root in it may have written a header that holds Lima's stop.
-func stopFailed(ctx context.Context, l *Lima, inst vmname.VM, spec backend.ImageSpec) {
-	if spec.SlimLayer() {
-		_ = l.Stop(ctx, inst)
-		return
+// layerParent is the base instance and the stack that spec, a slim
+// layer, builds on, its parent's. A parent that isn't there is
+// image_missing, and one devvm 0.2.1 built, which no build names, isn't
+// one to stack on.
+func layerParent(ctx context.Context, l *Lima, spec backend.ImageSpec) (instance, *state.LayerStack, error) {
+	base, stack, err := slimStacks{l}.on(spec.Parent)
+	if err != nil {
+		return instance{}, nil, err
 	}
-	_ = l.stop(ctx, inst)
+	if stack != nil && !exists(l.Dirs.SlimLayers(spec.Parent)) {
+		return instance{}, nil, msg.ImageMissing(spec.Parent)
+	}
+	from, err := vmname.Image(base)
+	if err != nil {
+		return instance{}, nil, msg.ImageMissing(base)
+	}
+	in, err := l.inspect(ctx, from)
+	if errors.Is(err, backend.ErrNotFound) {
+		return instance{}, nil, msg.ImageMissing(base)
+	} else if err != nil {
+		return instance{}, nil, err
+	}
+	if n := len(image.Name(spec.Image).Parent().Layers()); (n == 0) != (stack == nil) {
+		return instance{}, nil, fmt.Errorf("lima: %s isn't an image the slim layer %s can be stacked on", spec.Parent, spec.Image)
+	}
+	return in, stack, nil
 }
 
-// stopBuilt stops an image's build VM, inst, once its recipe has run:
-// flushed first, as a guest that ignores Lima's stop request is stopped
-// hard (failed, which stops it, when that fails), but for a slim
-// layer's, whose seal flushed it and took the keys ssh logs in with,
-// which is stopped as a slim VM is (Stop).
-func stopBuilt(ctx context.Context, l *Lima, inst vmname.VM, spec backend.ImageSpec, failed func(error) (backend.Built, error)) error {
-	if spec.SlimLayer() {
-		return l.Stop(ctx, inst)
+// buildSlimLayer builds the slim layer spec in inst, a build VM of its
+// own, and returns its stack: its VM made on its parent's, its recipe run,
+// what it changed packed and kept (spec's Layer), the VM stopped, the
+// layer's image put on the ones below it in its file, and the VM deleted.
+// The VM is there until the file is, so whatever a build that's killed
+// leaves has an instance or a file, and no record, and the next build, or
+// gc, deletes it. A failure once the VM runs keeps it, stopped, as any
+// image's build does, and an interrupt deletes what there is.
+func buildSlimLayer(ctx context.Context, l *images, inst vmname.VM, spec backend.ImageSpec) (backend.Built, error) {
+	base, stack, err := layerParent(ctx, l.Lima, spec)
+	if err != nil {
+		return backend.Built{}, err
 	}
-	if err := l.Runner.Run(ctx, msg.M{}, l.limactl(ctx, "shell", "--workdir", "/", inst.String(), "sync")); err != nil {
-		_, err := failed(backend.Logged(msg.StopFailed(inst)))
-		return err
+	if backend.Status(base.Status) != backend.StatusStopped {
+		if err := l.stop(ctx, base.Name); err != nil {
+			return backend.Built{}, err
+		}
 	}
-	return l.stop(ctx, inst)
+	host, _, err := buildUpstream(ctx, l.Company, spec.Net)
+	if err != nil {
+		return backend.Built{}, err
+	}
+	var created atomic.Bool // an interrupt's cleanups may run while this goes on
+	remove := cleanUnfinished(l, spec, inst, &created, func() {
+		_ = slimStacks{l.Lima}.remove(spec.Key)
+		_ = os.Remove(l.Dirs.Image(spec.Key)) // only an empty folder goes
+	})
+	ctx = l.WithSteps(ctx, slimBuilds{l.Lima}.layerSteps(spec, host, stack != nil))
+	if err := cloneLayer(ctx, l.Lima, spec, base, stack, inst); err != nil {
+		return backend.Built{}, err
+	}
+	created.Store(true)
+	conf, hp, proxyDone, err := buildProxy(ctx, l.Lima, inst, spec.Net)
+	if err != nil {
+		return backend.Built{}, err
+	}
+	if err := boot(ctx, &l.machines, inst, nil, spec.Kernel, conf); err != nil {
+		return backend.Built{}, err
+	}
+	img, err := runLayer(ctx, l.Lima, inst, spec, hp)
+	if err != nil {
+		if ctx.Err() == nil {
+			// As a slim VM is, since root in it may have written a header
+			// that holds Lima's stop.
+			_ = l.Stop(ctx, inst)
+		}
+		return backend.Built{}, err
+	}
+	if err := l.Stop(ctx, inst); err != nil {
+		return backend.Built{}, err
+	}
+	proxyDone(true)
+	made, err := slimStacks{l.Lima}.add(ctx, spec.Key, img, stack)
+	if err != nil {
+		return backend.Built{}, err
+	}
+	if err := l.delete(ctx, inst); err != nil {
+		return backend.Built{}, err
+	}
+	remove()
+	return backend.Built{Stack: made}, nil
+}
+
+// runLayer runs spec's recipe in inst, then its pack, whose image it
+// returns as spec's Layer kept it.
+func runLayer(ctx context.Context, l *Lima, inst vmname.VM, spec backend.ImageSpec, hp backend.HostProxy) (backend.LayerImage, error) {
+	if err := buildScripts(ctx, l, inst, spec, hp); err != nil {
+		return backend.LayerImage{}, err
+	}
+	defer l.StepStatus(ctx, msg.PackingLayer(spec.Image, inst))()
+	return backend.TakeLayer(ctx, buildVM{l, inst}, spec)
 }

@@ -35,7 +35,8 @@ import (
 // features VMs use work, and a port it publishes reaches this machine. A
 // VM on the docker layer runs a container and passes Docker's check of
 // the kernel's config, a port its container publishes reaches this
-// machine, and bubblewrap runs beside it. A
+// machine, and bubblewrap runs beside it. A layer with Docker data stacks
+// on it in one file that root in a VM can't change (layers). A
 // VM whose disk's superblock is gone powers off at once, its disk as it
 // was, and the start names its console log. A 4 GiB VM filled to its
 // last block launches naming its full disk, and devvm size --disk grows
@@ -83,6 +84,7 @@ func slimSection(s *S) {
 	sv.kernelChecks(vm)
 	sv.port(vm)
 	sv.docker()
+	layerRun{sv}.layers()
 	sv.ownCopies(vm)
 	sv.plantedHeader(dir, vm)
 	sv.fifoHeader(dir, vm)
@@ -407,8 +409,8 @@ const (
 )
 
 // docker: a slim VM on the docker layer, whose engine's data is on the
-// VM's own disk: its /home is its layer's 100 GiB over new VMs' 20 GiB,
-// as a layer's disk is its VMs' smallest, its boot finds no ordering cycle (devvm-init runs before
+// VM's own disk: its disk is new VMs' 20 GiB, as the layer brings no
+// Docker data, its boot finds no ordering cycle (devvm-init runs before
 // systemd-random-seed), Docker's check-config.sh finds every feature it
 // needs in the kernel's config, a real container runs, a port a container
 // publishes reaches this machine, and bubblewrap runs a sandbox.
@@ -434,7 +436,7 @@ func (sv *slimVMs) docker() {
 		}
 		return nil
 	}, Builds())
-	s.Check("slim: a VM on a layer has its layer's 100 GiB disk at /home over the 20 GiB default, and its boot finds no ordering cycle", func() error {
+	s.Check("slim: a VM on a layer gets the default 20 GiB disk, and its boot finds no ordering cycle", func() error {
 		if vm == "" {
 			return errNo
 		}
@@ -446,8 +448,8 @@ func (sv *slimVMs) docker() {
 		if len(lines) != 2 {
 			return fmt.Errorf("unexpected output: %q", r.Stdout)
 		}
-		if gib, err := strconv.Atoi(strings.TrimSuffix(lines[0], "G")); err != nil || gib < 95 || gib > 100 {
-			return fmt.Errorf("/home is %s, not its layer's 100 GiB", lines[0])
+		if gib, err := strconv.Atoi(strings.TrimSuffix(lines[0], "G")); err != nil || gib < 18 || gib > 20 {
+			return fmt.Errorf("/home is %s, not new VMs' 20 GiB", lines[0])
 		}
 		if lines[1] != "0" {
 			r, _ := s.InVM(vm, `sudo journalctl -b --no-pager | grep -i -A3 'ordering cycle'`)

@@ -99,19 +99,21 @@ func (b *Env) plan(in inputs, name image.Name) ([]planned, error) {
 	lists := image.Step{Name: "apt.sh", Data: apt, Args: []string{"lists"}, Root: true}
 	closing := image.Step{Name: "apt.sh", Data: apt, Args: []string{"close"}, Root: true}
 	// A slim layer's ends with the check that it left nothing of the
-	// kernel's in the image (assets/slim/layer-check.sh), then the seal
-	// of its disk (assets/slim/build.sh seal-layer).
-	var check []image.Step
+	// kernel's in the image (assets/slim/layer-check.sh), then the pack of
+	// what it changed (assets/slim/build.sh pack-layer).
+	end := func(image.Name) []image.Step { return nil }
 	if in.layout(b.Layout) == state.SlimLayout && len(layers) > 0 {
 		data, err := image.OwnScript(b.Assets, backend.SlimLayerCheck)
 		if err != nil {
 			return nil, err
 		}
-		seal, err := image.OwnScript(b.Assets, backend.SlimBuildScript)
+		pack, err := image.OwnScript(b.Assets, backend.SlimBuildScript)
 		if err != nil {
 			return nil, err
 		}
-		check = []image.Step{{Name: backend.SlimLayerCheck, Data: data, Root: true}, backend.LayerSealStep(seal)}
+		end = func(img image.Name) []image.Step {
+			return []image.Step{{Name: backend.SlimLayerCheck, Data: data, Root: true}, backend.LayerPackStep(pack, packedName(img), in.snapshot)}
+		}
 	}
 	for i, img := range name.Under() {
 		layer := layers[i]
@@ -123,7 +125,7 @@ func (b *Env) plan(in inputs, name image.Name) ([]planned, error) {
 		case err != nil:
 			return nil, fmt.Errorf("reading the %s layer's script: %w", layer, err)
 		default:
-			p.Recipe.Steps = slices.Concat([]image.Step{lists, {Name: layer + ".sh", Data: data}, closing}, check)
+			p.Recipe.Steps = slices.Concat([]image.Step{lists, {Name: layer + ".sh", Data: data}, closing}, end(img))
 		}
 		plans = append(plans, b.keyed(in, p))
 	}
@@ -185,8 +187,17 @@ func (b *Env) keyed(in inputs, p planned) planned {
 		p.Rebuild = in.rebuilds.Counter(p.Backend, in.ref(), p.Image.String())
 	}
 	p.Layout = string(in.layout(b.Layout))
+	// A layer that devvm 0.2.1 built is a disk and not an image to stack,
+	// so none has the key of one built now.
+	if p.Layout == string(state.SlimLayout) && p.Parent != "" {
+		p.Layout = slimLayerLayout
+	}
 	return p
 }
+
+// slimLayerLayout is what a slim layer's key hashes for its layout: the
+// slim layout, its image one that VMs stack.
+const slimLayerLayout = "slim-layer-2"
 
 // ref is what base starts from as --from gives it; "" for the backend's
 // own Ubuntu.

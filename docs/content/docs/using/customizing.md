@@ -65,6 +65,22 @@ A layer on the slim base runs on devvm's kernel, which every VM on that base boo
 
 A layer on a `--from` base keeps the kernel of its own disk, and devvm doesn't read the line there.
 
+### What a layer can't keep
+
+```sh
+devvm build mailpit   # names what it can't keep, and where
+```
+
+On the slim base, a layer is a read-only image of the files its script made or changed, which every VM with the layer shares ([slim layers](../internals/images.md#slim-layers)). Most of what a script does is kept, but these aren't:
+
+- **Files you lock with `chattr +i` or `+a`** fail the build, which names each one, because a read-only image can't hold the flag. Lock the file in the project's VM instead.
+- **Logs and temporary files** in `/var/log`, `/tmp` and `/var/tmp` stay out. The folders in `/var/log` are kept, so services that write there start.
+- **Agents' folders and ssh keys** in the home folder, such as `~/.claude` and `~/.ssh`, stay out, because they can hold logins. The build log names each one the script made.
+- **A file you delete from the home folder** comes back in the VM, as each VM makes its home folder again.
+- **Another container tool's storage,** such as Podman's images, fails the build. Docker's images, containers and volumes are kept, and each new VM gets a copy of them on its own disk, so [its disk needs room for them](ports-size.md#size-and-ports).
+
+An image can have at most 16 layers, so join the scripts of small layers when you need more. A layer on a `--from` base is a whole disk instead, so it keeps all of these and has no such limit.
+
 ## Base image features
 
 Features are devvm's optional extras for your shell, which you enable or disable in your VMs and can change at any time.

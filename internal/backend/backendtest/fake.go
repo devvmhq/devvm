@@ -78,6 +78,10 @@ type Fake struct {
 	// SlimFiles is what the last one's Take kept.
 	SlimOut   []byte
 	SlimFiles backend.SlimFiles
+	// LayerOut, when set, is what the pack of the slim layer with a key
+	// writes, read by its build's Take: LayerOut's, with no Docker data,
+	// for nil.
+	LayerOut func(key string) []byte
 	// ExecFunc, when set, is what Exec returns after recording the call
 	// (Errs aside).
 	ExecFunc func(vm vmname.VM, argv []string, o backend.ExecOpts) error
@@ -100,6 +104,10 @@ type Fake struct {
 	calls  []Call
 	nets   map[vmname.VM]backend.Net // by name: the network Start last started it with
 	starts map[vmname.VM]int         // by name: how many starts it had
+	// stacks are the slim layers' it built, by key, and layers how many
+	// there were.
+	stacks map[string]*state.LayerStack
+	layers int
 }
 
 // The fake's roles, each with the Fake it's part of.
@@ -272,10 +280,60 @@ func (f *images) BuildImage(_ context.Context, spec backend.ImageSpec) (backend.
 		}
 		f.SlimFiles = files
 	}
+	built := f.Built
+	if spec.Layer != nil {
+		st, err := f.stack(spec)
+		if err != nil {
+			return backend.Built{}, err
+		}
+		built.Stack = st
+	}
 	if !slices.Contains(f.ImageKeys, spec.Key) {
 		f.ImageKeys = append(f.ImageKeys, spec.Key)
 	}
-	return f.Built, nil
+	return built, nil
+}
+
+// stack gives spec's Layer what a slim layer's pack writes (LayerOut),
+// with the fake locked, and returns its stack: its image on its parent's
+// layers, as a backend on a file system that clones has it. It keeps no
+// file: what Take kept is its caller's to delete.
+func (f *images) stack(spec backend.ImageSpec) (*state.LayerStack, error) {
+	f.layers++
+	out := LayerOut(spec.Key, f.layers, 0)
+	if f.LayerOut != nil {
+		out = f.LayerOut(spec.Key)
+	}
+	img, err := spec.Layer.Take(bytes.NewReader(out))
+	if err != nil {
+		return nil, err
+	}
+	own := state.StackLayer{Key: spec.Key, Size: img.Size, SHA256: img.SHA256, Seed: img.Seed}
+	st := &state.LayerStack{Form: state.StackImage}
+	if p := f.stacks[spec.Parent]; p != nil {
+		st.Form, st.Layers, own.Offset = state.StackClone, slices.Clone(p.Layers), state.WholeMiB(p.End())
+	}
+	st.Layers = append(st.Layers, own)
+	if f.stacks == nil {
+		f.stacks = map[string]*state.LayerStack{}
+	}
+	f.stacks[spec.Key] = st
+	return st, nil
+}
+
+// LayerOut is what the pack of the slim layer with key writes: its line,
+// with seed the bytes its Docker data takes, then its image, an EROFS
+// superblock with the layer's label and UUID, whose last bytes are n, as
+// no two builds of a layer give the same.
+func LayerOut(key string, n int, seed int64) []byte {
+	img := make([]byte, 8192)
+	copy(img[1024:], "\xe2\xe1\xf5\xe0")
+	img[1024+12], img[1024+36] = 12, 2 // 4 KiB blocks, two of them
+	uuid := image.LayerUUID(key)
+	copy(img[1024+48:], uuid[:])
+	copy(img[1024+64:], "devvm-layer")
+	copy(img[len(img)-8:], fmt.Sprintf("%08d", n))
+	return append(fmt.Appendf(nil, "devvm-layer %s %d %d\n", key, len(img), seed), img...)
 }
 
 // ImportBase records the call, keeps files as SlimFiles and adds the key
@@ -334,9 +392,20 @@ func (f *images) ImageDisk(_ context.Context, key string) (float64, error) {
 
 // DeleteImage records the call and drops the key from ImageKeys.
 func (f *images) DeleteImage(_ context.Context, key string) error {
+	return f.deleted("DeleteImage", key, key)
+}
+
+// DeleteUnfinished records the call and drops the key from ImageKeys.
+func (f *images) DeleteUnfinished(_ context.Context, key string, cut bool) error {
+	return f.deleted("DeleteUnfinished", key, key, cut)
+}
+
+// deleted records the call of method, with args, and drops the key from
+// ImageKeys.
+func (f *images) deleted(method, key string, args ...any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.record("DeleteImage", key); err != nil {
+	if err := f.record(method, args...); err != nil {
 		return err
 	}
 	f.ImageKeys = slices.DeleteFunc(f.ImageKeys, func(k string) bool { return k == key })

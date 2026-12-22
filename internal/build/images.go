@@ -10,6 +10,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/ubuntu"
 )
@@ -63,6 +64,10 @@ func (b Images) Listing(ctx context.Context) ([]Listed, error) {
 			l.DigestID = l.SHA256[:min(12, len(l.SHA256))]
 		}
 		size, err := b.Backend.ImageSize(ctx, img.Key)
+		if root := b.Dirs.SlimRoot(img.Key); errors.Is(err, fs.ErrNotExist) && isThere(root) {
+			// A slim base the backend has lost (List): its files.
+			size, err = platform.Du(root)+platform.Du(b.Dirs.SlimTemplate(img.Key)), nil
+		}
 		if err == nil {
 			l.Size, l.Sized = size, true
 		} else if !errors.Is(err, fs.ErrNotExist) {
@@ -118,7 +123,8 @@ func (b Images) Delete(ctx context.Context, refs []string) error {
 	var ts []target
 	for _, ref := range refs {
 		key, label := ref, ""
-		if image.IsKey(ref) && slices.Contains(built, ref) {
+		// A stale slim base the backend has lost still has its files.
+		if image.IsKey(ref) && (slices.Contains(built, ref) || isThere(b.Dirs.SlimRoot(ref))) {
 			label = b.recordName(ref)
 		} else {
 			name, err := Names(b).Parse(ref)
@@ -137,7 +143,7 @@ func (b Images) Delete(ctx context.Context, refs []string) error {
 			}
 		}
 		if !slices.ContainsFunc(ts, func(t target) bool { return t.img.Key == key }) {
-			ts = append(ts, b.target(key, label))
+			ts = append(ts, b.target(key, label, slices.Contains(built, key)))
 		}
 	}
 	// On the slim layout an image before the one it's built on, as
@@ -180,12 +186,18 @@ type target struct {
 }
 
 // target is the image with key, its name and chain from its record, which
-// Delete orders by (DeleteOrder), called label.
-func (b Images) target(key, label string) target {
+// Delete orders by (DeleteOrder), called label. Here is whether the backend
+// has it: what a cut-short build left of it is an unfinished build's,
+// whatever the record says, as that VM alone goes (deleteLocked).
+func (b Images) target(key, label string, here bool) target {
 	t := target{img: Image{Key: key}, label: label}
-	// A record that can't be read orders it as an unfinished build, first:
-	// that changes only the order.
-	if rec, err := state.ReadImage(b.Dirs, key); err == nil {
+	// A record that can't be read orders it as an unfinished build, first,
+	// or as a base, last: that changes only the order.
+	rec, err := state.ReadImage(b.Dirs, key)
+	t.img.files = err != nil && isThere(b.Dirs.SlimRoot(key))
+	if cut, cerr := imageMarks(b).cutShort(key); cerr == nil && cut && here {
+		t.label = ""
+	} else if err == nil {
 		t.img.Name, t.img.Chain = rec.Name, image.ParseChain(rec.Chain)
 	}
 	return t
@@ -193,7 +205,7 @@ func (b Images) target(key, label string) target {
 
 // DeleteKey deletes the image with this key, with its record. It refuses
 // one another devvm is building as a message (image_building), and the
-// backend may too: on Linux hosts, one whose disk VMs use (image_in_use).
+// backend may too: one whose files a VM or another image still needs.
 func (b Images) DeleteKey(ctx context.Context, key string) error {
 	return b.deleteImage(ctx, key)
 }

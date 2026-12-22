@@ -24,9 +24,6 @@
 #   lists URL    this VM's lists down to the snapshot's at URL, which apt.sh end then gives back: a
 #                kernel bundle's build alone, which makes no root, runs sources, tools, bundle and this
 #   seal         the checks that the root holds nothing of the build or of anyone
-#   seal-layer   as root in a slim layer's build VM, its last step and not a base's: what its boot
-#                made of its identity out of its disk (scrub), then the seal's checks of that disk,
-#                but for the build's user and home folder, which a layer keeps
 #   pack-layer NAME TIME  as root in a slim layer's build VM: what the layer changed, as its
 #                read-only image on standard output
 #   image GIB    the root as an lz4hc EROFS image labelled devvm-root, with devvm/base-key, and the
@@ -506,27 +503,6 @@ whole() {
   return 1
 }
 
-# scrub: what a slim layer's build VM's boot made of its identity, out of its own disk, which is the
-# layer's: its ssh host keys, devvm-init's keys and its record of the VM's ID, the machine ID, the
-# journal and systemd's credentials key, so each VM made from the layer gets its own at its first
-# boot. journald stops writing to the disk first, and the machine ID systemd mounted over the empty
-# file at the first boot, before committing it, goes.
-scrub() {
-  local r=$V
-  rm -f "$r"/etc/ssh/ssh_host_* "$r/var/lib/devvm/vm-id" "$r/var/lib/systemd/credential.secret" "$r/var/lib/systemd/random-seed"
-  find "$r/etc/ssh/devvm" -mindepth 1 -delete 2>/dev/null || true
-  if [[ -z ${DEVVM_SLIM_TEST-} ]]; then
-    journalctl --relinquish-var || die "journald didn't stop writing to the disk"
-    while mountpoint -q /etc/machine-id; do
-      umount /etc/machine-id || die "can't unmount the machine ID's mount"
-    done
-  fi
-  find "$r/var/log/journal" -mindepth 1 -delete 2>/dev/null || true
-  : > "$r/etc/machine-id"
-  [[ -L $r/var/lib/dbus/machine-id || ! -e $r/var/lib/dbus/machine-id ]] || : > "$r/var/lib/dbus/machine-id"
-  sync
-}
-
 # all_shipped: whether every CA in the system's bundle of the root is one that a file of the root's
 # own ships, in /usr/share/ca-certificates or, but devvm's, /usr/local/share/ca-certificates: a slim
 # layer's, whose build took your CAs out again, with nothing left to compare the bundle with.
@@ -541,20 +517,13 @@ all_shipped() {
   done <<<"$ours"
 }
 
-# seal [layer]: the checks that the root holds nothing of the build or of anyone; with layer, a slim
-# layer's build VM's own disk, scrubbed first, which keeps the build's user and home folder.
+# seal: the checks that the root holds nothing of the build or of anyone.
 seal() {
-  if [[ -z ${1:-} ]]; then
-    seal_checks "the root"
-    return
-  fi
-  ROOT=$V
-  scrub
-  seal_checks "the layer's disk" layer
+  seal_checks "the root"
 }
 
-# seal_checks WHAT [layer]: seal's, of ROOT, which a failure calls WHAT: a layer's disk, or the layer
-# over its parent stack as pack-layer shows it.
+# seal_checks WHAT [layer]: seal's, of ROOT, which a failure calls WHAT: the root, or with layer, the
+# layer over its parent stack as pack-layer shows it, which keeps the build's user and home folder.
 seal_checks() {
   local what=$1 layer=${2:-} r=$ROOT bad=0 u f c ours shipped
   no() {
@@ -1812,13 +1781,9 @@ case ${1:-} in
     [[ $# == 1 ]] || die "usage: build.sh $1"
     "$1"
     ;;
-  seal-layer)
-    [[ $# == 1 ]] || die "usage: build.sh $1"
-    seal layer
-    ;;
   pack-layer)
     [[ $# == 3 ]] || die "usage: build.sh pack-layer NAME TIME"
     pack_layer "$2" "$3"
     ;;
-  *) die "usage: build.sh sources|tools|root|enter|bundle|finish|leave|lists|seal|seal-layer|pack-layer|image|out|pack" ;;
+  *) die "usage: build.sh sources|tools|root|enter|bundle|finish|leave|lists|seal|pack-layer|image|out|pack" ;;
 esac

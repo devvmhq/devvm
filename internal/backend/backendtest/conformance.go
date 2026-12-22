@@ -271,6 +271,11 @@ func checkImages(ctx context.Context, s Subject) error {
 	if err := s.Backend.DeleteImage(ctx, missingImage); err != nil {
 		return fmt.Errorf("DeleteImage of a missing image: %w", err)
 	}
+	for _, cut := range []bool{false, true} {
+		if err := s.Backend.DeleteUnfinished(ctx, missingImage, cut); err != nil {
+			return fmt.Errorf("DeleteUnfinished of a missing image, cut short %v: %w", cut, err)
+		}
+	}
 	return nil
 }
 

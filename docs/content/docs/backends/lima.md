@@ -38,7 +38,16 @@ Every command that needs Lima checks these first and stops at the first one that
 
 ## devvm's Lima home
 
-devvm keeps its VMs and images in a Lima home of its own, `~/.local/share/devvm/lima` (under `$XDG_DATA_HOME` when that's set), whatever `LIMA_HOME` says. Your own Lima VMs stay where they are, and Lima settings you made for them don't reach devvm's VMs. Because of this, a plain `limactl list` doesn't show devvm's VMs, so run `devvm limactl list` instead ([below](#running-limactl)). To keep devvm's VMs somewhere else, such as a sandbox or a shorter path, set `DEVVM_LIMA_HOME` to that folder. Keep that folder on the same volume as devvm's data folder on macOS, because a VM on the slim layout gets copy-on-write copies of base's root and its kernel's modules at every start, which are full copies across volumes, and devvm warns when they are ([a slim VM's disks](../internals/lima.md#a-slim-vms-disks)).
+devvm keeps its VMs and images in a Lima home of its own, `~/.local/share/devvm/lima` (under `$XDG_DATA_HOME` when that's set), whatever `LIMA_HOME` says. Your own Lima VMs stay where they are, and Lima settings you made for them don't reach devvm's VMs. Because of this, a plain `limactl list` doesn't show devvm's VMs, so run `devvm limactl list` instead ([below](#running-limactl)). To keep devvm's VMs somewhere else, such as a sandbox or a shorter path, set `DEVVM_LIMA_HOME` to that folder. Keep that folder on the same volume as devvm's data folder on macOS, because a VM on the slim layout gets copy-on-write copies of base's root, its kernel's modules and its layers at every start, which are full copies across volumes, and devvm warns when they are ([a slim VM's disks](../internals/lima.md#a-slim-vms-disks)).
+
+On macOS, keep devvm's data folder, `~/.local/share/devvm`, on an APFS volume too. On any other, such as an external disk in exFAT or HFS+, each start copies those files in full, and each image with layers holds its own copy of the layers below it, which devvm warns about as it builds one and at each start. To choose another place, set `XDG_DATA_HOME` before you make your first VM:
+
+```sh
+export XDG_DATA_HOME=/Volumes/Work/data   # in your shell's profile: a folder on an APFS volume
+```
+
+- **Other programs** that follow `XDG_DATA_HOME` keep their data there too.
+- **VMs you already have** name files in the folder they were made with, so they don't start from another one, and devvm finds them again only with the setting they were made with.
 
 Lima adds `_config/default.yaml` and `_config/override.yaml` from its home to every VM it starts, so devvm refuses to start a VM while devvm's Lima home holds either file, and you move them out of it to go on. devvm also refuses a VM that has a network devvm didn't give it, because a second network would get around the VM's proxy, so remove the `networks:` entries from the file that devvm names ([why](../internals/lima.md#a-lima-home-of-its-own)).
 

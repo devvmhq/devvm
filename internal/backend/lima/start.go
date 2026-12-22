@@ -115,7 +115,7 @@ func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k bac
 		}
 		stopped = true
 	}
-	// A slim VM's root and modules disks, made again from their files
+	// A slim VM's root, modules and layers disks, made again from their files
 	// before anything of Lima's reads them, and the kernel it boots.
 	if err := (slimDisks{l.Lima}).remake(ctx, in, stopped, k); err != nil {
 		return err

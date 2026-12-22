@@ -185,7 +185,10 @@ func (d *dlTest) imported() (key string, built bool) {
 	for _, c := range d.f.Calls() {
 		switch c.Method {
 		case "ImportBase":
-			key = c.Args[0].(backend.ImageSpec).Key
+			// One without its lock's Hold says nothing was imported.
+			if s := c.Args[0].(backend.ImageSpec); s.Hold != nil {
+				key = s.Key
+			}
 		case "BuildImage":
 			if c.Args[0].(backend.ImageSpec).Image == image.Base {
 				built = true
@@ -340,6 +343,42 @@ func TestDownloadAgain(t *testing.T) {
 	cause := errors.New("a file")
 	if e := pubRefused(cause); e.Error() != "a file" || !errors.Is(e, cause) {
 		t.Errorf("the error %v", e)
+	}
+}
+
+// A base that the backend lost is built again at its own snapshot while a
+// layer is on it, though a newer one is published, and the newer one is
+// downloaded when nothing is.
+func TestDownloadKeepsNeededBase(t *testing.T) {
+	for _, layered := range []bool{false, true} {
+		d := newDLTest(t)
+		d.publish(t, d.root, nil)
+		d.at(t, "20261127T000000Z")
+		old := d.snaps.pin
+		if err := state.WriteSnapshotPin(d.b.Dirs, old); err != nil {
+			t.Fatal(err)
+		}
+		c, err := d.b.Chain(image.Base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, d.b.Dirs.SlimRoot(c.Key()), "root")
+		if layered {
+			const layer = "0123456789ab"
+			if err := state.WriteImage(d.b.Dirs, layer, state.Image{Name: "foo", Chain: c.String() + " foo=" + layer, Layout: state.SlimLayout}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := d.build(t); err != nil {
+			t.Fatal(msg.NamesOf(err))
+		}
+		key, built := d.imported()
+		if built != layered || (key == "") != layered {
+			t.Errorf("a layer on it %v: imported %q, built %v", layered, key, built)
+		}
+		if pin, err := state.ReadSnapshotPin(d.b.Dirs); err != nil || (pin.Time == old.Time) != layered {
+			t.Errorf("a layer on it %v: pin %+v, %v", layered, pin, err)
+		}
 	}
 }
 

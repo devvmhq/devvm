@@ -42,6 +42,9 @@ func TestHarnessOptions(t *testing.T) {
 		{args: []string{"--slots", "10"}, wantErr: "1 to 9"},
 		{args: []string{"--slot", "10"}, wantErr: "0 to 9"},
 		{args: []string{"--newest-base", "--slot=1"}, wantErr: "sandbox of its own"},
+		{args: []string{"--state", "here"}, wantErr: "--state takes"},
+		{args: []string{"--state", "/x", "--slots=2"}, wantErr: "--state takes"},
+		{args: []string{"--state", "/x", "--only", "desktop"}, sel: []string{"desktop"}},
 		{args: []string{"--legacy"}, sel: []string{"desktop"}},
 		{args: []string{"--legacy", "--only", "desktop"}, sel: []string{"desktop"}, every: false},
 		{args: []string{"--legacy", "--only", "gc"}, wantErr: "--legacy runs"},
@@ -469,6 +472,28 @@ func TestHarnessGitIdentity(t *testing.T) {
 	}
 	if slices.Contains(sb.env, "GIT_AUTHOR_NAME=mine") {
 		t.Error("the host's identity is in the sandbox")
+	}
+}
+
+// --state keeps the whole sandbox in its folder, under the slot's lock and
+// one of the folder's own, and never in a folder a slot uses.
+func TestHarnessStateFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "e2e")
+	t.Setenv("DEVVM_E2E_LIMA_HOME", filepath.Join(t.TempDir(), "lima"))
+	sb, err := newSandbox(options{state: dir, slots: 1, slot: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sb.work != dir || sb.lima != filepath.Join(dir, "lima") || !strings.HasPrefix(sb.data(), dir+"/") || !strings.HasPrefix(sb.config(), dir+"/") {
+		t.Errorf("its folders: %s, %s, %s, %s", sb.work, sb.lima, sb.data(), sb.config())
+	}
+	if got, want := sb.lockFiles(), []string{slotWork(2) + ".lock", filepath.Join(dir, "e2e.lock")}; !slices.Equal(got, want) {
+		t.Errorf("locks %q, want %q", got, want)
+	}
+	for _, bad := range []string{slotWork(0), slotWork(3), slotWork(1) + "/x", slotWork(0) + "-newest", slotLima(0), slotLima(2), filepath.Dir(slotLima(0)), "/"} {
+		if _, err := newSandbox(options{state: bad, slots: 1}); err == nil {
+			t.Errorf("--state %s: not refused", bad)
+		}
 	}
 }
 

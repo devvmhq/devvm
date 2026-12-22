@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -175,41 +176,60 @@ func editor(c *call) int {
 // qcow2's magic (a slim base's disk, which the limactl stub copies),
 // else qcow2, backed by the file named in $STUB_DIR/backing-<instance>
 // (the disk's folder's name), if any, else by the one its own bytes name
-// after the magic; create makes the file, qcow2's magic and the backing
-// file it names (-b), as qemu-img's header would, so a copy the limactl
-// stub imports keeps it, and when that file is an instance's disk,
-// records the backing file as that instance's too.
+// after the magic, with the format they name after it, and fails for a slim
+// layer's file that isn't there, as it does for any file; create makes the
+// file, qcow2's magic and the backing file and format it names (-b, -F),
+// as qemu-img's header would, so a copy the limactl stub imports keeps it,
+// and when that file is an instance's disk, records the backing file as
+// that instance's too; convert, which puts a slim layer's image in its
+// overlay, writes nothing, and fails with $STUB_DIR/convert-fails.
 func qemuImg(c *call) int {
 	c.log()
 	switch c.arg(0) {
 	case "info":
-		format, backing := "qcow2", ""
-		if b, err := readFile(c.last()); err == nil {
+		info := `{"format":"qcow2"`
+		var backing, of string
+		b, err := readFile(c.last())
+		if errors.Is(err, fs.ErrNotExist) && filepath.Base(c.last()) == "layers.img" {
+			return 1
+		}
+		if err == nil {
 			if after, ok := strings.CutPrefix(string(b), qcow2Magic); ok {
-				backing = after
+				backing, of, _ = strings.Cut(after, "\n")
 			} else {
-				format = "raw"
+				info = `{"format":"raw"`
 			}
 		}
 		if b, ok := c.text("backing-" + filepath.Base(filepath.Dir(c.last()))); ok {
 			backing = b
 		}
-		info := `{"format":"` + format + `"}`
 		if backing != "" {
-			info = `{"format":"` + format + `","backing-filename":"` + backing + `"}`
+			info += `,"backing-filename":"` + backing + `"`
+			if of != "" {
+				info += `,"backing-filename-format":"` + of + `"`
+			}
 		}
-		c.print(info + "\n")
+		c.print(info + "}\n")
 	case "create":
-		var backing string
-		if i := slices.Index(c.args, "-b"); i >= 0 && i+1 < len(c.args) {
-			backing = c.args[i+1]
+		file := c.last()
+		if _, err := strconv.Atoi(file); err == nil {
+			file = c.args[len(c.args)-2] // the size comes after it
 		}
-		if backing != "" && filepath.Base(c.last()) == "disk" {
-			if err := c.put("backing-"+filepath.Base(filepath.Dir(c.last())), []byte(backing)); err != nil {
+		backing, of := c.after("-b"), c.after("-F")
+		if backing != "" && filepath.Base(file) == "disk" {
+			if err := c.put("backing-"+filepath.Base(filepath.Dir(file)), []byte(backing)); err != nil {
 				return c.status(err)
 			}
 		}
-		return c.status(writeFile(c.last(), []byte(qcow2Magic+backing)))
+		data := qcow2Magic + backing
+		if of != "" {
+			data += "\n" + of
+		}
+		return c.status(writeFile(file, []byte(data)))
+	case "convert":
+		if c.on("convert-fails") {
+			return 1
+		}
 	}
 	return 0
 }

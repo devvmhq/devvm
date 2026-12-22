@@ -3,11 +3,12 @@
 # its own: an ID and root and modules disks named for it, its disk grown
 # to base's, on Linux an overlay of base's, its disks made from base's
 # root and the current kernel bundle before it starts. Its recipe ends
-# with the check of the kernel's files and the seal, and once it's
-# stopped its config names no disk and Lima has none of them. A VM on the
-# layer is a slim VM, on Linux an overlay of the layer's disk. A shared
-# tool builds in a slim build VM of base the same way, whose disks go
-# with it, under the same key as in a legacy base.
+# with the check of the kernel's files and the pack, and once it's
+# stopped its image is a file in its folder, and its VM and disks go. A
+# VM on the layer is a clone of base's image, with the layer named on its
+# kernel's command line and its file made a third disk at each start. A
+# shared tool builds in a slim build VM of base the same way, whose disks
+# go with it, under the same key as in a legacy base.
 [!darwin] [!linux] skip 'the slim layout on macOS and Linux only'
 slim_archive $WORK/archive
 env DEVVM_LAYOUT=
@@ -23,15 +24,32 @@ stdout '^limactl clone --tty=false --mount-none devvm-img-([0-9a-f]{12}) devvm-i
 [linux] stdout '^qemu-img create -q -f qcow2 -b \S+/devvm-img-[0-9a-f]{12}/disk -F raw \S+/devvm-img-[0-9a-f]{12}/disk$'
 [darwin] stdout '^limactl disk delete --tty=false --force devvm-build-[0-9a-f]{8}-root devvm-build-[0-9a-f]{8}-mods\nlimactl disk import --tty=false devvm-build-[0-9a-f]{8}-root \S+/images/[0-9a-f]{12}/root\.erofs\nlimactl disk import --tty=false devvm-build-[0-9a-f]{8}-mods \S+/images/kernels/[0-9a-f]{12}/modules\.erofs\n'
 [linux] stdout '^limactl disk delete --tty=false --force devvm-build-[0-9a-f]{8}-root devvm-build-[0-9a-f]{8}-mods\nqemu-img create -q -f qcow2 -b \S+/images/[0-9a-f]{12}/root\.erofs -F raw \S+\nlimactl disk import --tty=false devvm-build-[0-9a-f]{8}-root \S+\nqemu-img create -q -f qcow2 -b \S+/images/kernels/[0-9a-f]{12}/modules\.erofs -F raw \S+\nlimactl disk import --tty=false devvm-build-[0-9a-f]{8}-mods \S+\n'
-# Its steps: its script, the kernel's check, then the seal, as root, last.
-stdout '^limactl shell --start=false devvm-img-[0-9a-f]{12} bash -s\n(.*\n)*limactl shell --start=false --workdir / devvm-img-[0-9a-f]{12} sudo bash -s\n(.*\n)*limactl shell --start=false --workdir / devvm-img-[0-9a-f]{12} sudo bash -s -- seal-layer\n(limactl list .*\n)*limactl stop devvm-img-[0-9a-f]{12}\n(limactl list .*\n)*limactl disk delete --tty=false --force devvm-build-[0-9a-f]{8}-root devvm-build-[0-9a-f]{8}-mods\nlimactl edit --tty=false devvm-img-[0-9a-f]{12} --set \.additionalDisks = \[\]$'
+# Its steps: its script, the kernel's check, then the pack, as root, last.
+stdout '^limactl shell --start=false devvm-img-[0-9a-f]{12} bash -s\n(.*\n)*limactl shell --start=false --workdir / devvm-img-[0-9a-f]{12} sudo bash -s\n(.*\n)*limactl shell --start=false --workdir / devvm-img-[0-9a-f]{12} sh -c cd ''/'' && exec ''sudo'' ''bash'' ''-s'' ''--'' ''pack-layer'' ''foo'' ''\d{8}T\d{6}Z''\n(limactl list .*\n)*limactl stop devvm-img-[0-9a-f]{12}\n(limactl list .*\n)*limactl delete -f devvm-img-[0-9a-f]{12}\nlimactl disk delete --tty=false --force devvm-build-[0-9a-f]{8}-root devvm-build-[0-9a-f]{8}-mods$'
 exec sh -c 'ls "$DEVVM_LIMA_HOME"/_disks 2>/dev/null | wc -l'
 stdout '^ *0$'
-exec sh -c 'grep -l "\"name\": \"foo\"" "$XDG_DATA_HOME"/devvm/images/*/record.json | xargs cat'
+exec sh -c 'grep -l "\"name\": \"foo\"" "$XDG_DATA_HOME"/devvm/images/*/record.json | xargs dirname > "$WORK/foo.dir" && cat "$(cat "$WORK/foo.dir")/record.json"'
 stdout '"layout": "slim"'
+stdout '"stack": \{\n    "form": "image",\n    "layers": \[\n      \{\n        "key": "[0-9a-f]{12}",\n        "offset": 0,\n        "size": 8192,\n        "sha256": "[0-9a-f]{64}"\n'
+exec sh -c 'ls "$(cat "$WORK/foo.dir")"'
+stdout '^layers\.img\nrecord\.json\n\z'
+# It's listed as any image is, and deleting base under it is refused.
+exec devvm images
+stdout '^foo +ubuntu .* +current +\S+$'
+! exec devvm images rm --force base
+stderr '^devvm: image_under_others above=foo \([0-9a-f]{12}\) image=base key=[0-9a-f]{12} keys=[0-9a-f]{12}$'
 
-# A VM on the layer: a slim VM of its own, on Linux an overlay of the
-# layer's qcow2 disk.
+# A layer whose pack finds files it can't keep.
+cp $WORK/foo.sh $XDG_CONFIG_HOME/devvm/layers/locked.sh
+exec touch $STUB_DIR/layer-flags
+! exec devvm build locked
+stderr '^devvm: layer_file_flags vm=devvm-img-[0-9a-f]{12}$'
+rm $STUB_DIR/layer-flags
+exec devvm gc --force
+stdout '^==> deleted_unfinished_build key=[0-9a-f]{12}$'
+
+# A VM on the layer: a slim VM of its own, on Linux an overlay of base's
+# raw disk, its layer's disk made before its start from the layer's file.
 mkdir $HOME/src/app
 cd $HOME/src/app
 stub_reset
@@ -40,9 +58,29 @@ exec devvm --network open --layers foo
 vm_name APP app
 grep '"layout": "slim"' $APP_dir/vm.json
 stub_calls
-stdout '^limactl clone --tty=false devvm-img-[0-9a-f]{12} devvm-app-[0-9a-f]{14} .* --set \.additionalDisks = \[\{"name":"devvm-[0-9a-f]{14}-[0-9a-f]{8}-root",'
-[linux] stdout '^qemu-img create -q -f qcow2 -b \S+/devvm-img-[0-9a-f]{12}/disk -F qcow2 \S+/devvm-app-[0-9a-f]{14}/disk$'
+stdout '^limactl clone --tty=false devvm-img-[0-9a-f]{12} devvm-app-[0-9a-f]{14} .* --set \.additionalDisks = \[\{"name":"devvm-[0-9a-f]{14}-[0-9a-f]{8}-root",.*"name":"devvm-[0-9a-f]{14}-[0-9a-f]{8}-layers","format":false,"mount":false\}\] --set \.images\[0\]\.kernel\.cmdline = "console=.* devvm\.image=[0-9a-f]{12} devvm\.layers=[0-9a-f]{12}@0\+1"'
+[linux] stdout '^qemu-img create -q -f qcow2 -b \S+/devvm-img-[0-9a-f]{12}/disk -F raw \S+/devvm-app-[0-9a-f]{14}/disk$'
+[darwin] stdout '^limactl disk import --tty=false devvm-[0-9a-f]{14}-[0-9a-f]{8}-layers \S+/images/[0-9a-f]{12}/layers\.img$'
+[linux] stdout '^qemu-img create -q -f qcow2 -b \S+/images/[0-9a-f]{12}/layers\.img -F raw \S+$'
 stdout '^limactl start --tty=false devvm-app-[0-9a-f]{14}$'
+exec sh -c 'cat "$DEVVM_LIMA_HOME"/devvm-app-*/kernel.cmdline'
+stdout ' devvm\.layers=[0-9a-f]{12}@0\+1$'
+grep '"layers": \[' $APP_dir/vm.json
+
+# A layer with Docker data needs 4 GiB and the data's size in whole GiB: a
+# smaller --disk is refused once the layer is built, with nothing of the VM
+# there, and that size is taken.
+cp $WORK/bar.sh $XDG_CONFIG_HOME/devvm/layers/bar.sh
+exec sh -c 'printf 2147483649 > "$STUB_DIR/layer-seed"'
+mkdir $HOME/src/seeded
+cd $HOME/src/seeded
+! exec devvm --network open --no-git-protect --layers bar --disk 6
+stdout '^==> image_ready image=bar$'
+stderr '^devvm: disk_below_image min=7 want=6$'
+! stdout creating_from
+exec sh -c '! grep -l "\"image\": \"bar\"" "$XDG_DATA_HOME"/devvm/vms/*/vm.json'
+exec devvm --network open --no-git-protect --layers bar --disk 7
+rm $STUB_DIR/layer-seed
 
 # A shared tool builds in a slim build VM of base, whose disks go with it.
 mkdir $HOME/src/web
@@ -72,5 +110,8 @@ stdout '^==> building_tools tools=codex \S+$'
 -- foo.sh --
 #!/bin/bash
 echo foo
+-- bar.sh --
+#!/bin/bash
+echo bar
 -- package.json --
 {"name": "web"}

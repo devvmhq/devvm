@@ -82,7 +82,7 @@ func (l *images) BuildTools(ctx context.Context, spec backend.ToolsSpec) error {
 		_ = l.deleteIfThere(ctx, vm)
 	})
 	// A slim base's build VM is a slim VM of its own (slimbuild.go).
-	slim, err := slimBuilds{l.Lima}.sets(vm, in)
+	slim, err := slimBuilds{l.Lima}.sets(vm, in, nil)
 	if err != nil {
 		return err
 	}
@@ -97,7 +97,7 @@ func (l *images) BuildTools(ctx context.Context, spec backend.ToolsSpec) error {
 		steps++
 	}
 	if slim != nil {
-		steps += slimBuilds{l.Lima}.steps() + 1
+		steps += slimBuilds{l.Lima}.steps(false) + 1
 	}
 	// Each step names the tool it builds, not the build VM, which every
 	// tool's build in its slot shares.

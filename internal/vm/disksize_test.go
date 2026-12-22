@@ -162,21 +162,38 @@ func TestRemakeKeepsDisk(t *testing.T) {
 	}
 }
 
-// Fitted to its image's larger disk, a disk given (--disk or typed) is
-// refused, a new VM's default raised and a VM made again grown, each
-// said and stored; a disk as large, or one left to the image's, is left.
+// A disk given (--disk or typed) below its built image's is refused; one
+// as large, one left to the image's and one of an image that's gone
+// aren't.
+func TestRefuseGivenDisk(t *testing.T) {
+	_, f, _ := upEnv(t, allNative())
+	const key = "0123456789ab"
+	f.ImageKeys, f.ImageDisks = []string{key}, map[string]float64{key: 7}
+	for _, tc := range []struct {
+		key  string
+		want float64
+		err  string
+	}{{key, 6, "disk_below_image min=7 want=6"}, {key, 7, ""}, {key, 0, ""}, {"ffffffffffff", 6, ""}} {
+		if err := refuseGivenDisk(t.Context(), f, tc.key, tc.want); msg.NamesOf(err) != tc.err {
+			t.Errorf("%s, %g GiB: %q, want %q", tc.key, tc.want, msg.NamesOf(err), tc.err)
+		}
+	}
+}
+
+// Fitted to its image's larger disk, a new VM's default is raised and a VM
+// made again grown, each said and stored; a disk as large, or one left to
+// the image's, is left.
 func TestFitImageDisk(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		want  float64
-		fit   diskFit
+		again bool
 		err   string
 		said  string
 		after float64
 	}{
-		{name: "given", want: 20, fit: diskFit{given: true}, err: "disk_below_image min=100 want=20", after: 20},
 		{name: "a default", want: 20, said: "disk_raised disk=100 image=base vm=$VM want=20", after: 100},
-		{name: "made again", want: 64, fit: diskFit{again: true}, said: "disk_grown disk=100 had=64 image=base vm=$VM", after: 100},
+		{name: "made again", want: 64, again: true, said: "disk_grown disk=100 had=64 image=base vm=$VM", after: 100},
 		{name: "as large", want: 120, after: 120},
 		{name: "the image's", after: 0},
 	} {
@@ -188,7 +205,7 @@ func TestFitImageDisk(t *testing.T) {
 			var said msg.Recorder
 			fake(e).OnInfo = said.Add
 			spec := backend.VMSpec{Want: backend.Want{Size: backend.Size{DiskGiB: tc.want}}}
-			err := fitImageDisk(t.Context(), e.Reporter, f, st, "base", key, &spec, tc.fit)
+			err := fitImageDisk(t.Context(), e.Reporter, f, st, "base", key, &spec, tc.again)
 			if msg.NamesOf(err) != tc.err || spec.Size.DiskGiB != tc.after {
 				t.Errorf("%s, %g GiB; want %q, %g", msg.NamesOf(err), spec.Size.DiskGiB, tc.err, tc.after)
 			}
@@ -237,13 +254,16 @@ func TestRemakeSpecWithoutMachine(t *testing.T) {
 	}
 }
 
-// On a slim layer, whose image is 100 GiB, a --disk below it is refused
-// before anything builds; a default below it is raised in the summary.
+// On a slim layer, a disk as small as base's own template is taken before
+// anything builds, and a --disk below it is refused; a default is left as
+// it is, with nothing said. What the layer's Docker data needs is known
+// once it's built (fitImageDisk).
 func TestLayerDiskBeforeBuild(t *testing.T) {
 	for _, tc := range []struct {
 		name, disk, err string
 	}{
-		{name: "given", disk: "30", err: "disk_below_image min=100 want=30"},
+		{name: "given", disk: "4"},
+		{name: "given below base's", disk: "3", err: "disk_below_image min=4 want=3"},
 		{name: "a default"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -260,7 +280,7 @@ func TestLayerDiskBeforeBuild(t *testing.T) {
 			if msg.NamesOf(err) != tc.err || slices.Contains(f.Methods(), "BuildImage") {
 				t.Fatalf("fitDisk = %s; want %q, and no build", msg.NamesOf(err), tc.err)
 			}
-			if tc.err == "" && (n.size.Disk != "100" || !slices.Contains(said.Names(), "disk_raised disk=100 image=mine vm=devvm-x-0123456789abcd want=20")) {
+			if tc.err == "" && (n.size.Disk != cmp.Or(tc.disk, "20") || len(said.Names()) != 0) {
 				t.Errorf("disk %q, said %q", n.size.Disk, said.Names())
 			}
 		})

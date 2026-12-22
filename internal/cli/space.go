@@ -357,12 +357,13 @@ func (e spaceEnv) downloadsRow() (spaceRow, error) {
 	}, err
 }
 
-// slimFiles is the disk the slim bases' roots and templates in their
-// images' folders take, which their images' rows count.
+// slimFiles is the disk the slim bases' roots and templates and the slim
+// layers' files in their images' folders take, which their images' rows
+// count.
 func (e spaceEnv) slimFiles() int64 {
 	var n int64
 	for _, l := range *e.listed {
-		n += du(e.b.Dirs.SlimRoot(l.Key)) + du(e.b.Dirs.SlimTemplate(l.Key))
+		n += du(e.b.Dirs.SlimRoot(l.Key)) + du(e.b.Dirs.SlimTemplate(l.Key)) + du(e.b.Dirs.SlimLayers(l.Key))
 	}
 	return n
 }

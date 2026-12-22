@@ -465,10 +465,10 @@ func TestBuildSlimLayerKernel(t *testing.T) {
 			t.Errorf("%s: its step before the check %s %q, not apt.sh close", name, closing.Name, closing.Args)
 		}
 		if check := steps[len(steps)-2]; check.Name != backend.SlimLayerCheck || !check.Root {
-			t.Errorf("%s: its step before the seal %s", name, check.Name)
+			t.Errorf("%s: its step before the pack %s", name, check.Name)
 		}
-		if last := steps[len(steps)-1]; !backend.LayerSeal(last) || !last.Root {
-			t.Errorf("%s: its last step %s %q, not the seal", name, last.Name, last.Args)
+		if last := steps[len(steps)-1]; !backend.LayerPack(last) || !slices.Equal(last.Args, []string{"pack-layer", packedName(image.Name(name)), st.s.At}) {
+			t.Errorf("%s: its last step %s %q, not the pack", name, last.Name, last.Args)
 		}
 		if want := (backend.Kernel{Bundle: rec.Key, Full: c.boots}); layer.Kernel != want {
 			t.Errorf("%s: its build VM boots %+v, want %+v", name, layer.Kernel, want)
@@ -485,7 +485,7 @@ func TestBuildSlimLayerKernel(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range plans[1].Recipe.Steps {
-		if s.Name == backend.SlimLayerCheck || backend.LayerSeal(s) {
+		if s.Name == backend.SlimLayerCheck || backend.LayerPack(s) {
 			t.Errorf("a legacy layer's recipe has the slim step %s", s.Name)
 		}
 	}

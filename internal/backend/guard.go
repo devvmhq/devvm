@@ -104,8 +104,8 @@ func (g *guarded) Start(ctx context.Context, vm vmname.VM, w Want, c Confinement
 // build's (NetInternet or NetNone), a key that isn't one (image.IsKey),
 // a slim base's files or bundle for anything else, a chroot but a slim
 // base's root, a slim layer without its kernel bundle or anything else
-// with one, and a slim layer's recipe that doesn't end with its seal or
-// any other with one.
+// with one, and a slim layer whose recipe doesn't end with its pack or
+// that takes no image, or any other image with either.
 func (s ImageSpec) Validate() error {
 	if s.From != nil && s.Parent != "" {
 		return errors.New("only base starts from a container image")
@@ -142,15 +142,23 @@ func (s ImageSpec) Validate() error {
 	case !s.SlimLayer() && s.Kernel != (Kernel{}):
 		return errors.New("only a slim layer's build VM boots a kernel bundle of its build's")
 	}
-	// A slim layer's recipe ends with its seal, and no other's has one.
+	return s.validatePack()
+}
+
+// validatePack returns an error unless s is a slim layer whose recipe ends
+// with its pack and that takes its image, or another image with neither.
+func (s ImageSpec) validatePack() error {
 	for i, st := range s.Recipe.Steps {
 		last := i == len(s.Recipe.Steps)-1
-		if LayerSeal(st) != (s.SlimLayer() && last) {
-			return fmt.Errorf("a slim layer's recipe ends with its seal, and nothing else has one: step %d of %d, %s", i+1, len(s.Recipe.Steps), st.Name)
+		if LayerPack(st) != (s.SlimLayer() && last) {
+			return fmt.Errorf("a slim layer's recipe ends with its pack, and nothing else has one: step %d of %d, %s", i+1, len(s.Recipe.Steps), st.Name)
 		}
 	}
 	if s.SlimLayer() && len(s.Recipe.Steps) == 0 {
-		return errors.New("a slim layer's recipe ends with its seal")
+		return errors.New("a slim layer's recipe ends with its pack")
+	}
+	if (s.Layer != nil) != s.SlimLayer() {
+		return errors.New("a slim layer, and only one, gives back a layer's image")
 	}
 	return nil
 }

@@ -13,10 +13,8 @@ import (
 // Neither src nor dst is followed through a link.
 func CloneFile(src, dst string, perm os.FileMode) error {
 	// clonefile with CLONE_NOFOLLOW clones a link as a link.
-	if fi, err := os.Lstat(src); err != nil {
+	if err := regular(src); err != nil {
 		return err
-	} else if !fi.Mode().IsRegular() {
-		return errors.New(src + " isn't a regular file")
 	}
 	if err := cloneFile(src, dst); err == nil {
 		return os.Chmod(dst, perm)
@@ -55,6 +53,33 @@ func CloneFileIn(root *os.Root, name string, src *os.File, perm os.FileMode) err
 		err = out.Sync()
 	}
 	return errors.Join(err, out.Close())
+}
+
+// Reflink makes dst, which mustn't exist, a clone of src, a regular file,
+// with mode perm, sharing its blocks (clonefile on macOS, FICLONE on
+// Linux). It never copies: where the file system makes no clone it fails,
+// leaving no dst, and its caller chooses what to do instead.
+func Reflink(src, dst string, perm os.FileMode) error {
+	if err := regular(src); err != nil {
+		return err
+	}
+	if err := cloneFile(src, dst); err != nil {
+		return err
+	}
+	return os.Chmod(dst, perm)
+}
+
+// regular refuses path unless it's a regular file itself, not a link to
+// one.
+func regular(path string) error {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return errors.New(path + " isn't a regular file")
+	}
+	return nil
 }
 
 // copyFile copies src, a regular file that isn't a link, into dst, a new

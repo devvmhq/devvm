@@ -29,6 +29,7 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 7. If you want new VMs to keep getting 100 GiB disks, run `devvm size -g --disk 100`, because a new VM now gets 20 GiB unless you set its size. The VMs you have keep their disks ([choosing new VMs' size](https://devvm.dev/docs/using/ports-size/#choosing-new-vms-size), [details](https://devvm.dev/docs/releases/0.2.2/#small-vm-disks)).
 8. If you use `devvm agent import`, and a link in one of your agents' skills or settings folders leads to a settings file with API keys, run `devvm agent import` again. If you've used that agent in a VM you don't trust, make new keys too ([details](https://devvm.dev/docs/releases/0.2.2/#settings-files-behind-links)).
 9. Your coding agents' settings folders reach each VM as one shared folder per agent now. A VM that's running when you first run devvm 0.2.2 sees later changes to those folders after its next restart, and a VM made before 0.2.1 or with `--from` gets new ssh host keys once, at that restart. devvm's own ssh config takes them in for you ([mounts](https://devvm.dev/docs/using/coding-agents/#mounts), [details](https://devvm.dev/docs/releases/0.2.2/#one-mount-for-each-agent)).
+10. If a layer of yours runs `chattr +i` or `chattr +a`, take that out of its script and run it in the project's VM instead, because such a layer no longer builds ([what a layer can't keep](https://devvm.dev/docs/using/customizing/#what-a-layer-cant-keep), [details](https://devvm.dev/docs/releases/0.2.2/#layers-as-read-only-images)).
 
 ### Fixed
 
@@ -42,6 +43,7 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 - A VM whose `~/.profile` prints something now opens while it runs, where the launch said that the project folder couldn't be checked ([details](https://devvm.dev/docs/releases/0.2.2/#a-profile-that-prints)).
 - On Linux, the shared tools' daily check and `--from` builds no longer fill a small `/tmp`, which is often in memory, because devvm works in its data folder, or in `TMPDIR` if set ([temporary work](https://devvm.dev/docs/using/space/#temporary-work), [details](https://devvm.dev/docs/releases/0.2.2/#temporary-work-out-of-tmp)).
 - Ctrl+C while a `--from` build waits for another devvm's no longer deletes that one's build VM, which made it fail, and a second Ctrl+C no longer cuts a cleanup short ([details](https://devvm.dev/docs/releases/0.2.2/#ctrlc-while-a-from-build-waits)).
+- Ctrl+C on a build that another devvm waits for no longer risks deleting the image that the other one then builds ([details](https://devvm.dev/docs/releases/0.2.2/#ctrlc-on-a-build-another-waits-for)).
 - devvm no longer waits for another devvm, or says that one is making a VM again, in the moment after that work is done ([details](https://devvm.dev/docs/releases/0.2.2/#a-lock-already-let-go)).
 - A download that fails after a redirect no longer shows the redirect's query, where GitHub's signature is, or its user and password, and a redirect to an address with no host fails at once ([details](https://devvm.dev/docs/releases/0.2.2/#downloads-that-fail-after-a-redirect)).
 - `devvm agent import` no longer copies a settings file with API keys into a folder that VMs can read, when a link there leads to it ([details](https://devvm.dev/docs/releases/0.2.2/#settings-files-behind-links)).
@@ -68,6 +70,8 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 
 <details><summary>If you use layers</summary>
 
+- A layer on devvm's base is now a read-only image that its VMs share, and a VM on one can have a 4 GiB disk. Your layers build again once, at their next use ([layers](https://devvm.dev/docs/using/images/#layers), [details](https://devvm.dev/docs/releases/0.2.2/#layers-as-read-only-images)).
+- `devvm images rm` and `devvm rebuild` now keep a layer that a VM is on, and name the VMs, where on macOS they deleted it. After a rebuild, run `devvm update` in each VM's folder, then `devvm gc` ([deleting images](https://devvm.dev/docs/using/images/#deleting-images), [details](https://devvm.dev/docs/releases/0.2.2/#layers-as-read-only-images)).
 - A new VM on a layer, such as `docker`, now starts without apt's package lists, as one on base does, so run `sudo apt update` in it before you install a package ([base](https://devvm.dev/docs/using/images/#base), [details](https://devvm.dev/docs/releases/0.2.2/#an-images-own-package-list)).
 
 </details>

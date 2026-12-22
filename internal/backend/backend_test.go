@@ -2,10 +2,36 @@ package backend
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/msg"
 )
+
+// A path through a link, to a folder that's there or one not made yet, is
+// the path it leads to, before and after the folder is made.
+func TestRealPath(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(dir, "a", "lima")
+	for _, made := range []bool{false, true} {
+		if made {
+			if err := os.MkdirAll(want, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := realPath(filepath.Join(link, "a", "lima")); got != want {
+			t.Errorf("made %v: %s, want %s", made, got, want)
+		}
+	}
+}
 
 // Only a confined VM's guest has its own loopback as its one name server;
 // an open VM, with or without devvm's proxy, and a build keep their

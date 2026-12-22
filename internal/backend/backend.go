@@ -15,6 +15,7 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
@@ -89,6 +90,14 @@ type Images interface {
 	ImageDisk(ctx context.Context, key string) (float64, error)
 	// DeleteImage deletes an image. A missing one is not an error.
 	DeleteImage(ctx context.Context, key string) error
+	// DeleteUnfinished deletes the VM of an image that a build is about to
+	// replace, and none of the files devvm keeps of the image, which other
+	// VMs and images may boot. With cut, the VM is what a slim base's build
+	// that was cut short left, so nothing needs it. Without, it isn't known
+	// to have finished, or another build of it wouldn't give the same
+	// bytes, and what reads its own disk keeps it. A missing one is not an
+	// error.
+	DeleteUnfinished(ctx context.Context, key string, cut bool) error
 	// BuildTools runs the shared tools' build script in a throwaway VM
 	// made from base's image, with spec.Out mounted writable, and deletes
 	// the VM: at once, or after a failure once the run ends (a ui
@@ -213,10 +222,11 @@ type Housekeeping interface {
 	// Backing lists the files outside the backend's own folders that its
 	// instances, images' and VMs', read while they run or at their next
 	// start: a slim base's root, which every slim VM and image on it
-	// boots, the kernel bundle its config's kernel came from, and where
-	// its disks are overlays (Lima on Linux) every disk's backing file.
-	// devvm gc keeps every slim base whose root is one and every kernel
-	// bundle one is in; an image whose disk is one stays as the backend
+	// boots, its layers' file and each file that one reads, the kernel
+	// bundle its config's kernel came from, and where its disks are
+	// overlays (Lima on Linux) every disk's backing file. devvm gc keeps
+	// every slim base whose root is one, every slim layer whose file is one
+	// and every kernel bundle one is in; an image whose disk is one stays as the backend
 	// refuses to delete it. It changes nothing; none for a backend whose
 	// instances read no such file.
 	Backing(ctx context.Context) ([]Backing, error)
@@ -348,6 +358,9 @@ type ImageSpec struct {
 	// Slim is what a slim base's build gives back (internal/build's): nil
 	// for any other image.
 	Slim *Slim
+	// Layer is what a slim layer's build gives back (internal/build's): nil
+	// for any other image.
+	Layer *Layer
 	// Bundle is a slim base's build that gives back a kernel bundle alone
 	// (Slim's Take), from which no image is made: its build VM goes once
 	// its files are taken. Only a slim base's (SlimBase).
@@ -358,10 +371,18 @@ type ImageSpec struct {
 	// must have one, and never rebuilding DKMS modules, which a layer's
 	// build refuses (SlimLayerCheck).
 	Kernel Kernel
+	// Hold holds the image's lock again for the run's cleanup that deletes
+	// what a build that didn't finish left. A run interrupted while it
+	// builds holds the lock until it ends, but a failed build has let go
+	// of it by then: false when another devvm is building the image, or
+	// has built it since, so the cleanup deletes nothing, as what's there
+	// may be that devvm's, whose build deletes any leftover it finds. nil
+	// deletes it whatever holds the lock.
+	Hold func(ctx context.Context) (release func(), ok bool)
 }
 
-// SlimLayer reports whether s is a slim layer, built in a clone of its
-// parent's image as a slim VM, which boots s.Kernel.
+// SlimLayer reports whether s is a slim layer, built in a slim VM on its
+// parent's stack, which boots s.Kernel.
 func (s ImageSpec) SlimLayer() bool {
 	return s.Layout == state.SlimLayout && s.Parent != ""
 }
@@ -486,22 +507,46 @@ const SlimLayerCheck = "slim/layer-check.sh"
 // kernel modules or kernel packages in the image.
 const ExitKernelOutput = 77
 
-// layerSealArg is SlimBuildScript's argument for a slim layer's seal.
-const layerSealArg = "seal-layer"
+// ExitLayerFileFlags is the exit code of a slim layer's pack
+// (LayerPackStep) for a layer with files that chattr made immutable or
+// append-only, which the backend reports as layer_file_flags.
+const ExitLayerFileFlags = 78
 
-// LayerSealStep is the step that ends a slim layer's recipe: the seal of
-// the build VM's disk, the layer's (SlimBuildScript seal-layer, script
-// being the script's own), as root. The backend runs it once the build's
-// CAs and proxy settings are out of the VM, which the seal checks, and
-// runs nothing in the VM after it, as it deletes the keys ssh logs in
-// with.
-func LayerSealStep(script []byte) image.Step {
-	return image.Step{Name: SlimBuildScript, Data: script, Args: []string{layerSealArg}, Root: true}
+// layerPackArg is SlimBuildScript's argument for a slim layer's pack.
+const layerPackArg = "pack-layer"
+
+// LayerPackStep is the step that ends a slim layer's recipe: the pack of
+// what the layer named name changed in its build VM into its image
+// (SlimBuildScript pack-layer, script being the script's own), as root,
+// with the snapshot's time at. RunSteps leaves it out: TakeLayer runs it
+// once the build's CAs and proxy settings are out of the VM, which it
+// checks, as its output is the image.
+func LayerPackStep(script []byte, name, at string) image.Step {
+	return image.Step{Name: SlimBuildScript, Data: script, Args: []string{layerPackArg, name, at}, Root: true}
 }
 
-// LayerSeal reports whether s is a slim layer's seal (LayerSealStep).
-func LayerSeal(s image.Step) bool {
-	return s.Name == SlimBuildScript && slices.Equal(s.Args, []string{layerSealArg}) && s.Root && s.Chroot == ""
+// LayerPack reports whether s is a slim layer's pack (LayerPackStep).
+func LayerPack(s image.Step) bool {
+	return s.Name == SlimBuildScript && len(s.Args) == 3 && s.Args[0] == layerPackArg && s.Root && s.Chroot == ""
+}
+
+// Layer is how a slim layer's build gives back its image. Take reads what
+// the pack writes on its standard output and keeps the image in a file of
+// its own, checked. What it reads comes from a VM where a layer's script
+// ran as root, so it checks every byte that devvm or a backend reads, and
+// what it kept counts only once the pack has ended well (TakeLayer).
+type Layer struct {
+	Take func(r io.Reader) (LayerImage, error)
+}
+
+// LayerImage is a slim layer's own image as its build's Take kept it, for
+// the backend to put in its stack's file (paths.Dirs' SlimLayers), and
+// Seed, what its Docker data takes on a VM's disk, as the pack said.
+type LayerImage struct {
+	File   string
+	Size   int64
+	SHA256 string
+	Seed   int64
 }
 
 // PackagesDir is the folder in a build VM that Packages fills and empties:
@@ -595,6 +640,9 @@ type Built struct {
 	// either less than BaseCPUs or BaseMemoryGiB (Fitted); zero when it didn't, and
 	// above base.
 	Fitted Size
+	// Stack is a slim layer's image's file as the backend made it
+	// (paths.Dirs' SlimLayers), for its record; nil for any other image.
+	Stack *state.LayerStack
 }
 
 // Want is what of a VM can change after it's made: CreateVM makes it so,
@@ -915,6 +963,10 @@ type ExecOpts struct {
 	// ColorTerm is the COLORTERM the command gets, the host terminal's
 	// when it's one devvm passes on (vm's colorTerm); "" sets none.
 	ColorTerm string
+	// Drain is how long what the command wrote may still be read once it
+	// has ended, for a reader that writes a lot to a disk: 0 for the
+	// backend's own short grace. Past it, the command fails.
+	Drain time.Duration
 }
 
 // ShellOpts is where an interactive shell in a VM opens, the ssh-agent

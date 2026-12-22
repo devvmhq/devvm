@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -61,9 +62,8 @@ type Around struct {
 // then the packages taken back (TakePackages) and the CAs and sudo's
 // proxy taken out again. A step in a slim base's root gets the CAs and
 // sudo's proxy in that root, added before it and taken out after it, so
-// the root keeps neither. A slim layer's seal (LayerSeal), its last
-// step, runs once both are out of the build, with none of its variables,
-// as it checks that the layer's disk keeps neither.
+// the root keeps neither. A slim layer's pack (LayerPack), its last step,
+// is left for TakeLayer, which runs it once both are out of the build.
 func RunSteps(ctx context.Context, r Steps, spec ImageSpec, around Around) error {
 	for _, s := range []Script{spec.Trust.Add, around.On} {
 		if err := r.Script(ctx, s, true); err != nil {
@@ -75,9 +75,8 @@ func RunSteps(ctx context.Context, r Steps, spec ImageSpec, around Around) error
 	}
 	env := slices.Concat(spec.Trust.Env, around.Env, rootExports(spec))
 	steps := spec.Recipe.Steps
-	var seal []image.Step
-	if n := len(steps); n > 0 && LayerSeal(steps[n-1]) {
-		steps, seal = steps[:n-1], steps[n-1:]
+	if n := len(steps); n > 0 && LayerPack(steps[n-1]) {
+		steps = steps[:n-1]
 	}
 	for _, s := range steps {
 		if s.Chroot == "" {
@@ -105,11 +104,6 @@ func RunSteps(ctx context.Context, r Steps, spec ImageSpec, around Around) error
 	}
 	for _, s := range []Script{around.Off, spec.Trust.Remove} {
 		if err := r.Script(ctx, s, true); err != nil {
-			return err
-		}
-	}
-	for _, s := range seal {
-		if err := r.Step(ctx, s, nil); err != nil {
 			return err
 		}
 	}
@@ -185,6 +179,36 @@ func TakeSlim(ctx context.Context, r Steps, s *Slim) (SlimFiles, error) {
 	return files, err
 }
 
+// TakeLayer runs the pack that ends spec's recipe, a slim layer's
+// (LayerPackStep), with the layer's key as its one variable, and hands
+// spec's Layer what it writes: the layer's image. It's taken only when the
+// pack exits 0, whatever Take said, as a pack cut short has sent part of
+// one; a layer whose files have a flag it can't keep is layer_file_flags.
+func TakeLayer(ctx context.Context, r Steps, spec ImageSpec) (LayerImage, error) {
+	s := spec.Recipe.Steps[len(spec.Recipe.Steps)-1]
+	script := slices.Concat([]byte("export DEVVM_LAYER_KEY="+spec.Key+"; "), s.Data)
+	var img LayerImage
+	err := takeOut(ctx, r, slices.Concat([]string{"sudo", "bash", "-s", "--"}, s.Args), bytes.NewReader(script),
+		func(rd io.Reader) error {
+			var err error
+			img, err = spec.Layer.Take(rd)
+			return err
+		}, msg.ScriptFailed(s.Name, r.VM()), takeDrain)
+	if err == nil {
+		return img, nil
+	}
+	if e, ok := errors.AsType[interface {
+		error
+		ExitCode() int
+	}](err); ok {
+		if e.ExitCode() == ExitLayerFileFlags {
+			return LayerImage{}, Logged(msg.LayerFileFlags(r.VM()))
+		}
+		return LayerImage{}, Logged(msg.ScriptFailed(s.Name, r.VM()))
+	}
+	return LayerImage{}, err
+}
+
 // takeDrain is how long take may still read the command's output once
 // the command has ended, and how long what take leaves unread is drained
 // once it returns without refusing: what's left then is what the pipe
@@ -204,18 +228,26 @@ const takeDrain = time.Minute
 // command's output after it ends (Lima's Exec gives a second) would cut a
 // slow take's last bytes off.
 func TakeOut(ctx context.Context, r Steps, argv []string, take func(io.Reader) error, failed msg.M) error {
-	return takeOut(ctx, r, argv, take, failed, takeDrain)
+	return takeOut(ctx, r, argv, nil, take, failed, takeDrain)
 }
 
-// takeOut is TakeOut, with drain for takeDrain. The read end's deadline
+// takeOut is TakeOut, with drain for takeDrain. A command with a script on
+// its standard input, a slim layer's pack, writes through a copy in this
+// process, not the pipe itself, so the backend can tell its output from
+// what the user's login shell printed first, which a layer's script can
+// change; its output is then read for drain once it has ended, too. The read end's deadline
 // only ever moves closer: drain after the command ends, drain after take
 // returns, and now once ctx ends, so an interrupted build stops reading
 // at once though a child of the command still writes. A refusal closes
 // the read end at once.
-func takeOut(ctx context.Context, r Steps, argv []string, take func(io.Reader) error, failed msg.M, drain time.Duration) error {
+func takeOut(ctx context.Context, r Steps, argv []string, script io.Reader, take func(io.Reader) error, failed msg.M, drain time.Duration) error {
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return failed.Because(err)
+	}
+	o := ExecOpts{Stdout: pw, Stderr: r.Log()}
+	if script != nil {
+		o.Stdin, o.Stdout, o.Drain = script, struct{ io.Writer }{pw}, drain
 	}
 	defer func() { _ = pr.Close() }()
 	var mu sync.Mutex
@@ -253,7 +285,7 @@ func takeOut(ctx context.Context, r Steps, argv []string, take func(io.Reader) e
 	}()
 	// The tar's own error output goes to the run log, and so does either
 	// side's failure.
-	err = r.Exec(ctx, argv, ExecOpts{Stdout: pw, Stderr: r.Log()})
+	err = r.Exec(ctx, argv, o)
 	// Read before pw closes: a take still reading gets its end only then,
 	// so a refusal of a tar cut short, which the command's own failure
 	// explains, is never early. That holds because Exec never closes the

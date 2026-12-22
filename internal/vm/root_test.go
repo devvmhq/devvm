@@ -3,6 +3,7 @@ package vm
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,6 +52,69 @@ func TestOnItsRoot(t *testing.T) {
 				t.Errorf("onItsRoot: %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// A slim VM records its image's layers as it's made, and its start checks
+// the image's record against them: the same start, and others, as a file
+// deleted by hand and built again holds, are refused, naming the image's
+// file. A VM on base alone or on a layer of devvm 0.2.1's records none, and
+// one whose record can't be read is the backend's to refuse.
+func TestOnItsLayers(t *testing.T) {
+	const base, key = "0123456789ab", "cccccccccccc"
+	root, one, two := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	vm := vmname.VM("devvm-app-0123456789abcd")
+	d := paths.Dirs{Data: t.TempDir()}
+	writeBase(t, d, base, root)
+	layer := func(sum string) {
+		t.Helper()
+		var stack *state.LayerStack
+		if sum != "" {
+			stack = &state.LayerStack{Form: state.StackImage, Layers: []state.StackLayer{{Key: key, Size: 4096, SHA256: sum}}}
+		}
+		rec := state.Image{Name: "docker", Chain: "base=" + base + " docker=" + key, Layout: state.SlimLayout, RootSHA256: root, Stack: stack}
+		if err := state.WriteImage(d, key, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	made := func(chain string) *state.VM {
+		t.Helper()
+		st := &state.VM{Layout: state.SlimLayout, Image: "docker", Chain: chain}
+		if err := setRoot(d, st, chain); err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	layer(one)
+	chain := "base=" + base + " docker=" + key
+	st, onBase := made(chain), made("base="+base)
+	if r, err := state.Section[rootInVM](st, rootSection); err != nil || !slices.Equal(r.Layers, []string{one}) || r.SHA256 != root {
+		t.Errorf("recorded %+v, %v", r, err)
+	}
+	if r, err := state.Section[rootInVM](onBase, rootSection); err != nil || len(r.Layers) != 0 {
+		t.Errorf("a VM on base recorded %+v, %v", r, err)
+	}
+	if err := onItsRoot(d, vm, st); err != nil {
+		t.Errorf("the same layers: %v", msg.NamesOf(err))
+	}
+	layer(two)
+	want := "slim_vm_layers_rebuilt image=docker vm=" + vm.String()
+	if got := msg.NamesOf(onItsRoot(d, vm, st)); got != want {
+		t.Errorf("other layers: %q, want %q", got, want)
+	}
+	if err := onItsRoot(d, vm, onBase); err != nil {
+		t.Errorf("a VM on base: %v", msg.NamesOf(err))
+	}
+	// devvm 0.2.1's layer, whose files are on the VM's disk.
+	layer("")
+	if err := onItsRoot(d, vm, made(chain)); err != nil {
+		t.Errorf("a VM on devvm 0.2.1's layer: %v", msg.NamesOf(err))
+	}
+	if err := os.WriteFile(d.ImageRecord(key), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := onItsRoot(d, vm, st); err != nil {
+		t.Errorf("a record that can't be read: %v", msg.NamesOf(err))
 	}
 }
 

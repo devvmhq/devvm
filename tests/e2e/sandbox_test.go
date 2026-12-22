@@ -86,6 +86,31 @@ func suffixed(s string, k int) string {
 	return s + "-" + strconv.Itoa(k)
 }
 
+// apartFromSlots refuses a --state folder that a slot's own run would use
+// too: any slot's or --newest-base's state folder or Lima home, one in it
+// or one it's in.
+func apartFromSlots(dir string) error {
+	dir = resolved(dir)
+	for _, own := range []string{resolved(slotWork(0)), resolved(slotLima(0))} {
+		rest, ok := strings.CutPrefix(dir, own)
+		if ok && (rest == "" || rest[0] == '/' || rest[0] == '-') || strings.HasPrefix(own, strings.TrimSuffix(dir, "/")+"/") {
+			return fmt.Errorf("--state %s is a slot's own folder, in one or has one in it: give another", dir)
+		}
+	}
+	return nil
+}
+
+// resolved is path with the links in it resolved, as far as it's there.
+func resolved(path string) string {
+	if r, err := filepath.EvalSymlinks(path); err == nil {
+		return r
+	}
+	if dir := filepath.Dir(path); dir != path {
+		return filepath.Join(resolved(dir), filepath.Base(path))
+	}
+	return path
+}
+
 // newSandbox is the slot's sandbox, its environment made, nothing on disk
 // changed yet.
 func newSandbox(o options) (*sandbox, error) {
@@ -99,6 +124,14 @@ func newSandbox(o options) (*sandbox, error) {
 	}
 	if o.newest {
 		sb.work, sb.lima, sb.service, sb.ports = sb.work+"-newest", sb.lima+"-newest", sb.service+"-newest", 1000
+	}
+	if o.state != "" {
+		if err := apartFromSlots(o.state); err != nil {
+			return nil, err
+		}
+		// A Lima home of its own too, as its images are only whole with the
+		// data folder they were made with.
+		sb.work, sb.lima = o.state, filepath.Join(o.state, "lima")
 	}
 	sb.devvm = filepath.Join(sb.work, "src-go", "devvm")
 	var rest platform.PortRange
@@ -223,23 +256,44 @@ func (sb *sandbox) share() string    { return filepath.Join(sb.devvmDir(), "tool
 func (sb *sandbox) layers() string   { return filepath.Join(sb.config(), "devvm", "layers") }
 func (sb *sandbox) toolLock() string { return filepath.Join(sb.devvmDir(), "mise.lock") }
 func (sb *sandbox) logFile() string  { return filepath.Join(sb.work, "check.log") }
-func (sb *sandbox) lockFile() string { return sb.work + ".lock" }
+
+// lockFiles are the locks the run holds: the slot's, and with --state, as
+// the run still uses the slot's ports and Keychain service, one in that
+// folder too, so no run in another slot uses it meanwhile by any path.
+func (sb *sandbox) lockFiles() []string {
+	if sb.o.state != "" {
+		return []string{slotWork(sb.o.slot) + ".lock", filepath.Join(sb.work, "e2e.lock")}
+	}
+	return []string{sb.work + ".lock"}
+}
 
 // keptLogs is where failed checks keep their logs (keepLogs), until the next run.
 func (sb *sandbox) keptLogs() string { return filepath.Join(sb.work, "kept-logs") }
 
-// lock takes the slot's lock, a symlink to the pid of the run holding it:
-// one run at a time in a slot, taking over a lock whose process has
-// ended.
+// lock takes the run's locks (lockFiles), each a symlink to the pid of the
+// run holding it: one run at a time in a slot, taking over a lock whose
+// process has ended. It holds all of them or none.
 func (sb *sandbox) lock() error {
 	if err := os.MkdirAll(sb.work, 0o700); err != nil {
 		return err
 	}
-	return takeLock(sb.lockFile())
+	for i, f := range sb.lockFiles() {
+		if err := takeLock(f); err != nil {
+			for _, held := range sb.lockFiles()[:i] {
+				dropLock(held)
+			}
+			return err
+		}
+	}
+	return nil
 }
 
-// unlock lets the slot's lock go, when it's this run's.
-func (sb *sandbox) unlock() { dropLock(sb.lockFile()) }
+// unlock lets the run's locks go, each when it's this run's.
+func (sb *sandbox) unlock() {
+	for _, f := range sb.lockFiles() {
+		dropLock(f)
+	}
+}
 
 // setup gets the sandbox ready before the first section: never your real Lima home, devvm built from the checkout with
 // its files embedded (so editing the repo mid-run is harmless), base's
