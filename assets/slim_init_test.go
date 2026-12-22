@@ -1,6 +1,7 @@
 package assets
 
 import (
+	"cmp"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -129,7 +130,9 @@ func initHarness(t *testing.T, variant string) *slimHarness {
 	h.fake(t, "mountpoint", mountpointFake)
 	h.fake(t, "modprobe", "")
 	h.fake(t, "sleep", "")
-	h.fake(t, "useradd", `last=; for a; do last=$a; done; echo "$last:x:501:501::/home/devvm.linux:/bin/bash" >> "$R/etc/passwd"`)
+	h.fake(t, "useradd", `last=; for a; do last=$a; done
+[ "$2" != -U ] || ! /usr/bin/grep -q "^$last:" "$R/etc/group" || exit 9 # as the real one
+echo "$last:x:501:501::/home/devvm.linux:/bin/bash" >> "$R/etc/passwd"`)
 	h.fake(t, "ssh-keygen", `[ -e "$R/etc/ssh/ssh_host_ed25519_key" ] || echo new > "$R/etc/ssh/ssh_host_ed25519_key"`)
 	h.fake(t, "tune2fs", "")
 	h.fake(t, "update-ca-certificates", "")
@@ -264,6 +267,83 @@ func TestDevvmInitLayerGroups(t *testing.T) {
 			}
 			if !ok || !slices.Contains(h.calls(t), want) || !strings.Contains(out, tc.says) || tc.says == "" && strings.Contains(out, "no group") {
 				t.Errorf("%s with %s: ok %v, want %q and the console saying %q:\n%s\n%s", name, bash, ok, want, tc.says, strings.Join(h.calls(t), "\n"), out)
+			}
+		}
+	}
+}
+
+// After a move to another stack, the user's own group has the number that
+// it had, or the home's without an old system, when that's an ordinary
+// group's and no other group has it. Anything else is useradd's own choice.
+func TestDevvmInitHomeGroup(t *testing.T) {
+	const nix = "root:x:0:\ndocker:x:990:\nnixbld:x:30000:\n"
+	for name, tc := range map[string]struct {
+		was   string // the group file of the system that the VM moved from, "" for none
+		gid   string // the home's group, "" for no home
+		group string // /etc/group
+		add   string // the number that groupadd is asked for, "" when it isn't
+		own   string // useradd's option for the group, "" when the boot stops there
+	}{
+		"below GID_MIN, with Nix's high group": {"root:x:0:\ndevvm:x:1000:\n", "1000", nix, "1000", "-g devvm"},
+		"after Nix's groups":                   {"devvm:x:30001:", "30001", nix, "30001", "-g devvm"},
+		"a home of another group of the user's": {
+			"devvm:x:1000:\nproj:x:1002:devvm\n", "1002", nix, "1000", "-g devvm",
+		},
+		"the old system hasn't the group": {"proj:x:1002:devvm\n", "1002", nix, "", "-U"},
+		"a link for the old group file":   {"link", "1003", nix, "1003", "-g devvm"},
+		"a home and no old system":        {"", "60000", nix, "60000", "-g devvm"},
+		"no home":                         {"", "", nix, "", "-U"},
+		"a link for a home":               {"", "link", nix, "", "-U"},
+		"a stopped boot's group":          {"devvm:x:1000:\n", "1000", nix + "devvm:x:1000:\n", "", "-g devvm"},
+		"and with another number":         {"devvm:x:1000:\n", "1000", nix + "devvm:x:1002:\n", "", "-g devvm"},
+		"groupadd stops half way":         {"devvm:x:1077:\n", "1077", nix, "1077", "-g devvm"},
+		"a system group of that name":     {"devvm:x:1000:\n", "1000", nix + "devvm:x:991:\n", "", ""},
+		"taken":                           {"devvm:x:1000:\n", "1000", nix + "other:x:1000:\n", "1000", "-U"},
+		"taken, by an odd line":           {"devvm:x:1000:\n", "1000", nix + "other:x: 01000:\n", "1000", "-U"},
+		"root's":                          {"devvm:x:0:\n", "0", nix, "", "-U"},
+		"a system group's number":         {"devvm:x:999:\n", "999", nix, "", "-U"},
+		"Nix's, before its layer":         {"devvm:x:30000:\n", "30000", "root:x:0:\n", "", "-U"},
+		"past the range":                  {"devvm:x:60001:\n", "60001", nix, "", "-U"},
+		"past any number":                 {"devvm:x:18446744073709552616:\n", "1000", nix, "", "-U"},
+		"no number":                       {"devvm:x:a[$(id)]:\n", "1000", nix, "", "-U"},
+	} {
+		for _, bash := range bashes(t) {
+			h := initHarness(t, "virtiofs")
+			h.put(t, "etc/group", tc.group)
+			h.fake(t, "stat", `[ "$*" = "-c %g -- $R/home/devvm.linux" ] && echo `+tc.gid)
+			// As the real one refuses a name or a number that's there. 1077
+			// stands for one that writes the group and then fails.
+			h.fake(t, "groupadd", `/usr/bin/awk -F: -v g="$2" -v n="$3" '$1 == n || $3 + 0 == g + 0 { bad = 4 } END { exit bad }' "$R/etc/group" || exit
+echo "$3:x:$2:" >> "$R/etc/group"
+[ "$2" != 1077 ]`)
+			switch tc.was {
+			case "":
+			case "link":
+				h.put(t, "elsewhere", "devvm:x:1000:\n")
+				must(t, os.MkdirAll(filepath.Join(h.root, "var/lib/devvm/previous/etc"), 0o750))
+				must(t, os.Symlink(filepath.Join(h.root, "elsewhere"), filepath.Join(h.root, "var/lib/devvm/previous/etc/group")))
+			default:
+				h.put(t, "var/lib/devvm/previous/etc/group", tc.was)
+			}
+			home := filepath.Join(h.root, "home/devvm.linux")
+			switch tc.gid {
+			case "":
+			case "link":
+				must(t, os.MkdirAll(filepath.Dir(home), 0o750))
+				must(t, os.Symlink(h.root, home))
+			default:
+				must(t, os.MkdirAll(home, 0o750))
+			}
+			out, ok := h.run(t, bash, "devvm-init")
+			var add string
+			for _, c := range h.calls(t) {
+				if rest, ok := strings.CutPrefix(c, "groupadd -g "); ok {
+					add += strings.TrimSuffix(rest, " devvm")
+				}
+			}
+			want := "useradd -m " + cmp.Or(tc.own, "-U") + " -u 501 -d /home/devvm.linux -s /bin/bash -c devvm's user devvm"
+			if ok != (tc.own != "") || add != tc.add || !slices.Contains(h.calls(t), want) {
+				t.Errorf("%s with %s: ok %v, want the number %q and %q:\n%s\n%s", name, bash, ok, tc.add, want, strings.Join(h.calls(t), "\n"), out)
 			}
 		}
 	}

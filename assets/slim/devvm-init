@@ -14,7 +14,7 @@
 #   machine ID, from the root's empty file);
 # - the hostname and time zone;
 # - Lima's user with useradd -m, which copies /etc/skel, when there's none yet, in the groups the
-#   VM's layers give it, and its sudo;
+#   VM's layers give it, with the number that its own group had before a move, and its sudo;
 # - its ssh keys in /etc/ssh/devvm/authorized_keys/<user>, root's, which sshd reads beside the
 #   user's own, so nothing is written into the user's home;
 # - the name servers, for resolved;
@@ -498,10 +498,45 @@ layer_groups() {
   printf '%s' "$all"
 }
 
+# group_of_user FILE: the number of the user's own group, the one with their name, in FILE.
+group_of_user() {
+  local f=()
+  while IFS=: read -r -a f || [[ ${#f[@]} != 0 ]]; do
+    [[ ${f[0]-} != "$user" ]] || {
+      printf '%s' "${f[2]-}"
+      return 0
+    }
+  done < "$1"
+}
+# ordinary NUMBER: whether it's one for an ordinary group.
+ordinary() { [[ $1 =~ ^[1-9][0-9]{3,4}$ ]] && (($1 <= 60000)); }
+
+# own_group: makes the user's own group with the number that it had, so files in a home that's there
+# already keep their group, and fails when useradd is to choose. For a uid below 1000, as a Mac's is,
+# useradd takes one more than the highest group's, which another stack changes. The number is from the
+# system that the VM moved from, and without one it's the home's. The VM's user can set both, so it has
+# to be an ordinary group's, but not the one that Nix's installer gives its own, and groupadd refuses
+# one that another group has. A boot that stopped after groupadd left the group for the next one.
+own_group() {
+  local g was=$R/var/lib/devvm/previous/etc/group
+  g=$(group_of_user "$R/etc/group")
+  if [[ -z $g ]]; then
+    if [[ -f $was && ! -L $was ]]; then
+      g=$(group_of_user "$was")
+    elif [[ -d $R$home && ! -L $R$home ]]; then
+      g=$(stat -c %g -- "$R$home") || g=''
+    fi
+    ordinary "$g" && [[ $g != 30000 ]] || return 1
+    groupadd -g "$g" "$user" || log "the user's group can't have the number $g that it had"
+    g=$(group_of_user "$R/etc/group")
+  fi
+  ordinary "$g"
+}
+
 # make_user: Lima's user, when it isn't there, in its layers' groups, and its sudo. An account of
 # that name that isn't Lima's, such as a system user's, is refused, never given the keys or sudo.
 make_user() {
-  local line='' found='' f args groups
+  local line='' found='' f args groups own
   while IFS= read -r line || [[ -n $line ]]; do
     if [[ $line == "$user:"* ]]; then
       found=$line
@@ -509,7 +544,9 @@ make_user() {
     fi
   done < "$R/etc/passwd"
   if [[ -z $found ]]; then
-    args=(-m -U -u "$uid" -d "$home" -s "$shell")
+    own=(-U)
+    ! own_group || own=(-g "$user")
+    args=(-m "${own[@]}" -u "$uid" -d "$home" -s "$shell")
     [[ -z $gecos ]] || args+=(-c "$gecos")
     groups=$(layer_groups)
     [[ -z $groups ]] || args+=(-G "$groups")
