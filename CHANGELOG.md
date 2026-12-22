@@ -98,6 +98,7 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 
 - A launch on a base devvm downloaded no longer pins Ubuntu's cloud image or says that base starts from it ([details](https://devvm.dev/docs/releases/0.2.2/#ubuntus-cloud-image-on-a-downloaded-base), [29d63aa](https://github.com/devvmhq/devvm/commit/29d63aacfb713c5d8a5c973a0461f691b10bd1d4)).
 - The published base's and a kernel's downloads now give their size in MB of a million bytes, as the docs do, where they gave MiB labelled MB ([details](https://devvm.dev/docs/releases/0.2.2/#the-downloads-size-in-mb), [29d63aa](https://github.com/devvmhq/devvm/commit/29d63aacfb713c5d8a5c973a0461f691b10bd1d4)).
+- A VM that you gave more disks and shared folders than it has room for, 20 on an Apple silicon Mac and 24 on Linux, is now refused with a message that says so ([limits](https://devvm.dev/docs/backends/lima/#limits), [details](https://devvm.dev/docs/releases/0.2.2/#a-vm-with-too-many-disks-and-shared-folders)).
 - devvm now uses mise 2026.12.11, in base and on this machine, so each shared tool that mise installs builds again once, at its next use ([details](https://devvm.dev/docs/releases/0.2.2/#pins), [ecfbc3e](https://github.com/devvmhq/devvm/commit/ecfbc3e11953fb615368c1bd0bf9beb94fdbcc2b)).
 
 </details>

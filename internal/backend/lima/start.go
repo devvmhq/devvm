@@ -105,6 +105,9 @@ func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k bac
 	if backend.Status(in.Status) == backend.StatusRunning {
 		return nil
 	}
+	if err := checkDevices(l.Lima, in, w); err != nil {
+		return err
+	}
 	// A driver left running without its hostagent (a start cut short
 	// on a slow host) holds the VM's disk, so a new one can't start:
 	// it's stopped with --force first.

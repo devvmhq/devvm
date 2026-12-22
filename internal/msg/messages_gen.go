@@ -6533,6 +6533,11 @@ func VMCurrent(image string, vm vmname.VM) M {
 	return M{id: "vm_current", vals: []val{{"image", image}, {"vm", string(vm)}}}
 }
 
+// VMDevicesOver is [vm_devices_over]: "{{.vm}} can't start with {{.have}} disks and shared folders, because {{.driver}} attaches at most {{.room}}. Remove ones you added from {{.file}}."
+func VMDevicesOver(driver string, file string, have string, room string, vm vmname.VM) M {
+	return M{id: "vm_devices_over", vals: []val{{"driver", driver}, {"file", file}, {"have", have}, {"room", room}, {"vm", string(vm)}}}
+}
+
 // VMDiskFilesFull is [vm_disk_files_full]: "{{.vm}}'s {{.disk}} GiB disk has room for no more files. Grow it with devvm size --disk {{.grow}} and restart the VM."
 func VMDiskFilesFull(disk string, grow string, vm vmname.VM) M {
 	return M{id: "vm_disk_files_full", vals: []val{{"disk", disk}, {"grow", grow}, {"vm", string(vm)}}}
@@ -8100,6 +8105,7 @@ var specs = map[string]spec{
 	"vm_clock_waiting":                 {fields: []string{"vm"}},
 	"vm_create_failed":                 {fields: []string{"vm"}},
 	"vm_current":                       {fields: []string{"image", "vm"}},
+	"vm_devices_over":                  {fields: []string{"driver", "file", "have", "room", "vm"}},
 	"vm_disk_files_full":               {fields: []string{"disk", "grow", "vm"}},
 	"vm_disk_files_low":                {fields: []string{"files", "grow", "vm"}},
 	"vm_disk_full":                     {fields: []string{"disk", "grow", "vm"}},

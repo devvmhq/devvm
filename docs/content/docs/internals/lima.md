@@ -86,6 +86,20 @@ Lima changes only a stopped VM's config, so a change you make while the VM runs 
 
 devvm leaves Lima's `mountInotify` off, so file watchers in the VM see only the changes made in the VM ([file watchers](../backends/lima.md#file-watchers)). With it on, Lima's hostagent watches the project folder on the host and, for each change there, changes the file's times in the guest as root, which raises an inotify event for the guest's watchers. The hostagent can't tell the VM's own writes from the host's, so it does this to every file the VM writes too, and on macOS the guest then sees such a file as root's for a moment. A command that writes a file and then changes its mode fails in that moment, and in a test on macOS, `git init` in the project folder failed 13 times in 30 with it on and never with it off. Lima also passes on no deletions, and it marks the setting as experimental.
 
+## A VM's disks and shared folders
+
+Each disk and each shared folder that a VM gets is a device of its own on the VM's one PCI bus, which has 32 device numbers. Lima's own devices, such as the VM's boot disk, its network and its console, use some of them, and the rest is the room for everything else:
+
+| Driver | Free numbers | Lima's own | Room for disks and shared folders |
+| --- | --- | --- | --- |
+| `vz`, on Apple silicon | 27 (0 is the host bridge, and `vz` keeps 1 to 4 for network devices) | 7 | 20 |
+| QEMU, on x86_64 | 30 (0 is the host bridge, and 31 the chipset's own) | 6 | 24 |
+| QEMU, on arm64 | 31 (0 is the host bridge) | 7 | 24 |
+
+A slim VM starts with two disks beside its own, base's root and its kernel's modules, and a third on layers, however many layers it has. Its shared folders are the project folder, the shared tools and one for each of its coding agents. That fits on each driver, even with a layer and every agent, so a VM goes over only through a change of your own to its Lima config. The rooms were measured by starting VMs, on macOS 27.2.1 and on QEMU 8.2.2, 10.1.5 and 10.2.1.
+
+Lima doesn't count them. With one too many, `vz` refuses the VM's configuration without naming a reason, and QEMU exits with an error that only the VM's `ha.stderr.log` has. So devvm counts what the VM would start with before it changes or runs anything, and refuses a start that goes over, naming the VM, the count and the room (`vm_devices_over`). A VM whose `mountType` is `reverse-sshfs` gets its shared folders over ssh, so only its disks count. On an Intel Mac, where nobody has measured the room, devvm refuses nothing and leaves it to `vz`.
+
 ## A shell's colors
 
 devvm opens a VM's shell, and runs an agent's login, with `limactl shell`, which asks ssh to send your terminal's `COLORTERM`. That request never reaches the VM, because the session goes over the ssh connection that Lima shares between all of a VM's sessions, which was opened without it ([lima-vm/lima#2208](https://github.com/lima-vm/lima/issues/2208)). Closing that connection would end every session and the VM's SSH agent relay with it, so devvm sets `COLORTERM` in the command it runs in the VM instead. It passes only `truecolor` and `24bit`, the two values that say a terminal shows 24-bit color, and it quotes them for the VM's shell. Quoting alone would make any value safe, but devvm sends a VM only values it knows. It passes nothing for any other value or when `COLORTERM` isn't set, and then the shell starts as `limactl shell` starts it by itself.

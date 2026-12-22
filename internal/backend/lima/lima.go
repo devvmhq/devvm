@@ -1044,10 +1044,8 @@ func wantEdits(in instance, w backend.Want) ([]string, error) {
 	if s := w.Size; s.DiskGiB > cur.DiskGiB {
 		opts = append(opts, "--disk", gibString(s.DiskGiB))
 	}
-	have := in.backend()
-	ms, same := keptMounts(in, w)
-	if !same || !slices.Equal(have.AgentDirs, w.AgentDirs) {
-		set, err := mountsSet(append(ms, agentMounts(in, w.AgentDirs)...))
+	if ms, same := wantMounts(in, w); !same {
+		set, err := mountsSet(ms)
 		if err != nil {
 			return nil, err
 		}
@@ -1057,6 +1055,18 @@ func wantEdits(in instance, w backend.Want) ([]string, error) {
 		opts = append(opts, "--set", ".ssh.forwardAgent="+strconv.FormatBool(w.AgentForwarding))
 	}
 	return opts, nil
+}
+
+// wantMounts is the mounts of in as w wants it: those it keeps
+// (keptMounts), then its agents' folders (agentMounts). same: in has what w
+// asks for already, so nothing is edited and ms are in's own, whatever
+// else the user put among them.
+func wantMounts(in instance, w backend.Want) (ms []mount, same bool) {
+	ms, same = keptMounts(in, w)
+	if same && slices.Equal(in.backend().AgentDirs, w.AgentDirs) {
+		return in.Config.Mounts, true
+	}
+	return append(ms, agentMounts(in, w.AgentDirs)...), false
 }
 
 // keptMounts is the mounts of in but its agent folders' that a VM as w

@@ -1,0 +1,25 @@
+# A VM given more shared folders than its driver has room for, with devvm
+# limactl edit, isn't started: devvm says how many it has and how many it
+# can have before it runs anything of Lima's. Once some are taken out, it
+# starts.
+[darwin] [!arm64] skip 'nobody has measured an Intel Mac'
+project web git
+exec devvm --network open
+vm_name WEB web
+exec limactl stop $WEB
+
+exec sh -c 'devvm limactl edit --tty=false '$WEB' --set ".mounts = $(cat $WORK/over)"'
+stub_reset
+! exec devvm
+[linux] stderr '^devvm: vm_devices_over driver=QEMU file=\S*/devvm-web-[0-9a-f]{14}/lima\.yaml have=25 room=24 vm=devvm-web-[0-9a-f]{14}$'
+[darwin] stderr '^devvm: vm_devices_over driver=Apple''s Virtualization framework file=\S*/devvm-web-[0-9a-f]{14}/lima\.yaml have=25 room=20 vm=devvm-web-[0-9a-f]{14}$'
+stub_calls
+! stdout 'limactl (edit|start|disk)'
+
+exec sh -c 'devvm limactl edit --tty=false '$WEB' --set ".mounts = []"'
+exec devvm
+stub_calls
+stdout '^limactl start --tty=false devvm-web-[0-9a-f]{14}$'
+
+-- over --
+[{"location":"/a","mountPoint":"/mnt/1"},{"location":"/a","mountPoint":"/mnt/2"},{"location":"/a","mountPoint":"/mnt/3"},{"location":"/a","mountPoint":"/mnt/4"},{"location":"/a","mountPoint":"/mnt/5"},{"location":"/a","mountPoint":"/mnt/6"},{"location":"/a","mountPoint":"/mnt/7"},{"location":"/a","mountPoint":"/mnt/8"},{"location":"/a","mountPoint":"/mnt/9"},{"location":"/a","mountPoint":"/mnt/10"},{"location":"/a","mountPoint":"/mnt/11"},{"location":"/a","mountPoint":"/mnt/12"},{"location":"/a","mountPoint":"/mnt/13"},{"location":"/a","mountPoint":"/mnt/14"},{"location":"/a","mountPoint":"/mnt/15"},{"location":"/a","mountPoint":"/mnt/16"},{"location":"/a","mountPoint":"/mnt/17"},{"location":"/a","mountPoint":"/mnt/18"},{"location":"/a","mountPoint":"/mnt/19"},{"location":"/a","mountPoint":"/mnt/20"},{"location":"/a","mountPoint":"/mnt/21"},{"location":"/a","mountPoint":"/mnt/22"},{"location":"/a","mountPoint":"/mnt/23"},{"location":"/a","mountPoint":"/mnt/24"}]

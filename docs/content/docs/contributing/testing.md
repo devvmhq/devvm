@@ -70,6 +70,8 @@ Test in a Lima VM with nested virtualization, which needs an M3 or newer and mac
 
    A clone has only what's committed, so commit a change before you test it this way.
 
+The [`budget` section](tests.md#end-to-end-tests) needs this host, because it checks how many devices QEMU's arm64 machine has room for ([a VM's disks and shared folders](../internals/lima.md#a-vms-disks-and-shared-folders)), and a Mac runs `vz` while the x86_64 Linux hosts have another machine. Before a release, it's the only section that has to run on Linux on arm64, with `mise run e2e -- --only budget`, and the others run on an arm64 Mac and on x86_64 Linux hosts. A Mac with 16 GB of memory has room for it when you make the VM with `--cpus=4 --memory=8 --disk=60` and run nothing else heavy meanwhile. Don't give it less memory, because devvm then gives base's build VM less than 4 GiB, whose `/tmp` in memory is too small for the kernel's modules.
+
 The first `--from` run builds every image and takes about half an hour on an M3 Max. Later ones reuse them, because every section but `tools` uses the pinned shared tools' versions and `--from` images, and those images stay valid until `scripts/bump.sh e2e-tools` or `scripts/bump.sh e2e-from` moves a pin ([end-to-end tests](tests.md#end-to-end-tests)). Stop the VM when done (`limactl stop linuxhost`); it keeps its images for the next run.
 
 Gotchas of this setup:

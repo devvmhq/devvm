@@ -655,7 +655,7 @@ func (d slimDisks) importDisk(ctx context.Context, vm vmname.VM, name, src, form
 // port.
 func (d slimDisks) console(in instance) string {
 	name := serialLog
-	if in.VMType == "vz" || in.VMType == "" && d.OS == "darwin" {
+	if in.driverOn(d.OS) == "vz" {
 		name = serialvLog
 	}
 	return filepath.Join(d.Dirs.LimaVM(in.Name), name)
