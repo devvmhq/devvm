@@ -65,7 +65,7 @@ func upgradeFromSlim(s *S, r oldRelease) {
 	s.Check("a "+from+" VM's oh-my-bash follows the choice of features from its next launch, and one whose ~/.bashrc the user changed keeps it, said once", v.switches, Tail(20))
 	s.Check("today's devvm refuses to start a "+from+" VM while base's root isn't the one the VM names, then starts it", v.rootChanged, Tail(20))
 	s.Check("devvm update leaves a "+from+" VM on today's base, keeping its home folder, its agent's files and its settings", v.update, Builds(), Tail(20))
-	s.Check("devvm update refuses a "+from+" --clone VM, whose clone's work stays", v.clone, Tail(20))
+	s.Check("devvm update refuses a "+from+" --clone VM, whose clone's work stays", v.clone, Builds(), Tail(20))
 	s.Check("a layer of the user's own that changed since "+from+" builds again on today's base, and devvm update moves its VM to it", v.layer, Builds(), Tail(20))
 	s.Check("devvm gc keeps every kernel bundle a "+from+" VM boots, and each VM starts after it", v.gc, Tail(20))
 	for _, d := range []string{v.app.dir, v.web.dir, v.scratch.dir} {

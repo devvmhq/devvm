@@ -128,7 +128,10 @@ type slimVMs struct {
 	s      *S
 	env    []string
 	bigDir string
-	// key and bundle are the slim base's and its kernel bundle's.
+	// key is the slim base's, and bundle the current kernel bundle's,
+	// which the section's VMs boot. It isn't always the base's own, as
+	// another section's devvm update, or an earlier run's, may have built
+	// a newer kernel than the base's.
 	key, bundle string
 }
 
@@ -250,10 +253,11 @@ func (sv *slimVMs) inShell(vm string) (string, error) {
 	return CaptureLine(r.Stdout, `^on=(.*)$`), nil
 }
 
-// files finds the slim base's image key and kernel bundle from vm's
-// command line (devvm.image=) and the base's record, and checks that the
-// command line's root key (devvm.base=) is the record's, which the root
-// the VM booted holds.
+// files finds the slim base's image key from vm's command line
+// (devvm.image=) and the current kernel bundle, and checks that vm boots
+// that one, as every new VM does, and that the command line's root key
+// (devvm.base=) is the base's record's, which the root the VM booted
+// holds.
 func (sv *slimVMs) files(vm string) {
 	if vm == "" {
 		return
@@ -262,7 +266,11 @@ func (sv *slimVMs) files(vm string) {
 	root := CaptureLine(r.Stdout, `devvm\.base=([0-9a-f]{12})`)
 	sv.key = CaptureLine(r.Stdout, `devvm\.image=([0-9a-f]{12})`)
 	rec := readText(filepath.Join(sv.s.Paths.Images, sv.key, "record.json"))
-	sv.bundle = CaptureLine(rec, `"kernel": "([0-9a-f]{12})"`)
+	sv.s.Check("a new slim VM boots the current kernel bundle", func() error {
+		var err error
+		sv.bundle, err = kernelRun{sv}.booted(vm)
+		return err
+	})
 	sv.s.Check("a slim VM boots its base's root by the root's key", func() error {
 		if want := CaptureLine(rec, `"root": "([0-9a-f]{12})"`); root == "" || root != want {
 			return fmt.Errorf("the command line's root key %q, the record's %q:\n%s", root, want, r.Stdout)

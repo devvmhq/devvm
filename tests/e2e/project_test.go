@@ -1274,7 +1274,7 @@ func projectDevcontainerChanged(s *S, dc, vm, file string) {
 		}
 		_, err = s.Limactl("shell", "--workdir", "/", vm, "bash", "-c", `[[ -e ~/dc-changed && $(cat ~/dc-created) == "dc-dc `+dc+`" ]]`)
 		return err
-	})
+	}, Builds())
 	_, _ = s.InVM(vm, fmt.Sprintf("setsid -f python3 -m http.server -b 0.0.0.0 %d </dev/null >/dev/null 2>&1; setsid -f python3 -m http.server -b 0.0.0.0 %d </dev/null >/dev/null 2>&1", p80, p82))
 	s.Check("... the file's new port reaches this machine, and its old one no longer does", func() error {
 		if !ReachesWithin(s, 20*time.Second, Local(p82)) || Reaches(s, Local(p80)) {
@@ -2034,7 +2034,7 @@ func projectLayerClean(s *S, m *remade) {
 			return errors.New("devvm update:\n" + out.Out)
 		}
 		return nil
-	})
+	}, Builds())
 }
 
 func projectLayerUpdate(s *S, m *remade) {
@@ -2080,7 +2080,7 @@ func projectLayerUpdate(s *S, m *remade) {
 			return errors.New("its chain didn't change")
 		}
 		return keptAll("e2eadd+e2eadd2", "grep -qx e2eupd /etc/devvm-e2eupd && grep -qx in-home ~/e2e-home.txt")
-	})
+	}, Builds())
 	s.Own("e2eadd+e2eadd2")
 	s.Check("once updated, a launch doesn't warn", func() error {
 		out, err := DevvmIn(s, r, "exit\n", nil)

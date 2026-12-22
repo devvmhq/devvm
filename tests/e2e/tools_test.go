@@ -50,20 +50,10 @@ func toolsSection(s *S) {
 // folder while it ran, none was in /tmp, and none is left in either. It
 // looks while the resolve runs, as one deletes its folders when it ends.
 func resolveWatched(s *S) error {
-	const pattern = "devvm-tools.*"
-	inTmp := func() []string { m, _ := filepath.Glob(filepath.Join("/tmp", pattern)); return m }
-	before := inTmp() // another devvm's, or an older one's that was killed
-	var seen bool
-	var wrong []string
+	tmp, data := watchResolve("/tmp"), watchResolve(s.Paths.Temp)
 	look := func() {
-		if m, _ := filepath.Glob(filepath.Join(s.Paths.Temp, pattern)); len(m) > 0 {
-			seen = true
-		}
-		for _, p := range inTmp() {
-			if !slices.Contains(before, p) && !slices.Contains(wrong, p) {
-				wrong = append(wrong, p)
-			}
-		}
+		tmp.look()
+		data.look()
 	}
 	done, watched := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -86,16 +76,51 @@ func resolveWatched(s *S) error {
 		return err
 	}
 	look()
-	left, _ := filepath.Glob(filepath.Join(s.Paths.Temp, pattern))
+	return resolvedIn(tmp, data)
+}
+
+// resolvedIn fails unless a resolve's folders were all in data, and are
+// gone.
+func resolvedIn(tmp, data *resolveWatch) error {
 	switch {
-	case len(wrong) > 0:
-		return errors.New("the resolve worked in /tmp: " + strings.Join(wrong, " "))
-	case !seen:
-		return errors.New("the resolve had no folder in " + s.Paths.Temp)
-	case len(left) > 0:
-		return errors.New("left: " + strings.Join(left, " "))
+	case len(tmp.seen) > 0:
+		return errors.New("the resolve worked in " + tmp.dir + ": " + strings.Join(tmp.seen, " "))
+	case len(data.seen) == 0:
+		return errors.New("the resolve had no folder in " + data.dir)
+	case len(data.now) > 0:
+		return errors.New("left: " + strings.Join(data.now, " "))
 	}
 	return nil
+}
+
+// resolveWatch is the folders a resolve makes in dir: every one seen, and
+// those there at the last look. The ones there before it began aren't its
+// own: another devvm's, or a killed one's, which a sandbox kept from an
+// earlier run still has.
+type resolveWatch struct {
+	dir               string
+	before, seen, now []string
+}
+
+func watchResolve(dir string) *resolveWatch {
+	w := &resolveWatch{dir: dir}
+	w.look()
+	w.before, w.seen, w.now = w.now, nil, nil
+	return w
+}
+
+func (w *resolveWatch) look() {
+	w.now = nil
+	found, _ := filepath.Glob(filepath.Join(w.dir, "devvm-tools.*"))
+	for _, p := range found {
+		if slices.Contains(w.before, p) {
+			continue
+		}
+		w.now = append(w.now, p)
+		if !slices.Contains(w.seen, p) {
+			w.seen = append(w.seen, p)
+		}
+	}
 }
 
 // newestLock fails unless the lock has every shared tool, each with a
@@ -424,7 +449,7 @@ func toolsCommands(s *S) {
 			return nil
 		}
 		return errors.New("devvm update said neither current nor that the VM moves")
-	})
+	}, Builds())
 	toolsRmAdd(s, vm, t2)
 }
 

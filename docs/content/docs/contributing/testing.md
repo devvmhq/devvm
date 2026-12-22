@@ -161,7 +161,7 @@ The commands a check runs go through the section, so that they run in the sandbo
 | `s.Until(timeout, fn)`, `Settle` | a wait for what the check looks for, trying each second, and the one fixed wait, before looking for something that must not have happened |
 | `s.Port(p)`, `s.Defer(fn)` | one of slot 0's fixed ports as this slot has it, and a cleanup of the section's own |
 
-Three options change how a check runs. `Flaky(reason)` marks a check that's known to flake: when it fails, the runner shows its output and runs it once more, and only a second failure fails it. Its result says `retried once`, and its timings line and the summary say so too, and every other check fails on its first failure. `Builds()` marks a check whose own command can build base or a `--from` base, so it gets at least an hour. `Needs(backend.FeatureLink)` names the backend features that a check proves: on a backend that has one of them neither natively nor emulated and reviewed, as `devvm doctor --json` shows its features, the check is skipped and counted, so a check is written once for every backend that has its features. A section whose every check proves a feature takes it once with `s.Needing(...)`, as link takes `FeatureLink`, nix `FeatureNixLayer` and `--from` `FeatureFrom`, and a section's own checks of the docker or nix layer and of ports name theirs with `Needs`.
+Three options change how a check runs. `Flaky(reason)` marks a check that's known to flake: when it fails, the runner shows its output and runs it once more, and only a second failure fails it. Its result says `retried once`, and its timings line and the summary say so too, and every other check fails on its first failure. `Builds()` marks a check whose own command can build base, a `--from` base or a kernel, so it gets at least an hour. Every check that runs `devvm update` needs it, and `TestHarnessUpdatesBuild` fails for one without it. `Needs(backend.FeatureLink)` names the backend features that a check proves: on a backend that has one of them neither natively nor emulated and reviewed, as `devvm doctor --json` shows its features, the check is skipped and counted, so a check is written once for every backend that has its features. A section whose every check proves a feature takes it once with `s.Needing(...)`, as link takes `FeatureLink`, nix `FeatureNixLayer` and `--from` `FeatureFrom`, and a section's own checks of the docker or nix layer and of ports name theirs with `Needs`.
 
 ### Adding a section
 
@@ -290,7 +290,7 @@ A slim base pins a snapshot of Ubuntu's archive at its first build, the daily ch
 
 | Variable | Replaces |
 | --- | --- |
-| `DEVVM_SNAPSHOT` | the time the snapshot is pinned at, `20261128T000000Z` say, in place of the start of the hour before now |
+| `DEVVM_SNAPSHOT` | the time the snapshot is pinned at, `20261128T000000Z` say, in place of the newest one, and no other |
 | `DEVVM_SNAPSHOT_URL` | the snapshot service's archive, in place of `https://snapshot.ubuntu.com/ubuntu`. A `file://` folder works for the pin and the stubs, and a real build VM's apt needs `http://` or `https://` |
 | `DEVVM_ARCHIVE_KEY` | a keyring file in place of devvm's copy of Ubuntu's archive key, which the snapshot's `InRelease` files and a recording's are checked against |
 | `DEVVM_ARCHIVE_URL` | Ubuntu's live archive, which the daily check for a newer kernel reads, in place of your `ubuntu-mirror` and Ubuntu's own; a `file://` folder works |

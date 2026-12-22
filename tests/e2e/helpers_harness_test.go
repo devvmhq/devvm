@@ -10,6 +10,10 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"net"
 	"net/http"
@@ -728,6 +732,260 @@ func TestHarnessFollowLimaLogs(t *testing.T) {
 			t.Errorf("held %v past the run's end", l.held)
 		}
 	})
+}
+
+// A failed check that wraps no error says so in words.
+func TestHarnessNilError(t *testing.T) {
+	s := harnessS(t)
+	var b bytes.Buffer
+	s.r.out = newOutput(&b)
+	var none error
+	s.r.tail(fmt.Errorf("the answer was %q: %w", "no", none), "", 5)
+	if got := b.String(); !strings.Contains(got, `failed: the answer was "no": no error`) || strings.Contains(got, "%!") {
+		t.Errorf("printed %q", got)
+	}
+}
+
+// A check that runs devvm update, itself or through a helper, builds a
+// kernel first when Ubuntu has released a newer one, so it's marked
+// Builds: a limit from its last time, without that build, would be short.
+func TestHarnessUpdatesBuild(t *testing.T) {
+	files, err := filepath.Glob("*_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	var parsed []*ast.File
+	var funcs []*ast.FuncDecl
+	for _, name := range files {
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed = append(parsed, f)
+		for _, d := range f.Decls {
+			// A section's own checks are looked at one by one.
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil && !hasCheck(fn.Body) {
+				funcs = append(funcs, fn)
+			}
+		}
+	}
+	// The functions that run devvm update, themselves or through another.
+	helpers := map[string]bool{}
+	for more := true; more; {
+		more = false
+		for _, fn := range funcs {
+			if !helpers[fn.Name.Name] && runsUpdate(fn.Body, helpers) {
+				helpers[fn.Name.Name], more = true, true
+			}
+		}
+	}
+	found := 0
+	for _, f := range parsed {
+		ast.Inspect(f, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || !isCheck(call) || !runsUpdate(call.Args[1], helpers) {
+				return true
+			}
+			found++
+			for _, o := range call.Args[2:] {
+				if c, ok := o.(*ast.CallExpr); ok && isIdent(c.Fun, "Builds") {
+					return true
+				}
+			}
+			t.Errorf("%s: a check runs devvm update, and isn't marked Builds()", fset.Position(call.Pos()))
+			return true
+		})
+	}
+	if len(helpers) == 0 || found < 5 {
+		t.Errorf("found %d checks that run devvm update, and the helpers %v: this test reads them wrong", found, helpers)
+	}
+}
+
+func isIdent(e ast.Expr, name string) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == name
+}
+
+// isCheck is whether call is an S's Check.
+func isCheck(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	return ok && sel.Sel.Name == "Check" && len(call.Args) >= 2
+}
+
+func hasCheck(n ast.Node) bool {
+	found := false
+	ast.Inspect(n, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok && isCheck(call) {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// runsUpdate is whether n has devvm's update among a command's arguments,
+// not devvm tools update's or git submodule update's, or calls one of
+// helpers, or names one as a method.
+func runsUpdate(n ast.Node, helpers map[string]bool) bool {
+	found := false
+	args := func(list []ast.Expr) {
+		before := ""
+		for _, e := range list {
+			lit, ok := e.(*ast.BasicLit)
+			if !ok {
+				before = ""
+				continue
+			}
+			if lit.Value == `"update"` && before != `"tools"` && before != `"submodule"` {
+				found = true
+			}
+			before = lit.Value
+		}
+	}
+	ast.Inspect(n, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			args(n.Args)
+			if id, ok := n.Fun.(*ast.Ident); ok {
+				found = found || helpers[id.Name]
+			}
+		case *ast.CompositeLit:
+			args(n.Elts)
+		case *ast.SelectorExpr:
+			found = found || helpers[n.Sel.Name]
+		}
+		return !found
+	})
+	return found
+}
+
+// A build's proxy left running is this sandbox's, never another's on this
+// host.
+func TestHarnessBuildProxyLeft(t *testing.T) {
+	p := Paths{Devvm: "/tmp/devvm-go-e2e-1/data/devvm"}
+	const at = "/data/devvm/run/builds/devvm-img-0123456789ab/run/build-proxy/proxy.json\n"
+	for ps, want := range map[string]string{
+		"devvm _proxy -config /tmp/devvm-go-e2e-1" + at:                                             "broker",
+		"devvm _proxy-child -for /tmp/devvm-go-e2e-1" + at:                                          "child",
+		"devvm _proxy -config /tmp/devvm-go-e2e-2" + at:                                             "",
+		"devvm _proxy-child -for /tmp/devvm-go-e2e" + at:                                            "",
+		"devvm _proxy -config /tmp/devvm-go-e2e-1/data/devvm/vms/devvm-desk/run/proxy/proxy.json\n": "",
+	} {
+		if got := p.buildProxyLeft(ps); got != want {
+			t.Errorf("%s: %q, want %q", ps, got, want)
+		}
+	}
+}
+
+// A folder an earlier run's killed resolve left, which a kept sandbox still
+// has, is neither this resolve's folder nor what it left.
+func TestHarnessResolveWatch(t *testing.T) {
+	for name, tc := range map[string]struct {
+		inTmp, inData, stays bool
+		want                 string
+	}{
+		"in the data folder, and gone": {inData: true},
+		"none made":                    {want: "had no folder"},
+		"one left":                     {inData: true, stays: true, want: "left: "},
+		"one in /tmp":                  {inTmp: true, inData: true, want: "worked in"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mkdir := func(dir, name string) string {
+				p := filepath.Join(dir, name)
+				if err := os.Mkdir(p, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}
+			tmpDir, dataDir := t.TempDir(), t.TempDir()
+			mkdir(tmpDir, "devvm-tools.old")
+			old := mkdir(dataDir, "devvm-tools.old")
+			tmp, data := watchResolve(tmpDir), watchResolve(dataDir)
+			var made []string
+			if tc.inTmp {
+				made = append(made, mkdir(tmpDir, "devvm-tools.new"))
+			}
+			if tc.inData {
+				made = append(made, mkdir(dataDir, "devvm-tools.new"))
+			}
+			tmp.look()
+			data.look()
+			if !tc.stays {
+				for _, p := range made {
+					if err := os.Remove(p); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			tmp.look()
+			data.look()
+			err := resolvedIn(tmp, data)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("got %v, want %q", err, tc.want)
+			}
+			if err != nil && strings.Contains(err.Error(), old) {
+				t.Errorf("an earlier run's folder is blamed: %v", err)
+			}
+		})
+	}
+}
+
+// Where a kernel's packages came from is checked only for a build that
+// downloaded them, not for one that made no kernel or took them from
+// devvm's cache.
+func TestHarnessFromArchive(t *testing.T) {
+	const bundle = "+ limactl shell --start=false x sudo bash -s -- bundle 20261222T000000Z\n"
+	const get = "Get:1 %s resolute-updates/main arm64 linux-modules-7.0.0-56-generic arm64 7.0.0-56.56 [41 MB]\n"
+	archive := fmt.Sprintf(get, "http://ports.ubuntu.com/ubuntu-ports")
+	for name, c := range map[string]struct {
+		log       string
+		skip, bad bool
+	}{
+		"no kernel":            {log: archive, skip: true},
+		"from the cache":       {log: bundle + "Get:1" + replayed + "./ InRelease\n", skip: true},
+		"the archive":          {log: bundle + archive},
+		"the snapshot service": {log: bundle + archive + fmt.Sprintf(get, "https://snapshot.ubuntu.com/ubuntu/20261222T000000Z"), bad: true},
+		"no download":          {log: bundle, bad: true},
+	} {
+		if why := noArchive(c.log); (why != "") != c.skip {
+			t.Errorf("%s: skipped for %q", name, why)
+		}
+		if err := modulesFromArchive(c.log); !c.skip && (err != nil) != c.bad {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// The slim section's bundle is the current one, whatever base's record
+// names, once the VM boots it.
+func TestHarnessBooted(t *testing.T) {
+	s := harnessS(t)
+	sv := kernelRun{&slimVMs{s: s}}
+	write := func(file, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const vm = "devvm-slim-0123456789abcd"
+	vmJSON := filepath.Join(s.Paths.VMDir(vm), "vm.json")
+	write(vmJSON, `{"kernel": {"boot": {"bundle": "bbbbbbbbbbbb"}}}`)
+	if b, err := sv.booted(vm); err == nil {
+		t.Errorf("with no current bundle, %q", b)
+	}
+	write(filepath.Join(s.Paths.Images, "aaaaaaaaaaaa", "record.json"), `{"kernel": "aaaaaaaaaaaa"}`)
+	write(filepath.Join(s.Paths.Images, "kernel.json"), `{"current": "bbbbbbbbbbbb", "snapshot": "20261222T000000Z"}`)
+	if b, err := sv.booted(vm); err != nil || b != "bbbbbbbbbbbb" {
+		t.Errorf("booted %q, %v", b, err)
+	}
+	write(vmJSON, `{"kernel": {"boot": {"bundle": "aaaaaaaaaaaa"}}}`)
+	if b, err := sv.booted(vm); err == nil {
+		t.Errorf("a VM on another bundle: %q", b)
+	}
 }
 
 // The slim section's kernel checks put back the kernel pin they started

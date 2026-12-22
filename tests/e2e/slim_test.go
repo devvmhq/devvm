@@ -84,7 +84,7 @@ func imagesSlim(s *S) {
 			return errors.New("the slim base wasn't built under the same key")
 		case runlog == "" || err != nil:
 			return errors.New("the build named no run log")
-		case !strings.Contains(string(b), " file:/var/cache/devvm/packages/in "):
+		case !strings.Contains(string(b), replayed):
 			return errors.New("apt didn't read the build's own folder")
 		case Matches(string(b), `^(Get|Hit|Err|Ign):[0-9]+ https?://`):
 			return errors.New("apt reached a source")
@@ -252,28 +252,49 @@ func slimKey(s *S) string {
 // source sorts last, so apt tries it only for a file the archive doesn't
 // give. The pin is an hour old, so the archive still lists the kernel it
 // names. A build that made no bundle, such as a legacy base's or one this
-// run didn't make, has nothing to check.
+// run didn't make, has nothing to check, and nor has one that took its
+// packages from devvm's cache, as base's key had recorded them when an
+// earlier run built it.
 func slimFromArchive(s *S, built Res) {
 	const title = "the kernel's packages came from Ubuntu's archive, the snapshot's lists deciding their versions"
-	runlog := CaptureLine(built.Out, `^ *log_details file=(.*)$`)
-	b, err := os.ReadFile(runlog)
-	if runlog == "" || err != nil || !Matches(string(b), `^\+ limactl shell .* sudo bash -s -- bundle [0-9TZ]+$`) {
-		s.Skip(title, "this build made no kernel bundle")
+	log := readText(CaptureLine(built.Out, `^ *log_details file=(.*)$`))
+	if why := noArchive(log); why != "" {
+		s.Skip(title, why)
 		return
 	}
-	s.Check(title, func() error {
-		// apt tries a download that timed out again, each try a Get line.
-		got := regexp.MustCompile(`(?m)^Get:[0-9]+ (\S+) \S+ \S+ linux-modules-\S+-generic `).FindAllSubmatch(b, -1)
-		if len(got) == 0 {
-			return errors.New("apt didn't download linux-modules")
+	s.Check(title, func() error { return modulesFromArchive(log) })
+}
+
+// replayed is what apt's lines name in the run log of a base's build that
+// took its packages from devvm's cache.
+const replayed = " file:/var/cache/devvm/packages/in "
+
+// noArchive is why the build whose run log is log asked no archive for a
+// kernel's packages, "" when it did.
+func noArchive(log string) string {
+	switch {
+	case !Matches(log, `^\+ limactl shell .* sudo bash -s -- bundle [0-9TZ]+$`):
+		return "this build made no kernel bundle"
+	case strings.Contains(log, replayed):
+		return "this build took its packages from devvm's cache"
+	}
+	return ""
+}
+
+// modulesFromArchive checks that log, a build's run log, has linux-modules
+// downloaded, and never from the snapshot service.
+func modulesFromArchive(log string) error {
+	// apt tries a download that timed out again, each try a Get line.
+	got := regexp.MustCompile(`(?m)^Get:[0-9]+ (\S+) \S+ \S+ linux-modules-\S+-generic `).FindAllStringSubmatch(log, -1)
+	if len(got) == 0 {
+		return errors.New("apt didn't download linux-modules")
+	}
+	for _, g := range got {
+		if strings.Contains(g[1], "snapshot.ubuntu.com") {
+			return fmt.Errorf("linux-modules came from %s", g[1])
 		}
-		for _, g := range got {
-			if strings.Contains(string(g[1]), "snapshot.ubuntu.com") {
-				return fmt.Errorf("linux-modules came from %s", g[1])
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // slimDownloaded is the size of the packages the slim base with key

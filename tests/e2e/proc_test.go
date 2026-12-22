@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -195,6 +196,20 @@ func ProcsHave(s *S, secret string) (bool, error) {
 		return false, err
 	}
 	return bytes.Contains(b, []byte(secret)), nil
+}
+
+// buildProxyLeft is which process of a build's proxy, its broker or its
+// child, ps lists for a build VM of this sandbox's, "" for none. Another
+// sandbox on this host, as another slot's, may be building behind its own.
+func (p Paths) buildProxyLeft(ps string) string {
+	config := regexp.QuoteMeta(filepath.Join(p.Devvm, "run", "builds")) + `/\S*/build-proxy/proxy\.json`
+	switch {
+	case Matches(ps, `_proxy -config `+config):
+		return "broker"
+	case Matches(ps, `_proxy-child -for `+config):
+		return "child"
+	}
+	return ""
 }
 
 // psAll is every process's command line, one a line. ps's own has no

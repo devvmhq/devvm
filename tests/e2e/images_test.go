@@ -564,7 +564,6 @@ func imagesProxy(s *S) {
 	lf, _ := s.Layer("e2eproxy.sh", buildScript(pxtoken,
 		`[[ $HTTPS_PROXY == http://devvm:*@192.168.5.2:* && $http_proxy == "$HTTPS_PROXY" && $(sudo printenv HTTPS_PROXY) == "$HTTPS_PROXY" ]]`,
 		`[[ $HTTPS_PROXY != *e2e-proxy-pw-* && $NO_PROXY == "*" ]]`))
-	builds := filepath.Join(s.Paths.Devvm, "run", "builds")
 	s.Check("a build's commands get a proxy of devvm's for the build, never the host's own settings", func() error {
 		host := "http://corp:" + pxpass + "@127.0.0.1:9"
 		if _, err := s.Run(Cmd{Args: []string{s.sb.devvm, "build", "e2eproxy"}, Env: []string{"HTTPS_PROXY=" + host, "HTTP_PROXY=" + host, "NO_PROXY=*"}}); err != nil {
@@ -574,14 +573,13 @@ func imagesProxy(s *S) {
 		if err != nil {
 			return err
 		}
-		left, _ := filepath.Glob(filepath.Join(builds, "*", "run", "build-proxy"))
+		left, _ := filepath.Glob(filepath.Join(s.Paths.Devvm, "run", "builds", "*", "run", "build-proxy"))
+		proc := s.Paths.buildProxyLeft(string(ps))
 		switch {
 		case !s.Paths.RunLogHas(pxtoken):
 			return errors.New("no run log has the layer's output")
-		case Matches(string(ps), `_proxy -config `+regexp.QuoteMeta(builds)+`/.*/build-proxy/proxy\.json`):
-			return errors.New("the build's proxy's broker still runs")
-		case Matches(string(ps), `_proxy-child -for `+regexp.QuoteMeta(builds)+`/.*/build-proxy/proxy\.json`):
-			return errors.New("the build's proxy's child still runs")
+		case proc != "":
+			return errors.New("the build's proxy's " + proc + " still runs")
 		case len(left) > 0:
 			return errors.New("the build's proxy left its folder: " + strings.Join(left, " "))
 		}

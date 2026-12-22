@@ -23,6 +23,7 @@ import (
 	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/minisign"
+	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/ubuntu"
 )
 
@@ -46,7 +47,7 @@ func downloadSection(s *S) {
 	s.Check("devvm-basebuild builds and packs the published base on this machine, in its container", d.publish, Builds(), Tail(20))
 	s.Check("a fresh data folder downloads base, signed two of three, with no build VM", d.first, Tail(20))
 	s.Check("a VM on the downloaded base boots its root, with its key, and its kernel", d.boots, Tail(20))
-	s.Check("devvm update downloads a gone kernel bundle and its full set from the published base, with no build VM", d.kernels, Tail(20))
+	s.Check("devvm update downloads a gone kernel bundle and its full set from the published base, with no build VM", d.kernels, Builds(), Tail(20))
 	s.Check("with downloads off and Ubuntu's snapshot service unreachable, base builds here at the published base's snapshot, from its record's lists, the published root whatever features are chosen", d.atRecord, Builds(), Tail(20))
 	s.Check("a download cut halfway keeps its part, and the next run goes on from it", d.resume, Tail(20))
 	s.Check("a base one key alone signed is refused, and base is built on this machine", d.refused, Tail(20))
@@ -97,7 +98,10 @@ func (d *pubBase) publish() error {
 		return err
 	}
 	if fr == nil {
-		at := ubuntu.SnapshotBefore(time.Now())
+		at, err := d.newestSnapshot()
+		if err != nil {
+			return err
+		}
 		_ = os.RemoveAll(d.cache)
 		if err := os.MkdirAll(d.cache, 0o700); err != nil {
 			return err
@@ -113,6 +117,17 @@ func (d *pubBase) publish() error {
 		}
 	}
 	return d.serve(*fr)
+}
+
+// newestSnapshot is the time of the snapshot base.yml's plan would choose
+// now: devvm-basebuild builds at exactly the one it's given.
+func (d *pubBase) newestSnapshot() (string, error) {
+	f := ubuntu.New(fetch.Net{}, assets.FS, "")
+	p, err := ubuntu.NewestSnapshot(d.s.r.ctx, time.Now(), "", func(ctx context.Context, at string) (state.SnapshotPin, error) {
+		p, _, err := f.Snapshot(ctx, at)
+		return p, err
+	})
+	return p.Time, err
 }
 
 // cached is the cache's fragment, when it's of this recipe's root and

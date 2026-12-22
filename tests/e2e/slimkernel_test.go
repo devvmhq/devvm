@@ -36,7 +36,7 @@ type kernelRun struct{ *slimVMs }
 
 // kernelUpdates runs the section's kernel checks on its two VMs: vm in
 // dir, which gets DKMS modules, and big in bigDir, which has none. Each
-// VM ends on the base's own bundle, which is current again. The pin they
+// VM ends on the bundle it started on, which is current again. The pin they
 // started from is put back whatever they did, as the image cache, and
 // kernel.json with it, outlives a run: a check that failed before the
 // update back would otherwise leave the older snapshot's kernel current,
@@ -61,6 +61,15 @@ func (sv kernelRun) pin() kernelPin {
 	var p kernelPin
 	_ = json.Unmarshal([]byte(readText(filepath.Join(sv.s.Paths.Images, "kernel.json"))), &p)
 	return p
+}
+
+// booted is the current bundle, once vm.json says that vm boots it.
+func (sv kernelRun) booted(vm string) (string, error) {
+	cur := sv.pin().Current
+	if b := sv.s.Paths.State(vm)["kernel.boot.bundle"]; cur == "" || b != cur {
+		return "", fmt.Errorf("%s boots bundle %q, and the current one is %q", vm, b, cur)
+	}
+	return cur, nil
 }
 
 // keepPin reads kernel.json and returns what writes it back when its
@@ -243,7 +252,7 @@ func fileSize(path string) int64 {
 // builds its module for the old kernel from that kernel's snapshot as it
 // boots, through devvm's built-in hosts alone, and the other's
 // failure is named. big, with no DKMS module, moves to it with no
-// network. devvm update back to the run's own snapshot builds the base's
+// network. devvm update back to the snapshot vm started from builds its
 // bundle again, the same bytes, and vm moves back, its module still there.
 func (sv kernelRun) dkmsMove(dir, vm, bigDir, big string) {
 	s := sv.s
@@ -385,7 +394,7 @@ sudo modprobe e2ehello && sudo modprobe e2eonce`
 		}
 		return nil
 	})
-	s.Check("slim: devvm update back to the run's own snapshot builds the base's bundle again, and the VM moves back", func() error {
+	s.Check("slim: devvm update back to the snapshot it started from builds its bundle again, and the VM moves back", func() error {
 		if oldRel == "" {
 			return errNo
 		}

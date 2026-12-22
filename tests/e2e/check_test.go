@@ -48,8 +48,9 @@ type checkOpts struct {
 // check fails on its first failure.
 func Flaky(reason string) CheckOpt { return func(c *checkOpts) { c.flaky = reason } }
 
-// Builds marks a check whose own command can build base or a --from base,
-// so it gets at least an hour, however long its cached build took.
+// Builds marks a check whose own command can build base, a --from base or
+// a kernel, as devvm update does when Ubuntu has released a newer one, so
+// it gets at least an hour, however long its cached build took.
 func Builds() CheckOpt { return func(c *checkOpts) { c.builds = true } }
 
 // Tail shows n lines of a failed check's output, not 5.
@@ -154,13 +155,19 @@ func (r *runner) result(title string, pass bool, again string) {
 	r.out.line("  %s  [%d/%s] %s (%s; %s in%s)", word, r.n, r.total, title, mins(dur), mins(now.Sub(r.started)), extra)
 }
 
-// tail prints a failed check's error, each line led by "failed: " but
-// the time limit's, then the last n lines of log, what its commands
-// printed, indented, then the ends of the logs it keeps (keepLogs), those
-// written since the previous check, as a step before this one may be what
-// failed.
+// nilError is what fmt.Errorf's %w prints for a nil error. Many a check
+// returns one error for a command that failed and for one that succeeded
+// but printed the wrong thing, which wraps no error.
+const nilError = "%!w(<nil>)"
+
+// tail prints a failed check's error, nilError in it as "no error" and
+// each line led by "failed: " but the time limit's, then the last n lines
+// of log, what its commands printed, indented, then the ends of the logs
+// it keeps (keepLogs), those written since the previous check, as a step
+// before this one may be what failed.
 func (r *runner) tail(err error, log string, n int) {
-	lines := strings.Split(strings.TrimRight(err.Error(), "\n"), "\n")
+	text := strings.ReplaceAll(err.Error(), nilError, "no error")
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
 	for i, l := range lines {
 		if !strings.HasPrefix(l, "timed out: ") && !strings.HasPrefix(l, "the heartbeat's") {
 			lines[i] = "failed: " + l
