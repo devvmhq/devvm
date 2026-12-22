@@ -543,6 +543,48 @@ func fakeComm(args []string) error {
 	return nil
 }
 
+// fakeEtcList is GNU find's -printf '%y %m %U:%G %p\0%l\0' of what's in
+// this folder, everything root's.
+func fakeEtcList() error {
+	names, err := tree(".")
+	if err != nil {
+		return err
+	}
+	for _, n := range names[1:] {
+		fi, err := os.Lstat(n)
+		if err != nil {
+			return err
+		}
+		kind, mode, to := "f", fi.Mode().Perm(), ""
+		switch {
+		case fi.IsDir():
+			kind = "d"
+		case fi.Mode()&fs.ModeSymlink != 0:
+			kind, mode = "l", 0o777 // a link's on Linux
+			if to, err = os.Readlink(n); err != nil {
+				return err
+			}
+		}
+		fmt.Fprintf(fakeOut(), "%s %o 0:0 ./%s\x00%s\x00", kind, mode, n, to)
+	}
+	return nil
+}
+
+// fakeSums is sha256sum -z -- FILE….
+func fakeSums(args []string) error {
+	if !slices.Equal(args[:2], []string{"-z", "--"}) {
+		return fmt.Errorf("sha256sum: %v", args)
+	}
+	for _, f := range args[2:] {
+		b, err := os.ReadFile(f) //nolint:gosec // G304: the harness's own file
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(fakeOut(), "%x  %s\x00", sha256.Sum256(b), f)
+	}
+	return nil
+}
+
 // fakeTar is GNU tar's two sides of a copy, its marks with it.
 func fakeTar(m fakeMarks, dir string, args []string) error {
 	// Without any of these, the real one loses an attribute, an ACL, an
@@ -785,6 +827,10 @@ func packFake(name, dir string, args []string) int {
 		fmt.Fprintf(fakeOut(), "%d\t%s\n", 4096*len(names), args[len(args)-1])
 	case "comm":
 		err = fakeComm(args)
+	case "etc-list":
+		err = fakeEtcList()
+	case "sums":
+		err = fakeSums(args)
 	case "touch":
 		err = fakeTouch(args)
 	case "rm":
