@@ -345,7 +345,7 @@ func TestStartRefusesGlobalConfigsAndNetworks(t *testing.T) {
 	if msg.IDOf(err) != "lima_global_config" || !strings.Contains(msg.NamesOf(err), "files="+filepath.Join(cfg, "default.yaml")) {
 		t.Errorf("with default.yaml: %v", err)
 	}
-	f.out["limactl --version"] = "limactl version 2.2.1\n"
+	f.out["limactl --version"] = "limactl version 2.3.0\n"
 	if err := backend.Check(t.Context(), l); msg.IDOf(err) != "lima_global_config" {
 		t.Errorf("Check with default.yaml: %v", err)
 	}

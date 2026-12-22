@@ -119,8 +119,8 @@ func TestGoldenLimactlVersion(t *testing.T) {
 	for f, out := range goldenFixtures(t, "limactl-version.txt") {
 		l, fake, _ := testLima(t, "darwin")
 		fake.out["limactl --version"] = string(out)
-		if v := l.limaVersion(t.Context()); major(v) < 2 || !versionRE.Match(out) {
-			t.Errorf("%s: version %q from %q", f, v, out)
+		if v := l.limaVersion(t.Context()); older(v, minLima) || !versionRE.Match(out) {
+			t.Errorf("%s: version %q from %q, want Lima %s or newer: capture the fixtures again", f, v, out, minLima)
 		}
 	}
 	stubtest.New(t)
@@ -129,6 +129,10 @@ func TestGoldenLimactlVersion(t *testing.T) {
 		t.Errorf("the stub's --version: %q, %v", out, err)
 	}
 }
+
+// limaVersionRE is the Lima that made an instance, in limactl list
+// --json's output: with a v in front on Linux.
+var limaVersionRE = regexp.MustCompile(`"limaVersion":"v?([0-9.]+)"`)
 
 // Real limactl list --json's output, stopped dummy instances' and a
 // running VM's, reads as devvm needs it, and the stub's has no field
@@ -146,6 +150,15 @@ func TestGoldenLimactlList(t *testing.T) {
 		for _, in := range ins {
 			if in.Name == "" || (in.Status != "Stopped" && in.Status != "Running") || in.CPUs <= 0 || in.Memory <= 0 || in.Disk <= 0 || in.SSHConfigFile == "" {
 				t.Errorf("%s: %+v", f, in)
+			}
+		}
+		made := limaVersionRE.FindAllSubmatch(out, -1)
+		if len(made) != len(ins) {
+			t.Errorf("%s: %d instances name the Lima that made them, of %d", f, len(made), len(ins))
+		}
+		for _, m := range made {
+			if v := string(m[1]); older(v, minLima) {
+				t.Errorf("%s: an instance of Lima %s, want %s or newer: capture the fixtures again", f, v, minLima)
 			}
 		}
 		shapes(t, out, golden)

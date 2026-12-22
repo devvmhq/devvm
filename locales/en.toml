@@ -156,12 +156,12 @@ description = "name is what's installed (Lima), command the command of it that f
 other = "{{.name}} is installed, but {{.command}} fails. Run {{.fix}} to reinstall it."
 
 [program_old]
-description = "name is what's too old (Lima, macOS), version its version here, min the oldest the lima backend runs with (2.0, 13)"
+description = "name is what's too old (Lima, macOS), version its version here, min the oldest the lima backend runs with (2.3, 13)"
 other = "{{.name}} {{.version}} is too old. Upgrade to {{.name}} {{.min}} or newer."
 
 [program_old_fix]
-description = "name is what's too old (Lima), version its version here, fix the command that upgrades it, such as brew upgrade lima"
-other = "{{.name}} {{.version}} is too old. Run {{.fix}} to upgrade it."
+description = "name is what's too old (Lima), version its version here, min the oldest the lima backend runs with (2.3), fix the command that upgrades it, such as brew upgrade lima"
+other = "{{.name}} {{.version}} is too old. Run {{.fix}} to upgrade to {{.name}} {{.min}} or newer."
 
 [lima_host_unsupported]
 description = "os is Go's name for the host's system (windows)"

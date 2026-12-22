@@ -68,7 +68,4 @@ devvm doctor
 
 It lists everything that devvm's backend, Lima, needs and doesn't have, each with what to do, then its warnings, such as a machine with less than the recommended memory, and it fails only when something is missing. devvm never installs anything on this machine itself, and every command that needs the backend checks it first and stops at the first thing that's missing. [What devvm doctor checks](../internals/install.md#what-devvm-doctor-checks) lists each check and warning.
 
-> [!WARNING]
-> devvm 0.2.1 needs Lima 2.3 or newer, but its `devvm doctor` and install script accept Lima 2.2, so run `limactl --version` yourself, and [upgrade Lima](../backends/lima.md#requirements) when it's older than 2.3.0.
-
-When `devvm doctor` finds nothing missing and Lima is 2.3.0 or newer, you're ready for [your first VM](first-vm.md). Before you make it, read [staying safe](../safety/_index.md#the-habits), which lists the habits that close most of what devvm leaves open.
+When `devvm doctor` finds nothing missing, you're ready for [your first VM](first-vm.md). Before you make it, read [staying safe](../safety/_index.md#the-habits), which lists the habits that close most of what devvm leaves open.

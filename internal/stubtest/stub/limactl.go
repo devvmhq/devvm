@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -53,6 +54,7 @@ import (
 //
 // Its switches, in $STUB_DIR:
 //
+//	limactl-version               its text is the version --version prints, in place of 2.3.0
 //	list-fails, list-hangs        list --json fails, or hangs
 //	start-fails                   start fails, leaving the VM running (a degraded start)
 //	start-hangs                   start hangs (touching hanging first)
@@ -99,7 +101,8 @@ func limactl(c *call) int {
 	}
 	switch {
 	case c.arg(0) == "--version":
-		c.print("limactl version 2.2.1\n")
+		v, _ := c.text("limactl-version")
+		c.print("limactl version " + cmp.Or(v, "2.3.0") + "\n")
 	case c.arg(0) == "list" && c.arg(1) == "--json":
 		return l.list()
 	}

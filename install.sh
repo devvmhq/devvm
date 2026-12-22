@@ -411,9 +411,10 @@ install_deps() {
     [[ -n $fix || $key == lima ]] || key=none
     case $key in
       lima)
-        if [[ -n $fix ]]; then # Homebrew's
-          if ask "devvm needs Lima 2.2 or newer, working. Run $fix?"; then run_fix "$fix"; else echo "  skipped: $fix"; fi
-        elif ask "devvm needs Lima 2.2 or newer. Install Lima's latest release into $prefix?"; then
+        echo "  $m" # what's wrong: Lima missing, broken or too old, by its version
+        if [[ -n $fix ]]; then # Homebrew's, which the message names
+          if ask "Run $fix?"; then run_fix "$fix"; else echo "  skipped: $fix"; fi
+        elif ask "devvm needs Lima 2.3 or newer. Install Lima's latest release into $prefix?"; then
           install_lima_tarball
         else
           echo "  skipped: see https://lima-vm.io/docs/installation/"

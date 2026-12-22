@@ -22,12 +22,14 @@ import (
 )
 
 // view is an instance as devvm reads it from limactl list --json: what
-// the backend makes of it, its mounts, its ssh port, its networks, and
-// the edits a start of each kind would make now (startSets), with the
-// sandbox's home as ~.
+// the backend makes of it, its mounts, its additional disks (each its
+// role, as its name has a random part, and whether Lima formats and
+// mounts it), its ssh port, its networks, and the edits a start of each
+// kind would make now (startSets), with the sandbox's home as ~.
 type view struct {
 	Instance backend.Instance
 	Mounts   []viewMount
+	Disks    []limaDisk
 	SSHPort  int
 	Networks int
 	Starts   map[string][]string
@@ -61,6 +63,12 @@ func views(t *testing.T, l *Lima) []view {
 		}
 		for _, m := range in.Config.Mounts {
 			v.Mounts = append(v.Mounts, viewMount{Location: home(m.Location), Writable: m.writable(), AgentDir: m.agentDir()})
+		}
+		for _, d := range in.Config.AdditionalDisks {
+			if m := slimDiskRE.FindStringSubmatch(d.Name); m != nil {
+				d.Name = m[2]
+			}
+			v.Disks = append(v.Disks, d)
 		}
 		for name, c := range starts {
 			v.Starts[name], _ = l.startSets(in.Config, c, 50022)

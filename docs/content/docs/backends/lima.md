@@ -25,9 +25,6 @@ weight: 1
 {{< /os-tab >}}
 {{< /os-tabs >}}
 
-> [!WARNING]
-> devvm 0.2.1's own check also accepts Lima 2.2, but a new VM doesn't start on it, so check Lima's version yourself ([an older Lima](../releases/0.2.1.md#lima-22-or-newer)).
-
 Check which Lima you have, and upgrade it when it's older:
 
 ```sh
@@ -37,7 +34,7 @@ brew upgrade lima    # when Homebrew installed it
 
 If you installed Lima with another package manager, upgrade it with that. Otherwise, run the commands for Lima's latest release in [its install guide](https://lima-vm.io/docs/installation/) again, which replace the Lima in `/usr/local`. When `command -v limactl` prints `.local/bin/limactl` in your home folder, devvm's install script put it there, so change `/usr/local` in those commands to `~/.local`.
 
-Every command that needs Lima checks these first and stops at the first one that's missing. `devvm doctor` lists them all, each with the command that installs it where there's one to run. That's Homebrew's command for Lima when you have Homebrew, your package manager's for QEMU (apt, dnf, pacman or zypper), and `sudo usermod -aG kvm $USER` for `/dev/kvm`, after which you log in again. devvm never runs them itself ([details](../getting-started/install.md#checking-what-devvm-needs)).
+Every command that needs Lima checks these first and stops at the first one that's missing. `devvm doctor` lists them all, each with the command that installs it where there's one to run. That's Homebrew's command for Lima when you have Homebrew, your package manager's for QEMU (apt, dnf, pacman or zypper), and `sudo usermod -aG kvm $USER` for `/dev/kvm`, after which you log in again. devvm never runs them itself ([details](../getting-started/install.md#checking-what-devvm-needs)). With an older Lima, a VM that's running keeps running, and you can open and stop it again once Lima is upgraded.
 
 ## devvm's Lima home
 

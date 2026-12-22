@@ -4753,9 +4753,9 @@ func ProgramOld(min string, name string, version string) M {
 	return M{id: "program_old", vals: []val{{"min", min}, {"name", name}, {"version", version}}}
 }
 
-// ProgramOldFix is [program_old_fix]: "{{.name}} {{.version}} is too old. Run {{.fix}} to upgrade it."
-func ProgramOldFix(fix string, name string, version string) M {
-	return M{id: "program_old_fix", vals: []val{{"fix", fix}, {"name", name}, {"version", version}}}
+// ProgramOldFix is [program_old_fix]: "{{.name}} {{.version}} is too old. Run {{.fix}} to upgrade to {{.name}} {{.min}} or newer."
+func ProgramOldFix(fix string, min string, name string, version string) M {
+	return M{id: "program_old_fix", vals: []val{{"fix", fix}, {"min", min}, {"name", name}, {"version", version}}}
 }
 
 // ProjectAgentFolder is [project_agent_folder]: "{{.dir}} overlaps {{.folders}}, so code in the VM can change your coding agents' settings on this machine. Keep the project somewhere else unless you trust it."
@@ -7644,7 +7644,7 @@ var specs = map[string]spec{
 	"program_missing":                  {fields: []string{"name", "program"}},
 	"program_missing_fix":              {fields: []string{"fix", "name", "program"}},
 	"program_old":                      {fields: []string{"min", "name", "version"}},
-	"program_old_fix":                  {fields: []string{"fix", "name", "version"}},
+	"program_old_fix":                  {fields: []string{"fix", "min", "name", "version"}},
 	"project_agent_folder":             {fields: []string{"dir", "folders"}},
 	"project_folder_changed":           {fields: []string{"dir", "vm"}},
 	"project_folder_changed_stopped":   {fields: []string{"dir", "vm"}},

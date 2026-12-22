@@ -1,0 +1,80 @@
+# A Lima older than devvm needs, 2.2.1 here, which would format or mount
+# a slim VM's disks: devvm doctor, an image's build and the commands that
+# make, open, change or stop a VM say which version it is and which devvm
+# needs, before any of it is done, and a VM that runs is left running,
+# with its proxy.
+
+# A running VM with network policy. (Its hostagent here: the test's
+# runner, which runs on, so the proxy runs until stopped.)
+project web git
+exec sh -c 'echo $PPID > "$STUB_DIR/hostagent"'
+exec devvm --network allowlist
+exec sh -c 'cat "$VMS"/*/run/proxy.pid > "$WORK/pid" && kill -0 "$(cat "$WORK/pid")"'
+
+# Lima is 2.2.1 from here on. doctor fails with it, and --json has its key
+# for the install script.
+cp $WORK/old $STUB_DIR/limactl-version
+stub_reset
+! exec devvm doctor
+stderr '^devvm: program_old min=2\.3 name=Lima version=2\.2\.1$'
+! stdout doctor_ok
+exec devvm doctor --json
+stdout '^      "key": "lima",\n      "fix": null,\n      "message": "program_old min=2\.3 name=Lima version=2\.2\.1"\n'
+
+# With Homebrew, its command too.
+chmod 0755 $WORK/brew/brew
+env ALL=$PATH
+env PATH=$PATH${:}$WORK/brew
+! exec devvm doctor
+stderr '^devvm: program_old_fix fix=brew upgrade lima min=2\.3 name=Lima version=2\.2\.1$'
+env PATH=$ALL
+
+# The running VM's own commands: each stops at the check.
+! exec devvm
+stderr '^devvm: program_old min=2\.3 name=Lima version=2\.2\.1$'
+! exec devvm restart
+stderr '^devvm: program_old min=2\.3 name=Lima version=2\.2\.1$'
+! exec devvm update --force
+stderr '^devvm: program_old min=2\.3 name=Lima version=2\.2\.1$'
+! exec devvm stop
+stderr '^devvm: program_old min=2\.3 name=Lima version=2\.2\.1$'
+! exec devvm stop --all
+stderr '^devvm: program_old min=2\.3 name=Lima version=2\.2\.1$'
+! exec devvm size --cpus 2
+stderr '^devvm: program_old min=2\.3 name=Lima version=2\.2\.1$'
+! exec devvm network none
+stderr '^devvm: program_old min=2\.3 name=Lima version=2\.2\.1$'
+! exec devvm rm --force
+stderr '^devvm: program_old min=2\.3 name=Lima version=2\.2\.1$'
+
+# A new VM's launch, and an image's build.
+cd $WORK
+project new
+! exec devvm --network open
+stderr '^devvm: program_old min=2\.3 name=Lima version=2\.2\.1$'
+! exec devvm build base
+stderr '^devvm: program_old min=2\.3 name=Lima version=2\.2\.1$'
+
+# devvm ls still lists the VM, which runs on with its proxy: nothing
+# above did more than ask Lima's version and its list.
+exec devvm ls
+stdout '^devvm-web-[0-9a-f]{14} .*Running'
+stub_calls
+! stdout '^limactl (start|stop|edit|create|clone|delete|rename|shell|disk)'
+exec sh -c 'kill -0 "$(cat "$WORK/pid")"'
+
+# Once Lima is upgraded, the VM is devvm's again as it was.
+rm $STUB_DIR/limactl-version
+cd $WORK/web
+stub_reset
+exec devvm
+! stdout starting
+stub_calls
+! stdout '^limactl (start|stop|edit)'
+exec devvm stop
+stdout '^==> stopped vm=devvm-web-[0-9a-f]{14}$'
+
+-- old --
+2.2.1
+-- brew/brew --
+#!/bin/sh

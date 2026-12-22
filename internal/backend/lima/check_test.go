@@ -42,7 +42,7 @@ func checkedUnderStatus(t *testing.T, l *Lima, f *fakeRunner) {
 // limactl --version under its status line.
 func TestProblems(t *testing.T) {
 	const (
-		v2      = "limactl version 2.2.1\n"
+		v2      = "limactl version 2.3.0\n"
 		apt     = "sudo apt-get install -y --no-install-recommends qemu-utils ipxe-qemu"
 		aptArm  = apt + " qemu-system-arm qemu-efi-aarch64"
 		aptX86  = apt + " qemu-system-x86 ovmf"
@@ -71,17 +71,18 @@ func TestProblems(t *testing.T) {
 		},
 		{
 			name: "Lima 1", path: []string{"limactl"}, version: "limactl version 1.2.0\n",
-			want: []string{"lima||program_old min=2.2 name=Lima version=1.2.0"},
+			want: []string{"lima||program_old min=2.3 name=Lima version=1.2.0"},
 		},
 		{
-			name: "Lima 2.1", path: []string{"limactl"}, version: "limactl version 2.1.9\n",
-			want: []string{"lima||program_old min=2.2 name=Lima version=2.1.9"},
+			name: "Lima 2.2, whose lists leave out a slim VM's mount: false", path: []string{"limactl"}, version: "limactl version 2.2.1\n",
+			want: []string{"lima||program_old min=2.3 name=Lima version=2.2.1"},
 		},
-		{name: "Lima 2.2.0", path: []string{"limactl"}, version: "limactl version 2.2.0\n"},
+		{name: "Lima 2.3.1", path: []string{"limactl"}, version: "limactl version 2.3.1\n"},
+		{name: "Lima 2.10", path: []string{"limactl"}, version: "limactl version 2.10.0\n"},
 		{name: "Lima 3.0", path: []string{"limactl"}, version: "limactl version 3.0.0\n"},
 		{
-			name: "Lima 1, Homebrew", path: []string{"limactl", "brew"}, version: "limactl version 1.2.0\n",
-			want: []string{"lima|brew upgrade lima|program_old_fix fix=brew upgrade lima name=Lima version=1.2.0"},
+			name: "Lima 2.2, Homebrew", path: []string{"limactl", "brew"}, version: "limactl version 2.2.1\n",
+			want: []string{"lima|brew upgrade lima|program_old_fix fix=brew upgrade lima min=2.3 name=Lima version=2.2.1"},
 		},
 		{name: "limactl doesn't run", path: []string{"limactl"}, version: "fail", want: []string{"lima||" + broken}},
 		{

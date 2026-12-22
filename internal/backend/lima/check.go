@@ -13,11 +13,15 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 )
 
-// The oldest versions the lima backend runs with, as messages name them;
-// only their first number is compared (major).
+// The oldest versions the lima backend runs with, as messages name them:
+// macOS compared by its first number (major), Lima by its first two
+// (older). Lima's is the first release with all that devvm has it do:
+// 2.3 brought additionalDisks' mount, which every slim VM's disks set to
+// false. TestMinLima holds it to limaSince, so a setting a newer Lima
+// brings raises it.
 const (
 	minMacOS = "13"
-	minLima  = "2.2"
+	minLima  = "2.3"
 )
 
 // Problems lists what Lima needs that this host lacks: macOS minMacOS or
@@ -74,7 +78,7 @@ func (l *host) limaProblem(ctx context.Context) (backend.Problem, bool) {
 	case major(v) < 0:
 		return problem("brew reinstall lima", msg.ProgramBroken(command, "Lima"), func(fix string) msg.M { return msg.ProgramBrokenFix(command, fix, "Lima") })
 	case older(v, minLima):
-		return problem("brew upgrade lima", msg.ProgramOld(minLima, "Lima", ver), func(fix string) msg.M { return msg.ProgramOldFix(fix, "Lima", ver) })
+		return problem("brew upgrade lima", msg.ProgramOld(minLima, "Lima", ver), func(fix string) msg.M { return msg.ProgramOldFix(fix, minLima, "Lima", ver) })
 	}
 	return backend.Problem{}, false
 }
@@ -171,7 +175,7 @@ func major(v string) int {
 }
 
 // older reports whether version v's major and minor numbers come before
-// minimum's (2.1.9 before 2.2); a missing minor is 0.
+// minimum's (2.2.1 before 2.3); a missing minor is 0.
 func older(v, minimum string) bool {
 	if a, b := major(v), major(minimum); a != b {
 		return a < b

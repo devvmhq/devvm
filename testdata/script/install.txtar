@@ -201,8 +201,10 @@ exec bash deps.sh no kvm.json
 stdout '^  skipped: sudo usermod -aG kvm me$'
 ! exists ran
 
-# No Lima and no Homebrew: Lima's release, once allowed.
+# A Lima that's too old and no Homebrew: which one it is, then Lima's
+# release, once allowed.
 exec bash deps.sh lima lima.json
+stdout '^  Lima 2\.2\.1 is too old\. Upgrade to Lima 2\.3 or newer\.$'
 stdout '^==> installed Lima 2.3.0: '
 exists prefix/bin/limactl
 
@@ -612,7 +614,7 @@ install_deps "$WORK/fake/devvm"
     {
       "key": "lima",
       "fix": null,
-      "message": "Lima not found"
+      "message": "Lima 2.2.1 is too old. Upgrade to Lima 2.3 or newer."
     }
   ],
   "warnings": [],

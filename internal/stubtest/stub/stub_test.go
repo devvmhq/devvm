@@ -395,8 +395,12 @@ func TestLimactlLifecycle(t *testing.T) {
 	if ls := s.list(); len(ls) != 0 || exists(filepath.Join(s.dir, "lima/a")) {
 		t.Errorf("after delete: %+v", ls)
 	}
-	if out := s.ok("", "limactl", "--version"); out != "limactl version 2.2.1\n" {
+	if out := s.ok("", "limactl", "--version"); out != "limactl version 2.3.0\n" {
 		t.Errorf("--version %q", out)
+	}
+	s.write("limactl-version", "2.2.1\n")
+	if out := s.ok("", "limactl", "--version"); out != "limactl version 2.2.1\n" {
+		t.Errorf("--version %q with limactl-version", out)
 	}
 	s.ok("", "limactl", "list")
 }

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/devvmhq/devvm/assets"
@@ -20,6 +21,7 @@ import (
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/redact"
+	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/ubuntu"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -112,7 +114,9 @@ const (
 	dummyBase  vmname.VM = vmname.ImagePrefix + "0123456789ab"
 	dummyFrom  vmname.VM = vmname.ImagePrefix + "0123456789ac"
 	dummyLayer vmname.VM = vmname.ImagePrefix + "0123456789ad"
+	dummySlim  vmname.VM = vmname.ImagePrefix + "0123456789ae"
 	dummyVM    vmname.VM = "devvm-web-0123456789abcd"
+	dummyNew   vmname.VM = "devvm-new-0123456789abce" // on dummySlim, as every new VM is
 )
 
 // step is one thing devvm does with limactl, as it does it.
@@ -124,7 +128,8 @@ type step struct {
 // scenario is every kind of config devvm gives an instance, step by step,
 // on dummy instances: base from Ubuntu's image and from a --from
 // conversion, a layer, a clone by a name Lima refuses, which makes
-// nothing, the tools build VM and the conversion's VM, a
+// nothing, the tools build VM and the conversion's VM, a slim base's
+// instance and a slim VM with its ID and its disks, a legacy
 // project VM with its mounts, ports, size and environment, the edits each
 // start makes (a build's networks, network policy with the proxy's
 // password and the VM's Want changed in the same edit, none), the project
@@ -198,6 +203,22 @@ func scenario(fx fixture) []step {
 			_, err = l.createFromUbuntu(ctx, OCIVM, yaml, size, "--set", mounts)
 			return err
 		}},
+		{"a slim base", func(ctx context.Context, l *Lima) error {
+			yaml, err := fs.ReadFile(l.Assets, slimConfig)
+			if err != nil {
+				return err
+			}
+			key, _ := dummySlim.ImageKey()
+			return makeSlim(ctx, &l.images, dummySlim, yaml, size, backend.SlimFiles{
+				Template: filepath.Join(fx.converted, "disk.raw"), Key: key, Root: key,
+				Kernel: filepath.Join(fx.converted, "kernel"), Initrd: filepath.Join(fx.converted, "initrd"),
+			}, new(atomic.Bool))
+		}},
+		{"a slim VM", func(ctx context.Context, l *Lima) error {
+			return l.CreateVM(ctx, strings.TrimPrefix(string(dummySlim), vmname.ImagePrefix), backend.VMSpec{
+				Name: dummyNew, Layout: state.SlimLayout, Want: made, SSHPort: sshPort + 1, Env: env,
+			})
+		}},
 		{"a project VM", func(ctx context.Context, l *Lima) error {
 			return l.CreateVM(ctx, strings.TrimPrefix(string(dummyLayer), vmname.ImagePrefix), backend.VMSpec{
 				Name: dummyVM, Tools: fx.tools, ToolsAt: "/mnt/devvm-tools",
@@ -224,8 +245,9 @@ func scenario(fx fixture) []step {
 			return l.deleteIfThere(ctx, OCIVM)
 		}},
 		{"the project VM deleted", func(ctx context.Context, l *Lima) error { return l.Delete(ctx, dummyVM) }},
+		{"the slim VM deleted", func(ctx context.Context, l *Lima) error { return l.Delete(ctx, dummyNew) }},
 		{"the images deleted", func(ctx context.Context, l *Lima) error {
-			for _, inst := range []vmname.VM{dummyLayer, dummyFrom, dummyBase} {
+			for _, inst := range []vmname.VM{dummyLayer, dummyFrom, dummyBase, dummySlim} {
 				key, _ := inst.ImageKey()
 				if err := l.DeleteImage(ctx, key); err != nil {
 					return err
