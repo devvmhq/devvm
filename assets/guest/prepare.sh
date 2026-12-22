@@ -88,9 +88,15 @@ probe() {
 }
 full() {
   local free files
+  how=''
   free=$(LC_ALL=C df -P -k "$D" 2>/dev/null | { read -r _ && read -r _ _ _ a _ && echo "$a"; }) || free=''
   files=$(LC_ALL=C df -P -i "$D" 2>/dev/null | { read -r _ && read -r _ n _ a _ && [[ $n =~ $num ]] && ((n > 0)) && echo "$a"; }) || files=''
-  { [[ $free =~ $num ]] && ((free < 1024)); } || { [[ $files =~ $num ]] && ((files < 256)); }
+  if [[ $free =~ $num ]] && ((free < 1024)); then
+    how=full
+  elif [[ $files =~ $num ]] && ((files < 256)); then
+    how='full of files'
+  fi
+  [[ -n $how ]]
 }
 read_keys() {
   was=''
@@ -809,7 +815,7 @@ ended() {
   [[ -n $ready || -n $short ]] || rc=1
   if mountpoint -q "$D"; then
     if [[ $rc == 1 && -z $refused ]] && full; then
-      log "the VM's disk is full"
+      log "the VM's disk is $how"
       rc=$no_room
     fi
     [[ ! -d $W ]] || ! there "$D/system.next.tmp" || mv -T "$D/system.next.tmp" "$W/old.system.next.tmp"

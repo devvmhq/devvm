@@ -279,11 +279,17 @@ func TestBuild(t *testing.T) {
 // when it's to have one.
 func caSh(t *testing.T, root, stubs string, args ...string) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "sh", append([]string{filepath.Join("..", "..", "assets", "guest", "ca.sh")}, args...)...) //nolint:gosec // devvm's own script, the test's folders
-	cmd.Env = []string{"DEVVM_CA_ROOT=" + root, "PATH=" + stubs + ":/usr/bin:/bin"}
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := runCASh(t, root, stubs, args...); err != nil {
 		t.Fatalf("ca.sh %v: %v\n%s", args, err, out)
 	}
+}
+
+// runCASh is caSh, with the script's output and how it ended.
+func runCASh(t *testing.T, root, stubs string, args ...string) ([]byte, error) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "sh", append([]string{filepath.Join("..", "..", "assets", "guest", "ca.sh")}, args...)...) //nolint:gosec // devvm's own script, the test's folders
+	cmd.Env = []string{"DEVVM_CA_ROOT=" + root, "PATH=" + stubs + ":/usr/bin:/bin"}
+	return cmd.CombinedOutput()
 }
 
 func read(t *testing.T, path string) string {
@@ -428,23 +434,80 @@ func TestCAShUpdate(t *testing.T) {
 	}
 }
 
+// A change that update-ca-certificates couldn't finish, as on a full
+// disk, fails, and the next run finishes it though the files are as they
+// should be by then: the bundle is made again and the hooks hear of the
+// CA that went. One that's wanted again by then isn't told as gone.
+func TestCAShFinishesAChange(t *testing.T) {
+	for name, back := range map[string]bool{"gone": false, "back": true} {
+		root, src, stubs := t.TempDir(), t.TempDir(), t.TempDir()
+		log := filepath.Join(t.TempDir(), "log")
+		full := filepath.Join(stubs, "full")
+		for path, body := range map[string]string{
+			filepath.Join(stubs, "update-ca-certificates"):              "[ ! -e " + full + " ] || exit 1\necho update >> " + log,
+			filepath.Join(root, "etc/ca-certificates/update.d", "hook"): "cat >> " + log,
+		} {
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := exectest.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(t, src, "devvm-extra-0.crt", []byte("ZERO\n"))
+		write(t, src, "devvm-proxy.crt", []byte("PROXY\n"))
+		caSh(t, root, stubs, src)
+
+		write(t, stubs, "full", nil)
+		for _, f := range []string{log, filepath.Join(src, "devvm-extra-0.crt")} {
+			if err := os.Remove(f); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 2 {
+			if out, err := runCASh(t, root, stubs, src); err == nil {
+				t.Fatalf("%s: a bundle that wasn't made passed:\n%s", name, out)
+			}
+		}
+		if err := os.Remove(full); err != nil {
+			t.Fatal(err)
+		}
+		want := "update\n-/etc/ssl/certs/devvm-extra-0.pem\n"
+		if back {
+			write(t, src, "devvm-extra-0.crt", []byte("ZERO\n"))
+			want = "update\n+/etc/ssl/certs/devvm-extra-0.pem\n"
+		}
+		caSh(t, root, stubs, src)
+		caSh(t, root, stubs, src)
+		if got := read(t, log); got != want {
+			t.Errorf("%s: once there's room: %q, want %q", name, got, want)
+		}
+		if exists(filepath.Join(root, "usr/local/share/ca-certificates/devvm.changing")) {
+			t.Errorf("%s: the change's mark stayed", name)
+		}
+	}
+}
+
 // update-ca-certificates tells its hooks nothing of a removed file, so
 // ca.sh tells each one (run-parts' names only) of the CAs it removed, a
 // "-/etc/ssl/certs/NAME.pem" line each, as Debian's does; a CA added or
-// kept tells them nothing, and a hook that fails stops nothing.
+// kept tells them nothing. A hook that fails stops nothing, and each run
+// tells the hooks again, without making the bundle again, until none
+// fails, but for a CA that's back.
 func TestCAShHooks(t *testing.T) {
 	root, src, stubs := t.TempDir(), t.TempDir(), t.TempDir()
-	if err := exectest.WriteFile(filepath.Join(stubs, "update-ca-certificates"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+	if err := exectest.WriteFile(filepath.Join(stubs, "update-ca-certificates"), []byte("#!/bin/sh\necho x >> "+filepath.Join(stubs, "made")+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	hooks := filepath.Join(root, "etc", "ca-certificates", "update.d")
-	log := filepath.Join(t.TempDir(), "hooks")
+	log, full := filepath.Join(t.TempDir(), "hooks"), filepath.Join(stubs, "full")
+	write(t, stubs, "full", nil)
 	if err := os.MkdirAll(hooks, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{
 		"jks-keystore":     "sed 's/^/jks /' >> " + log,
-		"mono-keystore":    "sed 's/^/mono /' >> " + log + "; exit 1",
+		"mono-keystore":    "sed 's/^/mono /' >> " + log + "; [ ! -e " + full + " ]",
 		"skipped.dpkg-old": "sed 's/^/old /' >> " + log,
 	} {
 		if err := exectest.WriteFile(filepath.Join(hooks, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
@@ -465,12 +528,154 @@ func TestCAShHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	caSh(t, root, stubs, src)
-	if want := "jks -/etc/ssl/certs/devvm-extra-0.pem\nmono -/etc/ssl/certs/devvm-extra-0.pem\n"; got() != want {
-		t.Errorf("hooks got %q, want %q", got(), want)
+	const zero = "jks -/etc/ssl/certs/devvm-extra-0.pem\nmono -/etc/ssl/certs/devvm-extra-0.pem\n"
+	const proxy = "jks -/etc/ssl/certs/devvm-proxy.pem\nmono -/etc/ssl/certs/devvm-proxy.pem\n"
+	made := read(t, filepath.Join(stubs, "made"))
+	caSh(t, root, stubs, src)
+	if want := zero + zero; got() != want {
+		t.Errorf("hooks, mono's failing, got %q, want %q", got(), want)
+	}
+	// Room again: told once more, and then no more.
+	if err := os.Remove(full); err != nil {
+		t.Fatal(err)
+	}
+	caSh(t, root, stubs, src)
+	caSh(t, root, stubs, src)
+	if want := zero + zero + zero; got() != want {
+		t.Errorf("hooks that work again got %q, want %q", got(), want)
+	}
+	if again := read(t, filepath.Join(stubs, "made")); again != made {
+		t.Errorf("the bundle was made again for a hook: %q, then %q", made, again)
+	}
+	// One that failed is told that a CA is back, if it is by then.
+	write(t, stubs, "full", nil)
+	if err := os.Remove(filepath.Join(src, "devvm-proxy.crt")); err != nil {
+		t.Fatal(err)
+	}
+	caSh(t, root, stubs, src)
+	write(t, src, "devvm-proxy.crt", []byte("PROXY\n"))
+	if err := os.Remove(full); err != nil {
+		t.Fatal(err)
+	}
+	caSh(t, root, stubs, src)
+	back := strings.ReplaceAll(proxy, " -", " +")
+	if want := zero + zero + zero + proxy + back; got() != want {
+		t.Errorf("hooks after a CA came back got %q, want %q", got(), want)
 	}
 	caSh(t, root, stubs)
-	if want := "jks -/etc/ssl/certs/devvm-extra-0.pem\nmono -/etc/ssl/certs/devvm-extra-0.pem\n" +
-		"jks -/etc/ssl/certs/devvm-proxy.pem\nmono -/etc/ssl/certs/devvm-proxy.pem\n"; got() != want {
+	if want := zero + zero + zero + proxy + back + proxy; got() != want {
 		t.Errorf("hooks after removing all got %q, want %q", got(), want)
+	}
+	if exists(filepath.Join(root, "usr/local/share/ca-certificates/devvm.untold")) {
+		t.Error("the names for the hooks stayed")
+	}
+}
+
+// The user's CAs are named in order, so one that's taken out can leave
+// its name to another. A hook that keeps a store by those names, as Java's
+// does, has just the CAs that are wanted once it works again, whatever
+// changed while it failed.
+func TestCAShHookStore(t *testing.T) {
+	type cas map[string]string
+	const one, two = "devvm-extra-1.crt", "devvm-extra-2.crt"
+	for name, tc := range map[string]struct {
+		failing []cas // each run's CAs while the hook fails
+		last    cas
+	}{
+		"the first of two goes":         {[]cas{{one: "B\n"}}, cas{one: "B\n"}},
+		"one replaced":                  {[]cas{{one: "C\n"}}, cas{one: "C\n"}},
+		"its name taken by a later one": {[]cas{{}, {one: "C\n"}}, cas{one: "C\n"}},
+		"replaced as the hook works":    {[]cas{{}}, cas{two: "C\n"}},
+	} {
+		root, src, stubs, store := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+		dir := filepath.Join(root, "usr/local/share/ca-certificates")
+		hook := filepath.Join(root, "etc/ca-certificates/update.d/store")
+		full := filepath.Join(stubs, "full")
+		if err := os.MkdirAll(filepath.Dir(hook), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for path, body := range map[string]string{
+			// As the real one: every CA there told as added, and a hook's failure hidden.
+			filepath.Join(stubs, "update-ca-certificates"): `for f in "` + dir + `"/*.crt; do [ ! -e "$f" ] || { n=${f##*/}; echo "+/etc/ssl/certs/${n%.crt}.pem"; }; done | "` + hook + `" || :`,
+			hook: `[ ! -e "` + full + `" ] || exit 1
+while read -r l; do
+  n=${l##*/}; n=${n%.pem}
+  case $l in +*) cp "` + dir + `/$n.crt" "` + store + `/$n.crt" ;; -*) rm -f "` + store + `/$n.crt" ;; esac
+done`,
+		} {
+			if err := exectest.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run := func(c cas) {
+			t.Helper()
+			for _, n := range []string{one, two} {
+				if err := os.RemoveAll(filepath.Join(src, n)); err != nil {
+					t.Fatal(err)
+				}
+				if body, ok := c[n]; ok {
+					write(t, src, n, []byte(body))
+				}
+			}
+			caSh(t, root, stubs, src)
+		}
+		run(cas{one: "A\n", two: "B\n"})
+		write(t, stubs, "full", nil)
+		for _, c := range tc.failing {
+			run(c)
+		}
+		if err := os.Remove(full); err != nil {
+			t.Fatal(err)
+		}
+		run(tc.last)
+		for _, n := range []string{one, two} {
+			got := ""
+			if exists(filepath.Join(store, n)) {
+				got = read(t, filepath.Join(store, n))
+			}
+			if got != tc.last[n] {
+				t.Errorf("%s: the hook's store has %q as %s, want %q", name, got, n, tc.last[n])
+			}
+		}
+	}
+}
+
+// A change is on the disk before its mark goes, and its names are before a
+// CA does, so a power cut leaves nothing half done without its mark.
+func TestCAShSyncs(t *testing.T) {
+	root, src, stubs := t.TempDir(), t.TempDir(), t.TempDir()
+	log, dir := filepath.Join(t.TempDir(), "log"), filepath.Join(root, "usr/local/share/ca-certificates")
+	for name, body := range map[string]string{
+		"update-ca-certificates": "echo update >> " + log,
+		"sync":                   `[ -e "` + dir + `/devvm.changing" ] && m=marked || m=unmarked; [ -e "` + dir + `/devvm-extra-1.crt" ] && c=there || c=gone; echo "sync $m $c" >> ` + log,
+	} {
+		if err := exectest.WriteFile(filepath.Join(stubs, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, src, "devvm-extra-1.crt", []byte("A\n"))
+	caSh(t, root, stubs, src)
+	if err := os.Remove(filepath.Join(src, "devvm-extra-1.crt")); err != nil {
+		t.Fatal(err)
+	}
+	caSh(t, root, stubs, src)
+	caSh(t, root, stubs, src)
+	const changes = "sync unmarked gone\nupdate\nsync marked there\nsync unmarked there\nupdate\nsync marked gone\n"
+	if got := read(t, log); got != changes {
+		t.Errorf("got %q, want %q", got, changes)
+	}
+	// A hook that's only told again has its store on the disk too, and
+	// hears of a name once.
+	hooks := filepath.Join(root, "etc/ca-certificates/update.d")
+	if err := os.MkdirAll(hooks, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := exectest.WriteFile(filepath.Join(hooks, "store"), []byte("#!/bin/sh\ncat >> "+log+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "devvm.untold", []byte("devvm-extra-1.crt\ndevvm-extra-1.crt\n"))
+	caSh(t, root, stubs, src)
+	if got, want := read(t, log), changes+"-/etc/ssl/certs/devvm-extra-1.pem\nsync unmarked gone\n"; got != want {
+		t.Errorf("told again: got %q, want %q", got, want)
 	}
 }

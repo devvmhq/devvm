@@ -706,7 +706,9 @@ func (s starter) reloadAgent(ctx context.Context, mode string) error {
 // VM again, as its project folder couldn't be mounted again with its new
 // cache mode while it ran (backend.RemountError), gets one start again,
 // all of it (its proxy, pins and host keys anew), whose boot mounts the
-// folder with that mode, which that start checks (Want.CheckCache).
+// folder with that mode, which that start checks (Want.CheckCache). A VM
+// whose full disk stopped its boot fails naming the disk and the size to
+// grow it to (bootDiskFull).
 func (s starter) start(ctx context.Context, t *target, conf backend.Confinement) (backend.Confinement, error) {
 	got, err := s.startOnce(ctx, t, conf, false)
 	// A slim VM that didn't boot the kernel it moved to, or didn't mount
@@ -738,10 +740,10 @@ func (s starter) start(ctx context.Context, t *target, conf backend.Confinement)
 			}
 		}
 	}
-	if _, ok := errors.AsType[*backend.RemountError](err); !ok || ctx.Err() != nil {
-		return got, err
+	if _, ok := errors.AsType[*backend.RemountError](err); ok && ctx.Err() == nil {
+		got, err = s.startOnce(ctx, t, conf, true)
 	}
-	return s.startOnce(ctx, t, conf, true)
+	return got, bootDiskFull(ctx, t.b, t.f.Name, err)
 }
 
 // startOnce is one of start's starts: checkCache asks the backend to

@@ -469,7 +469,7 @@ func TestShimPowersOff(t *testing.T) {
 		"no more files, at a new kernel": {func(t *testing.T, h *slimHarness) {
 			h.put(t, newKmod, "")
 			h.fake(t, "df", fakeDf("4046848", "0"))
-		}, "the VM's disk is full, so it can't make the modules folder"},
+		}, "the VM's disk is full of files, so it can't make the modules folder"},
 		"room, at a new kernel": {func(t *testing.T, h *slimHarness) {
 			h.put(t, newKmod, "")
 			h.fake(t, "df", fakeDf("4046848", "200000"))

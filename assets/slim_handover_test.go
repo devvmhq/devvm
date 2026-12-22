@@ -153,7 +153,8 @@ snap
 // a link, and "/" for an empty folder.
 type disk map[string]string
 
-// readDisk reads the tree at dir.
+// readDisk reads the tree at dir, but for the shim's own spare files
+// (TestShimSpares), which every boot leaves and no move looks at.
 func readDisk(t *testing.T, dir string) disk {
 	t.Helper()
 	d := disk{}
@@ -164,6 +165,9 @@ func readDisk(t *testing.T, dir string) disk {
 		rel, err := filepath.Rel(dir, p)
 		if err != nil || rel == "." {
 			return err
+		}
+		if rel == "spare" {
+			return fs.SkipDir
 		}
 		switch {
 		case e.Type()&fs.ModeSymlink != 0:
@@ -1408,7 +1412,7 @@ func TestShimHandoverNotBegun(t *testing.T) {
 		"a copy's mark":      {disk: whole.with(disk{"seed.copied": "x"}), says: "seed.copied is in the way"},
 		"a link, system":     {disk: whole.with(disk{"system": ""}).with(disk{"system": "-> home"}), says: "system isn't a folder"},
 		"a full disk":        {disk: whole, change: func(t *testing.T, h *slimHarness) { h.fake(t, "df", fakeDf("0", "200000")) }, says: "the VM's disk is full, so it can't move"},
-		"no room for files":  {disk: whole, change: func(t *testing.T, h *slimHarness) { h.fake(t, "df", fakeDf("4046848", "0")) }, says: "the VM's disk is full, so it can't move"},
+		"no room for files":  {disk: whole, change: func(t *testing.T, h *slimHarness) { h.fake(t, "df", fakeDf("4046848", "0")) }, says: "the VM's disk is full of files, so it can't move"},
 		"a mark that fails": {disk: whole, change: func(t *testing.T, h *slimHarness) {
 			h.fake(t, "sync", `case $1 in *handover.new) exit 1 ;; esac`)
 		}, says: "can't record"},

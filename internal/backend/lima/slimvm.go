@@ -664,41 +664,72 @@ func (d slimDisks) console(in instance) string {
 // The slim shim's lines on the console (assets/slim/overlay-init's log):
 // each starts with shimPrefix, its last before it powers off is
 // shimPowerOff, and the one before that says why, shimDiskFull when the
-// VM's disk had no room for what the boot had to write.
+// VM's disk had no room for what the boot had to write. devvm-init, which
+// runs once the shim is done, says it in the same words.
 const (
 	shimPrefix   = "devvm-shim: "
 	shimPowerOff = shimPrefix + "powering the VM off"
-	shimDiskFull = shimPrefix + "the VM's disk is full"
+	shimDiskFull = shimPrefix + diskFullWords
+	// diskFullWords say that the VM's disk is full, and diskFilesWords,
+	// which start with them, that it's files it has no room for.
+	diskFullWords  = "the VM's disk is full"
+	diskFilesWords = diskFullWords + " of files"
 )
 
+// initLine is a line of devvm-init's own (assets/slim/devvm-init's log) on
+// the console, which the journal writes there after the time and the
+// unit's process, and sometimes after a terminal's escape codes.
+var initLine = regexp.MustCompile(`devvm-init\[[0-9]+\]: devvm-init: (.*)$`)
+
+// What devvm 0.2.1's own shim and devvm-init, which its VMs boot until
+// they're updated, leave on the console when a full disk stops the boot,
+// as neither says so. With no files left, the root overlay's mount fails
+// (oldNoFiles, then oldNoRoot from the shim). With no blocks left, it
+// comes up read-only, and devvm-init's first write fails (oldNoBlocks).
+const (
+	oldNoFiles = "mount: /usr/lib/devvm/mnt/root: mount() failed: No space left on device."
+	oldNoRoot  = "can't mount the root overlay"
+)
+
+var oldNoBlocks = regexp.MustCompile(`devvm-init\[[0-9]+\]: chmod: changing permissions of '/mnt/lima-cidata': Read-only file system$`)
+
 // consoleTail is how much of a console log's end consoleSaysFull reads:
-// the shim's last lines come just before the kernel powers off.
+// the boot's last lines come just before the kernel powers off.
 const consoleTail = 64 << 10
 
 // consoleSaysFull reports whether the console log at path, a boot's that
-// just powered itself off, has the shim's last word before its power-off
-// say that the VM's disk is full (shimDiskFull), in its last consoleTail
-// bytes. The VM writes the log, so this only chooses whether a fallback
-// blames the kernel it moved to.
-func consoleSaysFull(path string) bool {
+// just powered itself off, has the last word of the shim's or devvm-init's
+// say that the VM's disk is full (diskFullWords), in its last consoleTail
+// bytes, and whether it's full of files. The VM writes the log, so this
+// only chooses what the start says of it, and whether a fallback blames
+// the kernel it moved to.
+func consoleSaysFull(path string) (full, files bool) {
 	f, err := safefile.Open(path, safefile.Opts{})
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer func() { _ = f.Close() }()
 	buf := make([]byte, consoleTail)
 	n, err := f.ReadAt(buf, max(f.Info.Size()-consoleTail, 0))
 	if n == 0 && err != nil {
-		return false
+		return false, false
 	}
-	last := ""
+	last, noFiles := "", false
 	for line := range strings.SplitSeq(string(buf[:n]), "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, shimPrefix) && line != shimPowerOff {
-			last = line
+		if said, ok := strings.CutPrefix(line, shimPrefix); ok && line != shimPowerOff {
+			last = said
+			if noFiles && said == oldNoRoot {
+				last = diskFilesWords
+			}
+		} else if m := initLine.FindStringSubmatch(line); m != nil {
+			last = m[1]
+		} else if oldNoBlocks.MatchString(line) {
+			last = diskFullWords
 		}
+		noFiles = noFiles || line == oldNoFiles
 	}
-	return strings.HasPrefix(last, shimDiskFull)
+	return strings.HasPrefix(last, diskFullWords), strings.HasPrefix(last, diskFilesWords)
 }
 
 // Forget deletes the slim disks of vm, which Lima no longer has, that no

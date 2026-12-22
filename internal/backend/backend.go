@@ -701,11 +701,14 @@ var ErrNoBoot = errors.New("the VM didn't boot")
 
 // NoBootError is a start whose VM didn't boot, with why: errors.Is finds
 // ErrNoBoot, and errors.As the error it wraps (a LoggedError). DiskFull
-// says the VM wrote that its own disk was full, so a start that moved it
-// to another kernel falls back without blaming that kernel.
+// says the VM wrote that its own disk was full, so the start's error names
+// the disk, and one that moved it to another kernel falls back without
+// blaming that kernel. FilesFull says, with DiskFull, that it wrote that
+// the disk was full of files rather than of data.
 type NoBootError struct {
-	Err      error
-	DiskFull bool
+	Err       error
+	DiskFull  bool
+	FilesFull bool
 }
 
 func (e *NoBootError) Error() string { return e.Err.Error() }

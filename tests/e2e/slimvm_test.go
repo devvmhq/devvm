@@ -39,9 +39,11 @@ import (
 // on it in one file that root in a VM can't change (layers). A
 // VM whose disk's superblock is gone powers off at once, its disk as it
 // was, and the start names its console log. A 4 GiB VM filled to its
-// last block launches naming its full disk, and devvm size --disk grows
-// it out of that. Lima sets a VM's clock that went back, and a launch
-// warns when its guest agent doesn't. It notes the first boot, the
+// last block or file, and stopped so that nothing frees any, boots, and
+// its launch names the full disk, until files are deleted in it or devvm
+// size --disk grows it, and one whose disk fills up in its boot is named
+// at once too. Lima sets a VM's clock that went back, and a launch warns
+// when its guest agent doesn't. It notes the first boot, the
 // cold start and what making the disks again costs.
 func slimSection(s *S) {
 	s.Section("slim")
@@ -96,7 +98,8 @@ func slimSection(s *S) {
 	sv.allocated(big, 200)
 	kernelRun{sv}.kernelUpdates(dir, vm, sv.bigDir, big)
 	sv.damagedDisk(dir, vm)
-	sv.fullDisk()
+	fullRun{sv}.fullDisk()
+	fullRun{sv}.fullInBoot()
 	for _, d := range []string{dir, sv.bigDir} {
 		if d != "" {
 			_, _ = s.Devvm(d, "rm", "--force", "--no-export")
@@ -852,52 +855,6 @@ func (sv *slimVMs) damagedDisk(dir, vm string) {
 			return errors.New("its disk changed")
 		}
 		s.Note(fmt.Sprintf("slim: a start on a damaged disk failed in %s", took.Round(time.Second)))
-		return nil
-	})
-}
-
-// fullDisk: a 4 GiB VM filled to the last block, its user's and root's
-// share both, still boots, its launch fails naming the full disk and the
-// size to grow it to, and once grown with devvm size --disk it launches
-// again with what it held.
-func (sv *slimVMs) fullDisk() {
-	s := sv.s
-	s.Check("a full disk is named, and devvm size --disk grows the VM out of it", func() error {
-		dir, err := s.NewProject("slim-full")
-		if err != nil {
-			return err
-		}
-		defer func() { _, _ = s.Devvm(dir, "rm", "--force", "--no-export") }()
-		vm, res, err := s.launch(Cmd{Args: []string{s.sb.devvm, "--network", "open", "--disk", "4"}, Dir: dir, Stdin: "exit\n", Env: sv.env})
-		if err != nil {
-			return fmt.Errorf("%w\n%s", err, lastLines(res.Out, 20))
-		}
-		if r, err := s.InVM(vm, `echo kept > ~/kept && fallocate -l "$(df -B1 --output=avail /home | tail -1)" ~/fill; sudo dd if=/dev/zero of=/var/tmp/fill bs=1M status=none; df -P -k /home | tail -1`); err != nil && !strings.Contains(r.Out, "No space") {
-			return fmt.Errorf("filling it: %w: %s", err, r.Out)
-		}
-		res, err = sv.devvm(dir, "restart")
-		switch {
-		case err == nil:
-			return errors.New("it launched on a full disk")
-		case !res.Has("devvm: vm_disk_full disk=4 grow=8 vm=" + vm):
-			return fmt.Errorf("the launch said:\n%s", lastLines(res.Out, 10))
-		}
-		if res, err := sv.devvm(dir, "size", "--disk", "8"); err != nil {
-			return fmt.Errorf("%w\n%s", err, lastLines(res.Out, 10))
-		}
-		if res, err := sv.devvm(dir, "restart"); err != nil {
-			return fmt.Errorf("grown, it didn't launch: %w\n%s", err, lastLines(res.Out, 10))
-		}
-		r, err := s.InVM(vm, `cat ~/kept && df -P -k /home | tail -1 && sudo rm -f ~/fill /var/tmp/fill`)
-		if err != nil || !strings.HasPrefix(r.Stdout, "kept\n") {
-			return fmt.Errorf("after growing: %q: %w", r.Out, err)
-		}
-		// Its file system's size in KiB, past 7 GiB's once it's 8 GiB.
-		if f := strings.Fields(strings.TrimPrefix(r.Stdout, "kept\n")); len(f) < 2 {
-			return fmt.Errorf("its df: %q", r.Stdout)
-		} else if kib, err := strconv.Atoi(f[1]); err != nil || kib < 7<<20 {
-			return fmt.Errorf("its file system didn't grow: %q", r.Stdout)
-		}
 		return nil
 	})
 }

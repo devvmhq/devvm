@@ -92,20 +92,24 @@ func (e *Env) warnMountCache(st *state.VM, in backend.Instance) {
 // the VM's ssh, which answers
 // in words rather than mountpoint's exit code (util-linux's 32, busybox's
 // 1): a check that fails to run, or gives no answer, refuses too, as
-// project_unchecked. Its connection carries agent, the agent the VM runs
-// with, as devvm's every connection to it does.
+// project_unchecked. A folder that isn't even there couldn't be made, so
+// a full disk is named instead (diskFull). Its connection carries agent,
+// the agent the VM runs with, as devvm's every connection to it does.
 func (s starter) checkMounted(ctx context.Context, t *target, agent string) error {
 	if isClone(t.st) || t.in.ProjectCache == "" && t.st.Layout != state.SlimLayout || t.in.Project == "" {
 		return nil
 	}
 	out := &guestOutput{}
-	script := "if mountpoint -q " + shell.Quote(t.in.Project) + "; then echo " + mountedWord + "; else echo " + unmountedWord + "; fi"
+	dir := shell.Quote(t.in.Project)
+	script := "if mountpoint -q " + dir + "; then echo " + mountedWord + "; elif [ -d " + dir + " ]; then echo " + unmountedWord + "; else echo " + noFolderWord + "; fi"
 	err := t.b.Exec(ctx, t.f.Name, []string{"sh", "-c", script}, backend.ExecOpts{Agent: agent, Stdout: out})
 	switch answer := strings.TrimSpace(out.String()); {
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case err == nil && answer == mountedWord:
 		return nil
+	case err == nil && answer == noFolderWord:
+		return diskFull(ctx, t.b, t.f.Name, agent, msg.ProjectUnmounted(t.f.Name))
 	case err == nil && answer == unmountedWord:
 		return msg.ProjectUnmounted(t.f.Name)
 	case err == nil:
@@ -118,6 +122,7 @@ func (s starter) checkMounted(ctx context.Context, t *target, agent string) erro
 const (
 	mountedWord   = "devvm-mounted"
 	unmountedWord = "devvm-not-mounted"
+	noFolderWord  = "devvm-no-folder"
 )
 
 // guestOutput keeps the first max bytes a guest command writes, 64 when

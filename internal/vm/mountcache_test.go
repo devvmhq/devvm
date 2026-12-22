@@ -544,6 +544,8 @@ func TestCheckMounted(t *testing.T) {
 		{"no mode to report", "", false, "", "", false},
 		{"slim and mounted", "", true, "devvm-mounted\n", "", true},
 		{"slim and not mounted", "", true, "devvm-not-mounted\n", "project_unmounted", true},
+		// No folder to mount it on, on a disk that doesn't say it's full.
+		{"slim and no folder", "", true, "devvm-no-folder\n", "project_unmounted", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, f, _ := upEnv(t, allNative())

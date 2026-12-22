@@ -3,6 +3,7 @@ package vm
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"math"
 	"regexp"
@@ -160,13 +161,29 @@ func diskGiB(ctx context.Context, b backend.Backend, vm vmname.VM) (float64, boo
 	return in.Size.DiskGiB, true
 }
 
-// fullMsg is vm_disk_full for a disk d of disk GiB full of data, else
+// fullMsg is vm_disk_full for a disk of disk GiB full of data, or
 // vm_disk_files_full for one full of files.
-func fullMsg(d diskSpace, disk float64, vm vmname.VM) msg.M {
-	if d.spaceFull() {
-		return msg.VMDiskFull(gibNumber(disk), growTo(disk), vm)
+func fullMsg(files bool, disk float64, vm vmname.VM) msg.M {
+	if files {
+		return msg.VMDiskFilesFull(gibNumber(disk), growTo(disk), vm)
 	}
-	return msg.VMDiskFilesFull(gibNumber(disk), growTo(disk), vm)
+	return msg.VMDiskFull(gibNumber(disk), growTo(disk), vm)
+}
+
+// bootDiskFull is err, a start's of vm, told as vm_disk_full or
+// vm_disk_files_full when the VM didn't boot and wrote that its disk was
+// full (backend.NoBootError.DiskFull), still a NoBootError; else err as
+// it is, and so when the backend can't say the disk's size.
+func bootDiskFull(ctx context.Context, b backend.Backend, vm vmname.VM, err error) error {
+	nb, ok := errors.AsType[*backend.NoBootError](err)
+	if !ok || !nb.DiskFull {
+		return err
+	}
+	disk, ok := diskGiB(ctx, b, vm)
+	if !ok {
+		return err
+	}
+	return &backend.NoBootError{Err: backend.Logged(fullMsg(nb.FilesFull, disk, vm)), DiskFull: true, FilesFull: nb.FilesFull}
 }
 
 // moveDiskFullMsg is kernel_move_disk_full for vm, whose disk had no room
@@ -201,7 +218,7 @@ func diskFull(ctx context.Context, b backend.Backend, vm vmname.VM, agent string
 	if !ok {
 		return failed
 	}
-	return backend.Logged(fullMsg(d, disk, vm))
+	return backend.Logged(fullMsg(!d.spaceFull(), disk, vm))
 }
 
 // seedRoom refuses a --clone seed of data, the repo's at dir, into t's VM
@@ -228,7 +245,7 @@ func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 	case !ok:
 		return nil
 	case d.full():
-		return fullMsg(d, disk, t.f.Name)
+		return fullMsg(!d.spaceFull(), disk, t.f.Name)
 	}
 	files, ok := seedFiles(ctx, dir, data)
 	if !ok {

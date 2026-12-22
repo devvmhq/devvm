@@ -1,7 +1,6 @@
 package assets
 
 import (
-	"cmp"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -125,7 +124,9 @@ func TestDevvmInitRefuses(t *testing.T) {
 func initHarness(t *testing.T, variant string) *slimHarness {
 	t.Helper()
 	h := newSlimHarness(t)
-	h.lend(t, "mkdir", "rm", "mv", "chmod", "ln", "mktemp")
+	h.lend(t, "mkdir", "rm", "mv", "chmod", "ln", "mktemp", "find", "readlink", "sort", "comm", "cksum")
+	h.fake(t, "sync", `[ ! -e "$R/usr/local/share/ca-certificates/devvm-lima.changing" ] || echo "sync marked" >> "$T/calls"
+for m in "$R"/var/lib/devvm/user.*; do [ ! -e "$m" ] || echo "sync ${m##*/}" >> "$T/calls"; done`)
 	h.fake(t, "mount", mountFake)
 	h.fake(t, "mountpoint", mountpointFake)
 	h.fake(t, "modprobe", "")
@@ -168,7 +169,7 @@ func TestDevvmInitBoots(t *testing.T) {
 		for _, want := range []string{
 			"ssh-keygen -A -f " + r,
 			"tune2fs -U random /dev/vda",
-			"useradd -m -U -u 501 -d /home/devvm.linux -s /bin/bash -c devvm's user devvm",
+			"useradd -m -U -k /etc/skel -u 501 -d /home/devvm.linux -s /bin/bash -c devvm's user devvm",
 			"mount -t virtiofs -o rw,nofail lima-9cf5fa26c68f7d7c " + r + "/tmp/slimcid/proj/my project",
 			"mount -t virtiofs -o ro,nofail lima-e3d0d7eefcc3d15d " + r + "/opt/devvm/tools",
 		} {
@@ -261,9 +262,9 @@ func TestDevvmInitLayerGroups(t *testing.T) {
 				h.put(t, "run/devvm/layers/"+key+"/groups", g)
 			}
 			out, ok := h.run(t, bash, "devvm-init")
-			want := "useradd -m -U -u 501 -d /home/devvm.linux -s /bin/bash -c devvm's user devvm"
+			want := "useradd -m -U -k /etc/skel -u 501 -d /home/devvm.linux -s /bin/bash -c devvm's user devvm"
 			if tc.groups != "" {
-				want = "useradd -m -U -u 501 -d /home/devvm.linux -s /bin/bash -c devvm's user -G " + tc.groups + " devvm"
+				want = "useradd -m -U -k /etc/skel -u 501 -d /home/devvm.linux -s /bin/bash -c devvm's user -G " + tc.groups + " devvm"
 			}
 			if !ok || !slices.Contains(h.calls(t), want) || !strings.Contains(out, tc.says) || tc.says == "" && strings.Contains(out, "no group") {
 				t.Errorf("%s with %s: ok %v, want %q and the console saying %q:\n%s\n%s", name, bash, ok, want, tc.says, strings.Join(h.calls(t), "\n"), out)
@@ -294,8 +295,7 @@ func TestDevvmInitHomeGroup(t *testing.T) {
 		"a home and no old system":        {"", "60000", nix, "60000", "-g devvm"},
 		"no home":                         {"", "", nix, "", "-U"},
 		"a link for a home":               {"", "link", nix, "", "-U"},
-		"a stopped boot's group":          {"devvm:x:1000:\n", "1000", nix + "devvm:x:1000:\n", "", "-g devvm"},
-		"and with another number":         {"devvm:x:1000:\n", "1000", nix + "devvm:x:1002:\n", "", "-g devvm"},
+		"a group of that name":            {"devvm:x:1000:\n", "1000", nix + "devvm:x:1000:\n", "", ""},
 		"groupadd stops half way":         {"devvm:x:1077:\n", "1077", nix, "1077", "-g devvm"},
 		"a system group of that name":     {"devvm:x:1000:\n", "1000", nix + "devvm:x:991:\n", "", ""},
 		"taken":                           {"devvm:x:1000:\n", "1000", nix + "other:x:1000:\n", "1000", "-U"},
@@ -341,8 +341,8 @@ echo "$3:x:$2:" >> "$R/etc/group"
 					add += strings.TrimSuffix(rest, " devvm")
 				}
 			}
-			want := "useradd -m " + cmp.Or(tc.own, "-U") + " -u 501 -d /home/devvm.linux -s /bin/bash -c devvm's user devvm"
-			if ok != (tc.own != "") || add != tc.add || !slices.Contains(h.calls(t), want) {
+			want := "useradd -m " + tc.own + " -k /etc/skel -u 501 -d /home/devvm.linux -s /bin/bash -c devvm's user devvm"
+			if ok != (tc.own != "") || add != tc.add || slices.Contains(h.calls(t), want) != ok {
 				t.Errorf("%s with %s: ok %v, want the number %q and %q:\n%s\n%s", name, bash, ok, tc.add, want, strings.Join(h.calls(t), "\n"), out)
 			}
 		}

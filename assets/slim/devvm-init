@@ -26,15 +26,23 @@
 # for cloud-init) and write_files' two files (the launcher of boot.sh, and a cloud-init setting)
 # are known and not acted on.
 #
+# It writes nothing that's already right, so a VM whose disk is full boots as it did before it filled
+# up. A write that a full disk stops doesn't stop the boot when the VM works without it (the
+# hostname's file, the time zone, fstab, a mount point), and the console says what stayed as it was.
+# The VM's identity, its user, sudo, ssh keys and CAs do stop it: they're never left as another boot
+# had them. The console's last line then says that the disk is full, which devvm reads.
+#
 #   devvm-init            the boot
+#   devvm-init lima       Lima's boot.sh, then Lima told that the VM takes logins (lima_boot)
 #   devvm-init parse DIR  parse the cidata in DIR and print what the boot would apply
 #
 # DEVVM_SLIM_TEST is the tests' harness: its root/ stands for / and its bin/ is the whole PATH.
 set -euo pipefail
 if [[ -n ${DEVVM_SLIM_TEST-} ]]; then
-  R=$DEVVM_SLIM_TEST/root PATH=$DEVVM_SLIM_TEST/bin
+  R=$DEVVM_SLIM_TEST/root unit_path=$DEVVM_SLIM_TEST/bin PATH=$DEVVM_SLIM_TEST/bin
 else
-  R='' PATH=/usr/sbin:/usr/bin
+  # The unit's own PATH is boot.sh's.
+  R='' unit_path=$PATH PATH=/usr/sbin:/usr/bin
 fi
 export PATH
 
@@ -62,6 +70,32 @@ log() { echo "devvm-init: $*" >&2; }
 fail() {
   log "$*"
   exit 1
+}
+# full: how the VM's disk is full, "full" with less than 1 MiB free or "full of files" with room for
+# fewer than 256 more, or nothing when it has room or df can't say: the shim's thresholds, and devvm's.
+full() {
+  local free files
+  free=$(LC_ALL=C df -P -k "$R/home" 2>/dev/null | { read -r _ && read -r _ _ _ a _ && echo "$a"; }) || free=''
+  files=$(LC_ALL=C df -P -i "$R/home" 2>/dev/null | { read -r _ && read -r _ n _ a _ && [[ $n =~ $re_num ]] && ((n > 0)) && echo "$a"; }) || files=''
+  if [[ $free =~ $re_num ]] && ((free < 1024)); then
+    printf full
+  elif [[ $files =~ $re_num ]] && ((files < 256)); then
+    printf 'full of files'
+  fi
+}
+# cant WHAT: the boot stops, as it couldn't WHAT, naming the full disk when that's why.
+cant() {
+  local how
+  how=$(full)
+  [[ -z $how ]] || fail "the VM's disk is $how, so it can't $1. On the host, grow it with devvm size --disk."
+  fail "can't $1"
+}
+# keeps WHAT: the boot goes on without a write that failed, and WHAT stays as it was.
+keeps() {
+  local how
+  how=$(full)
+  [[ -z $how ]] || log "the VM's disk is $how"
+  log "can't write $1, so it stays as it was"
 }
 # at FILE LINE TEXT: where the parser is, for bad.
 at() { at_file=$1 at_n=$2 at_line=$3; }
@@ -417,15 +451,26 @@ show() {
   done
 }
 
-# write_file PATH MODE CONTENT: CONTENT at PATH, root's, written whole and renamed into place, so a
-# link at PATH is replaced, never followed.
+# right PATH MODE CONTENT: whether PATH is already root's file of CONTENT with MODE, and no link. The
+# VM's root can put anything there, so no more of it is read than CONTENT is long.
+right() {
+  local was=''
+  [[ -f $1 && ! -L $1 && -O $1 ]] || return 1
+  # read ends well at a NUL or past CONTENT's length, and fails at the file's end.
+  ! IFS= read -r -d '' -n $((${#3} + 1)) was < "$1" || return 1
+  [[ $was == "$3" && -n $(find "$1" -maxdepth 0 -perm "$2") ]]
+}
+
+# write_file PATH MODE CONTENT: CONTENT at PATH, root's, unless it's there already, written whole and
+# renamed into place, so a link at PATH is replaced, never followed, and a write that fails, as on a
+# full disk, leaves what was there and returns 1.
 write_file() {
   local tmp
-  mkdir -p "${1%/*}"
-  tmp=$(mktemp "${1%/*}/.devvm-init.XXXXXX")
-  printf '%s' "$3" > "$tmp"
-  chmod "$2" "$tmp"
-  mv -f "$tmp" "$1"
+  ! right "$@" || return 0
+  mkdir -p "${1%/*}" && tmp=$(mktemp "${1%/*}/.devvm-init.XXXXXX") || return 1
+  if printf '%s' "$3" > "$tmp" && chmod "$2" "$tmp" && mv -f "$tmp" "$1"; then return 0; fi
+  rm -f "$tmp"
+  return 1
 }
 
 # disk_device: the VM's disk, the ext4 device the shim binds at /home.
@@ -457,16 +502,16 @@ identity() {
     # systemd's random seed and credentials key, which a layer's build VM's stop may save after
     # its seal: never another VM's (the unit runs before systemd-random-seed loads the seed).
     rm -f "$R/var/lib/systemd/random-seed" "$R/var/lib/systemd/credential.secret"
-    ssh-keygen -A -f "${R:-/}" >/dev/null || fail "can't make ssh host keys"
+    ssh-keygen -A -f "${R:-/}" >/dev/null || cant "make the VM's ssh host keys"
     tune2fs -U random "$dev" >/dev/null || fail "can't give $dev a new UUID"
-    write_file "$f" 0644 "$vm_id"$'\n'
+    write_file "$f" 0644 "$vm_id"$'\n' || cant "record the VM's ID"
   else
-    ssh-keygen -A -f "${R:-/}" >/dev/null || fail "can't make ssh host keys"
+    ssh-keygen -A -f "${R:-/}" >/dev/null || cant "make the VM's ssh host keys"
   fi
 }
 
 set_hostname() {
-  write_file "$R/etc/hostname" 0644 "$hostname"$'\n'
+  write_file "$R/etc/hostname" 0644 "$hostname"$'\n' || keeps /etc/hostname
   printf '%s' "$hostname" > "$R/proc/sys/kernel/hostname"
 }
 
@@ -476,8 +521,12 @@ set_timezone() {
     log "no time zone $tz here: the VM keeps its own"
     return 0
   fi
-  ln -sfn "/usr/share/zoneinfo/$tz" "$R/etc/localtime"
-  write_file "$R/etc/timezone" 0644 "$tz"$'\n'
+  if [[ $(readlink "$R/etc/localtime") != "/usr/share/zoneinfo/$tz" ]] &&
+    ! ln -sfn "/usr/share/zoneinfo/$tz" "$R/etc/localtime"; then
+    keeps /etc/localtime
+    return 0
+  fi
+  write_file "$R/etc/timezone" 0644 "$tz"$'\n' || keeps /etc/timezone
 }
 
 # layer_groups: the groups the VM's layers give its user (meta/groups, as the shim binds it), each
@@ -498,15 +547,21 @@ layer_groups() {
   printf '%s' "$all"
 }
 
+# entry FILE: the user's line in FILE, or its group's, or nothing.
+entry() {
+  local line
+  while IFS= read -r line || [[ -n $line ]]; do
+    if [[ $line == "$user:"* ]]; then
+      printf '%s' "$line"
+      return 0
+    fi
+  done < "$1"
+}
 # group_of_user FILE: the number of the user's own group, the one with their name, in FILE.
 group_of_user() {
-  local f=()
-  while IFS=: read -r -a f || [[ ${#f[@]} != 0 ]]; do
-    [[ ${f[0]-} != "$user" ]] || {
-      printf '%s' "${f[2]-}"
-      return 0
-    }
-  done < "$1"
+  local f
+  IFS=: read -r -a f <<< "$(entry "$1")"
+  printf '%s' "${f[2]-}"
 }
 # ordinary NUMBER: whether it's one for an ordinary group.
 ordinary() { [[ $1 =~ ^[1-9][0-9]{3,4}$ ]] && (($1 <= 60000)); }
@@ -516,89 +571,167 @@ ordinary() { [[ $1 =~ ^[1-9][0-9]{3,4}$ ]] && (($1 <= 60000)); }
 # useradd takes one more than the highest group's, which another stack changes. The number is from the
 # system that the VM moved from, and without one it's the home's. The VM's user can set both, so it has
 # to be an ordinary group's, but not the one that Nix's installer gives its own, and groupadd refuses
-# one that another group has. A boot that stopped after groupadd left the group for the next one.
+# one that another group has.
 own_group() {
-  local g was=$R/var/lib/devvm/previous/etc/group
-  g=$(group_of_user "$R/etc/group")
-  if [[ -z $g ]]; then
-    if [[ -f $was && ! -L $was ]]; then
-      g=$(group_of_user "$was")
-    elif [[ -d $R$home && ! -L $R$home ]]; then
-      g=$(stat -c %g -- "$R$home") || g=''
-    fi
-    ordinary "$g" && [[ $g != 30000 ]] || return 1
-    groupadd -g "$g" "$user" || log "the user's group can't have the number $g that it had"
-    g=$(group_of_user "$R/etc/group")
+  local g='' was=$R/var/lib/devvm/previous/etc/group
+  if [[ -f $was && ! -L $was ]]; then
+    g=$(group_of_user "$was")
+  elif [[ -d $R$home && ! -L $R$home ]]; then
+    g=$(stat -c %g -- "$R$home") || g=''
   fi
-  ordinary "$g"
+  ordinary "$g" && [[ $g != 30000 ]] || return 1
+  groupadd -g "$g" "$user" || log "the user's group can't have the number $g that it had"
+  ordinary "$(group_of_user "$R/etc/group")"
+}
+
+# One of these is there from before the user is made until its account, groups and home are whole and on
+# the disk, as its name alone, which a power cut can't leave empty, says whether the home was there before.
+new_home=$R/var/lib/devvm/user.new-home
+kept_home=$R/var/lib/devvm/user.kept-home
+
+# unmake_user: takes back a user that wasn't made whole, as on a full disk, which would pass for Lima's.
+# No boot goes on past a mark, so a new home holds nothing of the user's yet, and what's mounted in it
+# stays. It fails, with the home still there, when userdel leaves the account, as on a full disk or when a
+# script of userdel's refuses. One that fails once the account is gone doesn't matter.
+unmake_user() {
+  local f
+  log "the user $user wasn't made whole, so it's made again"
+  undone="make the user $user"
+  # A power cut can leave the account files' locks, each with a process's number, which another process
+  # can have by now. Nothing else changes accounts this early in a boot.
+  for f in passwd shadow group gshadow subuid subgid; do
+    rm -f "$R/etc/$f.lock" || cant "$undone"
+  done
+  if [[ -n $(entry "$R/etc/passwd") ]]; then
+    userdel "$user" || [[ -z $(entry "$R/etc/passwd") ]] || return 1
+  fi
+  # As groupadd or a userdel that was cut short leaves it. make_user has no mark beside a group that
+  # was there before, so this one is its own, and new_user takes one that a script keeps here.
+  if [[ -n $(entry "$R/etc/group") ]]; then
+    groupdel "$user" || [[ -z $(full) ]] || cant "$undone"
+  fi
+  if [[ ! -e $kept_home && ( -e $R$home || -L $R$home ) ]]; then
+    find "$R$home" -xdev -depth -delete || cant "$undone"
+  fi
+}
+
+# listed DIR: a line for each thing in DIR, a file's with its checksum and size, in order.
+listed() {
+  cd "$1" && { find . -type f -exec cksum {} + && find . ! -type f; } | LC_ALL=C sort
+}
+# home_whole: whether the new home has all of /etc/skel. A full disk can leave files out or cut them
+# short with useradd ending well, which also points a link into /etc/skel at the home, so what a link
+# says isn't compared. useradd copies nothing from an /etc/skel that's a link itself.
+home_whole() {
+  local skel got missing
+  [[ -d $R/etc/skel && ! -L $R/etc/skel ]] || return 0
+  skel=$(listed "$R/etc/skel") && got=$(listed "$R$home") || return 1
+  missing=$(LC_ALL=C comm -23 <(printf '%s\n' "$skel") <(printf '%s\n' "$got")) && [[ -z $missing ]]
+}
+
+# new_user: makes the user, once its mark is there, and fails when it isn't whole, with what it couldn't
+# do in make_user's undone.
+new_user() {
+  local args groups own=(-U) mark=$new_home
+  undone="make the user $user"
+  [[ ! -e $R$home && ! -L $R$home ]] || mark=$kept_home
+  write_file "$mark" 0644 '' || cant "$undone"
+  if [[ -n $(entry "$R/etc/group") ]] || own_group; then own=(-g "$user"); fi
+  # /etc/default/useradd can name another folder than the /etc/skel that layers fill.
+  args=(-m "${own[@]}" -k /etc/skel -u "$uid" -d "$home" -s "$shell")
+  [[ -z $gecos ]] || args+=(-c "$gecos")
+  groups=$(layer_groups)
+  [[ -z $groups ]] || args+=(-G "$groups")
+  useradd "${args[@]}" "$user" || return 1
+  undone="make the home folder of the user $user"
+  [[ $mark == "$kept_home" ]] || home_whole
+}
+
+# whole_user: makes the user, first taking back one that an earlier boot didn't finish. When it isn't
+# whole and the disk has room, it's made again once. It fails when it still isn't, or can't be taken back.
+whole_user() {
+  [[ ! -e $new_home && ! -e $kept_home ]] || unmake_user || return 1
+  ! new_user || return 0
+  [[ -z $(full) ]] || cant "$undone"
+  unmake_user && new_user
 }
 
 # make_user: Lima's user, when it isn't there, in its layers' groups, and its sudo. An account of
 # that name that isn't Lima's, such as a system user's, is refused, never given the keys or sudo.
+# On a full disk, a user that isn't whole stops the boot, as a bigger disk mends it. With room, when making
+# it again doesn't mend it, as when a script in /etc/shadow-maint changes the home or fails, no boot
+# would, so this one goes on with an account, a group and a home that are there.
 make_user() {
-  local line='' found='' f args groups own
-  while IFS= read -r line || [[ -n $line ]]; do
-    if [[ $line == "$user:"* ]]; then
-      found=$line
-      break
-    fi
-  done < "$R/etc/passwd"
-  if [[ -z $found ]]; then
-    own=(-U)
-    ! own_group || own=(-g "$user")
-    args=(-m "${own[@]}" -u "$uid" -d "$home" -s "$shell")
-    [[ -z $gecos ]] || args+=(-c "$gecos")
-    groups=$(layer_groups)
-    [[ -z $groups ]] || args+=(-G "$groups")
-    useradd "${args[@]}" "$user" || fail "can't make the user $user"
-  else
+  local found f undone=''
+  found=$(entry "$R/etc/passwd")
+  if [[ -n $found ]]; then
     IFS=: read -r -a f <<< "$found"
     [[ ${f[2]-} == "$uid" && ${f[5]-} == "$home" ]] ||
       fail "the user $user is here with uid ${f[2]-} and home ${f[5]-}, so it isn't Lima's"
   fi
-  write_file "$R/etc/sudoers.d/90-devvm-users" 0440 "$user $sudo"$'\n'
+  if [[ -z $found || -e $new_home || -e $kept_home ]]; then
+    [[ -e $new_home || -e $kept_home || -z $(entry "$R/etc/group") ]] ||
+      fail "the group $user is here without its user, so it isn't Lima's"
+    if ! whole_user; then
+      # A home that was there before can be a link, to a folder that only a later step brings back.
+      [[ -z $(full) && -n $(entry "$R/etc/passwd") && -n $(entry "$R/etc/group") && ( -d $R$home || -L $R$home ) ]] ||
+        cant "$undone"
+      log "can't $undone whole, though the disk has room, so it stays as it is"
+    fi
+    # All of it is on the disk before the mark goes, or a power cut could leave the home's files empty for good.
+    sync
+    rm -f "$new_home" "$kept_home" || cant "finish making the user $user"
+  fi
+  write_file "$R/etc/sudoers.d/90-devvm-users" 0440 "$user $sudo"$'\n' || cant "give the user $user its sudo"
 }
 
 # write_keys: Lima's keys in root's file for the user, and no other user's.
 write_keys() {
   local d=$R/etc/ssh/devvm/authorized_keys f
-  mkdir -p "$d"
-  chmod 755 "$R/etc/ssh/devvm" "$d"
+  if ! { mkdir -p "$d" && chmod 755 "$R/etc/ssh/devvm" "$d"; }; then
+    cant "make the folder of the VM's ssh keys"
+  fi
   for f in "$d"/*; do
-    [[ ! -e $f && ! -L $f || $f == "$d/$user" ]] || rm -f "$f"
+    [[ ! -e $f && ! -L $f || $f == "$d/$user" ]] || rm -f "$f" || cant "delete ssh keys that aren't the VM's"
   done
-  write_file "$d/$user" 0644 "$(printf '%s\n' "${keys[@]}")"$'\n'
+  write_file "$d/$user" 0644 "$(printf '%s\n' "${keys[@]}")"$'\n' || cant "write the VM's ssh keys"
 }
 
 write_dns() {
   local f=$R/run/systemd/resolved.conf.d/devvm-dns.conf
   if ((${#dns[@]})); then
-    write_file "$f" 0644 "[Resolve]"$'\n'"DNS=${dns[*]}"$'\n'
+    write_file "$f" 0644 "[Resolve]"$'\n'"DNS=${dns[*]}"$'\n' || fail "can't write $f"
   else
     rm -f "$f"
   fi
 }
 
 # write_cas: Lima's trusted CAs, as devvm-lima-<n>.crt, and update-ca-certificates when they changed.
+# devvm-lima.changing is there from before a change until the system's bundle has it, so a boot that
+# stops between, as on a full disk, leaves the next one to finish, never with a CA that's gone trusted.
 write_cas() {
-  local d=$R/usr/local/share/ca-certificates f i changed=
+  local d=$R/usr/local/share/ca-certificates f i changed='' stale=()
+  local mark=$d/devvm-lima.changing
   for ((i = 1; i <= ca_n; i++)); do
-    f=$d/devvm-lima-$i.crt
-    [[ -f $f && $(< "$f")$'\n' == "${ca_pem[i]}" ]] || changed=1
+    right "$d/devvm-lima-$i.crt" 0644 "${ca_pem[i]}" || changed=1
   done
   for f in "$d"/devvm-lima-*.crt; do
-    [[ -e $f ]] || continue
+    [[ -e $f || -L $f ]] || continue
     i=${f##*-} i=${i%.crt}
     if ! [[ $i =~ $re_num ]] || ((10#$i < 1 || 10#$i > ca_n)); then
-      rm -f "$f"
-      changed=1
+      stale+=("$f")
     fi
   done
-  [[ -n $changed ]] || return 0
+  [[ -n $changed || ${#stale[@]} != 0 || -e $mark || -L $mark ]] || return 0
+  write_file "$mark" 0644 '' || cant "change the CAs the VM trusts"
+  [[ ${#stale[@]} == 0 ]] || rm -f "${stale[@]}" || cant "delete a CA the VM no longer trusts"
   for ((i = 1; i <= ca_n; i++)); do
-    write_file "$d/devvm-lima-$i.crt" 0644 "${ca_pem[i]}"
+    write_file "$d/devvm-lima-$i.crt" 0644 "${ca_pem[i]}" || cant "write the CAs the VM trusts"
   done
-  update-ca-certificates >/dev/null || fail "update-ca-certificates failed"
+  update-ca-certificates >/dev/null || cant "update the CAs the VM trusts"
+  # The bundle is on the disk before the mark goes, or a power cut could leave it empty for good.
+  sync
+  rm -f "$mark" || cant "finish changing the CAs the VM trusts"
 }
 
 # fstab_escape VAR PATH: VAR set to PATH as fstab writes it, with \, space, tab and newline octal.
@@ -630,7 +763,7 @@ write_mounts() {
     out+="${m_tag[i]} $esc ${m_type[i]} ${m_opts[i]} 0 0"$'\n'
   done
   out+='# devvm-init end'$'\n'
-  [[ -f $f && $(< "$f")$'\n' == "$out" ]] || write_file "$f" 0644 "$out"
+  write_file "$f" 0644 "$out" || keeps /etc/fstab
 
   ((${#m_tag[@]})) || return 0
   # A share's virtio device binds after its module loads, so each mount is tried for up to 2 s.
@@ -653,6 +786,24 @@ write_mounts() {
       printf '%s\n' "${m_mp[i]}" >> "$R/run/devvm/mounts-failed"
     fi
   done
+}
+
+# lima_boot: Lima's boot.sh, with the unit's own PATH, and its exit status. Its scripts rewrite
+# /etc/environment at every boot, and say that the VM takes logins (/run/lima-ssh-ready) only after
+# that, so on a full disk the write fails and Lima waits for that word until its start times out. So
+# once boot.sh has ended without it, this says it, as sshd has been up since before.
+lima_boot() {
+  local rc=0 line iid='' was='' ready=$R/run/lima-ssh-ready
+  PATH=$unit_path "$R/mnt/lima-cidata/boot.sh" || rc=$?
+  while IFS= read -r line || [[ -n $line ]]; do
+    case $line in LIMA_CIDATA_IID=*) iid=${line#*=} ;; esac
+  done < "$R/mnt/lima-cidata/lima.env"
+  [[ ! -f $ready ]] || IFS= read -r was < "$ready" || true
+  if [[ -n $iid && $was != "$iid" ]]; then
+    log "Lima's boot scripts didn't say that the VM takes logins, as when they can't write /etc/environment, so devvm-init does"
+    printf '%s\n' "$iid" > "$ready" || fail "can't write $ready"
+  fi
+  return "$rc"
 }
 
 boot() {
@@ -682,6 +833,7 @@ parse)
   parse "$2"
   show
   ;;
+lima) lima_boot ;;
 '') boot ;;
-*) fail "usage: devvm-init [parse DIR]" ;;
+*) fail "usage: devvm-init [lima | parse DIR]" ;;
 esac

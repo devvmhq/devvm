@@ -955,8 +955,14 @@ func TestSlimBootFailed(t *testing.T) {
 		// A boot whose shim said the disk is full says so.
 		l.Runner = stopAfterStart{stubtest.ExecRunner{}, stubs, t, path, "[    1.0] ok\n" + shimDiskFull + ", so it can't make the modules folder\n" + shimPowerOff + "\n[    1.1] reboot: Power down\n"}
 		err = l.Start(t.Context(), slimVMName, backend.Want{}, backend.Confinement{})
-		if nb, ok := errors.AsType[*backend.NoBootError](err); !ok || !nb.DiskFull {
+		if nb, ok := errors.AsType[*backend.NoBootError](err); !ok || !nb.DiskFull || nb.FilesFull {
 			t.Errorf("%s: a full disk: %v", goos, err)
+		}
+		// And one that said it's full of files says that.
+		l.Runner = stopAfterStart{stubtest.ExecRunner{}, stubs, t, path, shimDiskFull + " of files, so it can't mount the root overlay\n" + shimPowerOff + "\n"}
+		err = l.Start(t.Context(), slimVMName, backend.Want{}, backend.Confinement{})
+		if nb, ok := errors.AsType[*backend.NoBootError](err); !ok || !nb.DiskFull || !nb.FilesFull {
+			t.Errorf("%s: a disk full of files: %v", goos, err)
 		}
 		// A start that left this boot's log empty has nothing in it to
 		// read: start_failed.
@@ -980,47 +986,76 @@ func TestSlimBootFailed(t *testing.T) {
 	}
 }
 
-// The console says the disk is full only when the shim's last word
-// before its power-off says so, in the log's end: an earlier line of the
-// shim's, a line that only holds the words, a log past consoleTail whose
-// end says so, a link, and no log are each read as they are. The shim
-// writes the words consoleSaysFull reads.
+// The console says the disk is full, and whether it's full of files, only
+// when the last word of the shim's or devvm-init's says so, in the log's
+// end: an earlier line of theirs, a line that only holds the words, a log
+// past consoleTail whose end says so, a link, and no log are each read as
+// they are. Both scripts write the words consoleSaysFull reads.
 func TestConsoleSaysFull(t *testing.T) {
 	dir := t.TempDir()
 	full := shimDiskFull + ", so it can't make the modules folder /x\n"
+	files := shimPrefix + diskFilesWords + ", so it can't mount the root overlay\n"
+	// As the journal puts a unit's line on the console.
+	initSays := func(line string) string { return "[    1.452] devvm-init[269]: devvm-init: " + line + "\n" }
+	type said struct{ full, files bool }
 	for name, tc := range map[string]struct {
 		text string
-		want bool
+		want said
 	}{
-		"full":             {"[ 1.0] boot\n" + full + shimPowerOff + "\n[ 1.1] reboot: Power down\n", true},
-		"CRs":              {"[ 1.0] boot\r\n" + strings.TrimSuffix(full, "\n") + "\r\n" + shimPowerOff + "\r\n", true},
-		"another reason":   {full + shimPrefix + "can't run systemd\n" + shimPowerOff + "\n", false},
-		"not the shim's":   {"login: the VM's disk is full\n" + shimPowerOff + "\n", false},
-		"its end, past it": {strings.Repeat("x\n", consoleTail) + full + shimPowerOff + "\n", true},
-		"empty":            {"", false},
+		"full":             {"[ 1.0] boot\n" + full + shimPowerOff + "\n[ 1.1] reboot: Power down\n", said{full: true}},
+		"files":            {"[ 1.0] boot\n" + files + shimPowerOff + "\n[ 1.1] reboot: Power down\n", said{full: true, files: true}},
+		"CRs":              {"[ 1.0] boot\r\n" + strings.TrimSuffix(full, "\n") + "\r\n" + shimPowerOff + "\r\n", said{full: true}},
+		"another reason":   {full + shimPrefix + "can't run systemd\n" + shimPowerOff + "\n", said{}},
+		"not the shim's":   {"login: the VM's disk is full\n" + shimPowerOff + "\n", said{}},
+		"its end, past it": {strings.Repeat("x\n", consoleTail) + full + shimPowerOff + "\n", said{full: true}},
+		"empty":            {"", said{}},
+
+		"devvm-init's":             {initSays(diskFullWords+", so it can't write the VM's ssh keys.") + "[ 1.5] reboot: Power down\n", said{full: true}},
+		"devvm-init's, of files":   {"\x1b[0m" + initSays(diskFilesWords+", so it can't make the user devvm."), said{full: true, files: true}},
+		"devvm-init's last word":   {full + initSays("can't mount cidata"), said{}},
+		"devvm-init's, went on":    {initSays(diskFullWords) + initSays("can't write /etc/fstab, so it stays as it was"), said{}},
+		"another unit's":           {"[ 1.4] evil[269]: devvm-init: " + diskFullWords + "\n", said{}},
+		"the shim's, then a login": {full + "login: devvm-init: ok\n", said{full: true}},
+
+		// 0.2.1's own shim and devvm-init, as its VMs' consoles have them.
+		"0.2.1, no blocks": {"devvm-disk: clean, 982/262144 files, 1044480/1048576 blocks\r\n" + shimPrefix + "can't record the kernels whose headers stay\r\n" +
+			"\x1b]3008;start=49e0;type=boot\x1b\\[    0.744439] devvm-init[267]: chmod: changing permissions of '/mnt/lima-cidata': Read-only file system\r\n" +
+			"[    1.283135] reboot: Power down\r\n", said{full: true}},
+		"0.2.1, no files": {oldNoFiles + "\r\n       dmesg(1) may have more information after failed mount system call.\r\n" +
+			shimPrefix + oldNoRoot + "\r\n" + shimPowerOff + "\r\n", said{full: true, files: true}},
+		"0.2.1, another reason": {"mount: /usr/lib/devvm/mnt/root: wrong fs type.\n" + shimPrefix + oldNoRoot + "\n" + shimPowerOff + "\n", said{}},
 	} {
-		path := filepath.Join(dir, strings.ReplaceAll(name, " ", "-"))
+		path := filepath.Join(dir, strings.NewReplacer(" ", "-", "'", "").Replace(name))
 		writeTestFile(t, path, tc.text)
-		if got := consoleSaysFull(path); got != tc.want {
-			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		var got said
+		if got.full, got.files = consoleSaysFull(path); got != tc.want {
+			t.Errorf("%s: %+v, want %+v", name, got, tc.want)
 		}
 	}
-	if consoleSaysFull(filepath.Join(dir, "none")) {
+	if full, _ := consoleSaysFull(filepath.Join(dir, "none")); full {
 		t.Error("no log: full")
 	}
 	link := filepath.Join(dir, "link")
 	if err := os.Symlink(filepath.Join(dir, "full"), link); err != nil {
 		t.Fatal(err)
 	}
-	if consoleSaysFull(link) {
+	if full, _ := consoleSaysFull(link); full {
 		t.Error("a link: full")
 	}
-	shim, err := fs.ReadFile(assets.FS, "slim/overlay-init")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(shim), `die "`+strings.TrimPrefix(shimDiskFull, shimPrefix)) || !strings.Contains(string(shim), `log() { echo "`+shimPrefix+`$*"`) {
-		t.Error("the shim doesn't write the words consoleSaysFull reads")
+	// What each script runs to say so, which the assets' tests run.
+	for script, want := range map[string][]string{
+		"slim/overlay-init": {`"the VM's disk is $how, so it can't $1.`, "how='full of files'", `log() { echo "` + shimPrefix + `$*"`},
+		"slim/devvm-init":   {`"the VM's disk is $how, so it can't $1.`, "printf 'full of files'", `log() { echo "devvm-init: $*"`},
+	} {
+		b, err := fs.ReadFile(assets.FS, script)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range want {
+			if !strings.Contains(string(b), w) {
+				t.Errorf("%s has no %q, so it may not write the words consoleSaysFull reads", script, w)
+			}
+		}
 	}
 }
 

@@ -146,6 +146,14 @@ At each launch, devvm reads how much space the VM's disk has free and how many m
 
 - **Nearly full:** when less than 512 MiB is free, or less than a tenth of the disk or 2 GiB, whichever is less, devvm warns, names what's free and suggests a size about twice the disk's. It warns the same way when the disk has room for fewer files than a tenth of those it can hold or 65,536, whichever is less.
 - **Full:** with less than 1 MiB free, or room for fewer than 256 files, the VM still boots, but devvm can't set it up, so the launch fails, says that the disk is full or has no room for more files, and gives the size to grow it to. Growing a disk adds room for files too.
+- **Too full to boot:** a few things need room before a VM can boot, such as a changed ssh key or CA, and a VM that devvm 0.2.1 made and that you haven't updated can't boot at all on a disk with nothing left. The VM then powers off, the launch says the same, and growing the disk gets it going again.
+
+To make room without growing the disk, delete files in the VM after the launch that failed, as it leaves a VM that booted running:
+
+```sh
+devvm limactl shell VM     # open a shell in the VM, whose name devvm ls lists, and delete files you can spare
+devvm                      # then open the VM as usual
+```
 
 The VM grows its file system at its next start, in one of two ways:
 

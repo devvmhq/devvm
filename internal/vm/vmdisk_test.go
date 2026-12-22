@@ -16,6 +16,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/project"
+	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
 
@@ -278,6 +279,74 @@ func TestDiskFull(t *testing.T) {
 		case tc.want != "" && msg.NamesOf(err) != tc.want:
 			t.Errorf("%s: %v, want %s", name, msg.NamesOf(err), tc.want)
 		}
+	}
+}
+
+// A slim VM whose own console said that a full disk stopped its boot fails
+// its launch naming the disk, full of data or of files, with its size as
+// the backend has it, and still as a VM that didn't boot; one whose size
+// the backend can't say, or that stopped for another reason, keeps its
+// error.
+func TestBootDiskFull(t *testing.T) {
+	vm := vmname.VM("devvm-a-0123456789abcd")
+	stopped := backend.Logged(msg.SlimBootFailed("/console", vm))
+	df := ""
+	for name, tc := range map[string]struct {
+		err  error
+		disk float64
+		want string
+	}{
+		"data":           {&backend.NoBootError{Err: stopped, DiskFull: true}, 4, "vm_disk_full disk=4 grow=8 vm=" + vm.String()},
+		"files":          {&backend.NoBootError{Err: stopped, DiskFull: true, FilesFull: true}, 4, "vm_disk_files_full disk=4 grow=8 vm=" + vm.String()},
+		"no size":        {&backend.NoBootError{Err: stopped, DiskFull: true}, 0, msg.NamesOf(stopped)},
+		"another reason": {&backend.NoBootError{Err: stopped}, 4, msg.NamesOf(stopped)},
+	} {
+		err := bootDiskFull(t.Context(), diskVM(vm, &df, tc.disk), vm, tc.err)
+		if got := msg.NamesOf(err); got != tc.want || !errors.Is(err, backend.ErrNoBoot) {
+			t.Errorf("%s: %s, didn't boot %v, want %s", name, got, errors.Is(err, backend.ErrNoBoot), tc.want)
+		}
+	}
+	if err := bootDiskFull(t.Context(), diskVM(vm, &df, 4), vm, nil); err != nil {
+		t.Errorf("a start that worked: %v", err)
+	}
+}
+
+// A launch whose VM a full disk stopped from booting names the disk, not
+// the console log.
+func TestLaunchBootDiskFull(t *testing.T) {
+	e, f, _, vm, _ := slimLaunched(t)
+	stopVM(t, f, stateOf(t, e, vm))
+	f.StartErr = func(vmname.VM, backend.Want) error {
+		return &backend.NoBootError{Err: backend.Logged(msg.SlimBootFailed("/console", vm)), DiskFull: true, FilesFull: true}
+	}
+	if got, want := msg.NamesOf((Launch{e}).Up(t.Context(), slimOpts())), "vm_disk_files_full disk=20 grow=40 vm="+vm.String(); got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+}
+
+// A launch whose project folder has nowhere to be mounted, as its full
+// disk had no room for the folder, names the disk.
+func TestCheckMountedDiskFull(t *testing.T) {
+	e, f, _ := upEnv(t, allNative())
+	st := existingVM(t, e, Options{Network: "open"})
+	if err := st.Update(t.Context(), func(st *state.VM) error { st.Layout = state.SlimLayout; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	vm := st.Name()
+	in := f.Instances[vm]
+	in.Size.DiskGiB = 4
+	f.Instances[vm] = in
+	f.ExecFunc = func(_ vmname.VM, argv []string, o backend.ExecOpts) error {
+		switch {
+		case isDiskSpace(argv):
+			_, _ = io.WriteString(o.Stdout, dfHead+"/dev/vda 4046848 4046848 0 100% /home\n")
+		case len(argv) == 3 && strings.HasPrefix(argv[2], "if mountpoint -q "):
+			_, _ = io.WriteString(o.Stdout, "devvm-no-folder\n")
+		}
+		return nil
+	}
+	if got, want := msg.NamesOf((Launch{e}).Up(t.Context(), Options{})), "vm_disk_full disk=4 grow=8 vm="+vm.String(); got != want {
+		t.Errorf("%s, want %s", got, want)
 	}
 }
 
