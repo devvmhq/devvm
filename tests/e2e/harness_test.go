@@ -5,6 +5,7 @@ package e2e
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -12,10 +13,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/backend/registry"
 	"github.com/devvmhq/devvm/internal/exectest"
+	"github.com/devvmhq/devvm/internal/ports"
 )
 
 // The harness's own tests, which need no VM: mise run test runs them
@@ -36,6 +40,7 @@ func TestHarnessOptions(t *testing.T) {
 		{args: []string{"--only=nope"}, wantErr: `no section "nope"`},
 		{args: []string{"--slots=2", "--slot=1"}, wantErr: "--slots runs from slot 0"},
 		{args: []string{"--slots", "10"}, wantErr: "1 to 9"},
+		{args: []string{"--slot", "10"}, wantErr: "0 to 9"},
 		{args: []string{"--newest-base", "--slot=1"}, wantErr: "sandbox of its own"},
 		{args: []string{"--legacy"}, sel: []string{"desktop"}},
 		{args: []string{"--legacy", "--only", "desktop"}, sel: []string{"desktop"}, every: false},
@@ -327,6 +332,124 @@ func TestHarnessEnviron(t *testing.T) {
 		map[string]string{"LIMA_HOME": "/sandbox", "A": "1"})
 	if want := []string{"PATH=/bin", "A=1", "LIMA_HOME=/sandbox"}; !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// No two sandboxes, of every slot and --newest-base's, have a port in
+// common that their devvms choose from, whatever your environment says:
+// each has as many ssh ports as a user's devvm, and a range for the rest.
+// All are above the ports only root has and below the CLI tests'
+// sandboxes', which are below the ones a user's devvm chooses, and none
+// is one browsers refuse, where a user's VMs' ssh is.
+func TestHarnessHostPorts(t *testing.T) {
+	t.Setenv("DEVVM_SSH_PORTS", "1719")
+	t.Setenv("DEVVM_PORT_RANGE", "20000-20001")
+	const cliPortsLo = 10000 // internal/cli's sandboxPortsLo
+	runs := []options{{newest: true}}
+	for k := range slotMax + 1 {
+		runs = append(runs, options{slot: k})
+	}
+	owner := map[int]string{}
+	for _, p := range ports.SSHPorts() {
+		owner[p] = "browsers' list"
+	}
+	for _, o := range runs {
+		name := fmt.Sprintf("slot %d, newest %v", o.slot, o.newest)
+		sb, err := newSandbox(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// As devvm reads them.
+		var given registry.Overrides
+		for _, kv := range sb.env {
+			switch k, v, _ := strings.Cut(kv, "="); k {
+			case "DEVVM_SSH_PORTS":
+				given.SSHPorts += v
+			case "DEVVM_PORT_RANGE":
+				given.PortRange += v
+			}
+		}
+		ssh, rest := given.SSHList(), given.Range()
+		if len(ssh) != len(ports.SSHPorts()) || !slices.Equal(ssh, sb.ssh) {
+			t.Errorf("%s: ssh ports %v, want %d, the sandbox's %v", name, ssh, len(ports.SSHPorts()), sb.ssh)
+		}
+		if rest.Hi-rest.Lo+1 != portRange {
+			t.Errorf("%s: the range of the rest is %v", name, rest)
+		}
+		for p := rest.Lo; p <= rest.Hi; p++ {
+			ssh = append(ssh, p)
+		}
+		for _, p := range ssh {
+			if had := owner[p]; had != "" || p < 1024 || p >= cliPortsLo {
+				t.Errorf("%s: port %d is out of bounds or %q has it", name, p, had)
+			}
+			owner[p] = name
+		}
+	}
+}
+
+// One run at a time has the lock on the ports browsers refuse: another
+// waits, saying for what, and gets it once it's let go, with a new window
+// and none of the wait in its next check's time.
+func TestHarnessWaitLock(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "ports.lock")
+	first := harnessS(t)
+	release, err := waitLock(first, f, "another run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		second := harnessS(t)
+		var b strings.Builder
+		second.r.out = newOutput(&b)
+		was, began := second.r.open(limitBuild, "setup"), time.Now()
+		got := make(chan error, 1)
+		go func() {
+			r, err := waitLock(second, f, "another run")
+			if err == nil {
+				r()
+			}
+			got <- err
+		}()
+		time.Sleep(2 * limitBuild)
+		synctest.Wait()
+		select {
+		case err := <-got:
+			t.Fatalf("got the lock while it's held: %v", err)
+		default:
+		}
+		release()
+		if err := <-got; err != nil {
+			t.Fatal(err)
+		}
+		if out := b.String(); out != "  NOTE  waiting for another run\n" {
+			t.Errorf("said %q, want the wait once and no time limit", out)
+		}
+		if second.r.window() == was || second.r.window().ctx.Err() != nil || second.r.mark.Before(began.Add(2*limitBuild)) {
+			t.Error("the wait counts against the next check")
+		}
+		second.r.window().cancel()
+	})
+}
+
+// The locks on what every sandbox on a machine shares, the ports browsers
+// refuse and Codex's login port, are the machine's: in no slot's or
+// --newest-base's folder, and each its own, so the two sections that
+// take them can run at once.
+func TestHarnessHostLocks(t *testing.T) {
+	locks := []string{realPortsLock, codexPortLock}
+	if locks[0] == locks[1] {
+		t.Fatalf("one lock, %s, for both", locks[0])
+	}
+	for _, f := range locks {
+		for k := range 10 {
+			if strings.HasPrefix(f, slotWork(k)+"/") {
+				t.Errorf("%s is in slot %d's folder", f, k)
+			}
+		}
+		if strings.HasPrefix(f, slotWork(0)+"-newest/") || filepath.Dir(f) != filepath.Dir(workBase) {
+			t.Errorf("%s isn't beside every sandbox's folder", f)
+		}
 	}
 }
 

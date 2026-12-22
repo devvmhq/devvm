@@ -1390,9 +1390,16 @@ func (n *netRun) captured() string {
 // localhost:1455, which a request of this process stands in for here,
 // with the state Codex's address names; the fake endpoint answers its
 // code and its API-key exchange. The forward lasts only while the login
-// runs, interrupted too.
+// runs, interrupted too. One run at a time on a machine logs Codex in, as
+// the port is this machine's (codexPortLock).
 func netCodexLogin(n *netRun) {
 	s := n.s
+	release, err := waitLock(s, codexPortLock, "another run's Codex login, as both use this machine's localhost:1455")
+	s.Check("no other run's Codex login uses this machine's localhost:1455", func() error { return err })
+	if err != nil {
+		return
+	}
+	defer release()
 	s.Check("devvm agent login codex logs the VM's Codex in through the forward of localhost:1455, and the store saves the login", func() error {
 		p, err := s.Start(devvmCmd(s, n.n, "", n.tokenEnv("DEVVM_MESSAGES=names"), "agent", "login", "codex"))
 		if err != nil {

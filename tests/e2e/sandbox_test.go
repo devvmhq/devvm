@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/ports"
 	"github.com/devvmhq/devvm/internal/stubtest"
 	"github.com/devvmhq/devvm/internal/tools"
 )
@@ -37,6 +39,7 @@ type sandbox struct {
 	lima    string // the Lima home, devvm's and limactl's
 	service string // the Keychain service, fake tokens only
 	ports   int    // added to each of slot 0's fixed ports
+	ssh     []int  // the ports its VMs' ssh comes from (hostPorts)
 	devvm   string // devvm, built from the checkout
 	env     []string
 	tdir    string // the timings, slot 0's for every slot
@@ -98,9 +101,16 @@ func newSandbox(o options) (*sandbox, error) {
 		sb.work, sb.lima, sb.service, sb.ports = sb.work+"-newest", sb.lima+"-newest", sb.service+"-newest", 1000
 	}
 	sb.devvm = filepath.Join(sb.work, "src-go", "devvm")
+	var rest platform.PortRange
+	sb.ssh, rest = hostPorts(o)
+	ssh := make([]string, len(sb.ssh))
+	for i, p := range sb.ssh {
+		ssh[i] = strconv.Itoa(p)
+	}
 	set := map[string]string{
 		"DEVVM_LIMA_HOME": sb.lima, "LIMA_HOME": sb.lima, "DEVVM_SECRET_SERVICE": sb.service,
 		"XDG_DATA_HOME": sb.data(), "XDG_CONFIG_HOME": sb.config(),
+		"DEVVM_SSH_PORTS": strings.Join(ssh, ","), "DEVVM_PORT_RANGE": fmt.Sprintf("%d-%d", rest.Lo, rest.Hi),
 		// Never checked for newer shared tools but by the tools section.
 		"DEVVM_NO_TOOL_CHECK": "1",
 		// The harness's own git commands (commit, tag -a, merge) need an
@@ -120,6 +130,38 @@ func newSandbox(o options) (*sandbox, error) {
 	}
 	sb.env = environ(os.Environ(), set)
 	return sb, nil
+}
+
+// The host ports devvm chooses in the sandboxes, each sandbox's its own:
+// two sandboxes don't see each other's choices, and a port that's free as
+// devvm chooses it could be another sandbox's by the time its VM's
+// hostagent or QEMU listens on it, which then fails the start. A sandbox
+// has as many ssh ports as a user's devvm (ports.SSHPorts), so VMs that
+// fit on a user's machine fit in it, and portRange ports for its VMs'
+// proxies and desktops. They're all below the CLI tests' sandboxes'
+// ports, from 10000 (internal/cli), the ports a devvm of the user's
+// chooses, from 20000, and Linux's ephemeral range, and none is one that
+// browsers refuse, where a user's devvm, and a release's in the upgrade
+// section, puts its VMs' ssh.
+const (
+	portRangesLo = 8700
+	portRange    = 100
+	sshPortsLo   = 9800
+)
+
+// hostPorts is the ports devvm chooses from in o's sandbox: its VMs' ssh
+// ports, and the range of the rest.
+func hostPorts(o options) ([]int, platform.PortRange) {
+	k := o.slot
+	if o.newest {
+		k = slotMax + 1 // a sandbox of its own, after every slot's
+	}
+	ssh := make([]int, len(ports.SSHPorts()))
+	for i := range ssh {
+		ssh[i] = sshPortsLo + k*len(ssh) + i
+	}
+	lo := portRangesLo + k*portRange
+	return ssh, platform.PortRange{Lo: lo, Hi: lo + portRange - 1}
 }
 
 // environ is env with what e2e never inherits taken out and set's
@@ -183,8 +225,8 @@ func (sb *sandbox) toolLock() string { return filepath.Join(sb.devvmDir(), "mise
 func (sb *sandbox) logFile() string  { return filepath.Join(sb.work, "check.log") }
 func (sb *sandbox) lockFile() string { return sb.work + ".lock" }
 
-// proxyLogs is where failed checks keep the proxy logs (keepProxyLogs), until the next run.
-func (sb *sandbox) proxyLogs() string { return filepath.Join(sb.work, "proxy-logs") }
+// keptLogs is where failed checks keep their logs (keepLogs), until the next run.
+func (sb *sandbox) keptLogs() string { return filepath.Join(sb.work, "kept-logs") }
 
 // lock takes the slot's lock, a symlink to the pid of the run holding it:
 // one run at a time in a slot, taking over a lock whose process has

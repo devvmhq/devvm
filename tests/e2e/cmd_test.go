@@ -51,6 +51,7 @@ func (s *S) Run(c Cmd) (Res, error) {
 	w := s.r.window()
 	cmd := exec.CommandContext(w.ctx, c.Args[0], c.Args[1:]...)
 	cmd.Env = append(slices.Clone(s.sb.env), c.Env...)
+	s.r.logs.use(cmd.Env)
 	cmd.Dir = c.Dir
 	if cmd.Dir == "" {
 		cmd.Dir = s.sb.work

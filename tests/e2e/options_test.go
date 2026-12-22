@@ -46,6 +46,9 @@ const (
 	flagSlot   = "slot"
 )
 
+// slotMax is the last slot, and the most --slots runs.
+const slotMax = 9
+
 // registerFlags puts the run's flags on fs; readOptions reads them back.
 func registerFlags(fs *flag.FlagSet) {
 	fs.String(flagOnly, "", "just these sections, comma-separated")
@@ -70,7 +73,7 @@ func readOptions(fs *flag.FlagSet, secs []section) (options, error) {
 		clean: on(flagClean), every: on(flagEvery), newest: on(flagNewest), golden: on(flagGolden),
 		reuse: on(flagReuse), legacy: on(flagLegacy), slots: num(flagSlots), slot: num(flagSlot),
 	}
-	if o.slots < 1 || o.slots > 9 || o.slot < 0 || o.slot > 9 || (o.slots > 1 && o.slot != 0) {
+	if o.slots < 1 || o.slots > slotMax || o.slot < 0 || o.slot > slotMax || (o.slots > 1 && o.slot != 0) {
 		return o, errors.New("--slots is 1 to 9, --slot 0 to 9, and --slots runs from slot 0")
 	}
 	var err error

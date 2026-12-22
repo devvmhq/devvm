@@ -34,6 +34,7 @@ type Proc struct {
 func (s *S) Start(c Cmd) (*Proc, error) {
 	cmd := exec.CommandContext(s.r.ctx, c.Args[0], c.Args[1:]...)
 	cmd.Env = append(slices.Clone(s.sb.env), c.Env...)
+	s.r.logs.use(cmd.Env)
 	cmd.Dir = c.Dir
 	if cmd.Dir == "" {
 		cmd.Dir = s.sb.work

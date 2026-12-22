@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/platform"
 )
 
 // plan is --slots' placing of the chosen sections: longest first, as
@@ -392,6 +394,32 @@ func takeLock(f string) error {
 		return fmt.Errorf("couldn't take %s: %w", f, err)
 	}
 	return nil
+}
+
+// realPortsLock is held by the run on this machine whose VMs' ssh is on
+// the ports browsers refuse (ports.SSHPorts), in place of its sandbox's.
+const realPortsLock = workBase + "-ssh-ports.lock"
+
+// codexPortLock is held by the run on this machine whose network section
+// logs Codex in: devvm forwards this machine's localhost:1455 to the VM
+// while it does, as Codex's own login sends the browser back there, so no
+// sandbox can have a port of its own for it.
+const codexPortLock = workBase + "-codex-port.lock"
+
+// waitLock takes the file lock f, once whoever holds it (what, said in a
+// note) lets it go, which its process's end does too. The wait counts
+// neither as the next check's time nor against the steps' limit before it.
+func waitLock(s *S, f, what string) (release func(), err error) {
+	release, err = platform.LockFile(s.r.ctx, f, func() func() {
+		s.Note("waiting for " + what)
+		s.r.window().cancel() // its limit doesn't run while it waits
+		return func() {}
+	})
+	s.r.mu.Lock()
+	s.r.mark = time.Now()
+	s.r.mu.Unlock()
+	s.r.open(limitBuild, "setup")
+	return release, err
 }
 
 // dropLock lets the lock f go, when it's this run's.

@@ -75,9 +75,11 @@ type runner struct {
 
 	started time.Time // the run's
 	mark    time.Time // the previous check's end: a check's time counts from it
-	began   time.Time // the running or last check's attempt's start: a failed one keeps the proxy logs since
+	since   time.Time // the end of the check before the running one: a failed one keeps the logs since
 	total   string    // the checks expected in all, or ?
 	n       int       // the checks run so far
+
+	logs logWatch // the logs a failed check keeps
 
 	mu  sync.Mutex
 	win *window
@@ -102,9 +104,11 @@ func newRunner(ctx context.Context, out *output, sb *sandbox, o options) *runner
 	r := &runner{ctx: ctx, out: out, sb: sb, o: o, started: now, mark: now, sum: sourceSum(), hbDone: make(chan struct{})}
 	r.total = r.expected()
 	_ = os.MkdirAll(sb.tdir, 0o700)
-	_ = os.RemoveAll(sb.proxyLogs()) // the last run's failed checks'
-	r.open(limitBuild, "setup")      //nolint:contextcheck // open's window derives from r.ctx, which is ctx
+	_ = os.RemoveAll(sb.keptLogs()) // the last run's failed checks'
+	r.open(limitBuild, "setup")     //nolint:contextcheck // open's window derives from r.ctx, which is ctx
 	go r.heartbeat()
+	r.logs.from = now
+	go r.logs.follow(r.hbDone)
 	return r
 }
 
@@ -239,7 +243,8 @@ func (r *runner) heartbeatLine() string {
 	return "... " + mins(since) + " since the last check: " + lastLine(newest)
 }
 
-// stop ends the heartbeat and the window open now.
+// stop ends the heartbeat, the watch on Lima's logs and the window open
+// now.
 func (r *runner) stop() {
 	close(r.hbDone)
 	r.window().cancel()

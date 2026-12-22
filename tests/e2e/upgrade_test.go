@@ -14,11 +14,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/devvmhq/devvm/internal/build"
 	"github.com/devvmhq/devvm/internal/exectest"
+	"github.com/devvmhq/devvm/internal/ports"
 )
 
 // oldRelease is a release whose VMs the upgrade section makes: its
@@ -67,8 +70,19 @@ func upgradeFrom() []oldRelease {
 // upgradeSection: an upgrade from each release users have (upgradeFrom),
 // one after the other: from a legacy release's VMs (upgradeFromRelease),
 // or a slim one's (upgradeFromSlim).
+//
+// A release ignores DEVVM_SSH_PORTS, or today's devvm would have to move
+// its VMs off the ports it chose, so both devvms choose their VMs' ssh
+// ports from devvm's own list here, which every upgrade section on this
+// machine shares: one runs at a time (realPortsLock).
 func upgradeSection(s *S) {
 	s.Section("upgrade")
+	release, err := waitLock(s, realPortsLock, "another run's upgrade section, as both use the ssh ports browsers refuse")
+	s.Check("no other run's upgrade section uses the ssh ports browsers refuse", func() error { return err })
+	if err != nil {
+		return
+	}
+	defer release()
 	for _, r := range upgradeFrom() {
 		if r.slim {
 			upgradeFromSlim(s, r)
@@ -143,7 +157,7 @@ func upgradeFromRelease(s *S, r oldRelease) {
 		}
 		return nil
 	}, Builds())
-	s.Check("today's devvm starts both "+from+" VMs without a Lima edit, saying once that new VMs get the slim layout", func() error {
+	s.Check("today's devvm starts both "+from+" VMs without a Lima edit, on ssh ports browsers refuse, saying once that new VMs get the slim layout", func() error {
 		if a == "" || b == "" {
 			return errNo
 		}
@@ -166,6 +180,9 @@ func upgradeFromRelease(s *S, r oldRelease) {
 				return fmt.Errorf("%s's Lima config changed", v.vm)
 			case strings.Contains(u.state(v.vm), `"layout"`):
 				return fmt.Errorf("%s isn't legacy any more", v.vm)
+			}
+			if err := u.refusedPort(v.vm); err != nil {
+				return err
 			}
 		}
 		if v := strings.TrimSpace(readText(filepath.Join(u.root, "data", "devvm", "version"))); v != "2" {
@@ -262,6 +279,8 @@ func newUpgrader(s *S, r oldRelease) (*upgrader, string) {
 		"XDG_DATA_HOME=" + filepath.Join(u.root, "data"), "XDG_CONFIG_HOME=" + filepath.Join(u.root, "config"),
 		"DEVVM_LIMA_HOME=" + u.lima, "LIMA_HOME=" + u.lima, "DEVVM_SECRET_SERVICE=" + s.sb.service + "-up",
 		"DEVVM_MESSAGES=names",
+		// devvm's own list, as a user's upgrade has (upgradeSection).
+		"DEVVM_SSH_PORTS=",
 	}
 	if r.slim {
 		// Checked with packaging/keys' base keys, as a test build's are
@@ -292,6 +311,22 @@ func (u *upgrader) status(vm string) string {
 		return ""
 	}
 	return strings.TrimSpace(r.Stdout)
+}
+
+// refusedPort checks that a running VM's ssh port, the one its state
+// records and Lima uses, is one browsers refuse (ports.SSHPorts), so no
+// page reaches what answers on it: only here does today's devvm choose
+// from its own list, as every other section has its sandbox's (hostPorts).
+func (u *upgrader) refusedPort(vm string) error {
+	sp := u.paths().State(vm)["ports.host.ssh"]
+	if n, _ := strconv.Atoi(sp); !slices.Contains(ports.SSHPorts(), n) {
+		return fmt.Errorf("%s's ssh port %q isn't one browsers refuse", vm, sp)
+	}
+	r, err := u.limactl("list", "--format", "{{.SSHLocalPort}}", vm)
+	if err == nil && Trim(r.Stdout) != sp {
+		err = fmt.Errorf("%s's ssh port is %s to Lima, and %s in its state", vm, Trim(r.Stdout), sp)
+	}
+	return err
 }
 
 // vmOf is the VM of the project folder name, by its name's prefix in the

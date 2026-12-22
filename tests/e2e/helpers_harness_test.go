@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/devvmhq/devvm/internal/exectest"
@@ -416,9 +417,10 @@ func pemBytes(t *testing.T, b []byte) []byte {
 }
 
 // A failed check keeps every proxy log in the sandbox, the VMs' and the builds', outside the
-// folders the run deletes, and prints the end of each one written since the check began; the
-// images' and the shared tools' folders aren't searched.
-func TestHarnessKeepProxyLogs(t *testing.T) {
+// folders the run deletes, and prints the end of each one written since the check before it; the
+// images' and the shared tools' folders aren't searched. It keeps the run logs devvm wrote since,
+// too, and not an earlier check's.
+func TestHarnessKeepDevvmLogs(t *testing.T) {
 	t.Parallel()
 	sb := &sandbox{work: t.TempDir()}
 	write := func(rel, text string) string {
@@ -436,19 +438,23 @@ func TestHarnessKeepProxyLogs(t *testing.T) {
 	old := write("vms/old/logs/proxy.log", "an earlier check's line\n")
 	write("images/k/proxy.log", "an image's\n")
 	write("vms/empty/logs/proxy.log", "")
+	write("logs/runs/20261222-100000-7.log", "ssh: connect to host 127.0.0.1 port 9801: Connection refused\n")
+	oldRun := write("logs/runs/20261222-090000-6.log", "an earlier check's run\n")
 	since := time.Now().Add(-time.Minute)
-	if err := os.Chtimes(old, since.Add(-time.Hour), since.Add(-time.Hour)); err != nil {
-		t.Fatal(err)
+	for _, f := range []string{old, oldRun} {
+		if err := os.Chtimes(f, since.Add(-time.Hour), since.Add(-time.Hour)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var b bytes.Buffer
-	dir := filepath.Join(sb.work, "proxy-logs", "7")
-	keepProxyLogs(sb, newOutput(&b), dir, since)
+	dir := filepath.Join(sb.keptLogs(), "7")
+	keepLogs(sb, &logWatch{}, newOutput(&b), dir, since)
 	kept, _ := os.ReadDir(dir)
 	var names []string
 	for _, e := range kept {
 		names = append(names, e.Name())
 	}
-	want := []string{"run_builds_b_run_build-proxy_logs_proxy.log", "vms_abc_logs_proxy.log", "vms_old_logs_proxy.log"}
+	want := []string{"logs_runs_20261222-100000-7.log", "run_builds_b_run_build-proxy_logs_proxy.log", "vms_abc_logs_proxy.log", "vms_old_logs_proxy.log"}
 	if !slices.Equal(names, want) {
 		t.Errorf("kept %q, want %q", names, want)
 	}
@@ -462,10 +468,266 @@ func TestHarnessKeepProxyLogs(t *testing.T) {
 		t.Errorf("printed a log the check didn't write:\n%s", out)
 	}
 	var none bytes.Buffer
-	keepProxyLogs(&sandbox{work: t.TempDir()}, newOutput(&none), filepath.Join(t.TempDir(), "none"), since)
+	keepLogs(&sandbox{work: t.TempDir()}, &logWatch{}, newOutput(&none), filepath.Join(t.TempDir(), "none"), since)
 	if none.Len() != 0 {
 		t.Errorf("no logs, yet printed %q", none.String())
 	}
+}
+
+// limaVM writes a VM's folder in a Lima home, its logs by name.
+func limaVM(t *testing.T, home, vm string, logs map[string]string) string {
+	t.Helper()
+	dir := filepath.Join(home, vm)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range logs {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// A check whose VM didn't start keeps the VM's Lima and serial logs once the VM is deleted, in a
+// folder its failure names, with the end of the hostagent's error log, which says why; a proxy
+// password in them is never kept or shown, whole or cut short by a start that was stopped. So does a
+// check after a step whose VM didn't start, and the run log of a section with a data folder of its
+// own. A VM that last ran before the check has nothing kept, and no log stays open past it.
+func TestHarnessKeepFailedStart(t *testing.T) {
+	s := harnessS(t)
+	var b bytes.Buffer
+	s.r.out = newOutput(&b)
+	home, own := t.TempDir(), filepath.Join(t.TempDir(), "upgrade-010")
+	s.sb.env = append(s.sb.env, "LIMA_HOME="+home, "XDG_DATA_HOME="+filepath.Join(own, "data"))
+	runs := filepath.Join(own, "data", "devvm", "logs", "runs")
+	if err := os.MkdirAll(runs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runs, "7.log"), []byte("+ limactl start\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key := strings.Repeat("5e", 32)
+	why := "qemu-system-x86_64: Could not set up host forwarding rule 'tcp:127.0.0.1:1720-:22'\n"
+	before := limaVM(t, home, "devvm-old-1", map[string]string{"ha.stderr.log": "an earlier start's\n"})
+	s.r.mark = time.Now().Add(-time.Minute)
+	earlier := s.r.mark.Add(-time.Minute)
+	if err := os.Chtimes(filepath.Join(before, "ha.stderr.log"), earlier, earlier); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Run(Cmd{Args: []string{"true"}}); err != nil { // names the Lima home and data folder
+		t.Fatal(err)
+	}
+	step := limaVM(t, home, "devvm-step-3", map[string]string{"serial.log": "http_proxy=http://devvm:" + key[:40]})
+	s.r.logs.look()
+	if err := os.RemoveAll(step); err != nil {
+		t.Fatal(err)
+	}
+	s.Check("its VM starts", func() error {
+		dir := limaVM(t, home, "devvm-web-2", map[string]string{
+			"ha.stderr.log": "HTTPS_PROXY=http://devvm:" + key + "@192.168.5.2:9000\n" + why,
+			"ha.stdout.log": `{"status":{"exiting":true}}` + "\n",
+			"serial.log":    strings.Repeat("x", limaLogMax) + key + "\nthe kernel's last line\n",
+			"serialp.log":   "",
+			"lima.yaml":     "password " + key,
+		})
+		s.r.logs.look()
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+		return errors.New("it didn't start")
+	})
+	dirs, _ := os.ReadDir(s.sb.keptLogs())
+	if len(dirs) != 1 {
+		t.Fatalf("kept %v, want one check's folder:\n%s", dirs, b.String())
+	}
+	dir := filepath.Join(s.sb.keptLogs(), dirs[0].Name())
+	kept, _ := os.ReadDir(dir)
+	var names []string
+	for _, e := range kept {
+		names = append(names, e.Name())
+	}
+	want := []string{"devvm-step-3_serial.log", "devvm-web-2_ha.stderr.log", "devvm-web-2_ha.stdout.log", "devvm-web-2_serial.log", "upgrade-010_logs_runs_7.log"}
+	if !slices.Equal(names, want) {
+		t.Errorf("kept %q, want %q", names, want)
+	}
+	if got := readText(filepath.Join(dir, "devvm-web-2_ha.stderr.log")); !strings.HasSuffix(got, "\n"+why) {
+		t.Errorf("the hostagent's error log kept as %q", got)
+	}
+	if got := readText(filepath.Join(dir, "devvm-web-2_serial.log")); got != "the kernel's last line\n" {
+		t.Errorf("a long console's log kept from its first whole line: got %d bytes", len(got))
+	}
+	if err := NoLeak([]string{key, key[:40]}, dir); err != nil || strings.Contains(b.String(), key) {
+		t.Errorf("a proxy password is kept or shown (%v):\n%s", err, b.String())
+	}
+	for _, want := range []string{strings.TrimSpace(why), dir} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("the failure doesn't say %q:\n%s", want, b.String())
+		}
+	}
+	s.r.logs.look()
+	if len(s.r.logs.held) != 0 {
+		t.Errorf("%d logs held once the check ended, want none", len(s.r.logs.held))
+	}
+}
+
+// The logs of a Lima home and a data folder that only a background command names are kept too.
+func TestHarnessKeepStartedLogs(t *testing.T) {
+	s := harnessS(t)
+	home, own := t.TempDir(), filepath.Join(t.TempDir(), "download-refused")
+	runs := filepath.Join(own, "data", "devvm", "logs", "runs")
+	if err := os.MkdirAll(runs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.Check("its build starts", func() error {
+		p, err := s.Start(Cmd{Args: []string{"true"}, Env: []string{"LIMA_HOME=" + home, "XDG_DATA_HOME=" + filepath.Join(own, "data")}})
+		if err != nil {
+			return err
+		}
+		<-p.done
+		limaVM(t, home, "devvm-img-1", map[string]string{"ha.stderr.log": "why\n"})
+		return errors.Join(errors.New("it didn't"), os.WriteFile(filepath.Join(runs, "7.log"), []byte("+ limactl start\n"), 0o600))
+	})
+	var names []string
+	kept, _ := filepath.Glob(filepath.Join(s.sb.keptLogs(), "*", "*"))
+	for _, f := range kept {
+		names = append(names, filepath.Base(f))
+	}
+	if want := []string{"devvm-img-1_ha.stderr.log", "download-refused_logs_runs_7.log"}; !slices.Equal(names, want) {
+		t.Errorf("kept %q, want %q", names, want)
+	}
+}
+
+// A log that can't be kept is named, with why: one it can't open, a folder it can't list, one with
+// no whole line in its end, and one it can't write. One that's readable by the time the check fails
+// is kept, with nothing said, and a passed check's failure isn't a later one's.
+func TestHarnessKeepLogsLost(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	home := t.TempDir()
+	long := strings.Repeat("x", limaLogMax+1)
+	dir := limaVM(t, home, "devvm-web-2", map[string]string{"ha.stderr.log": "why\n", "serial.log": long, "serialv.log": long + "\n"})
+	shut := limaVM(t, home, "devvm-shut-3", nil)
+	log := filepath.Join(dir, "ha.stderr.log")
+	mode := func(path string, m os.FileMode) {
+		t.Helper()
+		if err := os.Chmod(path, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sb := &sandbox{work: t.TempDir()}
+	l := &logWatch{}
+	l.use([]string{"LIMA_HOME=" + home})
+	said := func(to string) string {
+		var b bytes.Buffer
+		keepLogs(sb, l, newOutput(&b), to, time.Time{})
+		return b.String()
+	}
+	mode(log, 0)
+	mode(shut, 0)
+	t.Cleanup(func() { _ = os.Chmod(shut, 0o700) }) //nolint:gosec // G302: a folder, for its removal
+	out := said(filepath.Join(sb.work, "a"))
+	for _, p := range []string{log, shut, filepath.Join(dir, "serial.log"), filepath.Join(dir, "serialv.log")} {
+		if !strings.Contains(out, p+" isn't kept: ") {
+			t.Errorf("doesn't name %s:\n%s", p, out)
+		}
+	}
+	mode(log, 0o600)
+	if out := said(filepath.Join(sb.work, "b")); strings.Contains(out, log+" isn't kept") || !strings.Contains(out, "why") {
+		t.Errorf("a log it can read now:\n%s", out)
+	}
+	file := filepath.Join(sb.work, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := said(filepath.Join(file, "c")); !strings.Contains(out, "devvm-web-2_ha.stderr.log isn't kept: ") || strings.Contains(out, "are kept in") {
+		t.Errorf("nowhere to keep it:\n%s", out)
+	}
+	// Its VM is gone before the next check, so no look reads the log again.
+	mode(shut, 0o700)
+	mode(log, 0)
+	l.drop(func(limaLog) bool { return true })
+	l.look()
+	if len(l.lost) == 0 {
+		t.Fatal("the watch read a log it can't open")
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	l.forget(time.Now().Add(time.Minute))
+	if out := said(filepath.Join(sb.work, "d")); out != "" {
+		t.Errorf("a later check's failure says %q", out)
+	}
+}
+
+// What can't be read in devvm's data folder is named too, with why: a proxy log, a folder in it,
+// and the data folder itself. One that isn't there isn't named.
+func TestHarnessKeepDevvmLogsLost(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	data := filepath.Join(t.TempDir(), "devvm")
+	said := func() string {
+		var b bytes.Buffer
+		k := &keeper{dir: t.TempDir(), out: newOutput(&b)}
+		k.data(data, "own/")
+		return b.String()
+	}
+	if out := said(); out != "" {
+		t.Errorf("no data folder: %q", out)
+	}
+	log, shut := filepath.Join(data, "vms", "web", "proxy.log"), filepath.Join(data, "vms", "shut")
+	for _, dir := range []string{filepath.Dir(log), shut} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(log, []byte("refused\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ path, name string }{
+		{log, "own/vms/web/proxy.log"}, {shut, "own/vms/shut"}, {data, data},
+	} {
+		if err := os.Chmod(c.path, 0); err != nil {
+			t.Fatal(err)
+		}
+		out := said()
+		if err := os.Chmod(c.path, 0o700); err != nil { //nolint:gosec // G302: two are folders, for their removal
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, c.name+" isn't kept: ") {
+			t.Errorf("doesn't name %s:\n%s", c.name, out)
+		}
+	}
+}
+
+// The watch on Lima's logs finds one soon after it's written, not one from before the run, and
+// lets every log go at the run's end.
+func TestHarnessFollowLimaLogs(t *testing.T) {
+	home := t.TempDir()
+	old := limaVM(t, home, "devvm-img-1", map[string]string{"serial.log": "an earlier run's\n"})
+	from := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(filepath.Join(old, "serial.log"), from.Add(-time.Hour), from.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		l := &logWatch{from: from}
+		l.use([]string{"LIMA_HOME=/none", "LIMA_HOME=" + home})
+		done := make(chan struct{})
+		go l.follow(done)
+		limaVM(t, home, "devvm-web-2", map[string]string{"ha.stderr.log": "why\n"})
+		time.Sleep(2 * logWatchPoll)
+		synctest.Wait()
+		if len(l.held) != 1 || filepath.Base(filepath.Dir(l.held[0].path)) != "devvm-web-2" {
+			t.Errorf("held %v, want the new VM's log alone", l.held)
+		}
+		close(done)
+		synctest.Wait()
+		if len(l.held) != 0 {
+			t.Errorf("held %v past the run's end", l.held)
+		}
+	})
 }
 
 // The slim section's kernel checks put back the kernel pin they started

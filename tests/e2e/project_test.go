@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
-	"github.com/devvmhq/devvm/internal/ports"
 	"github.com/devvmhq/devvm/internal/shell"
 )
 
@@ -282,8 +281,8 @@ func projectBaseVM(s *S, w *webVM) {
 		return nil
 	})
 	// Without network policy too: so no other VM's forwarder takes it before Lima binds it.
-	// One of the ports browsers refuse, so no page reaches what answers on it.
-	s.Check("its ssh port is the one its state records, one browsers refuse, on this machine's loopback alone", func() error {
+	// The upgrade section checks that it's one browsers refuse, on devvm's own list of them.
+	s.Check("its ssh port is the one its state records, one of the sandbox's own, on this machine's loopback alone", func() error {
 		st := w.state(s)
 		sp := st["ports.host.ssh"]
 		if sp == "" || st["net.tier"] == "allowlist" {
@@ -294,8 +293,8 @@ func projectBaseVM(s *S, w *webVM) {
 			return errors.New("Lima's ssh port is " + r.Stdout + ", its state's " + sp)
 		}
 		n, _ := strconv.Atoi(sp)
-		if !slices.Contains(ports.SSHPorts(), n) {
-			return errors.New("its ssh port " + sp + " isn't one browsers refuse")
+		if !slices.Contains(s.sb.ssh, n) {
+			return errors.New("its ssh port " + sp + " isn't one of the sandbox's")
 		}
 		return loopbackOnly(s, n)
 	})
@@ -644,8 +643,8 @@ func projectExisting(s *S, w *webVM) {
 		if sp == "" || sp == oldSP {
 			return errors.New("its ssh port is still " + oldSP)
 		}
-		if n, _ := strconv.Atoi(sp); !slices.Contains(ports.SSHPorts(), n) {
-			return errors.New("its new ssh port " + sp + " isn't one browsers refuse")
+		if n, _ := strconv.Atoi(sp); !slices.Contains(s.sb.ssh, n) {
+			return errors.New("its new ssh port " + sp + " isn't one of the sandbox's")
 		}
 		lr, _ := s.Limactl("list", "--format", "{{.SSHLocalPort}}", vm)
 		if Trim(lr.Stdout) != sp {

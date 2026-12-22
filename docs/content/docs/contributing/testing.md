@@ -134,7 +134,13 @@ s.Check("gc deletes a tool image no VM uses, with its record", func() error {
 })
 ```
 
-The check passes when its function returns nil. Its title is its key in the timings, so a changed title starts its times again: give a new check a title that says what it proves. When a check fails, the runner prints its error, each line led by `failed:`, and then the last 5 lines that its commands printed, or as many as `Tail(n)` asks for. It also copies every proxy log in the sandbox that has lines, each VM's and each build's, into `proxy-logs/` in the sandbox's state folder, because the run deletes the VMs and builds that wrote them, and it prints that folder and the last 5 lines of each log written since the check began. The next run empties `proxy-logs/` before its first check. A check that the run has nothing for is `s.Skip(title, why)`, which counts it, so that runs compare their counts.
+The check passes when its function returns nil. Its title is its key in the timings, so a changed title starts its times again: give a new check a title that says what it proves. When a check fails, the runner prints its error, each line led by `failed:`, and then the last 5 lines that its commands printed, or as many as `Tail(n)` asks for. It also keeps the logs that say why, in a folder of the check's own in `kept-logs/` in the sandbox's state folder, because the run deletes the VMs and builds that wrote them, and it prints that folder's path. The next run empties `kept-logs/` before its first check. The folder has:
+
+- **Every proxy log** in the sandbox that has lines, each VM's and each build's, those in the data folder of a section with its own, such as `upgrade`, included. The runner prints the last 5 lines of each one written since the previous check ended.
+- **devvm's run logs** in the same data folders written since the previous check ended, which hold what git and ssh printed when a command such as `devvm clone fetch` failed. devvm itself keeps only the newest 20 in each data folder, so a check that runs more commands than that has only its last ones kept.
+- **Lima's logs of each VM** that wrote one since the previous check ended: its hostagent's `ha.stderr.log`, whose last 10 lines the runner prints, and `ha.stdout.log`, and its serial consoles' `serial*.log`. They say why a VM didn't start, and on Linux the hostagent's hold QEMU's errors. The runner holds each log open from soon after it's written, so it keeps the logs of a build VM that devvm deleted before the check failed too. It keeps the last 1 MiB of each of these, with every proxy password replaced as devvm's run log does.
+
+A check that the run has nothing for is `s.Skip(title, why)`, which counts it, so that runs compare their counts.
 
 The commands a check runs go through the section, so that they run in the sandbox's environment and within the check's time limit, and their output goes into the check's log:
 
@@ -214,7 +220,7 @@ The tests run a test build of devvm, which is one made with `-ldflags "-X github
 | `DEVVM_LIMA_TEMPLATES` | the folder of Lima's own templates beside `limactl`, whose cloud images `devvm gc --caches` never frees from Lima's cache: the CLI tests' stub `limactl` has none |
 | `DEVVM_UBUNTU_RELEASE` | the newest dated release, which devvm pins base to: the end-to-end tests pin their own, `e2eUbuntuRelease`, so its images stay cached between runs, and devvm checks it as it does the newest |
 | `DEVVM_UNREVIEWED` | the refusal of unreviewed emulations ([unreviewed emulations](#unreviewed-emulations)) |
-| `DEVVM_SSH_PORTS` | the 17 ports every browser refuses, which VMs' ssh comes from (`ports.SSHPorts`). It's a comma-separated list of the CLI test sandbox's own ports, so sandboxes running at once never share them |
+| `DEVVM_SSH_PORTS` | the 17 ports every browser refuses, which VMs' ssh comes from (`ports.SSHPorts`). It's a comma-separated list of the CLI test sandbox's own ports, or of the end-to-end sandbox's ([slots](tests.md#slots)), so sandboxes running at once never share them |
 | `DEVVM_TEST_CPUS`, `DEVVM_TEST_MEMORY_GIB`, `DEVVM_TEST_FREE_GIB`, `DEVVM_TEST_LIST_TIMEOUT` | this machine's size and how long devvm waits for a backend's listings ([a host of any size](#a-host-of-any-size)) |
 | `DEVVM_PIPED_ANSWERS` | a terminal to answer questions in: with `1`, each question reads its answer as a line of input that isn't a terminal, without its prompt, where devvm would refuse it |
 | `DEVVM_VOLUME` | the volume of every folder, such as `uuid:…`, in place of `diskutil`'s on macOS and the file system's ID on Linux, as devvm records and matches it when it makes, launches, adopts, moves, deletes or lists a VM, so a script needn't depend on the real one, and `fail` makes each lookup fail |
