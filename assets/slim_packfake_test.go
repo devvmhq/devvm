@@ -62,6 +62,9 @@ type fakeMarks struct {
 
 // whole is p with every link above its last part resolved.
 func whole(p string) string {
+	if at, err := filepath.Abs(p); err == nil {
+		p = at
+	}
 	d, err := filepath.EvalSymlinks(filepath.Dir(p))
 	if err != nil {
 		return filepath.Clean(p)
@@ -853,7 +856,7 @@ func packFake(name, dir string, args []string) int {
 		_, err = io.Copy(h, os.Stdin)
 		fmt.Fprintf(fakeOut(), "%x  -\n", h.Sum(nil))
 	default:
-		err = fmt.Errorf("no fake %s", name)
+		err, changed = carryFake(m, dir, name, args)
 	}
 	if changed && err == nil {
 		m.write(dir)

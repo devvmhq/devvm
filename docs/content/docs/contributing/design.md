@@ -744,6 +744,70 @@ The VM runs on after that look, until devvm stops it, and Docker could get its f
 
 **What was measured.** On 0.2.1's published root, with the real shims, overlayfs, EROFS and Nix 2.36.1, preparing a VM on base took 0.8 seconds, and its records take 11 MB.
 
+### Carrying a VM's own files
+
+`assets/guest/carry.sh` brings what the user had in the old system layer to the new one, once a VM has moved. It reads the old layer at `/var/lib/devvm/previous`, the records that [prepare.sh](#preparing-a-move) made of the old stack, and the new stack without the VM's changes at `/run/devvm/lowers`. It runs as root in the VM, and it's sent on standard input:
+
+```sh
+bash -s -- user=NAME
+```
+
+`user` is the VM's own user, the one that devvm logs in as. Standard output has a line for each kind of path below, `devvm-carry KIND PATHS BYTES`, then `devvm-carry named LINES` with the number of lines in the report, and `devvm-carry done` at the end. The files have come over only when the last line is there and the script exits 0, because a script that arrives cut short changes nothing and can exit 0 all the same. It exits 79 when the disk hasn't the room or fills up, and 1 for anything else. A run after one that ended well says the same again and changes nothing. All of that comes from the VM, so whatever reads it has to treat it as a VM's output.
+
+**The rule above the others** is that no file of the user's is lost or changed without a word. Every path in the old layer gets one of four kinds, and what the rules can't settle is put aside and named:
+
+| Kind | What it says of the path |
+| --- | --- |
+| `place` | it's in the new system, where it was. A log is beside the new system's own when both have one |
+| `aside` | it couldn't go where it was, so it's below `/var/lib/devvm/carried`, at the same path |
+| `dpkg` | it's a file of a package or of a stack just as they had it, so the user made nothing of it, or it's the mark of a file that the VM deleted |
+| `again` | the machine makes it again: a cache, a file that a boot or a launch writes, or a socket |
+
+After the files are in place, the script walks the old layer again, and it ends well only when each path there has exactly one kind.
+
+**What it leaves** is in `/var/lib/devvm/move/`, beside prepare's records, and in `carried`:
+
+| Path | Format |
+| --- | --- |
+| `move/kinds` | `KIND PATH` for each path of the old layer, as in `place ./etc/hosts`, each NUL-ended. Only root can read it and the report, as they name what's in root's own folders |
+| `move/report` | a line for each thing that the user should know, with `%`, a tab and a newline in a name written as `%25`, `%09` and `%0A` |
+| `move/carry.done` | the lines of standard output. While it's missing, the carry isn't whole, and the next run goes on with it |
+| `carried/` | the files that were put aside, at their paths. One whose name an earlier move's file has gets `.1`, `.2` and so on after it |
+| `carried/var/lib/dpkg/` | for the packages whose files were put aside, their entries in dpkg's `status` and their files in `info/` |
+
+`move/carry/` and `carried/.devvm-carry/` hold its work while it runs, and it deletes both at the end. The old layer stays as it was, because it's mounted read-only.
+
+**What goes where.** The script compares each path with the old stack, the new one and the running system, by its contents, owner, mode and attributes:
+
+- **A file that only the user has** goes in place. When the new stack or the new system has another one there, the user's goes aside.
+- **An edited file below `/etc`** goes over the new stack's. When the stack's own version changed since, that version goes beside it as `NAME.dpkg-dist`, or `NAME.ucf-dist` for a file that ucf manages, as an upgrade of its package would have left it. A file with the old stack's contents and another owner or mode gets the new contents and keeps the user's owner and mode.
+- **A file that both the user and the machine write** is put together again from the user's lines in the old one and the machine's in the new one: `/etc/hosts`, `/etc/environment`, `/etc/fstab`, `/etc/nix/nix.conf` and root's `~/.docker/config.json`. When the user changed only its owner or mode, the new one keeps its contents and gets those.
+- **An edited file of a package or a stack elsewhere** goes aside, since the new stack's own file is there.
+- **A package's own files** count as `dpkg` when the new stack has that version of the package, or when the old stack had it. For any other package they go aside, with dpkg's records of it.
+- **Logs, and files in `/var/tmp`,** go in place. When the new system has one of the same name, and its contents, owner, mode or attributes are others, the old one is beside it as `NAME.previous`.
+- **A folder** that both have keeps the owner, mode and attributes that the user gave it below `/etc`, `/root`, `/srv`, `/opt`, `/media`, `/mnt`, `/usr/local`, `/var/log` and `/var/tmp`. Elsewhere it stays as the new stack has it, and the report says what it was. A folder that goes aside goes there whole, under a name that's free. A single file goes into a folder that's there only when the folder is root's alone, and otherwise into a new one beside it.
+- **A deleted file or a removed package** of the stack's is there again, and the report names it.
+- **A folder that was renamed** from one of the stack's goes aside, with only what the user wrote in it, because overlayfs keeps the rest in the layers that are gone. So does a folder that belongs to another overlay, such as Docker's older store in a place of its own.
+- **A file below a mount** goes aside, since the old system never showed it.
+
+On a VM that 0.2.1 made, the old layer holds its layers' files too. One that's older than the VM's first boot can be a layer's or the user's, so it goes aside when the new stack has no file that's the same.
+
+**Accounts** come first, because a file's owner goes by name. Users and groups that the new system lacks are added, with their numbers when those are free. When they aren't, they get one that no account of either system has, and no file of the old system or the home. When root can't read something in the home, such as a folder that a program has mounted there, the script goes on without it, and the report says so if any account got another number. Names that shared a number still do, and it's the number of the one that the new system knows. A file whose number was no account's keeps it, and the report says so when the new system has an account with that number. Groups get their members back, and every user their password and their ranges in `/etc/subuid` and `/etc/subgid`. The VM's own user, which devvm-init makes anew, and root also get back their name, their main group and the limits for their password's age. Their shell comes last, once its program is there. Any other user that both systems have is the stack's, so they keep the new stack's name, home, shell and main group, and the report says what was different. A user who had left a group of the stack's is in it again, and the report names that for the VM's own user.
+
+Files in `/home` aren't in the system layer, so they keep their numbers. The report names each account that has another number now, and when it has files in `/home`, it has a command that gives them the new one. One command does it for all users and one for all groups, because a second command for the next account could take the files that the first one had just given away. It uses find's `-execdir`, since `chown` with a whole path would follow a folder that its owner swaps for a link meanwhile, and the report says that a program loses its setuid and setgid bits and its capabilities by it.
+
+**Every copy keeps its attributes.** GNU tar copies the owner, mode, times, extended attributes, ACLs, capabilities, hard links and holes. The script refuses any other tar, because BusyBox's drops half of those and exits 0, and any line that GNU tar writes on standard error counts as a failure, because it only warns about an attribute that it can't set. tar looks up the names of a file's owner and of the accounts in its ACLs where it reads, so the reading one runs in a mount namespace where the old system's `passwd` and `group` are mounted over the new ones. Without that, a file whose owner got another number keeps the old one and belongs to somebody else. The folders that are put aside as they were, a renamed one and another overlay's, are copied by number with nothing left out. The immutable and append-only flags aren't tar's to copy. overlayfs keeps them as an attribute in its upper layer, and the script sets them again once each file is in place.
+
+**What a file alone doesn't do** comes after the files: the user's choices in `update-alternatives` and the choices they added, `ldconfig`, `update-ca-certificates`, new files of the stack's `/etc/skel` for the user's home where it has none, and starting the units that the user enabled. Kernel settings, udev rules, modules and mounts from the user's files take effect at the next boot. Docker, containerd and Nix's daemon are stopped while their settings change, and those that ran start again at the end, or when the script fails.
+
+**Names can hold any byte but NUL.** awk can't read a NUL, so each list that it reads has a line for each path, with `%`, a tab and a newline escaped as in the report. Ubuntu's `stat`, `sha256sum` and `md5sum` change a name that isn't UTF-8, and `getfattr` escapes some, so the script matches the answers of the first three by their order and asks `getfattr` about odd names apart.
+
+**Stops.** The script decides on every path before it changes anything, and writes that down. It checks the room for all the copies, copies them into folders of its own on the same file system, and then renames each one to its place. So a stop anywhere leaves no half of a file, and the next run goes on from the plan. A step that was cut short runs again and finds what it did already. A file that the new system made after the plan stays, and the user's goes aside. A folder that it made gets the user's owner, mode and attributes, and the report names it. The last thing the script does is look for each path that it brought, and the report names one that something deleted since. Both the script and a second one wait on a lock, for when a run whose connection broke is still at work.
+
+**Links that other accounts plant.** Root writes these files, and some of them go into folders that another account of the VM's owns, such as one below `/var/tmp`. That account can swap its folder for a link to `/etc/profile.d` while the script copies. So the script never writes through a path. It enters the folder that a file goes in, asks the kernel which folder it's in, and works on names in that folder only when the answer is the path it expected. Otherwise the file goes aside. It does the same below `carried`, where it puts files only in folders that root alone can open.
+
+**What it can't bring.** An account of the stack's that the user deleted is there again. Files in Docker's volumes keep their numbers when an account got another. A path near 4096 bytes long, the longest that the kernel takes, makes the script fail and name it, with the old system still whole.
+
 ### Packing a layer
 
 `build.sh pack-layer NAME TIME` turns what a layer's script changed into the image that [the shim stacks](#stacking-layers-from-one-disk). It ends every slim layer's recipe ([Layers](#layers)). It runs as root in the build VM, after `apt.sh close` and `layer-check.sh`, with the layer's key in `DEVVM_LAYER_KEY`, and sudo's `SUDO_USER` names the build's user. `TIME` is base's snapshot's, as in the slim build's other steps. The image goes to standard output and everything else to standard error, and what's on standard output is an image only when it exits 0. One line comes right before the image, `devvm-layer KEY SIZE SEED`, with the layer's key, the image's size in bytes and what the layer's Docker data takes on a VM's disk in bytes, which is 0 when it has none. Nothing comes after the image. A layer's script can print such a line too, so it says what should be there and proves nothing. The image has the key twice: in `meta/key`, which the shim checks, and in its UUID, `64657676-6d2d-8000-8000-KEY`, which is at byte 1072 of every EROFS image, with the label `devvm-layer` right after it at byte 1088, so the host can tell which layer it got without reading the file system. It exits 78 for a layer that has files with an immutable or append-only flag, and 1 for anything else that went wrong.

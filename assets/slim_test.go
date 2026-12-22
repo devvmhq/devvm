@@ -25,7 +25,10 @@ type slimHarness struct {
 // newSlimHarness makes an empty harness in a folder of the test's own.
 func newSlimHarness(t *testing.T) *slimHarness {
 	t.Helper()
-	dir := t.TempDir()
+	// The path that the kernel says a shell is in, which on a Mac isn't the
+	// one that the test was given.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
 	h := &slimHarness{dir: dir, root: filepath.Join(dir, "root"), bin: filepath.Join(dir, "bin")}
 	for _, d := range []string{h.root, h.bin} {
 		must(t, os.MkdirAll(d, 0o750))

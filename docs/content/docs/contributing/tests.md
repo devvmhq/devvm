@@ -144,6 +144,20 @@ To add a stub, write its function in `internal/stubtest/stub`, with a comment th
 
 devvm runs in `$WORK` or a folder made in it (`mkdir`, then `cd`), never in `HOME` or devvm's own folders, which it refuses as project folders.
 
+### The carry with real tools
+
+The tests of `assets/guest/carry.sh`, which [brings a VM's own files to its new system](design.md#carrying-a-vms-own-files), run on any machine as you, with fakes for the commands that need root or Linux. With `DEVVM_CARRY_REAL=1`, the same tests run the machine's own commands on real owners, attributes and whiteouts, and a few that only root can run aren't skipped. They need root and a file system that takes `trusted` attributes, so run them in a container that you throw away, after a change to the script or its tests, on a [Linux host](testing.md#linux-hosts):
+
+```sh
+CGO_ENABLED=0 go test -c -o /tmp/assets.test ./assets
+docker run --rm --privileged -v /tmp/assets.test:/assets.test:ro ubuntu:26.04 sh -c '
+  apt-get update -qq && apt-get install -y -qq attr acl jq
+  truncate -s 2G /disk && mkfs.ext4 -q /disk && mkdir /w && mount -o loop /disk /w && cd /w
+  TMPDIR=/w DEVVM_CARRY_REAL=1 /assets.test -test.run TestCarry'
+```
+
+Do the same on `debian:trixie` and on `alpine:3`, whose tools differ. Alpine needs `apk add bash tar findutils coreutils attr acl util-linux sed grep jq e2fsprogs` in place of the `apt-get` line.
+
 ## Coverage
 
 `mise run test` measures each package's test coverage, then fails when a package's coverage is more than a point below its line in the baseline, so coverage only goes up. That point of room is there because the same tests can cover a little less from one run to the next, with timing or the tools a machine has installed. A package inside it passes and keeps its line. Each system has a baseline of its own, `testdata/coverage/darwin.txt` and `testdata/coverage/linux.txt`, because macOS and Linux run different code and skip different tests. On a system without one, `mise run test` says so and checks nothing. A package's coverage counts its own Go tests and the CLI tests together. `scripts/test.sh` sets `CLI_GOCOVERDIR`, so `TestScript` builds `devvm` with `-cover` for every package of devvm's, and each `devvm` a script runs writes its counters to that script's own folder inside it. Scripts run in parallel, and `devvm` runs that started at the same moment in one folder would race to write the same meta-data file, so one of them would print `coverage meta-data emit failed` on stderr and fail any script that checks it. `go tool covdata` then merges every script's folder with the Go tests' own counters. That way `internal/cli`, and code that only the CLI tests reach, such as a backend's real runner, count as tested. The end-to-end tests don't count.
