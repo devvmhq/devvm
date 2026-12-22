@@ -290,6 +290,23 @@ func (h Housekeeping) DeleteToolsLeft(ctx context.Context) []vmname.VM {
 	return all
 }
 
+// DeleteLayersLeft deletes, on each backend, the build VMs that failed
+// builds kept of slim layers another home's devvm has built since
+// (build.Images' DeleteLeft), as the layers' next use would, and returns
+// the layers' keys, for gc to say. A backend that can't is a line in the
+// run log, as with DeleteToolsLeft.
+func (h Housekeeping) DeleteLayersLeft(ctx context.Context) []string {
+	var all []string
+	for _, be := range h.Registry.All() {
+		deleted, err := build.Images{Env: h.Builder(be, "")}.DeleteLeft(ctx)
+		all = append(all, deleted...)
+		if err != nil {
+			logLine(h, "deleting the build VMs "+be.Name()+"'s layer builds left: "+err.Error())
+		}
+	}
+	return all
+}
+
 // PlanGC gathers what gc deletes, by one inventory: the VMs' states,
 // and with --orphans the lists of the backends they name.
 func (h Housekeeping) PlanGC(ctx context.Context, b *build.Env, o GCOpts) (GCPlan, error) {

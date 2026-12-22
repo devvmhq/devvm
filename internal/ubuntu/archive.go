@@ -31,11 +31,17 @@ const ArchiveKeyring = "layers/ubuntu-archive.gpg"
 // before it is a development state of the archive.
 const Released = "20260423"
 
-// pocketLag is how much older than the pinned cloud image's release a
-// pocket that keeps changing (-updates, -security, -backports) may be:
-// the image was built from the archive as it was that day, and a pocket
-// last published the day before is as new.
+// pocketLag is how much older than a snapshot's time -updates and
+// -security may be in it (InSnapshot).
 const pocketLag = 24 * time.Hour
+
+// imageLag is how much older than the pinned cloud image's release
+// -updates and -security may be (Stale): the image was built from the
+// archive as it was that day, when its newest signature can be days old,
+// as Ubuntu signs a pocket only as it publishes in it. In the eight months
+// after Series' release, the longest it left one was three days and three
+// minutes, and release-20261108 came out with a -security 27 hours old.
+const imageLag = 4 * 24 * time.Hour
 
 // ErrRelease is an InRelease that isn't one of Series' suites, or whose
 // fields can't be read.
@@ -183,17 +189,21 @@ func (r Release) ListsFor(arch string) []List {
 
 // Stale reports whether r is an older state of the archive than the
 // pinned cloud image's release (release-YYYYMMDD) was built from: the
-// release pocket dated before Released, or any other pocket dated more
-// than a day before release. Ubuntu's InRelease files carry no
+// release pocket dated before Released, or -updates or -security dated
+// more than imageLag before release. Ubuntu's InRelease files carry no
 // Valid-Until, so a mirror that stopped updating still serves validly
-// signed ones. A release that isn't a date makes every other pocket
-// stale.
+// signed ones. A release that isn't a date makes both stale. -backports
+// never is: Ubuntu can leave it unsigned for months, and apt takes nothing
+// from it unasked (Backports), so an old one holds no update back.
 func (r Release) Stale(release string) bool {
 	if r.Suite == Series {
 		return r.Date.Before(day(Released))
 	}
+	if r.Backports() {
+		return false
+	}
 	d := day(strings.TrimPrefix(release, "release-"))
-	return d.IsZero() || r.Date.Before(d.Add(-pocketLag))
+	return d.IsZero() || r.Date.Before(d.Add(-imageLag))
 }
 
 // day is YYYYMMDD's start, in UTC; zero when it isn't a date.

@@ -35,8 +35,8 @@ type gcOpts struct {
 	caches bool
 	// retention is --retention: then the retention settings, at once.
 	retention bool
-	// cleaned is not a flag: gc deleted the build VMs tool builds left,
-	// and said so, so it never says there was nothing to clean up or
+	// cleaned is not a flag: gc deleted the build VMs tool or layer builds
+	// left, and said so, so it never says there was nothing to clean up or
 	// nothing deleted.
 	cleaned bool
 }
@@ -54,7 +54,8 @@ func newGCCmd(a *app) *cobra.Command {
 		Long: "Delete the stale and unfinished images, the shared tools devvm images lists as unused, " +
 			"the files devvm itself no longer needs, and the shared Nix cache's least recently used files while it's over its cap, " +
 			"after listing them and asking in a terminal without --no-input, " +
-			"and the build VMs that a killed tools build left, at once. " +
+			"and, at once and without asking, the build VMs that killed or failed builds of the shared tools left " +
+			"and, once a layer is built, those that its killed or failed builds left. " +
 			"Its flags delete more, such as --tool-images for the current shared tool images no VM has. " +
 			"gc never deletes a VM of yours.",
 		Example: examples(
@@ -138,7 +139,8 @@ func gc(ctx context.Context, a *app, o gcOpts) error {
 // While one is being made, gc keeps every current tool no VM has, as that
 // VM may not list the tools it picked yet. Holding the share's lock, it
 // first deletes the build VMs tool builds left, as the next tools build
-// would, without asking: they're devvm's own, and hold nothing of yours.
+// would, and those that failed layer builds left of layers that are built
+// since, without asking: they're devvm's own, and hold nothing of yours.
 // It says which it deleted, so the rest of the run never says nothing was
 // cleaned up.
 func gcLocked(ctx context.Context, a *app, h vm.Housekeeping, b *build.Env, o gcOpts) (map[string]bool, error) {
@@ -149,6 +151,10 @@ func gcLocked(ctx context.Context, a *app, h vm.Housekeeping, b *build.Env, o gc
 	defer unlock()
 	if left := h.DeleteToolsLeft(ctx); len(left) > 0 {
 		a.u.Info(msg.ToolsBuildVMsDeleted(len(left), vmname.Join(left, ", ")))
+		o.cleaned = true
+	}
+	for _, key := range h.DeleteLayersLeft(ctx) {
+		a.u.Info(msg.DeletedUnfinishedBuild(key))
 		o.cleaned = true
 	}
 	o.Making = making

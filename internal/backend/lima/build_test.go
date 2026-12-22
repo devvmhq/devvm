@@ -668,6 +668,89 @@ func TestLayoutRefused(t *testing.T) {
 	}
 }
 
+// A failed build's proxy ends before the build returns, while it holds its
+// lock, its config with its passwords gone and its logs kept. The run's
+// cleanups, which come once a devvm that waited for the lock may have
+// started a proxy of its own in the same folder, leave that one's config.
+// A conversion keeps its lock until its own cleanup, which deletes its
+// build VM and that folder with it.
+func TestFailedBuildProxyEnds(t *testing.T) {
+	company := func(k string) string {
+		return map[string]string{"HTTPS_PROXY": "http://proxy.corp:8080"}[k]
+	}
+	builds := map[string]func(t *testing.T) (*Lima, vmname.VM, func() error){
+		"an image": func(t *testing.T) (*Lima, vmname.VM, func() error) {
+			l, f := buildLima(t, "linux", "Stopped")
+			f.fail = []string{"limactl shell"}
+			return l, vmname.ImagePrefix + layerKey, func() error {
+				_, err := l.BuildImage(t.Context(), backend.ImageSpec{
+					Image: "foo", Key: layerKey, Parent: baseKey, Net: backend.NetInternet,
+					Recipe: image.Recipe{Steps: []image.Step{{Name: "foo.sh", Data: []byte("echo foo\n")}}},
+				})
+				return err
+			}
+		},
+		"a slim layer": func(t *testing.T) (*Lima, vmname.VM, func() error) {
+			sandboxed(t, "darwin")
+			l, stubs := slimStub(t, "darwin")
+			stubs.Write(t, "shell-fails-on", "'pack-layer'")
+			return l, vmname.ImagePrefix + layerKey, func() error {
+				_, err := l.BuildImage(t.Context(), slimLayerSpec(t, l))
+				return err
+			}
+		},
+		"a shared tool": func(t *testing.T) (*Lima, vmname.VM, func() error) {
+			l, f := buildLima(t, "linux", "Stopped")
+			f.fail = []string{"limactl shell"}
+			spec := toolsSpec(t, t.TempDir())
+			// The devvm that waited has the share's lock by the cleanups.
+			spec.Hold = func() (func(), bool) { return nil, false }
+			return l, ToolsVM, func() error { return l.BuildTools(t.Context(), spec) }
+		},
+		"a conversion": func(t *testing.T) (*Lima, vmname.VM, func() error) {
+			v := newConverting(t)
+			v.f.fail = []string{"limactl shell"}
+			return v.l, OCIVM, func() error {
+				_, err := v.convert(t.Context())
+				return err
+			}
+		},
+	}
+	for name, setUp := range builds {
+		t.Run(name, func(t *testing.T) {
+			l, vm, build := setUp(t)
+			l.Getenv = company
+			var cleanups runCleanups
+			l.Reporter = &msg.Fake{OnCleanup: cleanups.add}
+			spawned, stopped := fakeProxy(t, l)
+			if err := build(); err == nil {
+				t.Fatal("the build didn't fail")
+			}
+			if len(*spawned) != 1 {
+				t.Fatalf("proxies: %v", *spawned)
+			}
+			select {
+			case <-stopped:
+			case <-time.After(5 * time.Second):
+				t.Error("its proxy still runs once it has returned")
+			}
+			dir := l.Dirs.VM(vm).BuildProxy()
+			config := filepath.Join(dir, "proxy.json")
+			if exists(config) || !exists(filepath.Join(dir, "logs")) {
+				t.Errorf("its config is there %v, its logs %v; want the logs alone", exists(config), exists(filepath.Join(dir, "logs")))
+			}
+			if vm == OCIVM {
+				return
+			}
+			writeTestFile(t, config, "another devvm's")
+			cleanups.end(t.Context())
+			if !exists(config) {
+				t.Error("the run's cleanups deleted another devvm's config")
+			}
+		})
+	}
+}
+
 // A failed script is a logged failure naming it, with devvm's Lima home
 // to look inside; the VM is stopped and kept, and nothing else runs.
 func TestBuildImageScriptFails(t *testing.T) {

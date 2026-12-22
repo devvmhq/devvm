@@ -58,7 +58,7 @@ const usage = `usage:
       decides whether CI builds a base, re-signs the published one, withdraws the root KEY from it
       (a maintainer's, which the co-signer signs only once devvm-cosign withdraw KEY asked it to)
       or does nothing, for the release
-      tags FILE names (scripts/base-ci.sh recipes' lines), at TIME (the hour before now by default);
+      tags FILE names (scripts/base-ci.sh recipes' lines), at TIME (the newest snapshot by default);
       writes the plan and the published index into DIR, a folder that doesn't exist yet, and prints
       the workflow's outputs, plan-sha256 among them, plan.json's SHA-256
   devvm-basebuild compare --plan DIR --plan-sha256 SUM --builds DIR

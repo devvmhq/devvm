@@ -115,6 +115,7 @@ func (l *images) BuildTools(ctx context.Context, spec backend.ToolsSpec) error {
 	if err != nil {
 		return err
 	}
+	defer proxyDone(false)
 	if err := boot(ctx, &l.machines, vm, nil, spec.Kernel, conf); err != nil {
 		return err
 	}

@@ -156,6 +156,8 @@ type Lima struct {
 	// User is the host's user, whom a --from base's conversion makes the
 	// image's user (user.Current).
 	User func() (*user.User, error)
+	// logs keeps the build VMs' logs to their cap (keepLogs).
+	logs *logKeepers
 	// Reporter is where the backend prints what it's doing, numbers its
 	// logged commands' steps, and the run's cleanup stack. Lima's own
 	// Warn says where the run log has more too.
@@ -205,6 +207,7 @@ func New(d paths.Dirs, assets fs.FS, r msg.Reporter, host platform.Host, ubuntuU
 		DockerRunning: from.DockerRunning,
 		User:          user.Current,
 		Templates:     limaTemplates,
+		logs:          &logKeepers{stops: map[vmname.VM]func(){}},
 		Reporter:      r,
 	})
 	if l.Company == nil {

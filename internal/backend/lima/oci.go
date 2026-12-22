@@ -157,6 +157,7 @@ func (l *images) convert(ctx context.Context, f *backend.From, o origin, size ba
 	if err != nil {
 		return nil, err
 	}
+	defer proxyDone(false)
 	if err := l.start(ctx, OCIVM, nil, conf); err != nil {
 		return nil, err
 	}

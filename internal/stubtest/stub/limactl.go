@@ -62,7 +62,9 @@ import (
 //	start-hangs-running           for a VM whose name holds its text, start hangs once the VM runs
 //	                              and has its ha.pid, as Lima's waits for a VM's ssh
 //	clone-fails                   clone fails, leaving its instance (a partial clone)
+//	create-fails                  create fails, leaving its instance
 //	delete-fails                  delete fails, after deleting
+//	delete-refused                delete fails, deleting nothing
 //	stop-fails                    stop without --force fails, changing nothing
 //	rename-fails                  rename fails, changing nothing
 //	interrupt-on                  a call whose arguments hold its text is Ctrl+C: it interrupts
@@ -464,7 +466,8 @@ func (l *lima) checkNew() error {
 }
 
 // create lists each name that isn't a file (create's template) as
-// stopped, and keeps a template on its input.
+// stopped, and keeps a template on its input, then fails with
+// create-fails.
 func (l *lima) create() error {
 	err := l.update(func(st *stubstate.State) error {
 		for _, n := range l.names {
@@ -481,10 +484,13 @@ func (l *lima) create() error {
 		}
 		return nil
 	})
-	if err != nil || l.last() != "-" {
-		return err
+	if err == nil && l.last() == "-" {
+		err = l.copyIn("create-template")
 	}
-	return l.copyIn("create-template")
+	if err == nil && l.on("create-fails") {
+		return errStatus(1)
+	}
+	return err
 }
 
 // clone lists the clone as stopped, with a copy of its source's disk
@@ -732,8 +738,12 @@ func (l *lima) resize(st *stubstate.State) error {
 	return nil
 }
 
-// delete forgets each VM and its folder, then fails with delete-fails.
+// delete forgets each VM and its folder, then fails with delete-fails;
+// with delete-refused it fails first.
 func (l *lima) delete() error {
+	if l.on("delete-refused") {
+		return errStatus(1)
+	}
 	err := l.update(func(st *stubstate.State) error {
 		for _, n := range l.names {
 			delete(st.Instances, n)

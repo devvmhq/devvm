@@ -493,6 +493,52 @@ func TestResolveTempFolder(t *testing.T) {
 	}
 }
 
+// Each of a resolve's folders has a cleanup of the run's that deletes it
+// from the moment it's made until it's gone, as an interrupted run ends
+// without waiting for the resolve unless there are cleanups to run.
+func TestResolveTempFolderCleanup(t *testing.T) {
+	e := newEnv(t)
+	e.locked(t, fixture(t))
+	e.stubLocks(t, newerLock(t), fixture(t), "24.20.0")
+	folders := func() []string {
+		t.Helper()
+		entries, err := os.ReadDir(e.Dirs.Temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, f := range entries {
+			names = append(names, f.Name())
+		}
+		return names
+	}
+	made, left := 0, 0
+	e.Reporter.(*msg.Fake).OnCleanup = func(c func(context.Context)) func() {
+		before := folders()
+		c(t.Context())
+		after := folders()
+		if len(after) != len(before)-1 {
+			t.Fatalf("a cleanup left %q of %q", after, before)
+		}
+		// The run wasn't interrupted: the folder it deleted is back.
+		for _, name := range before {
+			if !slices.Contains(after, name) {
+				if err := os.Mkdir(filepath.Join(e.Dirs.Temp, name), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		made, left = made+1, left+1
+		return func() { left-- }
+	}
+	if err := e.Refresh(t.Context()); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if made != 3 || left != 0 {
+		t.Errorf("%d cleanups for the lock's folder, the older versions' and their lock's, %d of them left", made, left)
+	}
+}
+
 // The daily check: a lock not checked in the last day; never with
 // DEVVM_NO_TOOL_CHECK, or without a lock (the first use resolves it).
 func TestCheckDue(t *testing.T) {

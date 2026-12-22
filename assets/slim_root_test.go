@@ -287,6 +287,28 @@ func TestSlimBundleDownloads(t *testing.T) {
 	}
 }
 
+// build.sh bundle has bundle.sh unpack the kernel's packages in the
+// build's own folder, on the build VM's disk, whose /tmp is in memory, and
+// leaves nothing of it.
+func TestSlimBundleTemp(t *testing.T) {
+	h := newSlimHarness(t)
+	h.lend(t, "bash", "rm", "mkdir", "chmod", "sed", "tee", "awk", "cat", "tr", "head", "touch")
+	h.fake(t, "cp", "") // to apt's own cache, which apt.sh end records
+	h.fake(t, "id", "exit 1")
+	h.fake(t, "apt-get", `shift; for p; do touch "${p}_1_arm64.deb"; done`)
+	h.fake(t, "dpkg-deb", "echo 'linux-image-7.0.0-44-generic (= 7.0.0-44.44)'")
+	files := filepath.Join(h.dir, "files")
+	must(t, os.MkdirAll(files, 0o750))
+	must(t, os.WriteFile(filepath.Join(files, "bundle.sh"), []byte(`echo "TMPDIR=${TMPDIR:-} there=$([[ -d ${TMPDIR:-} ]] && echo yes)"`+"\n"), 0o600))
+	out, code := h.exit(t, slimBash(t), "build.sh", "bundle", "20261128T000000Z")
+	if want := "TMPDIR=" + h.dir + "/bundle there=yes\n"; code != 0 || !strings.Contains(out, want) {
+		t.Errorf("exit %d, want bundle.sh run with %q:\n%s", code, want, out)
+	}
+	if _, err := os.Lstat(filepath.Join(h.dir, "bundle")); !os.IsNotExist(err) {
+		t.Errorf("its folder stayed: %v", err)
+	}
+}
+
 // build.sh root's mmdebstrap fetches the root's packages with apt, as
 // bundle's download does, and exits 25 on any failure (Perl's die, with
 // ENOTTY left in errno): apt's lines it passes on say which source failed,

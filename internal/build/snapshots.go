@@ -116,6 +116,16 @@ func (s snapshotPins) touch(at string, files []snapshotFile) {
 	}
 }
 
+// published is the newest published base's snapshot this machine took
+// (state.Published), which a first pin is never older than: "" for none.
+func (s snapshotPins) published() string {
+	acc, err := state.ReadPublished(s.Dirs)
+	if err != nil {
+		return ""
+	}
+	return acc.Snapshot
+}
+
 // newestStored is the newest snapshot the store has that checks out, as
 // stored reads it, and that's no older than a published base may be
 // (MaxSnapshotAge) nor than the newest published base's snapshot this
@@ -126,11 +136,7 @@ func (s snapshotPins) newestStored() (state.SnapshotPin, bool) {
 		return state.SnapshotPin{}, false
 	}
 	oldest := PublishedBases(s.Builds).now().Add(-MaxSnapshotAge)
-	// Nor older than a published base's snapshot this machine took.
-	floor := ""
-	if acc, err := state.ReadPublished(s.Dirs); err == nil {
-		floor = acc.Snapshot
-	}
+	floor := s.published()
 	for _, e := range slices.Backward(entries) {
 		at, ok := strings.CutSuffix(e.Name(), ".json")
 		if !ok || at < floor {

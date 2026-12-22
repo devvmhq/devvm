@@ -47,10 +47,67 @@ func SnapshotSuites() []string {
 // SnapshotTime is t as snapshot.ubuntu.com names a time, in UTC.
 func SnapshotTime(t time.Time) string { return t.UTC().Format(snapshotLayout) }
 
-// SnapshotBefore is the snapshot devvm pins at now: the start of the hour
-// before, which the snapshot service has whole.
+// SnapshotBefore is the first snapshot devvm tries at now
+// (NewestSnapshot): the start of the hour before.
 func SnapshotBefore(now time.Time) string {
 	return SnapshotTime(now.Add(-time.Hour).Truncate(time.Hour))
+}
+
+// snapshotReach is how long before SnapshotBefore's the oldest snapshot
+// NewestSnapshot tries is. With pocketLag, it allows for a pocket that
+// Ubuntu leaves unsigned for two days. In the eight months after Series'
+// release it left one for longer once, for three days in the second week,
+// and reaching further for a case that rare would let a service hold a
+// first build's updates back for longer.
+const snapshotReach = 24 * time.Hour
+
+// snapshotDateError is why a suite's InRelease, Ubuntu's own, isn't the
+// snapshot's: its date isn't one the archive had then (InSnapshot).
+type snapshotDateError struct{ date time.Time }
+
+func (e *snapshotDateError) Error() string {
+	return "dated " + e.date.Format(time.RFC3339) + ", not as the archive was at the snapshot's time"
+}
+
+// NewestSnapshot is the newest snapshot that pin takes, of those devvm
+// may choose itself at now: SnapshotBefore's, or else the start of an
+// hour before that, no longer before than snapshotReach. None is before
+// floor, a snapshot's time or "" for none, which is tried itself in the
+// place of an earlier one, so a clock set back gives floor, not an older
+// state of the archive. Ubuntu's own files don't hold
+// together at every hour (InSnapshot): while a pocket is published, the
+// snapshot service already has the file that Ubuntu dates minutes later,
+// and a pocket nothing changes in can go more than a day without being
+// signed again. An earlier hour is before that publication, or near
+// enough to the file's date, which says which hour to try next. Each is
+// held to the same check, and none is taken that the check refuses.
+// Anything else pin refuses, or can't fetch, is its error at once, and
+// when no hour holds, the first one's. A snapshot that something names,
+// such as a published base's, is that one alone: pinned as it is
+// (Finder.Snapshot), never through this.
+func NewestSnapshot(ctx context.Context, now time.Time, floor string, pin func(ctx context.Context, at string) (state.SnapshotPin, error)) (state.SnapshotPin, error) {
+	hour := now.Add(-time.Hour).Truncate(time.Hour)
+	oldest := hour.Add(-snapshotReach)
+	var first error
+	for !hour.Before(oldest) {
+		at := max(SnapshotTime(hour), floor)
+		p, err := pin(ctx, at)
+		var wrong *snapshotDateError
+		if err == nil || !errors.As(err, &wrong) {
+			return p, err
+		}
+		if first == nil {
+			first = err
+		}
+		if at == floor {
+			break
+		}
+		hour = hour.Add(-time.Hour)
+		if last := wrong.date.Add(pocketLag).Truncate(time.Hour); last.Before(hour) {
+			hour = last
+		}
+	}
+	return state.SnapshotPin{}, first
 }
 
 // ParseSnapshotTime reads a time as SnapshotTime writes it.
@@ -116,7 +173,8 @@ func (f *Finder) Snapshot(ctx context.Context, at string) (state.SnapshotPin, ma
 // SnapshotRelease checks that b is suite's InRelease at the snapshot of
 // time when: signed by Ubuntu's archive key at now, suite's, and dated as
 // the archive was then (InSnapshot). why says what's wrong, "" when
-// nothing is, and err is the signature's failure, when that's it.
+// nothing is, and err is the signature's failure, when that's it, or
+// a snapshotDateError.
 func SnapshotRelease(assets fs.FS, b []byte, suite string, when, now time.Time) (r Release, why string, err error) {
 	r, err = VerifyRelease(assets, b, now)
 	switch {
@@ -125,7 +183,7 @@ func SnapshotRelease(assets fs.FS, b []byte, suite string, when, now time.Time) 
 	case r.Suite != suite:
 		return Release{}, "it's " + r.Suite + "'s InRelease", nil
 	case !r.InSnapshot(when):
-		return Release{}, "it's dated " + r.Date.Format(time.RFC3339) + ", not as the archive was at " + SnapshotTime(when), nil
+		return Release{}, "it's dated " + r.Date.Format(time.RFC3339) + ", not as the archive was at " + SnapshotTime(when), &snapshotDateError{r.Date}
 	}
 	return r, "", nil
 }

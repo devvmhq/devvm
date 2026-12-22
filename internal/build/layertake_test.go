@@ -2,12 +2,14 @@ package build
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -496,6 +498,174 @@ func TestMarksSwept(t *testing.T) {
 	got, err := state.MarkedImages(st.b.Dirs, backend.HomeOf(st.f))
 	if err != nil || !slices.Equal(got, []string{half, building, next}) {
 		t.Errorf("marks left %v, %v", got, err)
+	}
+}
+
+// The build VM that a failed build of a layer kept in this home, once
+// another home's devvm has built the layer, goes at the layer's next use
+// and at gc's DeleteLeft, and the layer stays. One that can't be deleted
+// fails neither the use nor loses its mark, a mark with no VM goes in
+// silence, and a layer being built is left alone, as is one with no
+// record.
+func TestLayerLeftElsewhere(t *testing.T) {
+	st := newSlimTest(t)
+	write(t, filepath.Join(st.b.Dirs.Layers(), "wg.sh"), "#!/bin/bash\necho wg\n")
+	key := builtLayers(t, st, "wg")[0]
+	vm := vmname.VM(vmname.ImagePrefix + key)
+	write(t, st.b.Dirs.SlimLayers(key), "layers") // which the fake doesn't keep
+	m := imageMarks{st.b}
+	path, err := m.path(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if isThere(path) {
+		t.Fatal("a build that finished left its mark")
+	}
+	deletes := func() (n int) {
+		for _, name := range st.f.Methods() {
+			if name == "DeleteUnfinished" {
+				n++
+			}
+		}
+		return n
+	}
+	left := func() {
+		write(t, path, "")
+		st.f.Instances = map[vmname.VM]backend.Instance{vm: {Name: vm}}
+	}
+	use := func() {
+		t.Helper()
+		if err := (Builds{st.b}).Build(t.Context(), "wg"); err != nil {
+			t.Fatal(msg.NamesOf(err))
+		}
+		// The fake drops the key, where a real one has the layer's file.
+		if !slices.Contains(st.f.ImageKeys, key) {
+			st.f.ImageKeys = append(st.f.ImageKeys, key)
+		}
+	}
+	said := "deleted_unfinished_build key=" + key
+
+	left()
+	st.f.Errs = map[string]error{"DeleteUnfinished": errors.New("it fails")}
+	use()
+	if !isThere(path) || slices.Contains(st.said.Names(), said) {
+		t.Errorf("the deletion failed: marked %v, said %q", isThere(path), st.said.Names())
+	}
+	st.f.Errs = nil
+	use()
+	if isThere(path) || deletes() != 2 || !slices.Contains(st.said.Names(), said) || !isThere(st.b.Dirs.SlimLayers(key)) || !isThere(st.b.Dirs.ImageRecord(key)) {
+		t.Errorf("the next use: marked %v, %d deletions, said %q", isThere(path), deletes(), st.said.Names())
+	}
+	use()
+	if deletes() != 2 {
+		t.Error("deleted again with no mark")
+	}
+
+	left()
+	lock, err := state.ImageLock(st.b.Dirs, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, ok, err := platform.TryLockFile(lock)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if keys, err := (Images{st.b}).DeleteLeft(t.Context()); err != nil || len(keys) != 0 || !isThere(path) {
+		t.Errorf("while it's being built: %q, %v", keys, err)
+	}
+	unlock()
+	if keys, err := (Images{st.b}).DeleteLeft(t.Context()); err != nil || !slices.Equal(keys, []string{key}) || isThere(path) {
+		t.Errorf("gc: %q, %v", keys, err)
+	}
+	write(t, path, "")
+	st.f.Instances = nil
+	if keys, err := (Images{st.b}).DeleteLeft(t.Context()); err != nil || len(keys) != 0 || isThere(path) || deletes() != 3 {
+		t.Errorf("a mark with no VM: %q, %v", keys, err)
+	}
+	left()
+	if err := os.Remove(st.b.Dirs.ImageRecord(key)); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := (Images{st.b}).DeleteLeft(t.Context()); err != nil || len(keys) != 0 || !isThere(path) || deletes() != 3 {
+		t.Errorf("with no record: %q, %v", keys, err)
+	}
+}
+
+// Any other marked image is a VM in this home, base or a legacy layer, so
+// gc's DeleteLeft never deletes it, though it has a record: what's left of
+// it is listed and asked about.
+func TestDeleteLeftLayersOnly(t *testing.T) {
+	st := newSlimTest(t)
+	const base = "0123456789ab"
+	if err := state.WriteImage(st.b.Dirs, base, state.Image{Name: "base", Chain: "base=" + base, Layout: state.SlimLayout}); err != nil {
+		t.Fatal(err)
+	}
+	vm := vmname.VM(vmname.ImagePrefix + base)
+	st.f.ImageKeys, st.f.Instances = []string{base}, map[vmname.VM]backend.Instance{vm: {Name: vm}}
+	m := imageMarks{st.b}
+	if err := m.begin(t.Context(), base, false); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := Images{st.b}.DeleteLeft(t.Context())
+	if err != nil || len(keys) != 0 || slices.Contains(st.f.Methods(), "DeleteUnfinished") {
+		t.Errorf("deleted %q, %v; calls %v", keys, err, st.f.Methods())
+	}
+	if cut, err := m.cutShort(base); err != nil || !cut {
+		t.Errorf("its mark went: %v", err)
+	}
+}
+
+// cleanupDeletes is a backend that notes whether each DeleteUnfinished got
+// a context that no Ctrl+C ends, nor reaches the commands of.
+type cleanupDeletes struct {
+	backend.Backend
+	kept []bool
+}
+
+func (b *cleanupDeletes) DeleteUnfinished(ctx context.Context, key string, cut bool) error {
+	cmd := &exec.Cmd{}
+	platform.KeepInCleanup(ctx, cmd)
+	b.kept = append(b.kept, ctx.Err() == nil && cmd.SysProcAttr != nil && cmd.SysProcAttr.Setpgid)
+	return b.Backend.DeleteUnfinished(ctx, key, cut)
+}
+
+// A layer's VM that gc can't delete doesn't keep the others', and a Ctrl+C
+// ends no deletion part-way, but starts no other.
+func TestDeleteLeftGoesOn(t *testing.T) {
+	st := newSlimTest(t)
+	deletes := &cleanupDeletes{Backend: st.f}
+	st.b.Backend = deletes
+	st.f.Instances = map[vmname.VM]backend.Instance{}
+	keys := []string{"0123456789a1", "0123456789a2"}
+	for _, key := range keys {
+		if err := state.WriteImage(st.b.Dirs, key, state.Image{Name: "wg", Chain: "base=0123456789ab wg=" + key, Layout: state.SlimLayout}); err != nil {
+			t.Fatal(err)
+		}
+		write(t, st.b.Dirs.SlimLayers(key), "layers")
+		mark, err := imageMarks{st.b}.path(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, mark, "")
+		vm := vmname.VM(vmname.ImagePrefix + key)
+		st.f.Instances[vm] = backend.Instance{Name: vm}
+	}
+	st.f.Errs = map[string]error{"DeleteUnfinished": errors.New("it fails")}
+	got, err := Images{st.b}.DeleteLeft(t.Context())
+	if err == nil || !strings.Contains(err.Error(), keys[0]) || !strings.Contains(err.Error(), keys[1]) || len(got) != 0 || len(deletes.kept) != 2 {
+		t.Errorf("both fail: %q, %v, %d deletions", got, err, len(deletes.kept))
+	}
+	st.f.Errs, deletes.kept = nil, nil
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	st.f.OnCall = func(method string) {
+		if method == "Inspect" {
+			cancel()
+		}
+	}
+	got, err = Images{st.b}.DeleteLeft(ctx)
+	if !errors.Is(err, context.Canceled) || !slices.Equal(got, keys[:1]) || !slices.Equal(deletes.kept, []bool{true}) {
+		t.Errorf("a Ctrl+C at the first: %q, %v, deletions kept from it %v", got, err, deletes.kept)
 	}
 }
 

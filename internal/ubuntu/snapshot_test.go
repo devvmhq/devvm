@@ -20,6 +20,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/ubuntu/ubuntutest"
 )
 
@@ -79,6 +80,13 @@ func TestInSnapshot(t *testing.T) {
 func snapshotDir(t *testing.T, k ubuntutest.Key, dates map[string]time.Time) string {
 	t.Helper()
 	dir := t.TempDir()
+	writeSnapshot(t, dir, snapshotAt, k, dates)
+	return dir
+}
+
+// writeSnapshot writes one time's snapshot into dir, as snapshotDir's.
+func writeSnapshot(t *testing.T, dir, when string, k ubuntutest.Key, dates map[string]time.Time) {
+	t.Helper()
 	for _, suite := range SnapshotSuites() {
 		date, ok := dates[suite]
 		if !ok {
@@ -87,13 +95,93 @@ func snapshotDir(t *testing.T, k ubuntutest.Key, dates map[string]time.Time) str
 				date = day(Released).Add(18 * time.Hour)
 			}
 		}
-		p := filepath.Join(dir, snapshotAt, "dists", suite, "InRelease")
+		p := filepath.Join(dir, when, "dists", suite, "InRelease")
 		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 			t.Fatal(err)
 		}
 		write(t, p, string(k.InRelease(suite, date, map[string][]byte{"main/binary-arm64/Packages": []byte("Package: x\n")})))
 	}
-	return dir
+}
+
+// The snapshot devvm chooses is the newest hour's whose files are dated
+// as the archive was then: an earlier hour when -updates was being
+// published at the first, or a day after its date when it was last signed
+// before that, with no hour between tried; never one before the floor,
+// nor before snapshotReach, and then the first hour's refusal is the
+// error. Another key's signature, or
+// a service that doesn't answer, ends it at the first hour, and a
+// snapshot that's named is refused at its own time, whatever the hours
+// before it hold.
+func TestNewestSnapshot(t *testing.T) {
+	t.Parallel()
+	k := ubuntutest.NewKey()
+	hour := func(h int) string { return SnapshotTime(at(time.Duration(-h) * time.Hour)) }
+	// fixed is a service whose -updates has one date, whatever the hour.
+	fixed := func(d time.Duration) func(int) time.Time { return func(int) time.Time { return at(d) } }
+	for _, c := range []struct {
+		name    string
+		updates func(h int) time.Time // -updates' date in the snapshot h hours before the first
+		key     ubuntutest.Key
+		hours   int // how many hours the service has
+		floor   string
+		want    string // the snapshot, "" for the error id
+		id      string
+		tries   int
+	}{
+		{"the first hour holds", fixed(-6 * time.Hour), k, 6, "", hour(0), "", 1},
+		{"dated two minutes after the first hour", func(h int) time.Time {
+			if h == 0 {
+				return at(2 * time.Minute)
+			}
+			return at(-6 * time.Hour)
+		}, k, 6, "", hour(1), "", 2},
+		{"signed 25 and a half hours before", fixed(-25*time.Hour - 30*time.Minute), k, 6, "", hour(2), "", 2},
+		{"signed two days before", fixed(-48 * time.Hour), k, 30, "", hour(24), "", 2},
+		{"signed longer before", fixed(-49 * time.Hour), k, 30, "", "", "snapshot_refused", 1},
+		{"down to the floor", fixed(-25*time.Hour - 30*time.Minute), k, 6, hour(2), hour(2), "", 2},
+		{"not below the floor", fixed(-25*time.Hour - 30*time.Minute), k, 6, hour(1), "", "snapshot_refused", 2},
+		{"the floor in the place of an earlier hour", func(h int) time.Time {
+			if h == 0 {
+				return at(2 * time.Minute)
+			}
+			return at(-6 * time.Hour)
+		}, k, 1, SnapshotTime(at(-30 * time.Minute)), "", "snapshot_unreachable", 2},
+		{"always after the hour", func(h int) time.Time { return at(time.Duration(-h)*time.Hour + 2*time.Minute) }, k, 30, "", "", "snapshot_refused", 25},
+		{"another key's", fixed(-6 * time.Hour), ubuntutest.NewKey(), 6, "", "", "snapshot_refused", 1},
+		{"no answer", fixed(-6 * time.Hour), k, 0, "", "", "snapshot_unreachable", 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			for h := range c.hours {
+				writeSnapshot(t, dir, hour(h), c.key, map[string]time.Time{Series + "-updates": c.updates(h), Series + "-security": at(time.Duration(-h)*time.Hour - 10*time.Hour)})
+			}
+			f := snapshotFinder("file://"+dir, k)
+			var tried []string
+			// Any time in the hour after the first snapshot's.
+			p, err := NewestSnapshot(t.Context(), at(time.Hour+59*time.Minute), c.floor, func(ctx context.Context, at string) (state.SnapshotPin, error) {
+				tried = append(tried, at)
+				p, _, err := f.Snapshot(ctx, at)
+				return p, err
+			})
+			if len(tried) != c.tries || tried[0] != hour(0) {
+				t.Errorf("tried %q, want %d from %s", tried, c.tries, hour(0))
+			}
+			if c.want != "" {
+				if err != nil || p.Time != c.want {
+					t.Errorf("got %q, %v, want %s", p.Time, err, c.want)
+				}
+				return
+			}
+			wantMsg(t, err, c.id)
+			if c.id == "snapshot_refused" && !strings.Contains(msg.NamesOf(err), "/"+hour(0)+"/") {
+				t.Errorf("the refusal isn't the first hour's: %s", msg.NamesOf(err))
+			}
+			if _, _, err := f.Snapshot(t.Context(), hour(0)); err == nil {
+				t.Error("a snapshot that's named was pinned")
+			}
+		})
+	}
 }
 
 // wantWhy checks that err's reason says why.

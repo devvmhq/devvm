@@ -132,7 +132,7 @@ func (t Versions) downloadMise(ctx context.Context, plat, dir, path string) erro
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(work) }()
+	defer t.working(work)()
 	tmp, archive := filepath.Join(work, "mise"), filepath.Join(work, "mise.tar.gz")
 	url := fmt.Sprintf(t.miseURL, miseVersion, plat)
 	err = fetch.Retry(ctx, downloadRetries, t.RetryDelay, func() (bool, error) {
@@ -344,7 +344,7 @@ func (t Versions) Resolve(ctx context.Context, out string) (Lock, error) {
 	if err != nil {
 		return Lock{}, err
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
+	defer t.working(tmp)()
 	config, err := t.config()
 	if err != nil {
 		return Lock{}, err
@@ -542,7 +542,7 @@ func (t Versions) olderVersions(ctx context.Context, mise, backendName, spec, v 
 	if err != nil {
 		return nil
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer t.working(dir)()
 	args := []string{"ls-remote", backendName}
 	if spec != "" && spec != "latest" {
 		args = append(args, spec)
@@ -583,7 +583,7 @@ func (t Versions) lockVersions(ctx context.Context, mise, tool, backendName stri
 	if err != nil {
 		return Lock{}, false, false
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer t.working(dir)()
 	list := `"` + strings.Join(versions, `","`) + `"`
 	config := []byte("[tools]\n" + tool + " = [" + list + "]\n")
 	if backendName != "" {

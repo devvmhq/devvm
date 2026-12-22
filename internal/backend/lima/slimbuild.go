@@ -143,10 +143,11 @@ func buildSlimLayer(ctx context.Context, l *images, inst vmname.VM, spec backend
 		return backend.Built{}, err
 	}
 	var created atomic.Bool // an interrupt's cleanups may run while this goes on
-	remove := cleanUnfinished(l, spec, inst, &created, func() {
+	remove, unmade := cleanUnfinished(l, spec, inst, &created, func() {
 		_ = slimStacks{l.Lima}.remove(spec.Key)
 		_ = os.Remove(l.Dirs.Image(spec.Key)) // only an empty folder goes
 	})
+	defer unmade(ctx)
 	ctx = l.WithSteps(ctx, slimBuilds{l.Lima}.layerSteps(spec, host, stack != nil))
 	if err := cloneLayer(ctx, l.Lima, spec, base, stack, inst); err != nil {
 		return backend.Built{}, err
@@ -156,6 +157,7 @@ func buildSlimLayer(ctx context.Context, l *images, inst vmname.VM, spec backend
 	if err != nil {
 		return backend.Built{}, err
 	}
+	defer proxyDone(false)
 	if err := boot(ctx, &l.machines, inst, nil, spec.Kernel, conf); err != nil {
 		return backend.Built{}, err
 	}

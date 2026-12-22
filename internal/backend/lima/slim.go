@@ -97,7 +97,8 @@ func slimSteps(spec backend.ImageSpec, host backend.HostProxy) int {
 // remakeSlim, for a slim base (spec's Slim), deletes the build VM inst,
 // stopped, and makes the image's instance under its name from files, with
 // yaml's settings (slim.yaml) and size, at the template's disk: created is false
-// meanwhile, so a failure's cleanup deletes what's left of it. A kernel
+// meanwhile, so a build that fails deletes what's left of it before it
+// returns (cleanUnfinished). A kernel
 // bundle's build alone (spec's Bundle) makes no image. Nothing for any
 // other image.
 func remakeSlim(ctx context.Context, l *images, inst vmname.VM, spec backend.ImageSpec, yaml []byte, size backend.Size, files backend.SlimFiles, created *atomic.Bool) error {
@@ -129,8 +130,8 @@ func makeSlim(ctx context.Context, l *images, inst vmname.VM, yaml []byte, size 
 // ImportBase makes a slim base's instance, devvm-img-<key>, from files,
 // as a slim base's build makes it once its files are taken
 // (remakeSlim): slim.yaml and base's size from its recipe's origin
-// (originOf). An interrupt, or a create that fails, deletes the
-// instance (a ui cleanup), as BuildImage's does.
+// (originOf). A create that fails deletes the instance before it returns,
+// and an interrupt as the run ends, as BuildImage's do (cleanUnfinished).
 func (l *images) ImportBase(ctx context.Context, spec backend.ImageSpec, files backend.SlimFiles) error {
 	inst, err := vmname.Image(spec.Key)
 	if err != nil {
@@ -149,10 +150,11 @@ func (l *images) ImportBase(ctx context.Context, spec backend.ImageSpec, files b
 	if err != nil {
 		return err
 	}
-	// Made only once its disk is read-only too: until then a failure's
-	// cleanup deletes what there is of it.
+	// Made only once its disk is read-only too: until then a failure
+	// deletes what there is of it.
 	var created, done atomic.Bool
-	remove := cleanUnfinished(l, spec, inst, &done, func() {})
+	remove, unmade := cleanUnfinished(l, spec, inst, &done, func() {})
+	defer unmade(ctx)
 	if err := makeSlim(ctx, l, inst, o.slimYAML, size, files, &created); err != nil {
 		return err
 	}

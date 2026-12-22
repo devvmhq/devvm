@@ -62,7 +62,7 @@ type Env struct {
 	// machine reaches it (snapshots).
 	Snapshots Snapshotter
 	// SnapshotAt is the time a slim base's snapshot is pinned at: a test
-	// build's DEVVM_SNAPSHOT, or "" for the start of the hour before now.
+	// build's DEVVM_SNAPSHOT, or "" for the newest (snapshotPins' newest).
 	SnapshotAt string
 	// SnapshotURL is the snapshot service's archive, which a slim base's
 	// build gets its packages from: a test build's DEVVM_SNAPSHOT_URL, or
@@ -270,7 +270,7 @@ func (s snapshotPins) first(ctx context.Context, how backend.Pin) error {
 	if err == nil || !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	p, err := s.newest(ctx)
+	p, err := s.newest(ctx, s.published())
 	if msg.IDOf(err) == "snapshot_unreachable" {
 		// The newest snapshot devvm has checked already, as a published
 		// base's record leaves one, in its place, saying so.
@@ -287,15 +287,22 @@ func (s snapshotPins) first(ctx context.Context, how backend.Pin) error {
 	return s.write(p)
 }
 
-// newest is the snapshot devvm pins now, at SnapshotAt or the start of
-// the hour before now, its InRelease files checked, from the store when
-// it has them (at); it pins nothing.
-func (s snapshotPins) newest(ctx context.Context) (state.SnapshotPin, error) {
-	at := s.SnapshotAt
-	if at == "" {
-		at = ubuntu.SnapshotBefore(time.Now())
+// newest is the snapshot devvm pins now, at SnapshotAt or the newest of
+// the last hours' that holds, none before floor (ubuntu.NewestSnapshot),
+// its InRelease files checked, from the store when it has them (at); it
+// pins nothing.
+func (s snapshotPins) newest(ctx context.Context, floor string) (state.SnapshotPin, error) {
+	if s.SnapshotAt != "" {
+		return s.at(ctx, s.SnapshotAt)
 	}
-	return s.at(ctx, at)
+	return ubuntu.NewestSnapshot(ctx, s.now(), floor, s.at)
+}
+
+// NewestSnapshot is the time of the newest snapshot b would pin now, none
+// before floor (snapshotPins' newest), checked and kept, but not pinned.
+func NewestSnapshot(ctx context.Context, b Builds, floor string) (string, error) {
+	p, err := snapshotPins{b}.newest(ctx, floor)
+	return p.Time, err
 }
 
 // pin pins p, under SnapshotPinLock, and says so.
@@ -640,6 +647,7 @@ func (b Builds) buildOnce(ctx context.Context, name image.Name) error {
 			if err := slimLayers(b).baseOf(ctx, chain); err != nil {
 				return err
 			}
+			imageMarks(b).tidy(ctx, key)
 		}
 		return onItsRoot(b.Dirs, name, chain)
 	}
@@ -1301,7 +1309,12 @@ func (b rebuilding) slimBaseCurrent(ctx context.Context, old string) (newer stat
 // pinned anew and whether base is built (done), its kernel made current
 // again when none is.
 func (b rebuilding) slimBaseSame(ctx context.Context, old string) (newer state.SnapshotPin, same, done bool, err error) {
-	if newer, err = snapshotPins(b).newest(ctx); err != nil {
+	// Never one before the snapshot base is on.
+	was, err := state.ReadSnapshotPin(b.Dirs)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return newer, false, false, err
+	}
+	if newer, err = snapshotPins(b).newest(ctx, was.Time); err != nil {
 		return newer, false, false, err
 	}
 	in, err := b.inputs()

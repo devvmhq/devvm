@@ -41,7 +41,7 @@ const (
 )
 
 // staleAfter is how old a pocket with updates may be before the check
-// refuses it: Ubuntu signs them at least daily.
+// refuses it: Ubuntu signs them every day or two.
 const staleAfter = 7 * 24 * time.Hour
 
 // ErrNoKernel is an archive whose lists name no kernel linux-image-generic
@@ -110,7 +110,7 @@ func (f *Finder) suiteKernel(ctx context.Context, base, suite string, notBefore 
 // LiveRelease is suite's InRelease at base, Ubuntu's live archive or
 // your mirror of it: signed by Ubuntu's archive key at f.Now(), suite's,
 // and dated within a week (staleAfter). Ubuntu signs the pockets that
-// carry updates at least daily, so an older one is a mirror or a network
+// carry updates every day or two, so an older one is a mirror or a network
 // holding updates back, which fails rather than finding nothing newer.
 func (f *Finder) LiveRelease(ctx context.Context, base, suite string) (Release, error) {
 	u := strings.TrimRight(base, "/") + "/dists/" + suite + "/InRelease"

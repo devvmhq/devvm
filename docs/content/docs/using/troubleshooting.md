@@ -109,7 +109,7 @@ The first build of base on this machine gets its packages from Ubuntu's archive,
 
 ## Base gets old package lists
 
-The first build of base checks that the package lists it got are as new as the Ubuntu cloud image it starts from, because Ubuntu's signed lists don't expire, and a server that stopped updating still serves them. When the lists for one part of the archive, such as `resolute-updates`, are more than a day older than the cloud image, devvm refuses them, keeps none of the build's packages and names that part, its date and the image. When you set a [mirror](settings.md#an-ubuntu-mirror), devvm names it, so set `ubuntu-mirror` to one that's up to date, or remove it to use Ubuntu's archive. Without a mirror, the old lists came from Ubuntu's archive itself, so check that no proxy or cache between you and the archive serves an old copy, then run the command again.
+The first build of base checks that the package lists it got are as new as the Ubuntu cloud image it starts from, because Ubuntu's signed lists don't expire, and a server that stopped updating still serves them. When the lists for `resolute-updates` or `resolute-security` are more than four days older than the cloud image, or those for `resolute` are older than Ubuntu 26.04's release, devvm refuses them, keeps none of the build's packages and names that part, its date and the image. When you set a [mirror](settings.md#an-ubuntu-mirror), devvm names it, so set `ubuntu-mirror` to one that's up to date, or remove it to use Ubuntu's archive. Without a mirror, the old lists came from Ubuntu's archive itself, so check that no proxy or cache between you and the archive serves an old copy, then run the command again.
 
 ## A file devvm can't read
 

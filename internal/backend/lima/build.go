@@ -17,6 +17,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/ubuntu"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -41,9 +42,9 @@ func layoutBuilt(what string, layout state.ImageLayout) error {
 // host. It starts confined as spec.Net asks (no port forwards, and on
 // macOS a sandbox), runs its recipe's steps in order, and stops.
 //
-// Until it's built, an interrupted run deletes the instance, and so does a
-// failed create or clone: a cleanup on the ui stack (cleanUnfinished),
-// which runs after the caller has shown the run log's end. Once it exists,
+// Until it's built, an interrupted run deletes the instance, in a cleanup
+// on the ui stack, and a failed create or clone does before it returns
+// (cleanUnfinished). Once it exists,
 // a failure keeps it, stopped, for inspection; the next build deletes it
 // (it has no record). The registry's guard has checked spec (ImageSpec.Validate). The legacy
 // layout is built, and a slim base (buildable, slim.go): its build VM
@@ -85,7 +86,8 @@ func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backen
 	}
 
 	var created atomic.Bool // an interrupt's cleanups may run while this goes on
-	remove := cleanUnfinished(l, spec, inst, &created, func() {})
+	remove, unmade := cleanUnfinished(l, spec, inst, &created, func() {})
+	defer unmade(ctx)
 	// Its steps: create or clone, configure (its new ssh port, at each
 	// start) and start, each of its recipe's, stop; with --from, the
 	// conversion's first, and an image only Docker has its export.
@@ -145,11 +147,12 @@ func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backen
 		return backend.Built{}, backend.Logged(msg.VMCreateFailed(inst))
 	}
 	created.Store(true)
-	// Its proxy ends with it, or with the run.
+	// Its proxy ends with it.
 	conf, hp, proxyDone, err := buildProxy(ctx, l.Lima, inst, spec.Net)
 	if err != nil {
 		return backend.Built{}, err
 	}
+	defer proxyDone(false)
 	// A failed start leaves it stopped, with its console logs. Base from
 	// Ubuntu's cloud image that doesn't boot says so: the caller may try
 	// an older image.
@@ -407,14 +410,20 @@ func (l *images) runStep(ctx context.Context, vm vmname.VM, s image.Step, env []
 	return nil
 }
 
-// cleanUnfinished registers the run's cleanup of spec's image, built in
-// inst: until made, or on an interrupt, it deletes the instance
-// (unfinished), then has rest delete what else there is. It holds the
-// image's lock meanwhile (spec's Hold), as a failed build has let go of it
-// by then, and a devvm that waited for it names its instance and files the
-// same.
-func cleanUnfinished(l *images, spec backend.ImageSpec, inst vmname.VM, made *atomic.Bool, rest func()) (remove func()) {
-	return l.AddCleanup(func(ctx context.Context) {
+// cleanUnfinished deletes what an unfinished build of spec's image, in
+// inst, leaves: the instance (unfinished), then what else there is, with
+// rest. The build defers failed, which deletes it when the build returns
+// before made, while the build still holds the image's lock. Any later, a
+// devvm that waited for the lock may be building the image: it names its
+// instance and files the same, and with another Lima home it never sees
+// this one. The run's cleanup deletes it on an interrupt, and tries again
+// when the instance is still there after failed, or Lima can't say,
+// holding the lock meanwhile (spec's Hold). Once failed has deleted it,
+// one there at the run's end is another devvm's, and stays. remove ends
+// both, once the build is done.
+func cleanUnfinished(l *images, spec backend.ImageSpec, inst vmname.VM, made *atomic.Bool, rest func()) (remove func(), failed func(ctx context.Context)) {
+	built := false
+	drop := l.AddCleanup(func(ctx context.Context) {
 		if made.Load() && !l.Interrupted() {
 			return
 		}
@@ -428,6 +437,24 @@ func cleanUnfinished(l *images, spec backend.ImageSpec, inst vmname.VM, made *at
 		l.unfinished(ctx, inst)
 		rest()
 	})
+	remove = func() {
+		built = true
+		drop()
+	}
+	failed = func(ctx context.Context) {
+		if built || made.Load() || l.Interrupted() {
+			return
+		}
+		// A Ctrl+C meanwhile doesn't end it part-way: Lima refuses to
+		// delete an instance whose config is gone.
+		ctx = platform.AsCleanup(context.WithoutCancel(ctx))
+		l.unfinished(ctx, inst)
+		rest()
+		if _, err := l.inspect(ctx, inst); errors.Is(err, backend.ErrNotFound) {
+			drop()
+		}
+	}
+	return remove, failed
 }
 
 // unfinished deletes an image's instance whose build didn't finish: on an

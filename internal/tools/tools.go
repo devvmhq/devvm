@@ -105,6 +105,18 @@ type Env struct {
 	dotnetURL string
 }
 
+// working has the run's cleanups delete dir, a folder made for the caller's
+// work, and returns what deletes it once the work is done. An interrupted
+// run waits for its caller only while there are cleanups to run, so what
+// the caller's own defer deletes could stay without one.
+func (t *Env) working(dir string) (done func()) {
+	remove := t.AddCleanup(func(context.Context) { _ = os.RemoveAll(dir) })
+	return func() {
+		_ = os.RemoveAll(dir)
+		remove()
+	}
+}
+
 // Versions is the tools lock: resolving it with the host's mise, the daily
 // check, and the image files of an image name's tools at its versions.
 type Versions struct{ *Env }

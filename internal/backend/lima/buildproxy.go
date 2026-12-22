@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/proxy"
@@ -55,18 +56,62 @@ func buildUpstream(ctx context.Context, cp *settings.CompanyProxy, n backend.Net
 // scripts get (the proxy's address with the build's password for each
 // variable the host sets, and the host's NO_PROXY), and done, which stops
 // the proxy and with ok deletes its folder (a failed build keeps its
-// logs). Without a company proxy, nothing is started and the scripts get
-// nothing. Either way, this process holds the build VM's logs to their
-// cap (vmlog.KeepVM) until done, or until ctx ends, as a VM's proxy does
-// for a VM it runs for.
+// logs). Only done's first call does anything, so the caller defers
+// done(false), while it still holds its build's lock: another devvm that
+// waits for the lock makes the same folder again for its own proxy, and
+// stopping this one any later would delete that one's config. Without a
+// company proxy, nothing is started and the scripts get nothing. Either
+// way, this process holds the build VM's logs to their cap (vmlog.KeepVM)
+// until done(true), or until ctx ends, as a failed build's VM can still
+// run, as a VM's proxy does for a VM it runs for.
 func buildProxy(ctx context.Context, l *Lima, vm vmname.VM, n backend.Net) (backend.Confinement, backend.HostProxy, func(ok bool), error) {
 	c, hp, done, err := companyProxy(ctx, l, vm, n)
 	if err != nil {
 		return c, hp, done, err
 	}
-	keep, stop := context.WithCancel(ctx)
-	go vmlog.KeepVM(keep, l.vmLogs(vm))
-	return c, hp, func(ok bool) { stop(); done(ok) }, nil
+	stop := keepLogs(ctx, l, vm)
+	var once sync.Once
+	return c, hp, func(ok bool) {
+		once.Do(func() {
+			if ok {
+				stop()
+			}
+			done(ok)
+		})
+	}, nil
+}
+
+// logKeepers are the keepers of build VMs' logs in this process
+// (vmlog.KeepVM), one for each VM at most: a failed build's goes on until
+// the run ends, and a build of the same VM later in the run takes over
+// from it, as two would each redact and rotate the same logs.
+type logKeepers struct {
+	mu    sync.Mutex
+	stops map[vmname.VM]func()
+}
+
+// keepLogs holds vm's logs to their cap until ctx ends or stop, which
+// returns once nothing looks at them any more, after stopping vm's last
+// keeper.
+func keepLogs(ctx context.Context, l *Lima, vm vmname.VM) (stop func()) {
+	k, logs := l.logs, l.vmLogs(vm)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if last := k.stops[vm]; last != nil {
+		last()
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		vmlog.KeepVM(ctx, logs)
+	}()
+	stop = func() {
+		cancel()
+		<-ended
+	}
+	k.stops[vm] = stop
+	return stop
 }
 
 // companyProxy is buildProxy's proxy: devvm's for the build alone, with

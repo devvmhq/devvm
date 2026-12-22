@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/state"
@@ -147,6 +148,61 @@ func TestSnapshotFirstFromStore(t *testing.T) {
 				t.Errorf("said %q", st.said.Names())
 			}
 		})
+	}
+}
+
+// A first build pins an earlier hour's snapshot when the hour before
+// now's isn't dated as the archive was then, here as -updates was last
+// signed over a day before it, but none before a published base's that
+// this machine took; a rebuild with the clock set back keeps the snapshot
+// base is on; and a snapshot that's named is refused at once.
+func TestSnapshotStepsBack(t *testing.T) {
+	// The files are dated 22:00 on the 27th, two hours before st.s.At.
+	st := newSlimTest(t)
+	st.b.SnapshotAt = ""
+	st.b.Now = func() time.Time { return time.Date(2026, 11, 29, 0, 30, 0, 0, time.UTC) }
+	pins := snapshotPins{Builds{st.b}}
+	if err := pins.first(t.Context(), backend.PinFirst); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if pin, err := state.ReadSnapshotPin(st.b.Dirs); err != nil || pin.Time != "20261128T220000Z" {
+		t.Errorf("pinned %+v, %v", pin, err)
+	}
+	if want := []string{"20261128T230000Z", "20261128T220000Z"}; !slices.Equal(st.snaps.pins, want) {
+		t.Errorf("asked for %q, want %q", st.snaps.pins, want)
+	}
+	if _, err := state.ReadSnapshotRecord(st.b.Dirs, "20261128T230000Z"); err == nil {
+		t.Error("kept a refused snapshot")
+	}
+
+	st = newSlimTest(t)
+	if err := st.build(t); err != nil {
+		t.Fatal(err)
+	}
+	// The hour before now is an hour before base's snapshot.
+	st.b.SnapshotAt, st.b.Force, st.snaps.pins = "", true, nil
+	st.b.Now = func() time.Time { return time.Date(2026, 11, 28, 0, 30, 0, 0, time.UTC) }
+	if err := (Builds{st.b}).Rebuild(t.Context(), image.Base); err != nil {
+		t.Errorf("a rebuild: %v", msg.NamesOf(err))
+	}
+	if pin, err := state.ReadSnapshotPin(st.b.Dirs); err != nil || pin.Time != st.s.At || len(st.snaps.pins) != 0 || !slices.Contains(st.said.Names(), "rebuild_base_current") {
+		t.Errorf("a rebuild asked for %q, pinned %+v, %v", st.snaps.pins, pin, err)
+	}
+
+	st = newSlimTest(t)
+	st.b.SnapshotAt = ""
+	st.b.Now = func() time.Time { return time.Date(2026, 11, 29, 0, 30, 0, 0, time.UTC) }
+	if err := state.WritePublished(st.b.Dirs, state.Published{Serial: 1, Snapshot: "20261128T230000Z", Index: strings.Repeat("a", 64)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := (snapshotPins{Builds{st.b}}).first(t.Context(), backend.PinFirst); msg.IDOf(err) != "snapshot_refused" || len(st.snaps.pins) != 1 {
+		t.Errorf("before the published base's: %v, asked for %q", msg.NamesOf(err), st.snaps.pins)
+	}
+
+	st = newSlimTest(t)
+	st.b.SnapshotAt = "20261128T230000Z"
+	if err := (snapshotPins{Builds{st.b}}).first(t.Context(), backend.PinFirst); msg.IDOf(err) != "snapshot_refused" || len(st.snaps.pins) != 1 {
+		t.Errorf("a named snapshot: %v, asked for %q", msg.NamesOf(err), st.snaps.pins)
 	}
 }
 

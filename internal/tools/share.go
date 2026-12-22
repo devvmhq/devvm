@@ -242,11 +242,7 @@ func (t Share) buildOne(ctx context.Context, b backend.Backend, base string, tg 
 	if err != nil {
 		return err
 	}
-	remove := t.AddCleanup(func(context.Context) { _ = os.RemoveAll(out) })
-	defer func() {
-		_ = os.RemoveAll(out)
-		remove()
-	}()
+	defer t.working(out)()
 	if out, err = filepath.EvalSymlinks(out); err != nil {
 		return err
 	}

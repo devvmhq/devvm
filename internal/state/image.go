@@ -216,7 +216,8 @@ func ImageLock(d paths.Dirs, key string) (string, error) {
 // (backend.HomeOf's, "" for a backend with one), making its folder. An
 // image that's a VM is in one home, while its record is in devvm's folder,
 // which every home shares, so a record alone never says that this home's
-// VM is whole.
+// VM is whole. A slim layer's image is a file every home shares, and its
+// mark says that its build VM may still be in this one.
 func ImageMark(d paths.Dirs, key, where string) (string, error) {
 	lock, err := ImageLock(d, key)
 	if err != nil {

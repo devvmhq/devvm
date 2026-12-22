@@ -129,9 +129,11 @@ func TestVerifyClearsigned(t *testing.T) {
 	}
 }
 
-// A pocket that keeps changing is stale when it's more than a day older
-// than the pinned image's release; the release pocket, frozen at
-// Released, when it's older than that.
+// -updates and -security are stale when they're more than four days older
+// than the pinned image's release; the release pocket, frozen at Released,
+// when it's older than that; -backports never. Ubuntu's own dates on the
+// day of an image's release, and before its longest stretch without a
+// signature ended, aren't stale.
 func TestReleaseStale(t *testing.T) {
 	at := func(s string) time.Time {
 		d, err := time.Parse(time.DateTime, s)
@@ -145,9 +147,12 @@ func TestReleaseStale(t *testing.T) {
 		stale                bool
 	}{
 		{"resolute-updates", "2026-11-04 18:15:15", "release-20261016", false},
-		{"resolute-updates", "2026-10-15 00:00:00", "release-20261016", false},
-		{"resolute-security", "2026-10-14 23:59:59", "release-20261016", true},
-		{"resolute-backports", "2026-01-01 00:00:00", "release-20261016", true},
+		{"resolute-updates", "2026-10-12 00:00:00", "release-20261016", false},
+		{"resolute-updates", "2026-10-11 23:59:59", "release-20261016", true},
+		{"resolute-security", "2026-10-11 23:59:59", "release-20261016", true},
+		{"resolute-security", "2026-11-06 20:45:37", "release-20261108", false},
+		{"resolute-security", "2026-04-30 21:40:35", "release-20260503", false},
+		{"resolute-backports", "2026-07-23 05:07:26", "release-20260823", false},
 		{"resolute-updates", "2026-11-04 18:15:15", "not a release", true},
 		{"resolute", "2026-04-23 17:07:15", "release-20261016", false},
 		{"resolute", "2026-04-22 23:59:59", "release-20261016", true},

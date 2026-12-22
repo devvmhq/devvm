@@ -446,6 +446,15 @@ func TestLimactlSwitches(t *testing.T) {
 	if ls := s.list(); len(ls) != 1 || ls[0].Name != "part" {
 		t.Errorf("a partial clone: %+v", ls)
 	}
+	s.touch("create-fails")
+	s.fails(1, "limactl", "create", "--name=made", "--tty=false", "-")
+	s.touch("delete-refused")
+	s.fails(1, "limactl", "delete", "made")
+	if ls := s.list(); len(ls) != 2 {
+		t.Errorf("a failed create, then a refused delete: %+v", ls)
+	}
+	s.rm("delete-refused")
+	s.ok("", "limactl", "delete", "made")
 	s.touch("delete-fails")
 	s.fails(1, "limactl", "delete", "part")
 	if ls := s.list(); len(ls) != 0 {

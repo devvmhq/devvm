@@ -394,7 +394,7 @@ func devvmExecSites() map[string]string {
 // what waits for them to end, or detached and why nothing does.
 func devvmGoroutineSites() map[string]string {
 	return map[string]string{
-		"internal/backend/lima/buildproxy.go: buildProxy":   detached + "the build VM's logs' keeper (vmlog.KeepVM), which the build's done or the end of its context stops",
+		"internal/backend/lima/buildproxy.go: keepLogs":     detached + "a build VM's logs' keeper (vmlog.KeepVM), which the build's done and the VM's next build stop and wait for, or the end of its context stops",
 		"internal/vmlog/rotate.go: Keep":                    "Keep's wg.Wait, each log's look ending with ctx",
 		"internal/backend/steps.go: SendPackages":           "SendPackages, on sent, once the build's tar has stopped reading and the pipe is closed",
 		"internal/backend/steps.go: takeOut":                "takeOut, on taken, once the build's tar has ended and the pipe is closed, or drain after the take or the command ends, or at once when the take refuses or ctx ends (the AfterFunc, which takeOut's deferred stop ends)",

@@ -133,11 +133,16 @@ func (s Slim) InReleases() map[string][]byte {
 // Snapshot writes the snapshot into dir, as the snapshot service serves
 // it (dir/<At>/dists/<suite>/InRelease, and its list's gzip beside it),
 // and returns its pin.
-func (s Slim) Snapshot(dir string) (state.SnapshotPin, error) {
+func (s Slim) Snapshot(dir string) (state.SnapshotPin, error) { return s.SnapshotAs(dir, s.At) }
+
+// SnapshotAs is Snapshot with s's files served at another time, when, as
+// the snapshot service serves those of a publication that Ubuntu dates
+// after the time asked for.
+func (s Slim) SnapshotAs(dir, when string) (state.SnapshotPin, error) {
 	p := state.SnapshotPin{Time: s.At, InRelease: map[string]string{}, Pinned: s.when()}
 	for _, suite := range ubuntu.SnapshotSuites() {
 		b := s.inRelease(suite)
-		at := filepath.Join(dir, s.At, "dists", suite)
+		at := filepath.Join(dir, when, "dists", suite)
 		if err := os.MkdirAll(filepath.Join(at, filepath.Dir(s.List())), 0o750); err != nil {
 			return state.SnapshotPin{}, err
 		}

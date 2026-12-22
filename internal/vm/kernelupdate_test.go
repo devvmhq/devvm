@@ -323,12 +323,22 @@ func TestKernelUpdateRun(t *testing.T) {
 
 	// A newer kernel the daily check found is built from the snapshot
 	// before now, and made current only when it's newer: here it's the
-	// same kernel, so devvm warns and every VM keeps the one it has.
+	// same kernel, so devvm warns and every VM keeps the one it has. The
+	// archive was being published at that snapshot, whose files are dated
+	// after it, so the one an hour earlier is built.
 	e.SnapshotAt = ""
 	if err := os.WriteFile(e.Dirs.KernelCheck(), []byte(`{"newest": "7.0.0-99.99"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s.At = ubuntu.SnapshotBefore(time.Now())
+	now := time.Now()
+	// The next hour's too, for a test that runs into it.
+	for _, h := range []time.Duration{0, time.Hour} {
+		s.At = ubuntu.SnapshotBefore(now.Add(h + 3*time.Hour))
+		if _, err := s.SnapshotAs(snapshotsIn(e), ubuntu.SnapshotBefore(now.Add(h))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.At = ubuntu.SnapshotBefore(now.Add(-time.Hour))
 	if _, err := s.Snapshot(snapshotsIn(e)); err != nil {
 		t.Fatal(err)
 	}
@@ -344,6 +354,21 @@ func TestKernelUpdateRun(t *testing.T) {
 	if got, _ := state.ReadKernelPin(e.Dirs); got.Current != pin.Current || !slices.Contains(f.Methods()[n:], "BuildImage") || !slices.Contains(said.IDs(), "kernel_not_newer") {
 		t.Errorf("a kernel that isn't newer: current %+v, said %q", got, said.Names())
 	}
+	if _, err := state.ReadSnapshotRecord(e.Dirs, s.At); err != nil {
+		t.Errorf("not built at the snapshot an hour earlier: %v", err)
+	}
+	// One that DEVVM_SNAPSHOT names is that one alone.
+	e.SnapshotAt = ubuntu.SnapshotBefore(now)
+	said.Reset()
+	if err := (kernelUpdate{e}).run(t.Context()); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if !slices.ContainsFunc(said.Names(), func(n string) bool {
+		return strings.HasPrefix(n, "kernel_build_failed") && strings.Contains(n, "/"+e.SnapshotAt+"/")
+	}) {
+		t.Errorf("a named snapshot dated after its time: said %q", said.Names())
+	}
+	e.SnapshotAt = ""
 	// A pin with no snapshot, as one written before it kept one, gets the
 	// same check.
 	if err := os.WriteFile(e.Dirs.KernelPin(), []byte(`{"current": "`+pin.Current+`"}`), 0o600); err != nil {

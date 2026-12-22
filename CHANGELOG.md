@@ -44,8 +44,11 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 - A VM that an older devvm made now follows your choice of oh-my-bash from its next launch, and one whose `~/.bashrc` you changed keeps it, with a message that says so once ([a changed ~/.bashrc](https://devvm.dev/docs/using/customizing/#a-bashrc-you-changed), [details](https://devvm.dev/docs/releases/0.2.2/#oh-my-bash-in-the-vms-you-have)).
 - On a Linux host, a new `--clone` VM of a folder in `/tmp` keeps its clone, and the work in it, when it restarts, where it used to lose them ([details](https://devvm.dev/docs/releases/0.2.2/#a-clone-of-a-folder-in-tmp), [5d64221](https://github.com/devvmhq/devvm/commit/5d64221d152f3380a1c562111d8c8e8413926841), [48e0a24](https://github.com/devvmhq/devvm/commit/48e0a243ab5ae6105de7e0a643987be956aef92d)).
 - A VM whose `~/.profile` prints something now opens while it runs, where the launch said that the project folder couldn't be checked ([details](https://devvm.dev/docs/releases/0.2.2/#a-profile-that-prints)).
+- Building base or a newer kernel on this machine no longer fails at some hours because Ubuntu's archive was being published then, or hadn't been for over a day ([details](https://devvm.dev/docs/releases/0.2.2/#base-at-any-hour)).
+- Building base or a newer kernel now works on a machine with 4 GiB of memory or less, where the build VM ran out of space ([details](https://devvm.dev/docs/releases/0.2.2/#base-with-little-memory)).
 - On Linux, the shared tools' daily check and `--from` builds no longer fill a small `/tmp`, which is often in memory, because devvm works in its data folder, or in `TMPDIR` if set ([temporary work](https://devvm.dev/docs/using/space/#temporary-work), [details](https://devvm.dev/docs/releases/0.2.2/#temporary-work-out-of-tmp)).
 - Ctrl+C while a `--from` build waits for another devvm's no longer deletes that one's build VM, which made it fail, and a second Ctrl+C no longer cuts a cleanup short ([details](https://devvm.dev/docs/releases/0.2.2/#ctrlc-while-a-from-build-waits)).
+- Ctrl+C while devvm looks up the shared tools' newest versions no longer leaves its temporary folder behind ([details](https://devvm.dev/docs/releases/0.2.2/#temporary-work-out-of-tmp)).
 - Ctrl+C on a build that another devvm waits for no longer risks deleting the image that the other one then builds ([details](https://devvm.dev/docs/releases/0.2.2/#ctrlc-on-a-build-another-waits-for)).
 - devvm no longer waits for another devvm, or says that one is making a VM again, in the moment after that work is done ([details](https://devvm.dev/docs/releases/0.2.2/#a-lock-already-let-go)).
 - A download that fails after a redirect no longer shows the redirect's query, where GitHub's signature is, or its user and password, and a redirect to an address with no host fails at once ([details](https://devvm.dev/docs/releases/0.2.2/#downloads-that-fail-after-a-redirect)).
@@ -56,6 +59,7 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 
 - `[mirrors]` in `config.toml` sends devvm's own downloads on this machine to your mirrors, such as a company's Nexus: its published base and kernels, Ubuntu's cloud image and snapshot, and `devvm upgrade` ([your own mirrors](https://devvm.dev/docs/using/settings/#your-own-mirrors), [details](https://devvm.dev/docs/releases/0.2.2/#downloads-through-your-own-mirrors)).
 - `devvm upgrade` and the release check now go through the company proxy in `config.toml`, and trust the CAs in `~/.config/devvm/ca`, as devvm's other downloads do ([details](https://devvm.dev/docs/releases/0.2.2/#downloads-through-your-own-mirrors)).
+- Behind a company proxy, a build that fails no longer risks failing another devvm's build of the same image, which waits for it ([details](https://devvm.dev/docs/releases/0.2.2/#a-failed-build-behind-a-company-proxy)).
 
 </details>
 

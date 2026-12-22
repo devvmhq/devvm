@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/devvmhq/devvm/assets"
@@ -18,9 +19,12 @@ import (
 	"github.com/devvmhq/devvm/internal/build"
 	"github.com/devvmhq/devvm/internal/build/buildtest"
 	"github.com/devvmhq/devvm/internal/exectest"
+	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/state"
+	"github.com/devvmhq/devvm/internal/ubuntu"
+	"github.com/devvmhq/devvm/internal/ubuntu/ubuntutest"
 )
 
 // The window is the newest two published releases and the newest
@@ -390,6 +394,67 @@ func TestPlanBuild(t *testing.T) {
 	}
 	if !slices.Equal(matrix.Include, want) {
 		t.Errorf("the matrix: %+v", matrix.Include)
+	}
+}
+
+// A plan whose hour before now isn't dated as the archive was then builds
+// at the hour before it, with each recipe's keys there, and says that
+// hour to the workflow; one asked for with --snapshot fails, and none is
+// taken from before the published base's.
+func TestPlanStepsBack(t *testing.T) {
+	const first, second, published = "20261210T230000Z", "20261210T220000Z", "20261209T110000Z"
+	key := ubuntutest.NewKey()
+	dir := t.TempDir()
+	at := func(when string) buildtest.Slim {
+		return buildtest.Slim{Assets: assets.FS, Key: key, Arch: "arm64", At: when}
+	}
+	// Dated at 00:00, an hour after the time asked for.
+	if _, err := at("20261211T020000Z").SnapshotAs(dir, first); err != nil {
+		t.Fatal(err)
+	}
+	for _, when := range []string{second, published} {
+		if _, err := at(when).Snapshot(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys := map[string]string{published + " arm64": "0123456789ab", published + " amd64": "0123456789ab"}
+	for when, k := range map[string]string{first: "aaaaaaaaaaa", second: "bbbbbbbbbbb"} {
+		keys[when+" arm64"], keys[when+" amd64"] = k+"1", k+"2"
+	}
+	file := writeRecipes(t, []string{"v0.2.2"}, keys)
+	plan := func(asked, published string) (planFile, string, error) {
+		out := filepath.Join(t.TempDir(), "plan")
+		o := planOpts(t, file, out, planIndex(published, "0123456789ab", "7.0.0-44.44"), nil)
+		o.snapshot, o.force = asked, true
+		f := &ubuntu.Finder{
+			SnapshotURL: "file://" + dir, Assets: fstest.MapFS{ubuntu.ArchiveKeyring: {Data: key.Keyring}},
+			Client: ubuntu.NewClient(fetch.Net{}), Now: planNow,
+		}
+		o.pin = func(ctx context.Context, at string) (state.SnapshotPin, error) {
+			p, _, err := f.Snapshot(ctx, at)
+			return p, err
+		}
+		var stdout bytes.Buffer
+		if err := o.plan(t.Context(), &stdout); err != nil {
+			return planFile{}, "", err
+		}
+		return readPlan(t, out), stdout.String(), nil
+	}
+	p, said, err := plan("", published)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Decision != decideBuild || p.Snapshot != second || len(p.Recipes) != 1 || p.Recipes[0].Keys["arm64"] != "bbbbbbbbbbb1" ||
+		!strings.Contains(said, "snapshot="+second+"\n") {
+		t.Errorf("the plan: %+v\n%s", p, said)
+	}
+	for name, c := range map[string]struct{ asked, published string }{
+		"asked for":                 {first, published},
+		"the published base's hour": {"", first},
+	} {
+		if _, _, err := plan(c.asked, c.published); msg.IDOf(err) != "snapshot_refused" {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

@@ -101,13 +101,27 @@ func (e kernelUpdate) build(ctx context.Context) error {
 	if newer && pin.Snapshot != "" && at < pin.Snapshot {
 		return kernelRefusal{msg.KernelSnapshotBeforeCurrent(pin.Snapshot, at)}
 	}
-	stop := e.Status(msg.CheckingKernel(at))
-	key, err := builds.Kernel(ctx, at, full)
-	stop()
+	key, at, err := e.kernelAt(ctx, builds, pin, at, full)
 	if err != nil {
 		return err
 	}
 	return e.makeCurrent(ctx, builds, pin, key, at, newer)
+}
+
+// kernelAt builds the kernel of the snapshot at, with its full set when
+// full, and is its key and its snapshot. A time that neither pin, the
+// current bundle, nor SnapshotAt names is devvm's own choice, so it's the
+// newest snapshot that holds, never one before pin's (build.NewestSnapshot).
+func (e kernelUpdate) kernelAt(ctx context.Context, builds build.Builds, pin state.KernelPin, at string, full bool) (key, snapshot string, err error) {
+	defer e.Status(msg.CheckingKernel(at))()
+	rec, _ := kernel.ReadRecord(e.Dirs, pin.Current) // gone: its snapshot is pin's
+	if at != e.SnapshotAt && at != pin.Snapshot && at != rec.Snapshot {
+		if at, err = build.NewestSnapshot(ctx, builds, pin.Snapshot); err != nil {
+			return "", "", err
+		}
+	}
+	key, err = builds.Kernel(ctx, at, full)
+	return key, at, err
 }
 
 // published is build's kernel from devvm's published base, when devvm

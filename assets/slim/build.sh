@@ -390,7 +390,9 @@ bundle() {
     "linux-headers-$abi-generic" "linux-headers-$abi" busybox-static
   # Recorded with the rest by apt.sh end.
   cp "$w"/debs/*.deb /var/cache/apt/archives/
-  bash "$F/bundle.sh" "$w/debs" "$SNAP" "$OUT" "$at" ${set:+"$set"}
+  # It unpacks the packages in its temporary folder: on the disk, as the build VM's /tmp is in memory,
+  # half of it at most, which on a machine with little memory is less than they take.
+  TMPDIR=$w bash "$F/bundle.sh" "$w/debs" "$SNAP" "$OUT" "$at" ${set:+"$set"}
   rm -rf "$w"
 }
 

@@ -25,6 +25,7 @@ import (
 	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/safefile"
+	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/ubuntu"
 	"github.com/devvmhq/devvm/internal/upgrade"
 	"github.com/devvmhq/devvm/packaging"
@@ -409,7 +410,7 @@ func (o *opts) planDefaults(work string) {
 }
 
 // plan decides what this run of CI's base workflow does (decide), for the
-// recipes in o.recipes, at o.snapshot or the hour before now, and writes
+// recipes in o.recipes, at o.snapshot or the newest (pinNow), and writes
 // the plan and the published index into o.out; it prints the workflow's
 // outputs: the decision, why, the snapshot and, for a build, the matrix
 // of its jobs, each recipe whose keys an earlier one's aren't, newest
@@ -486,8 +487,8 @@ func (o opts) read(ctx context.Context, in *planIn) error {
 	if len(in.recipes) == 0 {
 		return nil
 	}
-	now, err := o.pin(ctx, in.snapshot)
-	if err != nil || in.published == nil || in.force {
+	now, err := o.pinNow(ctx, in)
+	if err != nil || len(in.recipes) == 0 || in.published == nil || in.force {
 		return err
 	}
 	then, err := o.pin(ctx, in.published.Snapshot)
@@ -502,6 +503,26 @@ func (o opts) read(ctx context.Context, in *planIn) error {
 		}
 	}
 	return nil
+}
+
+// pinNow pins in's snapshot: the one asked for, or else the newest that
+// holds, never one before the published base's (ubuntu.NewestSnapshot),
+// which becomes in's, with its recipes keyed again when it's another. The
+// builds and the co-signer are given its time, so they all use that one.
+func (o opts) pinNow(ctx context.Context, in *planIn) (state.SnapshotPin, error) {
+	if o.snapshot != "" {
+		return o.pin(ctx, in.snapshot)
+	}
+	floor := ""
+	if in.published != nil {
+		floor = in.published.Snapshot
+	}
+	p, err := ubuntu.NewestSnapshot(ctx, in.now, floor, o.pin)
+	if err == nil && p.Time != in.snapshot {
+		in.snapshot = p.Time
+		in.recipes = o.keyed(ctx, in.recipes, in.snapshot, in.published)
+	}
+	return p, err
 }
 
 // keyed is each of recipes with its keys at the snapshot at, and at pub's

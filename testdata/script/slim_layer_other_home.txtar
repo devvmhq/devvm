@@ -1,0 +1,69 @@
+# A layer whose build failed in one Lima home, which keeps its build VM for
+# inspection, and that a devvm with another Lima home then builds: the
+# layer's file and record are in devvm's data folder, which both homes
+# share, so the first home has the layer without building it. devvm gc
+# there still deletes the VM the failed build left, and so does the next
+# use of the layer, and neither touches the layer.
+[!darwin] [!linux] skip 'the slim layout on macOS and Linux only'
+slim_archive $WORK/archive
+env DEVVM_LAYOUT=
+env IMAGES=$XDG_DATA_HOME/devvm/images
+mkdir $XDG_CONFIG_HOME/devvm/layers
+cp $WORK/foo.sh $XDG_CONFIG_HOME/devvm/layers/foo.sh
+# The other home, with its own stubs' state.
+exec cp -R $STUB_DIR $WORK/stub2
+mkdir $WORK/lima2
+exec devvm build base
+
+cp $WORK/failson $STUB_DIR/shell-fails-on
+! exec devvm build foo
+stderr '^devvm: script_failed '
+rm $STUB_DIR/shell-fails-on
+exec stub vms
+stdout -count=2 '^devvm-img-[0-9a-f]{12} Stopped$'
+env HOME1=$DEVVM_LIMA_HOME
+env STUB1=$STUB_DIR
+env DEVVM_LIMA_HOME=$WORK/lima2
+env STUB_DIR=$WORK/stub2
+exec devvm build foo
+stdout '^==> image_ready image=foo$'
+
+env DEVVM_LIMA_HOME=$HOME1
+env STUB_DIR=$STUB1
+exec devvm gc --force
+stdout '^==> deleted_unfinished_build key=[0-9a-f]{12}$'
+! stdout 'nothing_to_clean'
+exec stub vms
+stdout -count=1 '^devvm-img-[0-9a-f]{12} Stopped$'
+exec devvm images
+stdout '^foo '
+! stdout ' unfinished '
+exec devvm gc --force
+stdout '^==> nothing_to_clean$'
+
+# The next use of the layer, with no gc before it.
+cp $WORK/foo2.sh $XDG_CONFIG_HOME/devvm/layers/foo.sh
+cp $WORK/failson $STUB_DIR/shell-fails-on
+! exec devvm build foo
+rm $STUB_DIR/shell-fails-on
+env DEVVM_LIMA_HOME=$WORK/lima2
+env STUB_DIR=$WORK/stub2
+exec devvm build foo
+env DEVVM_LIMA_HOME=$HOME1
+env STUB_DIR=$STUB1
+exec devvm build foo
+stdout '^==> deleted_unfinished_build key=[0-9a-f]{12}$'
+! stdout 'building_image'
+exec stub vms
+stdout -count=1 '^devvm-img-[0-9a-f]{12} Stopped$'
+exec devvm build foo
+! stdout 'deleted_unfinished_build'
+
+-- foo.sh --
+#!/bin/bash
+echo foo
+-- foo2.sh --
+#!/bin/bash
+echo foo two
+-- failson --
+'pack-layer'

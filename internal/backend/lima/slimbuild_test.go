@@ -238,22 +238,47 @@ func TestBuildSlimLayerNoisyProfile(t *testing.T) {
 	}
 }
 
+// runCleanups is a run's cleanups, as the UI keeps them: each stays until
+// its remove is called, and end runs those left, the last added first.
+type runCleanups struct{ all []func(context.Context) }
+
+// add is msg.Fake's OnCleanup.
+func (r *runCleanups) add(c func(context.Context)) (remove func()) {
+	at := len(r.all)
+	r.all = append(r.all, c)
+	return func() { r.all[at] = func(context.Context) {} }
+}
+
+func (r *runCleanups) end(ctx context.Context) {
+	for _, c := range slices.Backward(r.all) {
+		c(ctx)
+	}
+}
+
 // A build's cleanup deletes the image's instance and files only under the
 // image's lock (Hold), which it holds meanwhile: while another devvm that
 // waited for the lock has it, or has built the image, what's there under
-// those names is that devvm's, and stays, whether the clone failed or the
-// run was interrupted.
+// those names is that devvm's, and stays, after an interrupt as after a
+// failed clone whose own deletion failed. A failed clone's instance is
+// otherwise gone before the build returns, while it still holds the lock
+// itself, and the run's end then deletes nothing: a waiting devvm's build
+// may have failed too by then and left its VM for inspection, with the
+// lock free.
 func TestUnfinishedCleanupHolds(t *testing.T) {
 	const inst = vmname.VM(vmname.ImagePrefix + layerKey)
-	for _, interrupted := range []bool{false, true} {
+	for name, c := range map[string]struct{ interrupted, refused bool }{
+		"interrupted":           {interrupted: true},
+		"the deletion fails":    {refused: true},
+		"the deletion succeeds": {},
+	} {
 		for _, free := range []bool{true, false} {
 			l, stubs := slimStub(t, "darwin")
-			var cleanups []func(context.Context)
-			l.Reporter = &msg.Fake{Interrupt: interrupted, OnCleanup: func(c func(context.Context)) func() {
-				cleanups = append(cleanups, c)
-				return func() {}
-			}}
-			stubs.Write(t, "clone-fails", "")
+			var cleanups runCleanups
+			l.Reporter = &msg.Fake{Interrupt: c.interrupted, OnCleanup: cleanups.add}
+			stubs.Touch(t, "clone-fails")
+			if c.refused {
+				stubs.Touch(t, "delete-refused")
+			}
 			released := false
 			spec := slimLayerSpec(t, l)
 			spec.Hold = func(ctx context.Context) (func(), bool) {
@@ -267,16 +292,91 @@ func TestUnfinishedCleanupHolds(t *testing.T) {
 			if _, err := l.BuildImage(t.Context(), spec); msg.IDOf(err) != "vm_create_failed" {
 				t.Fatalf("BuildImage: %v", err)
 			}
-			// The clone's instance is there, and a layer's file.
-			writeTestFile(t, l.Dirs.SlimLayers(layerKey), "layers")
-			for _, c := range cleanups {
-				c(t.Context())
+			own := c.interrupted || c.refused // its own instance is still there
+			if _, err := l.inspect(t.Context(), inst); errors.Is(err, backend.ErrNotFound) == own {
+				t.Errorf("%s: the failed clone's instance as the build returns: %v", name, err)
 			}
+			if c.refused {
+				if err := os.Remove(stubs.Path("delete-refused")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stubs.VM(t, inst.String(), "Stopped") // its own, or one of a devvm that waited
+			writeTestFile(t, l.Dirs.SlimLayers(layerKey), "layers")
+			cleanups.end(t.Context())
 			_, err := l.inspect(t.Context(), inst)
-			if gone := errors.Is(err, backend.ErrNotFound); gone != free || exists(l.Dirs.SlimLayers(layerKey)) == free || released != free {
-				t.Errorf("interrupted %v, the lock free %v: its instance gone %v, released %v", interrupted, free, gone, released)
+			want := own && free
+			if gone := errors.Is(err, backend.ErrNotFound); gone != want || exists(l.Dirs.SlimLayers(layerKey)) == want || released != want {
+				t.Errorf("%s, the lock free %v: its instance gone %v, released %v", name, free, gone, released)
 			}
 		}
+	}
+}
+
+// deleteGroups are the process groups its deletes ran in: whether each had
+// one of its own, which a Ctrl+C in the terminal doesn't reach.
+type deleteGroups struct {
+	stubtest.ExecRunner
+	own []bool
+}
+
+func (r *deleteGroups) Run(ctx context.Context, step msg.M, cmd *exec.Cmd) error {
+	if len(cmd.Args) > 1 && cmd.Args[1] == "delete" {
+		r.own = append(r.own, cmd.SysProcAttr != nil && cmd.SysProcAttr.Setpgid)
+	}
+	return r.ExecRunner.Run(ctx, step, cmd)
+}
+
+// Whatever makes an image's instance, a clone or a create that fails leaves
+// none once the build returns, still holding the image's lock, and a Ctrl+C
+// can't end the deletion part-way, as Lima refuses to delete an instance
+// whose config is gone.
+func TestFailedMakeLeavesNone(t *testing.T) {
+	const parent = "cccccccccccc" // a legacy base
+	for name, c := range map[string]struct {
+		fails string
+		make  func(t *testing.T, l *Lima, stubs *stubtest.Stubs) error
+	}{
+		"a slim layer": {"clone-fails", func(t *testing.T, l *Lima, _ *stubtest.Stubs) error {
+			_, err := l.BuildImage(t.Context(), slimLayerSpec(t, l))
+			return err
+		}},
+		"a legacy layer": {"clone-fails", func(t *testing.T, l *Lima, stubs *stubtest.Stubs) error {
+			stubs.VM(t, vmname.ImagePrefix+parent, "Stopped")
+			_, err := l.BuildImage(t.Context(), backend.ImageSpec{Image: "foo", Key: layerKey, Parent: parent, Net: backend.NetInternet})
+			return err
+		}},
+		"base": {"create-fails", func(t *testing.T, l *Lima, _ *stubtest.Stubs) error {
+			spec := baseSpec(t, l)
+			spec.Key = layerKey
+			_, err := l.BuildImage(t.Context(), spec)
+			return err
+		}},
+		"a downloaded base": {"create-fails", func(t *testing.T, l *Lima, _ *stubtest.Stubs) error {
+			spec := slimSpec(t, l)
+			spec.Key = layerKey
+			template := filepath.Join(t.TempDir(), "template.raw")
+			writeTestFile(t, template, strings.Repeat("\x00", 64<<10))
+			return l.ImportBase(t.Context(), spec, backend.SlimFiles{Template: template, Kernel: "/d/kernel", Initrd: "/d/initrd", Key: layerKey, Root: rootKey})
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l, stubs := slimStub(t, "darwin")
+			l.Memory = func() (uint64, error) { return 16 * gib, nil }
+			l.CPUs = func() int { return 8 }
+			deletes := &deleteGroups{}
+			l.Runner = deletes
+			stubs.Touch(t, c.fails)
+			if err := c.make(t, l, stubs); msg.IDOf(err) != "vm_create_failed" {
+				t.Fatalf("got %v", err)
+			}
+			if _, err := l.inspect(t.Context(), vmname.ImagePrefix+layerKey); !errors.Is(err, backend.ErrNotFound) {
+				t.Errorf("its instance: %v", err)
+			}
+			if !slices.Equal(deletes.own, []bool{true}) {
+				t.Errorf("its deletes, each in a process group of its own: %v", deletes.own)
+			}
+		})
 	}
 }
 
