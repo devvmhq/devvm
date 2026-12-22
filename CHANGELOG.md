@@ -46,6 +46,7 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 - Ctrl+C on a build that another devvm waits for no longer risks deleting the image that the other one then builds ([details](https://devvm.dev/docs/releases/0.2.2/#ctrlc-on-a-build-another-waits-for)).
 - devvm no longer waits for another devvm, or says that one is making a VM again, in the moment after that work is done ([details](https://devvm.dev/docs/releases/0.2.2/#a-lock-already-let-go)).
 - A download that fails after a redirect no longer shows the redirect's query, where GitHub's signature is, or its user and password, and a redirect to an address with no host fails at once ([details](https://devvm.dev/docs/releases/0.2.2/#downloads-that-fail-after-a-redirect)).
+- `tldr` in a new VM now shows its pages offline however old they are, where it failed after 30 days, and downloads them behind a company proxy that shows its own certificate ([details](https://devvm.dev/docs/releases/0.2.2/#one-downloader-for-every-image)).
 - `devvm agent import` no longer copies a settings file with API keys into a folder that VMs can read, when a link there leads to it ([details](https://devvm.dev/docs/releases/0.2.2/#settings-files-behind-links)).
 
 <details><summary>If you use mirrors or a company proxy</summary>
@@ -64,7 +65,13 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 
 <details><summary>If you use a base built on this machine</summary>
 
-- A base you build on this machine, with `base-download = false` or `devvm rebuild base --local`, now fetches oh-my-bash, eza, tealdeer and tldr's pages from GitHub whichever features you chose, so let it reach GitHub ([where base comes from](https://devvm.dev/docs/using/images/#where-base-comes-from), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base), [b048b22](https://github.com/devvmhq/devvm/commit/b048b22a9ea580b89eef49f2e6b09081063ac738)).
+- A base you build on this machine, with `base-download = false` or `devvm rebuild base --local`, now fetches oh-my-bash, eza and tealdeer from GitHub whichever features you chose, so let it reach GitHub ([where base comes from](https://devvm.dev/docs/using/images/#where-base-comes-from), [details](https://devvm.dev/docs/releases/0.2.2/#any-choice-of-features-downloads-base), [b048b22](https://github.com/devvmhq/devvm/commit/b048b22a9ea580b89eef49f2e6b09081063ac738)).
+
+</details>
+
+<details><summary>If you use --from</summary>
+
+- In a new VM made with `--from`, `tldr` now downloads its pages from GitHub the first time you use it, so the VM's tier must reach GitHub then, and shows them offline afterwards ([base image features](https://devvm.dev/docs/using/customizing/#base-image-features), [details](https://devvm.dev/docs/releases/0.2.2/#one-downloader-for-every-image)).
 
 </details>
 

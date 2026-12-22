@@ -38,9 +38,13 @@ sudo install -m 755 "$tmp/tldr" /usr/local/bin/tldr
 rm -rf "$tmp"
 eza --version
 
-# The pages download at build time; a failure leaves tldr without pages until `tldr --update`.
-# tldr has no timeout of its own, so a stalled download gives up after a minute.
-timeout 60 tldr --update || echo "cli-tools: couldn't download tldr pages; run 'tldr --update' in the VM" >&2
+# No pages: their release changes too often for a pinned checksum to hold, so tldr downloads them from
+# GitHub at its first use in a VM. It never does again by itself (the interval is over a century), as
+# with old pages and no way to GitHub it would show none: tldr --update gets newer ones. It trusts the
+# VM's CAs, not only its own list, as devvm's proxy shows the VM a certificate of the VM's own CA for a
+# host with a secret, and a company's proxy may show one of the company's.
+mkdir -p ~/.config/tealdeer
+printf '[updates]\nauto_update = true\nauto_update_interval_hours = 1000000\ntls_backend = "rustls-with-native-roots"\n' > ~/.config/tealdeer/config.toml
 # Its shell setup, which each launch puts in ~/.bashrc.d while cli-tools is on in the VM (guest/sync.sh).
 sudo mkdir -p /usr/share/devvm/features/cli-tools
 echo 'eval "$(zoxide init bash)"' | sudo tee /usr/share/devvm/features/cli-tools/zoxide.sh >/dev/null

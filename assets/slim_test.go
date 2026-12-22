@@ -107,7 +107,8 @@ func (h *slimHarness) exitOf(t *testing.T, shell, path string, args ...string) (
 	script := filepath.Join(h.dir, filepath.Base(path))
 	must(t, exectest.WriteFile(script, b, 0o755))                                        // the script under test, which runs itself again
 	cmd := exec.CommandContext(t.Context(), shell, append([]string{script}, args...)...) //nolint:gosec // G204: devvm's own embedded script, with the test's arguments
-	cmd.Env = append([]string{"DEVVM_SLIM_TEST=" + h.dir, "PATH=" + h.bin, "HOME=" + h.dir}, h.env...)
+	// The build gives apt.sh devvm-fetch's text on its first line.
+	cmd.Env = append([]string{"DEVVM_SLIM_TEST=" + h.dir, "PATH=" + h.bin, "HOME=" + h.dir, "devvm_fetch_sh=" + fetchText(t)}, h.env...)
 	out, err := cmd.CombinedOutput()
 	if e, ok := errors.AsType[*exec.ExitError](err); ok {
 		return string(out), e.ExitCode()

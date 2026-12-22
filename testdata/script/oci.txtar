@@ -1,5 +1,7 @@
 # assets/oci/build.sh's pieces, sourced after the prelude (it runs main only
-# when executed), with a stand-in crane in the folder it runs in.
+# when executed), with a stand-in crane in the folder it runs in, and for
+# devvm-fetch's text, which comes with the prelude.
+env devvm_fetch_sh=unused
 exec bash libc-test.sh $DEVVM_REPO/assets/prelude.sh $DEVVM_REPO/assets/oci/build.sh
 cmp stdout libc.want
 

@@ -17,6 +17,9 @@
 # a source has answered, the packages' downloads are tried again after a failure, three times.
 # DEVVM_SLIM_TEST is the tests' harness: its root/ stands for / and its bin/ is the whole PATH.
 set -euo pipefail
+# devvm-fetch's text comes before this script (internal/image's OwnScript), as begin runs before
+# base.sh installs it.
+: "${devvm_fetch_sh:?}"
 R=
 if [[ -n ${DEVVM_SLIM_TEST-} ]]; then
   R=$DEVVM_SLIM_TEST/root PATH=$DEVVM_SLIM_TEST/bin

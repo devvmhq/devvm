@@ -120,6 +120,35 @@ func foundPins(t *testing.T) []string {
 	return slices.Compact(keys)
 }
 
+// TestImageDownloadsUseFetch checks that no script that builds an image
+// downloads with curl or wget itself, but devvm-fetch, which checks what
+// it downloads against its pin and sends it through the user's mirrors.
+func TestImageDownloadsUseFetch(t *testing.T) {
+	fsys := os.DirFS(root)
+	// curl or wget with an option or an address, in a line that isn't a comment.
+	runs := regexp.MustCompile(`(?m)^[^#\n]*\b(?:curl|wget)\s+["']?(?:-|https?:|\$)`)
+	var fetches []string
+	for _, dir := range []string{"assets/layers", "assets/features", "assets/shared-tools", "assets/oci"} {
+		err := fs.WalkDir(fsys, dir, func(name string, d fs.DirEntry, err error) error {
+			// try.sh is a check run by hand, of a VM's forwarded port.
+			if err != nil || d.IsDir() || name == "assets/oci/try.sh" {
+				return err
+			}
+			data, err := fs.ReadFile(fsys, name)
+			if err == nil && runs.Match(data) {
+				fetches = append(fetches, name)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{"assets/layers/devvm-fetch"}; !slices.Equal(fetches, want) {
+		t.Errorf("%q run curl or wget, want %q alone: download with devvm-fetch", fetches, want)
+	}
+}
+
 // TestBumpCoversPins checks that scripts/bump.sh moves every pin in the
 // files pinPatterns reads, or says why not: each pin found is a "# pin
 // KEY TOOL" line of its header (a KEY ending in * covers every key it

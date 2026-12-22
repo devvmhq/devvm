@@ -89,7 +89,7 @@ Features are devvm's optional extras for your shell, which you enable or disable
 | --- | --- |
 | `omb` | [oh-my-bash](https://ohmybash.github.io/): a themed prompt, completions and aliases, with auto-update off |
 | `fzf` | fuzzy Ctrl-R history and Ctrl-T file search |
-| `cli-tools` | bat, fd, eza, zoxide (`z`), btop, tree, tldr, which downloads its pages from GitHub the first time you use it in a VM on the slim layout, so the VM's [tier](../safety/network.md#network-tiers) must reach GitHub then |
+| `cli-tools` | bat, fd, eza, zoxide (`z`), btop, tree, tldr, which downloads its pages from GitHub the first time you use it in a VM, so the VM's [tier](../safety/network.md#network-tiers) must reach GitHub then, and shows them offline from then on. Run `tldr --update` for newer pages, or if the first download failed, once the VM can reach GitHub |
 
 The desktop that [`devvm desktop`](desktop.md) opens isn't a feature but a [built-in layer](images.md#built-in-layers), `desktop`, so only the VMs you choose it for get it.
 

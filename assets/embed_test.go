@@ -1,9 +1,6 @@
 package assets
 
 import (
-	"crypto/sha256"
-	"crypto/sha512"
-	"encoding/hex"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -131,44 +128,5 @@ for p in jq "$icu" bc libonig5; do echo auto > "$S/$p"; done
 				t.Errorf("%s: %s installed %v, want %v", tc.name, p, err == nil, want)
 			}
 		}
-	}
-}
-
-// base.sh's devvm-fetch keeps a download only when its checksum is the
-// one given: a SHA-256, or a SHA-512 by its length.
-func TestDevvmFetch(t *testing.T) {
-	for _, c := range []string{"sh", "curl", "sha256sum", "sha512sum", "cut"} {
-		if _, err := exec.LookPath(c); err != nil {
-			t.Skip("no " + c)
-		}
-	}
-	dir := t.TempDir()
-	script := filepath.Join(dir, "devvm-fetch")
-	if err := os.WriteFile(script, []byte(heredoc(t, "sudo tee /usr/local/bin/devvm-fetch >/dev/null <<'SH'", "SH")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	src := filepath.Join(dir, "src")
-	body := []byte("an archive\n")
-	if err := os.WriteFile(src, body, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s256, s512 := sha256.Sum256(body), sha512.Sum512(body)
-	for _, tc := range []struct {
-		name, sum string
-		ok        bool
-	}{
-		{"its SHA-256", hex.EncodeToString(s256[:]), true},
-		{"its SHA-512", hex.EncodeToString(s512[:]), true},
-		{"another SHA-256", strings.Repeat("0", 64), false},
-		{"another SHA-512", strings.Repeat("0", 128), false},
-		{"its SHA-256 twice", strings.Repeat(hex.EncodeToString(s256[:]), 2), false},
-	} {
-		out := filepath.Join(dir, "out")
-		err := exec.CommandContext(t.Context(), "sh", script, "file://"+src, tc.sum, out).Run() //nolint:gosec // base.sh's devvm-fetch, on the test's own files
-		_, kept := os.Stat(out)
-		if (err == nil) != tc.ok || (kept == nil) != tc.ok {
-			t.Errorf("%s: %v, kept %v", tc.name, err, kept == nil)
-		}
-		_ = os.Remove(out)
 	}
 }

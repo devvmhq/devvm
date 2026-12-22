@@ -48,6 +48,7 @@ func testEnv(t *testing.T) (*Env, *backendtest.Fake) {
 	root := filepath.Join(dir, "root")
 	write(t, filepath.Join(root, "base.yaml"), "cpus: 4\n")
 	write(t, filepath.Join(root, "prelude.sh"), testPrelude)
+	write(t, filepath.Join(root, "layers", "devvm-fetch"), testFetch)
 	write(t, filepath.Join(root, "layers", "base.sh"), "#!/bin/bash\n")
 	write(t, filepath.Join(root, "layers", "apt.sh"), "#!/bin/bash\n# apt\n")
 	write(t, filepath.Join(root, ubuntu.ArchiveKeyring), string(archiveFixture(t, "archive.gpg")))
@@ -129,14 +130,26 @@ func ran(data string) string {
 	return testPreludeLine + rest
 }
 
+// ranWithFetch is ran for a script that gets testFetch too: base.sh and
+// apt.sh.
+func ranWithFetch(data string) string {
+	return strings.Replace(ran(data), "\n", "; devvm_fetch_sh=$'# fetch'\n", 1)
+}
+
+// testFetch is testEnv's devvm-fetch.
+const testFetch = "# fetch\n"
+
 // script is a script's step as a build runs it (ran).
 func script(name, data string) image.Step {
+	if name == "base.sh" {
+		return image.Step{Name: name, Data: []byte(ranWithFetch(data))}
+	}
 	return image.Step{Name: name, Data: []byte(ran(data))}
 }
 
 // aptStep is testEnv's apt.sh arg, as root.
 func aptStep(arg string) image.Step {
-	return image.Step{Name: "apt.sh", Data: []byte(ran("#!/bin/bash\n# apt\n")), Args: []string{arg}, Root: true}
+	return image.Step{Name: "apt.sh", Data: []byte(ranWithFetch("#!/bin/bash\n# apt\n")), Args: []string{arg}, Root: true}
 }
 
 // layerSteps is a layer's steps: apt.sh lists, then s, then apt.sh close.

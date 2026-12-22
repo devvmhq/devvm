@@ -32,6 +32,72 @@ func TestOwnScript(t *testing.T) {
 	}
 }
 
+// The scripts that run before their VM has devvm-fetch get its text on
+// their first line, after the prelude, and no other script does. Each that
+// gets it checks that it came, before anything else, and none that doesn't
+// reads it. Without devvm-fetch, those that need it are an error.
+func TestOwnScriptCarriesFetch(t *testing.T) {
+	fetch, err := fs.ReadFile(assets.FS, fetchFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var carry []string
+	err = fs.WalkDir(assets.FS, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(name, ".sh") || name == preludeFile {
+			return err
+		}
+		data, err := OwnScript(assets.FS, name)
+		if err != nil {
+			return err
+		}
+		line, script, _ := strings.Cut(string(data), "\n")
+		reads, carries := strings.Contains(script, "devvm_fetch_sh"), strings.Contains(line, "; devvm_fetch_sh=")
+		if reads != carries {
+			t.Errorf("%s: reads $devvm_fetch_sh %v, gets it %v", name, reads, carries)
+		}
+		if !carries {
+			return nil
+		}
+		carry = append(carry, name)
+		if !regexp.MustCompile(`(?m)^: .*"\$\{devvm_fetch_sh:\?\}"`).MatchString(script) {
+			t.Errorf("%s reads $devvm_fetch_sh without checking it's set first", name)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"layers/apt.sh", "layers/base.sh", "oci/build.sh"}; !slices.Equal(carry, want) {
+		t.Errorf("devvm-fetch comes with %q, want %q", carry, want)
+	}
+	// The script gets devvm-fetch as it is, but for its last newline, and
+	// keeps its line numbers.
+	own := fstest.MapFS{
+		"prelude.sh": {Data: []byte("p=1\n")}, fetchFile: {Data: fetch},
+		"layers/base.sh": {Data: []byte("#!/bin/bash\ncat <<SH\n$devvm_fetch_sh\nSH\necho \"$p $LINENO\" >&2\n")},
+	}
+	data, err := OwnScript(own, "layers/base.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bash := range []string{"/bin/bash", "bash"} { // macOS's is 3.2
+		if _, err := exec.LookPath(bash); err != nil {
+			continue
+		}
+		cmd := exec.CommandContext(t.Context(), bash, "-s") //nolint:gosec // G204: a bash of this machine's
+		cmd.Stdin = strings.NewReader(string(data))
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil || stdout.String() != string(fetch) || stderr.String() != "1 5\n" {
+			t.Errorf("%s: %v, wrote devvm-fetch as it is %v, then %q", bash, err, stdout.String() == string(fetch), stderr.String())
+		}
+	}
+	delete(own, fetchFile)
+	if _, err := OwnScript(own, "layers/base.sh"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("no devvm-fetch: %v", err)
+	}
+}
+
 // WithPrelude puts the prelude, as one line, in place of a script's #!
 // line, or before a script without one, a user's included; without the
 // prelude, an error.

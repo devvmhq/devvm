@@ -123,6 +123,13 @@ func TestToolFile(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, got, f)
 		}
 	}
+	// A tool's build runs the devvm-fetch that base installed, which only
+	// checks what the lock and build.sh pin, so another one is no other image.
+	fetch := maps.Clone(root)
+	fetch[fetchFile] = &fstest.MapFile{Data: []byte("# another\n")}
+	if got := toolFile(t, fetch, node()); got != f {
+		t.Errorf("another devvm-fetch: %q, want %q", got, f)
+	}
 	// A musl image is keyed by the digest of the base it builds in, so
 	// one built in a base from another image is never another's.
 	musl := node()

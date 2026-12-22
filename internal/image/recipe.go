@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"slices"
+	"strings"
 
 	"github.com/devvmhq/devvm/internal/shell"
 )
@@ -18,13 +19,43 @@ const preludeFile = "prelude.sh"
 // devvm's scripts that a build runs with bash is read through it (base.sh,
 // apt.sh, the built-in layers and features, shared-tools/build.sh,
 // oci/build.sh), so the recipes and keys that hold a script hold the
-// prelude too. A user's layer gets it through WithPrelude.
+// prelude too, and devvm-fetch's text with a script that gets it
+// (carriesFetch). A user's layer gets the prelude through WithPrelude.
 func OwnScript(own fs.FS, name string) ([]byte, error) {
 	script, err := fs.ReadFile(own, name)
 	if err != nil {
 		return nil, fmt.Errorf("reading devvm's %s: %w", name, err)
 	}
-	return WithPrelude(own, script)
+	script, err = WithPrelude(own, script)
+	if err != nil || !carriesFetch(name) {
+		return script, err
+	}
+	fetch, err := fs.ReadFile(own, fetchFile)
+	if err != nil {
+		return nil, fmt.Errorf("reading devvm's %s: %w", fetchFile, err)
+	}
+	prelude, rest, _ := bytes.Cut(script, []byte("\n"))
+	return slices.Concat(prelude, []byte(fetchAssignment(fetch)), []byte("\n"), rest), nil
+}
+
+// fetchFile is devvm-fetch in devvm's own files, which every script that
+// builds an image downloads a file by its address and checksum with.
+const fetchFile = "layers/devvm-fetch"
+
+// carriesFetch reports whether devvm's own script name runs before its
+// VM has devvm-fetch, so its first line has the program's text in
+// $devvm_fetch_sh: base.sh, which installs it, apt.sh, whose begin comes
+// before base.sh, and oci/build.sh, whose VM isn't made from base. Every
+// other script runs the one base installed.
+func carriesFetch(name string) bool {
+	return slices.Contains([]string{"layers/apt.sh", "layers/base.sh", "oci/build.sh"}, name)
+}
+
+// fetchAssignment is bash that sets $devvm_fetch_sh to fetch, for the end
+// of the prelude's line, so the script's lines keep their numbers. Its
+// last newline goes, which a here-document that writes it adds.
+func fetchAssignment(fetch []byte) string {
+	return "; devvm_fetch_sh=" + shell.QuoteLine(strings.TrimSuffix(string(fetch), "\n"))
 }
 
 // WithPrelude is script as an image's build runs it with bash: the

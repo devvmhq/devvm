@@ -235,6 +235,16 @@ func inVMCheck(s *S, title, vm, script string, opts ...CheckOpt) {
 	}, opts...)
 }
 
+// tldrPages: the image has none of tldr's pages, which no pinned checksum
+// covers, and tldr downloads them at its first use, and shows them offline
+// however old they are.
+func tldrPages(s *S, vm string) {
+	inVMCheck(s, "tldr's pages aren't in the image, and it downloads them at its first use", vm,
+		`[[ ! -e ~/.cache/tealdeer ]] && tldr tar | grep -qi archiv && [[ -d ~/.cache/tealdeer ]]`)
+	inVMCheck(s, "and shows them offline when they're years old", vm,
+		`find ~/.cache/tealdeer -exec touch -d "2020-01-01 00:00" {} + && HTTPS_PROXY=http://127.0.0.1:1 https_proxy=http://127.0.0.1:1 tldr tar | grep -qi archiv`)
+}
+
 // gnuTar: the VM's commands run GNU tar, which devvm history import needs.
 func gnuTar(s *S, vm string) error {
 	_, err := s.Limactl("shell", "--workdir", "/", vm, "bash", "-c", `tar --version | head -1 | grep -q "GNU tar"`)
@@ -244,6 +254,7 @@ func gnuTar(s *S, vm string) error {
 func fromDebianRuns(s *S, vm string) {
 	inVMCheck(s, "its node, claude and every feature work", vm,
 		`node --version && claude --version && eza --version && bat --version && fd --version && fzf --version && tldr --version && [[ -d ~/.oh-my-bash ]]`)
+	tldrPages(s, vm)
 	py, cl := s.Paths.ToolVersion("python"), s.Paths.ToolVersion("claude")
 	inVMCheck(s, "python, python3 and claude are the locked versions", vm,
 		"[[ $(python --version) == 'Python "+py+"' && $(python3 --version) == 'Python "+py+"' && $(claude --version) == '"+cl+" '* ]]")
@@ -307,6 +318,7 @@ func fromAlpineVM(s *S, nd []string) {
 	inVMCheck(s, "ports below 1024 are open to the VM's user after the setup (Alpine's kernel starts at 1024)", vm,
 		`[[ $(cat /proc/sys/net/ipv4/ip_unprivileged_port_start) == 0 ]]`)
 	inVMCheck(s, "and every feature", vm, `eza --version && bat --version && fd --version && fzf --version && tldr --version && [[ -d ~/.oh-my-bash ]]`)
+	tldrPages(s, vm)
 	// As root: syslog's and acpid's pid files are root-only, so a user's
 	// rc-status calls them crashed.
 	inVMCheck(s, "no crashed services", vm, `[[ -z "$(sudo rc-status --crashed 2>/dev/null)" ]]`)

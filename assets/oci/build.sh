@@ -17,7 +17,7 @@
 # No apt here: the cloud image's first boot may be running it (unattended-upgrades holds its lock).
 # shellcheck disable=SC2034  # the checksums are read through devvm_sha
 set -euo pipefail
-: "${devvm_arch:?}"   # devvm's prelude (prelude.sh) comes before this script
+: "${devvm_arch:?}" "${devvm_fetch_sh:?}"   # devvm's prelude (prelude.sh) and devvm-fetch's text come before this script
 # Pinned downloads (scripts/bump.sh updates them).
 crane_version=0.22.1
 crane_sha256_arm64=898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110
@@ -25,14 +25,16 @@ crane_sha256_amd64=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4c
 
 die() { echo "devvm: $*" >&2; exit 1; }
 
-# crane, checked against its pinned checksum, into ./crane. Its releases name amd64 x86_64. Any
-# failure, a dropped connection or one slower than 1 KB/s for 30 s included, is tried again.
+# crane, checked against its pinned checksum, into ./crane. Its releases name amd64 x86_64. This VM
+# isn't made from base, so it has no devvm-fetch but the one written here.
 fetch_crane() {
   local sum
   sum=$(devvm_sha crane)
-  curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 20 --speed-limit 1024 --speed-time 30 -o crane.tar.gz \
-    "https://github.com/google/go-containerregistry/releases/download/v$crane_version/go-containerregistry_Linux_${devvm_arch/amd64/x86_64}.tar.gz"
-  echo "$sum  crane.tar.gz" | sha256sum -c --quiet - >/dev/null || die "crane's download doesn't match its pinned checksum"
+  cat > devvm-fetch <<SH
+$devvm_fetch_sh
+SH
+  sh devvm-fetch "https://github.com/google/go-containerregistry/releases/download/v$crane_version/go-containerregistry_Linux_${devvm_arch/amd64/x86_64}.tar.gz" \
+    "$sum" crane.tar.gz || die "couldn't download crane (above)"
   tar -xzf crane.tar.gz crane
   rm crane.tar.gz
 }

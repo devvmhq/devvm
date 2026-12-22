@@ -1,0 +1,197 @@
+#!/bin/sh
+# devvm-fetch URL SHA256 OUT: downloads URL to OUT, and keeps it only when its checksum is the one
+# given, so an image holds only files whose checksums are pinned in the scripts that build it. A
+# SHA-512 (128 hex digits) is checked as one: the shared tools' build gets the .NET SDK's from the
+# tools lock.
+# devvm-fetch --url URL: prints the address URL is downloaded from (devvm_url).
+#
+# Every file that a script building an image downloads by its address and pinned checksum comes
+# through this. base.sh installs it in every image as /usr/local/bin/devvm-fetch, and the steps that
+# run before that get this text in $devvm_fetch_sh (internal/image's OwnScript), to run as
+# sh -c "$devvm_fetch_sh" devvm-fetch URL SHA256 OUT. POSIX sh, as Alpine's is BusyBox's.
+#
+# DEVVM_MIRRORS is config.toml's [mirrors], a host=address line for each, the host in lower case with
+# no dot at its end. Nothing sets it in a VM's own shells.
+set -eu
+# Every character class and length below is of ASCII and bytes: in a UTF-8 locale, macOS's bash has
+# other letters than ASCII's between a and z.
+export LC_ALL=C
+
+# printf and not echo, as dash's echo reads a \033 in an address as an escape.
+say() { printf 'devvm-fetch: %s\n' "$*" >&2; }
+die() { say "$@"; exit 1; }
+
+# The parts of an http or https address: its scheme, and what's between that and its path, which may
+# start with a user and a password, and end with a port.
+scheme() { printf '%s\n' "${1%%://*}" | tr '[:upper:]' '[:lower:]'; }
+authority() { a=${1#*://}; printf '%s\n' "${a%%[/?#]*}"; }
+# server ADDRESS: its scheme, host and port, which is whom a login in ~/.curlrc or in the address is for.
+server() { a=$(authority "$1"); printf '%s://%s\n' "$(scheme "$1")" "${a##*@}" | tr '[:upper:]' '[:lower:]'; }
+# shown ADDRESS: as messages name it, without a user, a password or a query, where a signature may be,
+# and in printable ASCII, as a server may have given it. A password with a / or a ? in it, not written
+# as %2F or %3F, ends the host early, so what comes before an @ further on isn't shown, the host included.
+shown() {
+  a=$(authority "$1") p=${1#*://}
+  p=${p#"$a"}
+  case $p in
+    *[?#]*@*) a=... p='' ;;
+    *@*) a=... p=@${p##*@} ;;
+  esac
+  printf '%s://%s%s\n' "${1%%://*}" "${a##*@}" "${p%%[?#]*}" | tr -cd ' -~'
+}
+
+# devvm_url URL: the address URL is downloaded from. A URL on a host that DEVVM_MIRRORS has, whatever
+# its port, gets its mirror's address in place of its scheme and host, and keeps its path and query
+# as they're written, as devvm's own downloads on the host do (internal/fetch's Net). Any other is
+# itself. A URL with a user never goes to a mirror: it fails. So does one with no scheme, for which
+# curl would guess http, and any but a file's whose host or port isn't written plainly, as curl reads
+# some of those as another host: https:///github.com and github%2ecom are github.com to it.
+devvm_url() {
+  case ${1%%://*} in
+    "$1" | '' | *[!A-Za-z0-9+.-]*) die "an address with no scheme, such as https://" ;;
+  esac
+  [ "$(scheme "$1")" != file ] || { printf '%s\n' "$1"; return; }
+  auth=$(authority "$1") rest=${1#*://}
+  rest=${rest#"$auth"}
+  host=${auth##*@} port='' plain=yes
+  case $host in
+    \[*]*)
+      port=${host#*]} host=${host%%]*}]
+      case $port in '' | :*) port=${port#:} ;; *) plain='' ;; esac
+      case $host in \[*[!0-9A-Za-z:.%_-]*] | '[]') plain='' ;; esac ;;
+    *)
+      case $host in *:*) port=${host#*:} host=${host%%:*} ;; esac
+      case $host in '' | *[!0-9A-Za-z._-]*) plain='' ;; esac ;;
+  esac
+  case $port in *[!0-9]*) plain='' ;; esac
+  [ -n "$plain" ] || die "an address whose host or port isn't plain: a host is letters, digits, dots, - and _, and a port is digits"
+  case $(scheme "$1") in http | https) ;; *) printf '%s\n' "$1"; return ;; esac
+  host=$(printf '%s\n' "${host%.}" | tr '[:upper:]' '[:lower:]')
+  i=0
+  while IFS= read -r line; do
+    i=$((i + 1))
+    [ -n "$line" ] || continue
+    to=''
+    case $line in [!=]*=*) to=${line#*=} ;; esac
+    case $to in
+      http://?* | https://?*) ;;
+      # Its number alone, as the line may hold a password.
+      *) die "line $i of DEVVM_MIRRORS isn't host=address, with an http or https address" ;;
+    esac
+    [ "${line%%=*}" = "$host" ] || continue
+    case $auth in *@*) die "an address with a user never goes to a mirror: $(shown "$1")" ;; esac
+    while [ "$to" != "${to%/}" ]; do to=${to%/}; done
+    printf '%s\n' "$to${rest%%#*}"
+    return
+  done <<EOF
+${DEVVM_MIRRORS-}
+EOF
+  printf '%s\n' "$1"
+}
+
+size() { s=$(wc -c 2>/dev/null < "$out" | tr -d ' '); echo "${s:-0}"; }
+checksum() { "$sum" "$out" | cut -d' ' -f1; }
+
+# request ADDRESS: asks for it, for the bytes after those $out has when it has some, and adds what
+# comes to $out. The answer's status goes in $code and the redirect it gives in $next, and what went
+# wrong in $why. A redirect's own page isn't kept, and curl never follows one itself, whatever a
+# ~/.curlrc says. That file may hold a login, so it's read only for the server that the script asked
+# for: neither a mirror nor another host gets it. -r and not -C, with which curl hides where a
+# redirect goes.
+request() {
+  have=$(size) into=$out why=''
+  [ "$have" = 0 ] || into=$out.rest
+  rm -f "$out.rest"
+  set -- -fsSg --no-location --connect-timeout 20 --speed-limit 1024 --speed-time 30 \
+    -w '%{http_code} %{redirect_url}' -o "$into" --url "$1"
+  # curl's own message names the host, which shown leaves out where it may be a login's first part.
+  case $(shown "$at") in *://...*) set -- "$@" --no-show-error ;; esac
+  [ "$have" = 0 ] || set -- -r "$have-" "$@"
+  [ "$(server "$at")" = "$(server "$url")" ] || set -- -q "$@"
+  answer=$(curl "$@") || why="curl's exit $?"
+  code=${answer%% *} next=${answer#* }
+  case $code in
+    3??) rm -f "$into" ;;
+    206) [ "$have" = 0 ] || [ ! -f "$into" ] || cat "$into" >> "$out" ;;
+    # The whole file, from a server that can't resume.
+    2??) [ "$have" = 0 ] || [ ! -f "$into" ] || mv -f "$into" "$out" ;;
+    # What $out has goes on past the file's end.
+    416) rm -f "$out" ;;
+  esac
+  rm -f "$out.rest"
+}
+
+# try: one try at the download, going on from what $out has, through at most 10 redirects. Each
+# address, the first and every redirect's, goes through devvm_url. A redirect goes only to https, and
+# an https address never to a mirror at http. It fails with $why.
+try() {
+  to=$url hops=0
+  while :; do
+    at=$(devvm_url "$to") || { rm -f "$out"; exit 1; }
+    case $(scheme "$to"),$(scheme "$at") in
+      https,http) rm -f "$out"; die "$(shown "$to") is https, and its mirror isn't: $(shown "$at")" ;;
+    esac
+    request "$at"
+    case $code in
+      3??) ;;
+      *) [ -z "$why" ] || { why="$why from $(shown "$at")"; return 1; }; return 0 ;;
+    esac
+    hops=$((hops + 1))
+    # The shell takes an address apart in time that grows with the square of its length.
+    [ "${#next}" -le 8192 ] || { why="a redirect longer than 8192 characters, from $(shown "$at")"; return 1; }
+    # A server may write a space as it is. curl -L encodes it, but gives a whole address as written.
+    next=$(printf '%s\n' "$next" | sed 's/ /%20/g')
+    case $next in
+      https://*) ;;
+      '') why="status $code with no address to go to, from $(shown "$at")"; return 1 ;;
+      *) why="a redirect that isn't to https, from $(shown "$at")"; return 1 ;;
+    esac
+    [ "$hops" -le 10 ] || { why="more than 10 redirects, the last from $(shown "$at")"; return 1; }
+    # A redirect on the server asked for keeps the address's own user and password, as with curl -L.
+    to=$next own=$(authority "$url")
+    [ "$(scheme "$url"),${own##*@}" != "https,$(authority "$next")" ] || to=https://$own${next#"https://${own##*@}"}
+  done
+}
+
+# fetch: the download into $out from nothing. A try that fails for any reason, a dropped connection
+# or one slower than 1 KB/s for 30 s included, is tried again from where it stopped, five tries in all.
+fetch() {
+  rm -f "$out"
+  n=1
+  until try; do
+    # All of it came, and only the end of the answer went wrong.
+    [ ! -f "$out" ] || [ "$(checksum)" != "$want" ] || break
+    [ "$n" -lt 5 ] || { rm -f "$out"; die "$(shown "$url") failed $n times, the last with $why"; }
+    say "$(shown "$url") failed ($why); trying again from byte $(size)"
+    sleep $((n * 2))
+    n=$((n + 1))
+  done
+  # An empty file may leave none.
+  [ -f "$out" ] || : > "$out"
+}
+
+# download URL SUM OUT. A file that doesn't check out is fetched again from nothing, once: a resume
+# may have joined two files, when the server's has changed.
+download() {
+  url=$1 want=$2 out=$3
+  sum=sha256sum
+  [ "${#want}" -ne 128 ] || sum=sha512sum
+  fetch
+  got=$(checksum)
+  if [ "$got" != "$want" ]; then
+    say "$(shown "$url") doesn't match its checksum; fetching it again from nothing"
+    fetch
+    got=$(checksum)
+  fi
+  [ "$got" != "$want" ] || return 0
+  rm -f "$out"
+  printf 'devvm-fetch: checksum mismatch for %s\n  expected %s\n  got      %s\n' "$(shown "$url")" "$want" "$got" >&2
+  exit 1
+}
+
+usage() { echo "usage: devvm-fetch URL SHA256 OUT | --url URL" >&2; exit 2; }
+case ${1-} in
+  --url) [ $# -eq 2 ] || usage; devvm_url "$2" ;;
+  -*) usage ;;
+  *) [ $# -ge 3 ] || usage; download "$@" ;;
+esac

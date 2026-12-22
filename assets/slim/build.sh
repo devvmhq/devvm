@@ -418,15 +418,11 @@ finish() {
       END { if (need && !n) print "devvm: apt has no version of " p > "/dev/stderr"; exit bad || (need && !n) }'
     ! chroot "$ROOT" apt-get install -s -q "$p" >/dev/null 2>&1 || die "apt could install $p in the root"
   done
-  # No tldr pages (the cli-tools feature's tldr --update): tldr fetches them at its first use instead.
-  rm -rf "$ROOT/etc/skel/.cache/tealdeer"
   # Nothing of oh-my-bash's install (the omb feature) that differs from one build to the next: its
   # clone's .git, whose index and logs hold the builder's times and host name. It's pinned, so
   # nothing updates it in a VM. (omb.sh puts its installer's backup of ~/.bashrc, named by the time,
   # back in place itself.)
   rm -rf "$ROOT/etc/skel/.oh-my-bash/.git"
-  mkdir -p "$ROOT/etc/skel/.config/tealdeer"
-  printf '[updates]\nauto_update = true\n' > "$ROOT/etc/skel/.config/tealdeer/config.toml"
   echo localhost > "$ROOT/etc/hostname"
   printf '127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n' > "$ROOT/etc/hosts"
   printf '# devvm: the root is an overlay that the shim mounts, and devvm-init adds Lima'"'"'s mounts below\n' > "$ROOT/etc/fstab"
