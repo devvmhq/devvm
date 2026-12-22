@@ -204,9 +204,17 @@ stdout '^  skipped: sudo usermod -aG kvm me$'
 # A Lima that's too old and no Homebrew: which one it is, then Lima's
 # release, once allowed.
 exec bash deps.sh lima lima.json
-stdout '^  Lima 2\.2\.1 is too old\. Upgrade to Lima 2\.3 or newer\.$'
+stdout -count=1 '^  Lima 2\.2\.1 is too old\. Upgrade to Lima 2\.3 or newer\.$'
 stdout '^==> installed Lima 2.3.0: '
 exists prefix/bin/limactl
+
+# A Lima that's too old, with Homebrew: which one it is, once, then the
+# shorter question, as the message names the fix.
+exec bash deps.sh quoted lima-brew.json
+stdout -count=1 '^  Lima 2\.2\.1 is too old\. Run brew upgrade lima to upgrade to Lima 2\.3 or newer\.$'
+stdout -count=1 '^asked: Run brew upgrade lima\?$'
+stdout '^  skipped: brew upgrade lima$'
+! exists ran
 
 # Nothing missing, nothing asked.
 exec bash deps.sh asked none.json
@@ -550,7 +558,8 @@ echo "linked: $(PATH="$WORK/links:$prefix/bin:$PATH" path_hint)"
 # prints $WORK/FILE and whose doctor prints "checked"; the brew and sudo
 # in bin/ log to $WORK/ran. ANSWER: yes (--yes), no (every question
 # answered no), lima (yes, with a Lima release to install), asked (a
-# question prints "asked").
+# question prints "asked"), quoted (a question prints "asked: " and
+# itself, and is answered no).
 . "$WORK/lib.sh"
 mkdir -p "$WORK/fake"
 printf '#!/bin/sh\n[ "$2" = --json ] && cat "$WORK/%s" || echo checked\n' "$2" > "$WORK/fake/devvm"
@@ -560,6 +569,7 @@ case $1 in
   no) ask() { return 1; } ;;
   lima) yes=true; lima_release 2.3.0 ;;
   asked) ask() { echo asked; } ;;
+  quoted) ask() { echo "asked: $1"; return 1; } ;;
 esac
 install_deps "$WORK/fake/devvm"
 -- fixes.json --
@@ -580,7 +590,7 @@ install_deps "$WORK/fake/devvm"
     {
       "key": "lima",
       "fix": "brew install lima",
-      "message": "Lima not found,"
+      "message": "limactl isn't installed. Run brew install lima to install Lima."
     }
   ],
   "warnings": [],
@@ -615,6 +625,21 @@ install_deps "$WORK/fake/devvm"
       "key": "lima",
       "fix": null,
       "message": "Lima 2.2.1 is too old. Upgrade to Lima 2.3 or newer."
+    }
+  ],
+  "warnings": [],
+  "docker": false,
+  "features": {}
+}
+-- lima-brew.json --
+{
+  "version": 1,
+  "backend": "lima",
+  "problems": [
+    {
+      "key": "lima",
+      "fix": "brew upgrade lima",
+      "message": "Lima 2.2.1 is too old. Run brew upgrade lima to upgrade to Lima 2.3 or newer."
     }
   ],
   "warnings": [],

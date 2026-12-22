@@ -204,9 +204,42 @@ func TestMinLimaNamed(t *testing.T) {
 			t.Errorf("%s doesn't say which Lima devvm needs", f)
 		}
 		for _, m := range named {
-			if strings.TrimSuffix(m[1], ".0") != minLima {
+			if !sameVersion(m[1], minLima) {
 				t.Errorf("%s says %q, and minLima is %s", f, m[0], minLima)
 			}
+		}
+	}
+}
+
+// sameVersion reports whether a and b, each one to three numbers, name one
+// version: every number matches, a missing one being 0.
+func sameVersion(a, b string) bool {
+	parts := func(v string) [3]string {
+		p := [3]string{"0", "0", "0"}
+		copy(p[:], strings.Split(v, "."))
+		return p
+	}
+	return parts(a) == parts(b)
+}
+
+// Versions are the same by their numbers, whichever side leaves a 0 out.
+func TestSameVersion(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		same bool
+	}{
+		{"2.3", "2.3", true},
+		{"2.3.0", "2.3", true},
+		{"3", "3.0", true},
+		{"3.0", "3", true},
+		{"3.0.0", "3.0", true},
+		{"2.3.1", "2.3", false},
+		{"2", "2.3", false},
+		{"2.4", "2.3", false},
+		{"3.1", "3", false},
+	} {
+		if got := sameVersion(tc.a, tc.b); got != tc.same {
+			t.Errorf("sameVersion(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.same)
 		}
 	}
 }
