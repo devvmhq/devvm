@@ -527,20 +527,39 @@ clear_opaque() {
   ) && [[ -z $left ]]
 }
 
-# Nix's default profile, root's, and its generations, in /nix.
+# Root's Nix profile, in /nix, is two links, each with its generations beside it as <link>-<number>-link:
+# default, through which nix is found, and root's own in per-user/root, which Nix's installer makes
+# default lead to and plain nix-env and nix profile change. A VM can have generations of both.
 profiles=var/nix/profiles
-generation='^default-[0-9]+-link$'
+root_links=("$profiles/default" "$profiles/per-user/root/profile")
+root_file="^$profiles/(default|per-user/root/profile)(-[0-9]+-link)?\$"
 
-# default_profile DIR DO [ARG…]: runs DO ARG… with the path of the default profile and of each of its
-# generations that are in DIR, whiteouts included, the profile first, until one fails. Another
-# profile's, such as default-tools-1-link, isn't one.
-default_profile() {
-  local dir=$1 f
-  shift
-  for f in "$dir"/default "$dir"/default-*-link; do
-    there "$f" || continue
-    [[ ${f##*/} == default || ${f##*/} =~ $generation ]] || continue
+# has_link DIR LINK: whether LINK, one of root_links, is in DIR, a /nix, with no link on the way to it,
+# a whiteout included. profile_link DIR LINK DO [ARG…] runs DO ARG… with its path when it is, and
+# profile_generations with each of its generations', until one fails. Another profile's, such as
+# default-tools-1-link, isn't one.
+has_link() { folder "$1" "${2%/*}" && there "$1/$2"; }
+profile_link() {
+  local f=$1/$2
+  ! has_link "$1" "$2" || "${@:3}" "$f"
+}
+profile_generations() {
+  local dir=$1 link=$2 f
+  shift 2
+  folder "$dir" "${link%/*}" || return 0
+  for f in "$dir/$link"-*-link; do
+    there "$f" && [[ ${f#"$dir/"} =~ $root_file ]] || continue
     "$@" "$f" || return 1
+  done
+}
+
+# root_profile DIR DO [ARG…]: runs DO ARG… with the path of each file of root's profile in DIR, a /nix,
+# until one fails.
+root_profile() {
+  local dir=$1 l
+  shift
+  for l in "${root_links[@]}"; do
+    profile_link "$dir" "$l" "$@" && profile_generations "$dir" "$l" "$@" || return 1
   done
 }
 
@@ -607,24 +626,24 @@ clear_hiding() {
 # clear_whiteouts [TEST]: deletes the whiteouts in /nix's upper folder, or those that TEST is true
 # for, whatever the order: none decides on another's.
 clear_whiteouts() {
-  local dir='' reached=1 own=''
-  ! there "$D/nix/upper/$profiles/default" || own=1
+  local dir='' reached=1 own='' l
+  for l in "${root_links[@]}"; do
+    ! has_link "$D/nix/upper" "$l" || own=1
+  done
   (
     set -o pipefail
     cd "$D/nix/upper" && find . -type c -print0 | sift whiteouts "$@" | xargs -0 rm -f
   )
 }
 
-# hiding PATH: whether the layers show something at PATH, ./ and a path below /nix. A default profile
-# of the VM's own, or its deletion, which own says, keeps the generations the user deleted. Most
+# hiding PATH: whether the layers show something at PATH, ./ and a path below /nix. A profile of root's
+# in the VM's own files, or its deletion, which own says, keeps what the user deleted of it. Most
 # whiteouts are in one folder, so it remembers the last it looked in, dir, and whether the layers
 # show it as a folder with no link on the way, reached.
 hiding() {
   local f=${1#./} in=''
   [[ $f != */* ]] || in=${f%/*}
-  if [[ -n $own && $in == "$profiles" ]]; then
-    [[ ${f##*/} != default && ! ${f##*/} =~ $generation ]] || return 1
-  fi
+  [[ -z $own || $in != "$profiles"* || ! $f =~ $root_file ]] || return 1
   if [[ $in != "$dir" ]]; then
     # A name from the VM's disk may hold a * or a ?, which is no pattern here.
     set -f
@@ -635,53 +654,79 @@ hiding() {
   [[ -n $reached ]] && there "$N/$f"
 }
 
-# find_nix FILE OWN: other_nix, whether the VM's own default profile, among its Nix files in OWN on
-# the disk, is set aside. It is when it leads nowhere, on a generation that the VM wouldn't see over
-# the new stack's layers, such as one of a layer that's gone, since nix itself is found through it.
-# And it is when the layers show a profile from one that wasn't in the VM's old stack, whose stamp is
-# FILE. Once it's in the old system, the rest of it goes there too. It fails when a mark can't be
-# read.
+# find_nix FILE OWN: other_nix, whether root's profile, what the VM's own Nix files have of it in OWN on
+# the disk, is set aside. It is when the VM has a link of it and default leads nowhere, such as on a
+# generation of a layer that's gone, since nix itself is found through it. And it is when the layers
+# show a link of it from one that wasn't in the VM's old stack, whose stamp is FILE. Once a link is in
+# the old system, the rest goes there too. It fails when a mark can't be read.
 find_nix() {
-  local n g by
+  local n l by mine='' lost=''
   other_nix=1
-  ! there "$D/system.prev/upper/nix/$profiles/default" || return 0
-  if folder "$D" "$2/$profiles" && [[ -L $D/$2/$profiles/default ]]; then
-    g=$(readlink "$D/$2/$profiles/default")
-    g=${g#/nix/"$profiles"/}
-    if [[ $g =~ $generation ]]; then
-      shows "$D/$2:$nixlower" "$profiles/$g" || return 1
-      [[ -n $by ]] || return 0
-    fi
+  for l in "${root_links[@]}"; do
+    ! has_link "$D/system.prev/upper/nix" "$l" || return 0
+    ! has_link "$D/$2" "$l" || [[ ! -L $D/$2/$l ]] || mine=1
+  done
+  if [[ -n $mine ]]; then
+    follow_default "$D/$2:$nixlower" || return 1
+    [[ -z $lost ]] || return 0
   fi
-  shows "$nixlower" "$profiles/default" || return 1
-  if [[ -n $by ]]; then
+  for l in "${root_links[@]}"; do
+    shows "$nixlower" "$l" || return 1
+    [[ -n $by ]] || continue
     n=${by#"$m"/layer} n=${n%%/*}
     read_keys "$1"
     [[ " $was " == *" ${keys[n]} "* ]] || return 0
-  fi
+  done
   other_nix=''
 }
 
-# profile_place SYSTEM: whether the profiles' path below /nix in SYSTEM, a system layer on the disk,
-# is folders as far as it's there, so a profile can be put there. at is the part that isn't.
+# follow_default LOWERS: lost, whether the default profile that an overlay of LOWERS shows leads to a
+# file of root's profile that it wouldn't show, or round in a ring. It looks no further than those
+# files. It fails when a mark can't be read.
+follow_default() {
+  local at=$profiles/default by to n
+  lost=''
+  shows "$1" "$at" || return 1
+  [[ -n $by ]] || return 0
+  for ((n = 0; n < 40; n++)); do # the most links that the kernel follows
+    [[ -L $by/$at ]] || return 0
+    to=$(readlink "$by/$at")
+    case $to in
+    /nix/*) at=${to#/nix/} ;;
+    /*) return 0 ;;
+    *) at=${at%/*}/$to ;;
+    esac
+    [[ $at =~ $root_file ]] || return 0
+    shows "$1" "$at" || return 1
+    [[ -n $by ]] || break
+  done
+  lost=1
+}
+
+# profile_place SYSTEM: whether the path of root's profile below /nix in SYSTEM, a system layer on the
+# disk, is folders as far as it's there, so the profile can be put there. at is the part that isn't.
 profile_place() {
-  for at in nix nix/var nix/var/nix "nix/$profiles"; do
+  for at in nix nix/var nix/var/nix "nix/$profiles" "nix/$profiles/per-user" "nix/$profiles/per-user/root"; do
     ! there "$D/$1/upper/$at" || folder "$D" "$1/upper/$at" || return 1
   done
 }
 
-# set_profile_aside: the default profile out of /nix's upper folder and into the old system layer, at
-# the path it had, so the new layer's shows. The profile goes first, as once it's there a later boot
-# does the rest, and the whiteouts of its generations go last, as without them the VM could see the
-# generation that the profile is on again.
+# set_profile_aside: root's profile out of /nix's upper folder and into the old system layer, at the
+# paths it had, so the new layer's shows. Its links go first, as once one is there a later boot does
+# the rest, and the whiteouts go last, as without them the VM could see the generation that default is
+# on again.
 set_profile_aside() {
-  local at from=$D/nix/upper/$profiles to=$D/system.prev/upper/nix/$profiles
-  folder "$D" "nix/upper/$profiles" || return 0
+  local at l what to
   profile_place system.prev || return 1
   (
     set -o pipefail
-    default_profile "$from" printf '%s\0' | sift others | into_place "$to" | xargs -0 -r mv -t "$to" &&
-      default_profile "$from" printf '%s\0' | sift whiteouts | xargs -0 rm -f
+    for what in profile_link profile_generations; do
+      for l in "${root_links[@]}"; do
+        to=$D/system.prev/upper/nix/${l%/*}
+        "$what" "$D/nix/upper" "$l" printf '%s\0' | sift others | into_place "$to" | xargs -0 -r mv -t "$to" || exit 1
+      done
+    done
+    root_profile "$D/nix/upper" printf '%s\0' | sift whiteouts | xargs -0 rm -f
   )
 }
 
@@ -789,13 +834,15 @@ begin() {
   fi
   if [[ -n $nixlower ]]; then
     find_nix "$D/system/stack" "$own" || die "can't read overlayfs's marks in the layers' Nix files"
-    if [[ -n $other_nix ]] && folder "$D" "$own/$profiles"; then
-      fixed+=("$own/$profiles")
-      default_profile "$D/$own/$profiles" free || die "the VM can't move to its new stack, as a profile in $own/$profiles on its disk $held"
+    if [[ -n $other_nix ]]; then
+      for f in "${root_links[@]}"; do
+        ! folder "$D" "$own/${f%/*}" || fixed+=("$own/${f%/*}")
+      done
+      root_profile "$D/$own" free || die "the VM can't move to its new stack, as a profile in $own/$profiles on its disk $held"
     fi
-    # Where the VM's default profile may go, below what /nix is mounted over.
+    # Where root's profile may go, below what /nix is mounted over.
     profile_place system || die "/$at of the VM's old system is in the way of its Nix profile"
-    default_profile "$D/system/upper/nix/$profiles" false ||
+    root_profile "$D/system/upper/nix" false ||
       die "/nix/$profiles of the VM's old system holds something in the way of its Nix profile"
   fi
   for f in "${fixed[@]}"; do

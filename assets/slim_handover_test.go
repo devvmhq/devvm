@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -869,6 +870,208 @@ func checkHiddenProfile(t *testing.T, machine *aMachine, vm string, profile disk
 	}
 }
 
+// rootProfile matches the files of root's Nix profile below /nix: its two
+// links, default and per-user/root/profile, and their generations.
+var rootProfile = regexp.MustCompile(`^var/nix/profiles/(default|per-user/root/profile)(-[0-9]+-link)?$`)
+
+// installerLayer is a Nix layer as Nix's installer lays its profile out:
+// default leads to root's own, whose two generations are the installer's,
+// with the store path that each leads to.
+func installerLayer(key string, at int) fakeLayer {
+	const p = "meta/nix/var/nix/profiles/"
+	return fakeLayer{key: key, at: at, size: 1, files: map[string]string{
+		p + "default": "-> /nix/var/nix/profiles/per-user/root/profile", p + "per-user/root/profile": "-> profile-2-link",
+		p + "per-user/root/profile-1-link": "-> /nix/store/" + key + "-1", p + "per-user/root/profile-2-link": "-> /nix/store/" + key + "-2",
+		"meta/nix/store/" + key + "-1/bin/nix": "x", "meta/nix/store/" + key + "-2/bin/nix": "x",
+	}}
+}
+
+// rootVMs is what a VM's own Nix files hold of root's profile, below the
+// profiles' folder, after what its user ran on a layer of the installer's,
+// as a real Nix 2.35.5 left it.
+func rootVMs() map[string]disk {
+	mine, channels := "-> /nix/store/mine", disk{"per-user/root/channels": "-> channels-1-link", "per-user/root/channels-1-link": "-> /nix/store/channels"}
+	return map[string]disk{
+		"nothing":                      {},
+		"nix-env -i":                   {"per-user/root/profile": "-> profile-3-link", "per-user/root/profile-3-link": mine},
+		"nix-env -p default -i":        {"default": "-> default-1-link", "default-1-link": mine},
+		"both":                         {"default": "-> default-1-link", "default-1-link": mine, "per-user/root/profile": "-> profile-3-link", "per-user/root/profile-3-link": mine},
+		"a rollback":                   {"per-user/root/profile": "-> profile-1-link"},
+		"a collection":                 {"per-user/root/profile-1-link": whiteoutMark},
+		"an install and a collection":  {"per-user/root/profile": "-> profile-3-link", "per-user/root/profile-3-link": mine, "per-user/root/profile-1-link": whiteoutMark, "per-user/root/profile-2-link": whiteoutMark},
+		"default deleted":              {"default": whiteoutMark, "per-user/root/profile": "-> profile-3-link", "per-user/root/profile-3-link": mine},
+		"default deleted alone":        {"default": whiteoutMark, "per-user/root/profile-1-link": whiteoutMark},
+		"nix upgrade-nix":              {"default": "-> default-1-link", "default-1-link": "-> /nix/store/newer"},
+		"nix upgrade-nix, rolled back": {"default": "-> default-1-link", "default-1-link": "-> /nix/store/newer", "per-user/root/profile": "-> profile-1-link"},
+		"channels":                     channels,
+		"an install and channels":      channels.with(disk{"per-user/root/profile": "-> profile-3-link", "per-user/root/profile-3-link": mine}),
+		"on its layer's generation":    {"per-user/root/profile": "-> profile-3-link"},
+	}
+}
+
+// lostDefault is whether default, followed through view's files of root's
+// profile, leads to one that view lacks, or round in a ring. A link that
+// leads anywhere else leads somewhere.
+func lostDefault(view disk) bool {
+	at := "var/nix/profiles/default"
+	if _, ok := view[at]; !ok {
+		return false
+	}
+	for range 40 {
+		to, link := strings.CutPrefix(view[at], "-> ")
+		if !link {
+			return false
+		}
+		switch {
+		case strings.HasPrefix(to, "/nix/"):
+			at = strings.TrimPrefix(to, "/nix/")
+		case strings.HasPrefix(to, "/"):
+			return false
+		default:
+			at = filepath.Dir(at) + "/" + to
+		}
+		if !rootProfile.MatchString(at) {
+			return false
+		}
+		if _, ok := view[at]; !ok {
+			return len(view.under(at)) == 0
+		}
+	}
+	return true
+}
+
+// rootMove is the move of a VM whose own Nix files have vm below the
+// profiles' folder, from old to to, and the disk it ends with, by the rule
+// design.md states: root's profile is set aside, every file of it in both
+// places, when the VM has a link of its own and default would lead nowhere,
+// or when a layer new to it shows a link, and stays otherwise. On old with
+// no layer, its plain /nix also has the old stack's files, plain's.
+func rootMove(vm disk, old, to []fakeLayer, plain fakeLayer) aMove {
+	const profiles = "var/nix/profiles"
+	links := []string{profiles + "/default", profiles + "/per-user/root/profile"}
+	upper := disk{profiles + "/per-user/me": "-> me-1-link"}.with(vm.in(profiles))
+	keys := map[string]bool{}
+	for _, l := range old {
+		keys[l.key] = true
+	}
+	var below []disk
+	newShows := false
+	for _, l := range to {
+		nix := disk(l.files).under("meta/nix")
+		if len(nix) == 0 {
+			continue
+		}
+		below = append(below, nix)
+		for _, link := range links {
+			// The layer that shows it is the topmost with it that nothing above hides.
+			_, shown := overlay(below...)[link]
+			_, above := overlay(below[:len(below)-1]...)[link]
+			newShows = newShows || shown && !above && !keys[l.key]
+		}
+	}
+	m := aMove{old: old, to: to, after: moved(old, to)}
+	if old == nil {
+		upper = disk(plain.files).under("meta/nix").with(upper)
+		m.before = prepared(old, to).with(upper.in("nix"))
+	} else {
+		m.before = prepared(old, to).with(upper.in("nix/upper")).with(disk{"nix/work/work/x": "x"})
+	}
+	// mine is whether the VM has a link of root's profile, and own whether it
+	// has a link or its deletion, which keeps what the user deleted of it.
+	mine, own := false, false
+	for _, link := range links {
+		_, there := upper[link]
+		mine, own = mine || strings.HasPrefix(upper[link], "-> "), own || there
+	}
+	if len(below) == 0 {
+		// No layer has Nix: every mark goes, and the profile stays.
+		kept := maps.Clone(upper)
+		maps.DeleteFunc(kept, func(_, body string) bool { return body == whiteoutMark })
+		m.after = m.after.with(emptied(kept, upper, profiles+"/per-user/root").in("nix"))
+		return m
+	}
+	after, aside := maps.Clone(upper), disk{}
+	if mine && lostDefault(overlay(append([]disk{upper}, below...)...)) || newShows {
+		for p, body := range upper {
+			if rootProfile.MatchString(p) {
+				delete(after, p)
+				if body != whiteoutMark {
+					aside[p] = body
+				}
+			}
+		}
+		own = false
+	}
+	shows := overlay(below...)
+	for p, body := range after {
+		if _, shown := shows[p]; body == whiteoutMark && shown && (!own || !rootProfile.MatchString(p)) {
+			delete(after, p)
+		}
+	}
+	m.after = m.after.with(emptied(after, upper, profiles+"/per-user/root").in("nix/upper")).with(aside.in("system.prev/upper/nix"))
+	if old != nil {
+		m.after["nix/work/work/x"] = "x"
+	}
+	return m
+}
+
+// emptied is d, with dir as an empty folder when everything that was below
+// it, in was, is gone.
+func emptied(d, was disk, dir string) disk {
+	if len(d.under(dir)) == 0 && len(was.under(dir)) > 0 {
+		d = d.with(disk{dir: "/"})
+	}
+	return d
+}
+
+// rootStacks is the moves between stacks that rootMove covers: the same
+// Nix layer, a newer one, a layer with root's install on it that goes or
+// comes, no layer with Nix, and 0.2.1's plain /nix to a Nix layer.
+func rootStacks() map[string][2][]fakeLayer {
+	a, b := installerLayer("aaaaaaaaaaaa", 0), installerLayer("bbbbbbbbbbbb", 0)
+	c := fakeLayer{key: "cccccccccccc", at: 1, size: 1, files: map[string]string{
+		"meta/nix/var/nix/profiles/per-user/root/profile": "-> profile-3-link", "meta/nix/var/nix/profiles/per-user/root/profile-3-link": "-> /nix/store/child",
+		"meta/nix/store/child/bin/nix": "x",
+	}}
+	none := fakeLayer{key: "dddddddddddd", at: 0, size: 1}
+	return map[string][2][]fakeLayer{
+		"the same layer":       {{a}, {a}},
+		"a newer layer":        {{a}, {b}},
+		"its child layer gone": {{c, a}, {a}},
+		"a child layer added":  {{a}, {c, a}},
+		"no Nix":               {{a}, {none}},
+		"0.2.1's plain /nix":   {nil, {a}},
+	}
+}
+
+// Root's Nix profile, in each layout a real Nix leaves it in, is set aside,
+// every file of it in both of its places, or stays, as rootMove says, over
+// each kind of move, and what the VM then sees never has a default that
+// leads nowhere.
+func TestShimHandoverRootProfile(t *testing.T) {
+	a := installerLayer("aaaaaaaaaaaa", 0)
+	for stack, layers := range rootStacks() {
+		t.Run(stack, func(t *testing.T) {
+			t.Parallel()
+			machine := newMachine(t, rootKey, layers[1], false)
+			var below []disk
+			for _, l := range layers[1] {
+				below = append(below, disk(l.files).under("meta/nix"))
+			}
+			for name, vm := range rootVMs() {
+				m := rootMove(vm, layers[0], layers[1], a)
+				after, out, booted, _ := machine.boot(t, slimBash(t), m.before)
+				if got, want := after.moving(), m.after.moving(); !booted || got.String() != want.String() {
+					t.Errorf("%s: booted %v, the disk\n%s\nwant\n%s\n%s", name, booted, got, want, out)
+				}
+				if own := after.under("nix/upper"); len(own) > 0 && lostDefault(overlay(append([]disk{own}, below...)...)) {
+					t.Errorf("%s: the VM's default profile leads nowhere", name)
+				}
+			}
+		})
+	}
+}
+
 // emptyDocker is the Docker and containerd data of a VM that holds
 // nothing of its user's, as each daemon leaves it, dockerd's own containerd
 // and a build's cache in the older image store included.
@@ -1002,6 +1205,10 @@ func TestShimHandoverStops(t *testing.T) {
 	moves := nixMoves()
 	for name, m := range dockerMoves() {
 		moves["Docker, "+name] = m
+	}
+	vms, stacks, a := rootVMs(), rootStacks(), installerLayer("aaaaaaaaaaaa", 0)
+	for _, c := range [][2]string{{"both", "a newer layer"}, {"on its layer's generation", "its child layer gone"}, {"both", "0.2.1's plain /nix"}} {
+		moves["root's profile, "+c[0]+", "+c[1]] = rootMove(vms[c[0]], stacks[c[1]][0], stacks[c[1]][1], a)
 	}
 	for name, m := range moves {
 		t.Run(name, func(t *testing.T) {
