@@ -79,8 +79,8 @@ func TestStubSlimDisks(t *testing.T) {
 		t.Errorf("info: %s", out)
 	}
 	s.ok("", "limactl", "create", "--tty=false", "--name=legacy", "--set", `.images = [{"location":"`+tpl+`"}]`, "-")
-	if _, err := os.Stat(filepath.Join(s.dir, "lima", "legacy", "disk")); err == nil {
-		t.Error("a legacy instance got a disk")
+	if fi, err := os.Stat(filepath.Join(s.dir, "lima", "legacy", "disk")); err != nil || fi.Size() != 0 {
+		t.Errorf("a legacy instance's disk isn't an empty one: %v", err)
 	}
 	s.touch("stop-fails")
 	s.fails(1, "limactl", "stop", "vm")

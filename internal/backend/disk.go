@@ -66,6 +66,23 @@ func (s Space) CheckDir(dir, what string, need uint64) error {
 	return s.check([]string{dir}, what, need)
 }
 
+// Spare is the most a step may write to dir, a folder devvm writes to
+// itself, and leave the room h wants to make a VM: none when there's less
+// than that, and no limit where nothing is checked.
+func (s Space) Spare(h Host, dir string) (uint64, error) {
+	low, free, err := s.lowest([]string{dir})
+	switch floor := h.Floors().VM; {
+	case err != nil:
+		return 0, err
+	case low == "":
+		return math.MaxUint64, nil
+	case free < floor:
+		return 0, nil
+	default:
+		return free - floor, nil
+	}
+}
+
 func (s Space) check(dirs []string, what string, need uint64) error {
 	need = wholeGiB(need)
 	dir, free, err := s.lowest(dirs)

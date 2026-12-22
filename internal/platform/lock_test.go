@@ -53,6 +53,65 @@ func TestLockFile(t *testing.T) {
 	}
 }
 
+// lockWithChild, set in the environment, makes TestLockFileWith the
+// process that is killed: it locks the file it names for a cat, which
+// reads the process's own input, and says so once the cat runs.
+const lockWithChild = "DEVVM_PLATFORM_TEST_LOCK_WITH_CHILD"
+
+// A command that LockFileWith gives the lock holds it until it ends, even
+// when the process that took it is killed first.
+func TestLockFileWith(t *testing.T) {
+	if path := os.Getenv(lockWithChild); path != "" {
+		cat := exec.CommandContext(t.Context(), "cat")
+		cat.Stdin = os.Stdin
+		if _, err := LockFileWith(t.Context(), path, NoWait, cat); err != nil {
+			t.Fatal(err)
+		}
+		if err := cat.Start(); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = os.Stdout.WriteString("started\n") //nolint:forbidigo // the test's own child, telling the test at once
+		_ = cat.Wait()
+		return
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "x.lock")
+	in, ends, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = in.Close(); _ = ends.Close() }()
+	cmd := exec.CommandContext(t.Context(), self, "-test.run=^TestLockFileWith$") //nolint:gosec // the test binary itself
+	cmd.Env = append(os.Environ(), lockWithChild+"="+path)
+	cmd.Stdin = in
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if line, err := bufio.NewReader(out).ReadString('\n'); line != "started\n" {
+		t.Fatalf("the child said %q, %v", line, err)
+	}
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+	if held, err := LockHeld(path); err != nil || !held {
+		t.Errorf("its command runs on: held %v, %v", held, err)
+	}
+	_ = ends.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	unlock, err := LockFile(ctx, path, NoWait)
+	if err != nil {
+		t.Fatalf("once its command ended: %v", err)
+	}
+	unlock()
+}
+
 // A lock's waiting is called once, only when another holds the lock, and
 // what it returned once the wait ends, with the lock got or given up; a
 // free lock calls neither, shared or not.

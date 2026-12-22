@@ -83,8 +83,9 @@ func cloneLayer(ctx context.Context, l *Lima, spec backend.ImageSpec, in instanc
 	if sets == nil {
 		return fmt.Errorf("lima: %s isn't a slim image, so the slim layer %s can't be built on it", in.Name, spec.Image)
 	}
-	if err := l.Runner.Run(ctx, msg.CloningImage(image.Name(spec.Image).Parent().String()), l.limactl(ctx, append(layerArgs(in.Name, inst), sets...)...)); err != nil {
-		return backend.Logged(msg.VMCreateFailed(inst))
+	if err := (instanceLock{l, inst}).run(ctx, msg.CloningImage(image.Name(spec.Image).Parent().String()),
+		l.limactl(ctx, append(layerArgs(in.Name, inst), sets...)...), msg.VMCreateFailed(inst)); err != nil {
+		return err
 	}
 	if l.overlays() {
 		return l.overlay(ctx, in.Name, inst, spec.Layout)

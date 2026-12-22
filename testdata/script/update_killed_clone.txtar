@@ -1,0 +1,33 @@
+# A devvm that's killed while Lima clones its new VM leaves that limactl
+# running, and it writes to the new VM's folder by its path. The next devvm
+# waits for it, then deletes what it made, and only then gives the old VM's
+# folder that path again, and makes the VM again from it.
+env LAYERS=$XDG_CONFIG_HOME/devvm/layers
+project web
+exec devvm layer new foo
+exec devvm --network open --no-git-protect --agents none --layers foo
+vm_name WEB web
+
+exec sh -c 'echo "echo again" >> "$LAYERS/foo.sh"; echo "$WEB" > "$STUB_DIR/clone-waits"'
+! exec devvm update --force &u&
+wait_file $STUB_DIR/waiting
+kill -KILL u
+wait u
+exists $LIMA_HOME/$WEB
+! exists $LIMA_HOME/$WEB/lima.yaml
+stub_reset
+
+# It can't be done before the clone ends, which nothing but the file's end
+# lets it do.
+exec sh -c 'sleep 1; rm "$STUB_DIR/clone-waits"' &clone&
+exec devvm
+! exists $STUB_DIR/clone-waits
+stdout '^==> remake_resuming image=foo vm=devvm-web-[0-9a-f]{14}$'
+stdout '==> remade image=foo vm=devvm-web-[0-9a-f]{14}$'
+wait clone
+stub_calls
+stdout 'limactl delete -f devvm-web-[0-9a-f]{14}\n(.*\n)*renamed devvm-[0-9a-f]{14}-old devvm-web-[0-9a-f]{14}\n(.*\n)*limactl start [^\n]*devvm-web'
+exec sh -c 'ls "$XDG_DATA_HOME/devvm/run"'
+! stdout 'instance-'
+vm_state $WEB_dir/vm.json
+! stdout '^remake'

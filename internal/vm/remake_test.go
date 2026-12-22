@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -128,7 +129,7 @@ func TestCopyHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := copyHome(&in, &out, homeSkips(paths.Dirs{Config: t.TempDir()}, []string{"claude"})); err != nil {
+	if err := copyHome(&in, &out, homeSkips(paths.Dirs{Config: t.TempDir()}, []string{"claude"}), homeNamesMax); err != nil {
 		t.Fatal(err)
 	}
 	got := entries(t, out.Bytes())
@@ -150,7 +151,7 @@ func TestCopyHome(t *testing.T) {
 			t.Errorf("%s keeps its owner %d %s", h.Name, h.Uid, h.Uname)
 		}
 	}
-	if err := copyHome(strings.NewReader("not gzip"), io.Discard, nil); err == nil {
+	if err := copyHome(strings.NewReader("not gzip"), io.Discard, nil, homeNamesMax); err == nil {
 		t.Error("copied a stream that isn't gzip")
 	}
 }
@@ -291,7 +292,7 @@ func TestAddLayers(t *testing.T) {
 	if data, err := os.ReadFile(e.Dirs.VM(vm).Policy()); err != nil || string(data) != "allow example.com\n" {
 		t.Errorf("its policy: %q, %v", data, err)
 	}
-	if _, err := os.Stat(e.Dirs.VM(vm).Home()); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(e.Dirs.VM(vm).Saved().Home()); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("its saved home: %v", err)
 	}
 	// What its home was, less devvm's own files.
@@ -680,7 +681,7 @@ func TestRemakeUndo(t *testing.T) {
 	if after.Image != st.Image || remakePending(after) {
 		t.Errorf("image %s, pending %v", after.Image, remakePending(after))
 	}
-	if _, err := os.Stat(e.Dirs.VM(vm).Home()); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(e.Dirs.VM(vm).Saved().Home()); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("its saved home: %v", err)
 	}
 }
@@ -731,7 +732,7 @@ func TestRemakePending(t *testing.T) {
 	// is made again with the saved home folder.
 	st = readState(t, e.Dirs, vm)
 	pend(true)
-	if err := os.WriteFile(e.Dirs.VM(vm).Home(), homeFiles(t, "notes", "kept"), 0o600); err != nil {
+	if err := os.WriteFile(e.Dirs.VM(vm).Saved().Home(), homeFiles(t, "notes", "kept"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	*restored = nil
@@ -766,6 +767,50 @@ func TestRemakePending(t *testing.T) {
 	}
 	if _, err := os.Stat(e.Dirs.VM(vm).Dir); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("its folder: %v", err)
+	}
+}
+
+// An older devvm renamed a machine file by file, so one that was killed
+// could leave the old machine split between the two names, on its way
+// there or back. The next devvm deletes neither before they're one again.
+func TestRemakePendingHalves(t *testing.T) {
+	for name, c := range map[string]struct{ partial, made bool }{
+		"aside and hardly begun": {false, false},
+		"aside and halfway":      {true, false},
+		"back and halfway":       {true, true},
+		"back and nearly done":   {false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, f, st, _ := remakeEnv(t)
+			vm := st.Name()
+			aside, _ := vm.Aside()
+			if err := update(t.Context(), st, remakeSection, func(r *remakeInVM) error {
+				*r = remakeInVM{Image: "docker", Command: "devvm layer add docker", Home: true, Made: c.made}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.Stop(t.Context(), vm); err != nil {
+				t.Fatal(err)
+			}
+			in := f.Instances[vm]
+			in.Partial = c.partial
+			f.Instances[vm] = in
+			in.Name, in.Status, in.Partial = aside, "Broken", true
+			f.Instances[aside] = in
+			n := len(f.Calls())
+			if err := (Launch{e}).Up(t.Context(), Options{}); err != nil {
+				t.Fatal(msg.NamesOf(err))
+			}
+			ms := f.Methods()[n:]
+			joined, saved := slices.Index(ms, "Rename"), slices.Index(ms, "Exec")
+			if deleted := slices.Index(ms, "Delete"); joined < 0 || deleted < joined || saved < joined || deleted < saved {
+				t.Errorf("ran %q", ms)
+			}
+			if st := readState(t, e.Dirs, vm); st.Image != "docker" || remakePending(st) || len(f.Instances) != 1 {
+				t.Errorf("image %s, pending %v, machines %v", st.Image, remakePending(st), f.Instances)
+			}
+		})
 	}
 }
 
@@ -804,6 +849,199 @@ func TestRemakeHeld(t *testing.T) {
 	}
 	if !remakePending(readState(t, e.Dirs, vm)) {
 		t.Error("its remake was ended")
+	}
+}
+
+// A remake that failed holds its lock until its undo has run, so another
+// devvm neither finishes it before the undo nor while it runs, which
+// would delete the old machine that the undo puts back.
+func TestRemakeUndoHeld(t *testing.T) {
+	e, f, st, _ := remakeEnv(t)
+	vm := st.Name()
+	aside, _ := vm.Aside()
+	want := "remake_running vm=" + vm.String()
+	var cleanups []func(context.Context)
+	fake(e).OnCleanup = func(c func(context.Context)) func() {
+		i := len(cleanups)
+		cleanups = append(cleanups, c)
+		return func() { cleanups[i] = nil }
+	}
+	f.Errs = map[string]error{"CreateVM": errors.New("failed")}
+	if err := (Lifecycle{e}).AddLayers(t.Context(), "devvm layer add docker", []string{"docker"}, RemakeOptions{Force: true}); err == nil || err.Error() != "failed" {
+		t.Fatalf("AddLayers: %v", err)
+	}
+	f.Errs = nil
+	other := func(when string) {
+		if err := (Launch{e}).Up(t.Context(), Options{}); msg.NamesOf(err) != want {
+			t.Errorf("another devvm %s: %q, want %q", when, msg.NamesOf(err), want)
+		}
+	}
+	other("before the undo")
+	undone := false
+	fake(e).OnInfo = func(m msg.M) {
+		if m.ID() == "remake_undone" {
+			undone = true
+			other("during the undo")
+		}
+	}
+	for _, c := range slices.Backward(cleanups) {
+		if c != nil {
+			c(t.Context())
+		}
+	}
+	if _, ok := f.Instances[aside]; !undone || ok || remakePending(readState(t, e.Dirs, vm)) {
+		t.Errorf("undone %v, aside %v", undone, ok)
+	}
+	if err := (Launch{e}).Up(t.Context(), Options{}); err != nil {
+		t.Errorf("after the undo: %s", msg.NamesOf(err))
+	}
+}
+
+// A --clone VM that another devvm is copying repos into is made again only
+// once that copy ends, and no copy starts until the new machine is the VM.
+func TestRemakeWaitsForCopy(t *testing.T) {
+	e, f, _ := cloneEnv(t)
+	vm := existingVM(t, e, Options{Clone: true, Network: "open"}).Name()
+	lock := paths.SeedLock(e.Dirs.VM(vm))
+	unlock, ok, err := platform.TryLockFile(lock)
+	if err != nil || !ok {
+		t.Fatalf("the lock: %v, %v", ok, err)
+	}
+	n, waited := len(f.Calls()), false
+	finish := sync.OnceFunc(unlock)
+	defer finish()
+	fake(e).OnStatus = func(m msg.M) {
+		if m.ID() == "clone_seed_waiting" {
+			waited = true
+			if ran := f.Methods()[n:]; slices.Contains(ran, "Stop") || slices.Contains(ran, "Rename") {
+				t.Errorf("ran %q during the copy", ran)
+			}
+			finish()
+		}
+	}
+	held := 0
+	run := f.ExecFunc
+	f.ExecFunc = func(vm vmname.VM, argv []string, o backend.ExecOpts) error {
+		if len(argv) == 3 && (argv[2] == homeOut || argv[2] == homeIn) {
+			if free, ok, err := platform.TryLockFile(lock); err != nil || ok {
+				t.Errorf("the lock is free during the remake: %v", err)
+				free()
+			}
+			held++
+			if argv[2] == homeOut {
+				_, err := o.Stdout.Write(homeFiles(t, ".bash_history", "ls\n"))
+				return err
+			}
+			return nil
+		}
+		return run(vm, argv, o)
+	}
+	if err := (Lifecycle{e}).SetClone(t.Context(), "devvm clone off", CloneOff, RemakeOptions{Force: true, NoCloneCheck: true}); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if !waited || held == 0 || isClone(readState(t, e.Dirs, vm)) {
+		t.Errorf("waited %v, held %d times", waited, held)
+	}
+	if free, ok, err := platform.TryLockFile(lock); err != nil || !ok {
+		t.Errorf("the lock after the remake: %v, %v", ok, err)
+	} else {
+		free()
+	}
+}
+
+// A remake that starts a stopped --clone VM whose copy was cut short clears
+// what the copy left, as every start does, though it holds the copy lock:
+// the next launch, which finds the VM running, couldn't tell git's locks
+// there from ones made since.
+func TestRemakeClearsCutCopy(t *testing.T) {
+	e, f, _ := cloneEnv(t)
+	st := existingVM(t, e, Options{Clone: true, Network: "open"})
+	change(t, st, func(st *state.VM) error {
+		return edit(st, cloneSection, func(c *cloneInVM) error { c.Made.Seeded = false; return nil })
+	})
+	if err := f.Stop(t.Context(), st.Name()); err != nil {
+		t.Fatal(err)
+	}
+	run := f.ExecFunc
+	var told []string
+	f.ExecFunc = func(vm vmname.VM, argv []string, o backend.ExecOpts) error {
+		switch {
+		case len(argv) == 3 && argv[2] == homeOut:
+			return errors.New("failed")
+		case len(argv) > 5 && argv[2] == clearCutRepos:
+			told = append(told, argv[5])
+		}
+		return run(vm, argv, o)
+	}
+	if err := (Lifecycle{e}).SetClone(t.Context(), "devvm clone off", CloneOff, RemakeOptions{Force: true, NoCloneCheck: true}); err == nil {
+		t.Fatal("the home folder's save didn't fail")
+	}
+	if !slices.Equal(told, []string{"started"}) {
+		t.Errorf("cleared, told %q, want once, started", told)
+	}
+}
+
+// An undone devvm clone off gives the repo its remote for the clone back,
+// and devvm clone fetch its submodules, nested ones too.
+func TestUndoneCloneOffRemotes(t *testing.T) {
+	e, f, _ := cloneEnv(t)
+	submoduleRepos(t, t.TempDir(), e.Dir)
+	existingVM(t, e, Options{Clone: true, Network: "open"})
+	remotes := func() (urls []string) {
+		for _, p := range []string{".", "lib", "lib/deep"} {
+			url, _ := remoteURL(t.Context(), repoDir(e.Dir, p), "devvm")
+			urls = append(urls, url)
+		}
+		return urls
+	}
+	before := remotes()
+	if slices.Contains(before, "") {
+		t.Fatalf("remotes %q", before)
+	}
+	var cleanups []func(context.Context)
+	fake(e).OnCleanup = func(c func(context.Context)) func() {
+		i := len(cleanups)
+		cleanups = append(cleanups, c)
+		return func() { cleanups[i] = nil }
+	}
+	f.Errs = map[string]error{"Start": errors.New("failed")}
+	if err := (Lifecycle{e}).SetClone(t.Context(), "devvm clone off", CloneOff, RemakeOptions{Force: true, CleanHome: true, NoCloneCheck: true}); err == nil {
+		t.Fatal("the start didn't fail")
+	}
+	if during := remotes(); !slices.Equal(during, []string{"", "", ""}) {
+		t.Errorf("with the folder mounted: remotes %q", during)
+	}
+	for _, c := range slices.Backward(cleanups) {
+		if c != nil {
+			c(t.Context())
+		}
+	}
+	if after := remotes(); !slices.Equal(after, []string{before[0], "", ""}) {
+		t.Errorf("undone: remotes %q, want the repo's %q", after, before[0])
+	}
+	f.Errs = nil
+	if _, err := (Clone{e}).Fetch(t.Context()); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if after := remotes(); !slices.Equal(after, before) {
+		t.Errorf("fetched: remotes %q, want %q", after, before)
+	}
+}
+
+// The copy lock's holder knows that it holds it, only until it lets go.
+func TestSeedHeld(t *testing.T) {
+	e, _, _ := cloneEnv(t)
+	existingVM(t, e, Options{Clone: true, Network: "open"})
+	tg, err := (finder{e}).target(t.Context(), need{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := (seeder{e.clones}).holdSeed(t.Context(), tg)
+	if err != nil || !tg.seedHeld {
+		t.Fatalf("held %v, %v", tg.seedHeld, err)
+	}
+	if release(); tg.seedHeld {
+		t.Error("held once let go")
 	}
 }
 
@@ -855,7 +1093,7 @@ func TestRemakeDone(t *testing.T) {
 	if st := readState(t, e.Dirs, vm); remakePending(st) || st.Image != "docker" {
 		t.Errorf("image %s, pending %v", st.Image, remakePending(st))
 	}
-	if _, err := os.Stat(e.Dirs.VM(vm).Home()); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(e.Dirs.VM(vm).Saved().Home()); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("its saved home: %v", err)
 	}
 }

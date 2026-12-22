@@ -5,6 +5,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"os/exec"
 )
 
 func noLock() error { return errors.New("locking a file isn't supported on this system") }
@@ -14,6 +15,11 @@ func LockFile(context.Context, string, Waiting) (func(), error) { return nil, no
 
 // LockFileShared is unsupported here.
 func LockFileShared(context.Context, string, Waiting) (func(), error) { return nil, noLock() }
+
+// LockFileWith is unsupported here.
+func LockFileWith(context.Context, string, Waiting, ...*exec.Cmd) (func(), error) {
+	return nil, noLock()
+}
 
 // LockDir is unsupported here.
 func LockDir(context.Context, string, Waiting) (func(), error) { return nil, noLock() }

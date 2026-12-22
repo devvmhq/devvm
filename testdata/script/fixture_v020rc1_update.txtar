@@ -87,7 +87,7 @@ stdout '==> saving_home vm=devvm-app-[0-9a-f]{14}$'
 stdout '==> remade image=base vm=devvm-app-[0-9a-f]{14}$'
 ! stderr 'unreadable|corrupt|layout_|refused|failed|remake_undone|mount_cache_unchosen'
 stub_calls
-stdout 'limactl stop devvm-app-[0-9a-f]{14}\n(.*\n)*limactl rename --tty=false devvm-app-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n(.*\n)*limactl clone --tty=false devvm-img-[0-9a-f]+ devvm-app-[0-9a-f]{14} .*\n(.*\n)*.*tar -xzf - --skip-old-files.*\n(.*\n)*limactl delete -f devvm-[0-9a-f]{14}-old\n'
+stdout 'limactl stop devvm-app-[0-9a-f]{14}\n(.*\n)*renamed devvm-app-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n(.*\n)*limactl clone --tty=false devvm-img-[0-9a-f]+ devvm-app-[0-9a-f]{14} .*\n(.*\n)*.*tar -xzf - --skip-old-files.*\n(.*\n)*limactl delete -f devvm-[0-9a-f]{14}-old\n'
 
 # The tools' lock still names today's mise.
 grep 'resolved with mise' $DATA/mise.lock.toml

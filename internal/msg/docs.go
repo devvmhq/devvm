@@ -867,6 +867,13 @@ var docs = map[string]string{ //nolint:gosec // message IDs and pages, not crede
 	"remake_pending":                   "using/images#a-remake-that-stops-halfway",
 	"remake_running":                   "using/images#a-remake-that-stops-halfway",
 	"remake_home_lost":                 "using/images#a-remake-that-stops-halfway",
+	"remake_home_room":                 "using/images#what-a-vm-made-again-keeps",
+	"remake_home_partial":              "using/images#what-a-vm-made-again-keeps",
+	"remake_carried_failed":            "using/images#what-a-vm-made-again-keeps",
+	"remake_carried_changed":           "using/images#what-a-vm-made-again-keeps",
+	"remake_carried_unread":            "using/images#what-a-vm-made-again-keeps",
+	"remake_carried_restore_failed":    "using/images#a-remake-that-stops-halfway",
+	"remake_carried_lost":              "using/images#a-remake-that-stops-halfway",
 	"rename_failed":                    "using/troubleshooting#a-command-fails",
 }
 

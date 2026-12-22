@@ -484,23 +484,22 @@ func TestLimactlSwitches(t *testing.T) {
 	}
 }
 
-// rename moves a stopped instance, and refuses a running one, a name
-// that's taken, or any with rename-fails.
-func TestLimactlRename(t *testing.T) {
+// An instance whose folder is renamed has its folder's name, and the log
+// says so once, before the call that finds it.
+func TestLimactlFollow(t *testing.T) {
 	s := newSandbox(t)
 	s.ok("", "limactl", "create", "--name=a", "--cpus=2")
 	s.ok("", "limactl", "create", "--name=c")
-	s.fails(1, "limactl", "rename", "a", "c")
-	s.fails(1, "limactl", "rename", "nope", "x")
-	s.ok("", "limactl", "start", "a")
-	s.fails(1, "limactl", "rename", "a", "b")
-	s.ok("", "limactl", "stop", "a")
-	s.touch("rename-fails")
-	s.fails(1, "limactl", "rename", "a", "b")
-	s.rm("rename-fails")
-	s.ok("", "limactl", "rename", "a", "b")
-	if ls := s.list(); len(ls) != 2 || ls[0].Name != "b" || ls[0].CPUs != 2 || !exists(filepath.Join(s.dir, "lima/b")) {
-		t.Errorf("after rename: %+v", ls)
+	if err := os.Rename(filepath.Join(s.dir, "lima/a"), filepath.Join(s.dir, "lima/b")); err != nil {
+		t.Fatal(err)
+	}
+	s.list()
+	if ls := s.list(); len(ls) != 2 || ls[0].Name != "b" || ls[0].CPUs != 2 {
+		t.Errorf("after the rename: %+v", ls)
+	}
+	list := "limactl list --json"
+	if calls := s.calls()[2:]; !slices.Equal(calls, []string{"renamed a b", list, list}) {
+		t.Errorf("calls: %q", calls)
 	}
 }
 
@@ -689,6 +688,29 @@ func TestShellWaits(t *testing.T) {
 	s.ok("", "limactl", "shell", "vm", "slow")
 	if len(s.slept) != 1 {
 		t.Errorf("slept %v", s.slept)
+	}
+}
+
+// A clone to the instance clone-waits names waits while the file is there,
+// its folder made and nothing in it.
+func TestCloneWaits(t *testing.T) {
+	s := newSandbox(t)
+	s.write("clone-waits", "slow\n")
+	s.ok("", "limactl", "clone", "base", "other")
+	if len(s.slept) != 0 {
+		t.Errorf("another's clone slept %v", s.slept)
+	}
+	dir := filepath.Join(s.env["LIMA_HOME"], "slow")
+	s.onSleep = func() {
+		files, err := os.ReadDir(dir)
+		if err != nil || len(files) != 0 || !exists(filepath.Join(s.dir, "waiting")) {
+			t.Errorf("waiting with %v, %v", files, err)
+		}
+		s.rm("clone-waits")
+	}
+	s.ok("", "limactl", "clone", "base", "slow")
+	if len(s.slept) != 1 || !exists(filepath.Join(dir, "lima.yaml")) {
+		t.Errorf("slept %v, or it isn't whole", s.slept)
 	}
 }
 
@@ -1114,6 +1136,32 @@ func TestShellPaste(t *testing.T) {
 	s.touch("shell-fails")
 	s.fails(1, "limactl", sh("count", "/tmp/devvm-paste")...)
 	s.fails(1, "limactl", sh("put", "/tmp/devvm-paste", "paste-y.png")...)
+}
+
+// The guest's carried files, as carried.sh counts, sends and takes them.
+func TestShellCarried(t *testing.T) {
+	s := newSandbox(t)
+	sh := func(cmd string) []string {
+		return []string{"shell", "--workdir", "/", "vm", "sh", "-c", "cd '/' && exec 'bash' '-c' 'a script; tar -xf - ' 'devvm-carried' '" + cmd + "' '/var/lib/devvm/carried'"}
+	}
+	if out := s.ok("", "limactl", sh("measure")...); out != "0\n" {
+		t.Errorf("none: %q", out)
+	}
+	s.write("vmcarried-vm", "a stream")
+	if count, out := s.ok("", "limactl", sh("measure")...), s.ok("", "limactl", sh("save")...); count != "8\n" || out != "a stream" {
+		t.Errorf("counted %q, sent %q", count, out)
+	}
+	s.write("carried-count", "3\n")
+	if out := s.ok("", "limactl", sh("measure")...); out != "3\n" {
+		t.Errorf("miscounted %q", out)
+	}
+	s.ok("another", "limactl", sh("restore")...)
+	if got := s.read("carried-in-vm"); got != "another" {
+		t.Errorf("took %q", got)
+	}
+	s.fails(2, "limactl", sh("delete")...)
+	s.write("shell-fails-on", "'save'")
+	s.fails(1, "limactl", sh("save")...)
 }
 
 // docker: down, an image or none, and save's tarball.

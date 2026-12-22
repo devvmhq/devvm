@@ -55,12 +55,16 @@ import (
 //	net-direct          a direct connection (curl --noproxy, past the VM's proxy) works,
 //	                    which fails as a confined VM's does without it
 //	opencode-refuses    devvm's opencode.sh says opencode refused the provider this file names
-//	opencode-floods     devvm's opencode.sh prints, and writes its stderr, until they're gone//	hostkeys-fails      the VM doesn't show its ssh host keys, which are otherwise one
+//	opencode-floods     devvm's opencode.sh prints, and writes its stderr, until they're gone
+//	hostkeys-fails      the VM doesn't show its ssh host keys, which are otherwise one
 //	                    made-up ed25519 key per VM, its name the key
 //	guest-ports         what listens in the VM, as /proc/net/tcp has it, for a port
 //	                    forwarder's master connection
 //	link-taken          ADDRESS:PORT lines: a link's remote forwards the VM refuses
 //	vmhome-<vm>         the VM's home folder's files (none when it's missing)
+//	vmcarried-<vm>      what the VM's /var/lib/devvm/carried holds, as carried.sh sends it (nothing
+//	                    when it's missing); what it's sent for a new disk is carried-in-<vm>
+//	carried-count       how many bytes carried.sh counts, else vmcarried-<vm>'s length
 //	tools-glibc-<tool>  the glibc a shared tool's image needs (limactl.go's tools build)
 //	mount-unmounted     the project folder isn't a mount point (the remount's check,
 //	                    mountOptions, and a running VM's, which answers devvm-not-mounted)
@@ -250,6 +254,9 @@ func (g *guest) files() (code int, done bool) {
 			return g.status(err), true
 		}
 	}
+	if code, done := g.carried(); done {
+		return code, true
+	}
 	out, in := strings.Contains(all, "tar -czf - --one-file-system"), strings.Contains(all, "tar -xzf - --skip-old-files")
 	switch {
 	case (out || in) && g.mentions("shell-fails-on"):
@@ -370,6 +377,41 @@ func (g *guest) packLayer() int {
 	copy(img[8192-8:], fmt.Sprintf("%08d", n+1))
 	g.print(fmt.Sprintf("devvm-layer %x %d %s\n", key, len(img), g.textOr("layer-seed", "0")) + string(img))
 	return 0
+}
+
+// carried answers carried.sh, a remake's copy of /var/lib/devvm/carried:
+// its count is vmcarried-<vm>'s length (none: 0), its save that file, and
+// its restore puts its input in carried-in-<vm>. carried-count, when it's
+// there, is the count the VM gives instead, as one that miscounts.
+func (g *guest) carried() (code int, done bool) {
+	var cmd string
+	for i, a := range g.args {
+		if strings.Contains(a, "'devvm-carried' ") {
+			words := shellWords(strings.TrimPrefix(strings.Join(g.args[i:], " "), shellPrefix))
+			if j := slices.Index(words, "devvm-carried"); j >= 0 && j+1 < len(words) {
+				cmd = words[j+1]
+			}
+			break
+		}
+	}
+	if cmd == "" {
+		return 0, false
+	}
+	if g.on("shell-fails") || g.mentions("shell-fails-on") {
+		return 1, true
+	}
+	data := g.raw("vmcarried-"+g.vm, "")
+	switch cmd {
+	case "measure":
+		g.print(g.textOr("carried-count", strconv.Itoa(len(data))) + "\n")
+	case "save":
+		g.print(string(data))
+	case "restore":
+		return g.status(g.copyIn("carried-in-" + g.vm)), true
+	default:
+		return 2, true
+	}
+	return 0, true
 }
 
 // flood prints line on stdout, and eight times as much on stderr, until

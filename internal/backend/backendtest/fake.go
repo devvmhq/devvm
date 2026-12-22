@@ -574,7 +574,8 @@ func (f *machines) Delete(_ context.Context, vm vmname.VM) error {
 }
 
 // Rename records the call and gives the instance its new name; one that
-// runs, a name an instance has or one longer than NameLimit is refused.
+// runs, a name an instance has or one longer than NameLimit is refused,
+// but a partial one and the instance by its new name become one, whole.
 func (f *machines) Rename(_ context.Context, vm, to vmname.VM) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -585,6 +586,8 @@ func (f *machines) Rename(_ context.Context, vm, to vmname.VM) error {
 	switch _, taken := f.Instances[to]; {
 	case !ok:
 		return fmt.Errorf("%s: %w", vm, backend.ErrNotFound)
+	case taken && in.Partial:
+		in.Partial, in.Status = false, backend.StatusStopped
 	case in.Status != backend.StatusStopped:
 		return fmt.Errorf("%s runs", vm)
 	case taken:
@@ -640,10 +643,18 @@ func (f *machines) Exec(_ context.Context, vm vmname.VM, argv []string, o backen
 	// A check that the project folder is mounted (vm's checkMounted) is
 	// answered as a guest whose folder is mounted, unless ExecFunc
 	// answers it itself.
-	check := len(argv) == 3 && argv[0] == "sh" && strings.Contains(argv[2], "then echo devvm-mounted;") && o.Stdout != nil
+	// So is a remake's count of the VM's carried files (vm's carried), as
+	// a guest's that has none.
+	answer := ""
+	switch {
+	case len(argv) == 3 && argv[0] == "sh" && strings.Contains(argv[2], "then echo devvm-mounted;") && o.Stdout != nil:
+		answer = "devvm-mounted\n"
+	case len(argv) == 6 && argv[3] == "devvm-carried" && argv[4] == "measure" && o.Stdout != nil:
+		answer = "0\n"
+	}
 	if f.ExecFunc == nil {
-		if check {
-			_, _ = io.WriteString(o.Stdout, "devvm-mounted\n")
+		if answer != "" {
+			_, _ = io.WriteString(o.Stdout, answer)
 		}
 		return nil
 	}
@@ -652,8 +663,8 @@ func (f *machines) Exec(_ context.Context, vm vmname.VM, argv []string, o backen
 		o.Stdout = w
 	}
 	err := f.ExecFunc(vm, argv, o)
-	if err == nil && check && w.n == 0 {
-		_, _ = io.WriteString(w.w, "devvm-mounted\n")
+	if err == nil && answer != "" && w.n == 0 {
+		_, _ = io.WriteString(w.w, answer)
 	}
 	return err
 }

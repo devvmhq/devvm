@@ -60,8 +60,8 @@ func slowCall(f srcFile, n ast.Node) string {
 			return c.what
 		}
 	}
-	if pkg := importName(f, "github.com/devvmhq/devvm/internal/platform"); pkg != "" && (name == pkg+".LockFile" || name == pkg+".LockFileShared" || name == pkg+".LockDir") {
-		if len(call.Args) == 3 {
+	if pkg := importName(f, "github.com/devvmhq/devvm/internal/platform"); pkg != "" && (name == pkg+".LockFile" || name == pkg+".LockFileShared" || name == pkg+".LockFileWith" || name == pkg+".LockDir") {
+		if len(call.Args) >= 3 {
 			if id, ok := call.Args[2].(*ast.Ident); ok && id.Name == "nil" {
 				return "waits for a lock showing nothing"
 			}
@@ -211,6 +211,13 @@ func statusCases() []ruleCase {
 			name: "a lock's wait that says it never waits",
 			files: map[string]string{"a/a.go": "package a\n\nimport (\n\t\"context\"\n\n\t\"github.com/devvmhq/devvm/internal/platform\"\n)\n\n" +
 				"func lock(ctx context.Context) (func(), error) { return platform.LockFile(ctx, \"x\", platform.NoWait) }\n"},
+			r:    on,
+			want: &want{ruleStatus, "list a/a.go: lock in statusSites"},
+		},
+		{
+			name: "a wait for a lock its commands hold too, with no status line",
+			files: map[string]string{"a/a.go": "package a\n\nimport (\n\t\"context\"\n\t\"os/exec\"\n\n\t\"github.com/devvmhq/devvm/internal/platform\"\n)\n\n" +
+				"func lock(ctx context.Context, c *exec.Cmd) (func(), error) { return platform.LockFileWith(ctx, \"x\", nil, c) }\n"},
 			r:    on,
 			want: &want{ruleStatus, "list a/a.go: lock in statusSites"},
 		},

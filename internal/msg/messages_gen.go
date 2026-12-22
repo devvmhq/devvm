@@ -1428,7 +1428,7 @@ func CloneSeedFailed(vm vmname.VM) M {
 	return M{id: "clone_seed_failed", vals: []val{{"vm", string(vm)}}}
 }
 
-// CloneSeedWaiting is [clone_seed_waiting]: "waiting for another devvm to finish copying into {{.vm}}"
+// CloneSeedWaiting is [clone_seed_waiting]: "waiting for another devvm to finish copying into {{.vm}} or making it again"
 func CloneSeedWaiting(vm vmname.VM) M {
 	return M{id: "clone_seed_waiting", vals: []val{{"vm", string(vm)}}}
 }
@@ -3031,6 +3031,11 @@ func Imported(file string, vm vmname.VM) M {
 // ImportingUbuntu is [importing_ubuntu]: "copying Ubuntu's cloud image {{.release}} from Lima's cache"
 func ImportingUbuntu(release string) M {
 	return M{id: "importing_ubuntu", vals: []val{{"release", release}}}
+}
+
+// InstanceWaiting is [instance_waiting]: "waiting for Lima to finish what it's doing with {{.what}}"
+func InstanceWaiting(what string) M {
+	return M{id: "instance_waiting", vals: []val{{"what", what}}}
 }
 
 // InterruptedImage is [interrupted_image]: "interrupted: deleting the unfinished image {{.vm}}"
@@ -5083,6 +5088,31 @@ func RemakeAnyway() M {
 	return M{id: "remake_anyway"}
 }
 
+// RemakeCarriedChanged is [remake_carried_changed]: "{{.vm}} sent a copy of {{.dir}} that wasn't the {{.size}} bytes it counted, because the folder changed meanwhile or the VM miscounted, so devvm kept the VM as it was. Run {{.command}} again to count it afresh."
+func RemakeCarriedChanged(command string, dir string, size string, vm vmname.VM) M {
+	return M{id: "remake_carried_changed", vals: []val{{"command", command}, {"dir", dir}, {"size", size}, {"vm", string(vm)}}}
+}
+
+// RemakeCarriedFailed is [remake_carried_failed]: "Saving the files that updates kept for you in {{.dir}} failed, so devvm kept {{.vm}} as it was. Run {{.command}} again to retry."
+func RemakeCarriedFailed(command string, dir string, vm vmname.VM) M {
+	return M{id: "remake_carried_failed", vals: []val{{"command", command}, {"dir", dir}, {"vm", string(vm)}}}
+}
+
+// RemakeCarriedLost is [remake_carried_lost]: "The saved copy of {{.dir}} is gone, so {{.vm}}'s new disk has none of the files that updates kept for you there."
+func RemakeCarriedLost(dir string, vm vmname.VM) M {
+	return M{id: "remake_carried_lost", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
+}
+
+// RemakeCarriedRestoreFailed is [remake_carried_restore_failed]: "Copying {{.dir}} onto {{.vm}}'s new disk failed."
+func RemakeCarriedRestoreFailed(dir string, vm vmname.VM) M {
+	return M{id: "remake_carried_restore_failed", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
+}
+
+// RemakeCarriedUnread is [remake_carried_unread]: "{{.vm}} has to start so devvm can copy the files that updates kept for you in {{.dir}}, so devvm kept the VM as it was. To give up those files with the VM, run devvm rm, then devvm."
+func RemakeCarriedUnread(dir string, vm vmname.VM) M {
+	return M{id: "remake_carried_unread", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
+}
+
 // RemakeClone is [remake_clone]: "{{.vm}} keeps its clone of the repo on its own disk, so devvm can't make it again. Run devvm clone off first, which offers to fetch the clone's work into this repo."
 func RemakeClone(vm vmname.VM) M {
 	return M{id: "remake_clone", vals: []val{{"vm", string(vm)}}}
@@ -5111,6 +5141,16 @@ func RemakeHomeFailed(command string, vm vmname.VM) M {
 // RemakeHomeLost is [remake_home_lost]: "{{.vm}}'s saved home folder is gone, so its new disk has the image's home folder."
 func RemakeHomeLost(vm vmname.VM) M {
 	return M{id: "remake_home_lost", vals: []val{{"vm", string(vm)}}}
+}
+
+// RemakeHomePartial is [remake_home_partial]: "Some files in {{.vm}}'s home folder lost an extended attribute on the way to its new disk, and the run log names each one."
+func RemakeHomePartial(vm vmname.VM) M {
+	return M{id: "remake_home_partial", vals: []val{{"vm", string(vm)}}}
+}
+
+// RemakeHomeRoom is [remake_home_room]: "{{.vm}}'s home folder takes more than the {{.room}} GiB this machine's disk can spare, so devvm kept the VM as it was. Free some space, or run {{.command}} --clean-home to go ahead without it."
+func RemakeHomeRoom(command string, room string, vm vmname.VM) M {
+	return M{id: "remake_home_room", vals: []val{{"command", command}, {"room", room}, {"vm", string(vm)}}}
 }
 
 // RemakeParentVM is [remake_parent_vm]: "{{.vm}} was made for {{.dir}}, which this folder is inside. To make it again, run {{.command}} in {{.dir}}, or here in a terminal without --no-input to confirm."
@@ -5193,11 +5233,6 @@ func RenameFailed(to string, vm vmname.VM) M {
 	return M{id: "rename_failed", vals: []val{{"to", to}, {"vm", string(vm)}}}
 }
 
-// Renaming is [renaming]: "renaming {{.vm}} to {{.to}}"
-func Renaming(to string, vm vmname.VM) M {
-	return M{id: "renaming", vals: []val{{"to", to}, {"vm", string(vm)}}}
-}
-
 // ReposNotWorkspace is [repos_not_workspace]: "--repos chooses the repos of a folder of repos, and {{.dir}} has none that --clone can copy besides its own. Run devvm --clone without --repos."
 func ReposNotWorkspace(dir string) M {
 	return M{id: "repos_not_workspace", vals: []val{{"dir", dir}}}
@@ -5216,6 +5251,11 @@ func ResolvingTools() M {
 // RestartNow is [restart_now]: "Restarting {{.vm}} applies the changes now, and anything running in it stops. Restart it now?"
 func RestartNow(count int, vm vmname.VM) M {
 	return M{id: "restart_now", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"vm", string(vm)}}}
+}
+
+// RestoringCarried is [restoring_carried]: "copying {{.dir}} onto {{.vm}}'s new disk"
+func RestoringCarried(dir string, vm vmname.VM) M {
+	return M{id: "restoring_carried", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
 }
 
 // RestoringHome is [restoring_home]: "copying {{.vm}}'s home folder onto its new disk"
@@ -5391,6 +5431,11 @@ func SavedNamesTaken(command string, remote string, vm vmname.VM) M {
 // SavedNamesTakenFetch is [saved_names_taken_fetch]: "This repo has no free branch names from saved/{{.remote}}/* to saved/{{.remote}}-99/* to keep the commits of the VM's detached HEAD under. Rename or delete some of those branches, then run devvm clone fetch again."
 func SavedNamesTakenFetch(remote string) M {
 	return M{id: "saved_names_taken_fetch", vals: []val{{"remote", remote}}}
+}
+
+// SavingCarried is [saving_carried]: "saving {{.dir}} from {{.vm}}"
+func SavingCarried(dir string, vm vmname.VM) M {
+	return M{id: "saving_carried", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
 }
 
 // SavingHome is [saving_home]: "saving {{.vm}}'s home folder"
@@ -7440,6 +7485,7 @@ var specs = map[string]spec{
 	"import_failed":                    {fields: []string{"reason"}},
 	"imported":                         {fields: []string{"file", "vm"}},
 	"importing_ubuntu":                 {fields: []string{"release"}},
+	"instance_waiting":                 {fields: []string{"what"}},
 	"interrupted_image":                {fields: []string{"vm"}},
 	"interrupted_start":                {fields: []string{"vm"}},
 	"interrupted_vm":                   {fields: []string{"vm"}},
@@ -7850,12 +7896,19 @@ var specs = map[string]spec{
 	"rebuilds_waiting":                 {},
 	"remade":                           {fields: []string{"image", "vm"}},
 	"remake_anyway":                    {},
+	"remake_carried_changed":           {fields: []string{"command", "dir", "size", "vm"}},
+	"remake_carried_failed":            {fields: []string{"command", "dir", "vm"}},
+	"remake_carried_lost":              {fields: []string{"dir", "vm"}},
+	"remake_carried_restore_failed":    {fields: []string{"dir", "vm"}},
+	"remake_carried_unread":            {fields: []string{"dir", "vm"}},
 	"remake_clone":                     {fields: []string{"vm"}},
 	"remake_confirm":                   {fields: []string{"image", "vm"}},
 	"remake_confirm_clean_home":        {fields: []string{"image", "vm"}},
 	"remake_failed":                    {fields: []string{"reason"}},
 	"remake_home_failed":               {fields: []string{"command", "vm"}},
 	"remake_home_lost":                 {fields: []string{"vm"}},
+	"remake_home_partial":              {fields: []string{"vm"}},
+	"remake_home_room":                 {fields: []string{"command", "room", "vm"}},
 	"remake_parent_vm":                 {fields: []string{"command", "dir", "vm"}},
 	"remake_parent_vm_ask":             {fields: []string{"dir", "vm"}},
 	"remake_pending":                   {fields: []string{"dir", "vm"}},
@@ -7872,11 +7925,11 @@ var specs = map[string]spec{
 	"remounting":                       {fields: []string{"vm"}},
 	"removed_remote":                   {fields: []string{"remote"}},
 	"rename_failed":                    {fields: []string{"to", "vm"}},
-	"renaming":                         {fields: []string{"to", "vm"}},
 	"repos_not_workspace":              {fields: []string{"dir"}},
 	"repos_value":                      {fields: []string{"value"}},
 	"resolving_tools":                  {},
 	"restart_now":                      {plural: true, fields: []string{"count", "vm"}},
+	"restoring_carried":                {fields: []string{"dir", "vm"}},
 	"restoring_home":                   {fields: []string{"vm"}},
 	"retaining":                        {},
 	"retention_bad":                    {fields: []string{"reason"}},
@@ -7912,6 +7965,7 @@ var specs = map[string]spec{
 	"saved_branches":                   {fields: []string{"branches"}},
 	"saved_names_taken":                {fields: []string{"command", "remote", "vm"}},
 	"saved_names_taken_fetch":          {fields: []string{"remote"}},
+	"saving_carried":                   {fields: []string{"dir", "vm"}},
 	"saving_home":                      {fields: []string{"vm"}},
 	"script_failed":                    {fields: []string{"script", "vm"}},
 	"secret_binding_changed":           {fields: []string{"secret"}},

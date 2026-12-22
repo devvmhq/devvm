@@ -1,0 +1,120 @@
+# What an update put aside for the user, /var/lib/devvm/carried in the VM,
+# comes along each time the VM is made again, byte for byte: with its home
+# folder and with --clean-home, and when devvm is killed on the way.
+env LAYERS=$XDG_CONFIG_HOME/devvm/layers
+project web
+exec devvm layer new foo
+exec devvm --network open --no-git-protect --agents none --layers foo
+vm_name WEB web
+
+# A VM without any has nothing saved, and its state says nothing of it.
+exec sh -c 'echo "echo again" >> "$LAYERS/foo.sh"'
+exec devvm update --force
+! stdout carried
+! exists $STUB_DIR/carried-in-$WEB
+vm_state $WEB_dir/vm.json
+! stdout '^carried'
+
+# One that has some: the question doesn't list them among what's lost, and
+# they're saved while the old VM runs, then restored before it's deleted.
+cp $WORK/carried $STUB_DIR/vmcarried-$WEB
+exec sh -c 'echo "echo again" >> "$LAYERS/foo.sh"'
+ttyin -stdin $WORK/yes.txt
+exec devvm update
+stderr '^remake_confirm image=foo vm=devvm-web-[0-9a-f]{14} \[y/N\] '
+stdout '==> saving_carried dir=/var/lib/devvm/carried vm=devvm-web-[0-9a-f]{14}$'
+stdout '==> restoring_carried dir=/var/lib/devvm/carried vm=devvm-web-[0-9a-f]{14}$'
+cmp $WORK/carried $STUB_DIR/carried-in-$WEB
+stub_calls
+stdout '''devvm-carried'' ''save'' (.*\n)*limactl stop devvm-web-[0-9a-f]{14}\n(.*\n)*.*''devvm-carried'' ''restore'' (.*\n)*limactl delete -f devvm-[0-9a-f]{14}-old\n'
+vm_state $WEB_dir/vm.json
+stdout '^carried.has=true$'
+! stdout '^remake'
+! exists $WEB_dir/carried.tar $WEB_dir/home.tar.gz
+
+# A VM that miscounts keeps its old machine, and nothing is left of what
+# it sent.
+exec sh -c 'echo "echo again" >> "$LAYERS/foo.sh"; echo 3 > "$STUB_DIR/carried-count"'
+rm $STUB_DIR/carried-in-$WEB
+stub_reset
+! exec devvm update --force
+stderr '^devvm: remake_carried_changed command=devvm update dir=/var/lib/devvm/carried size=3 vm=devvm-web-[0-9a-f]{14}$'
+stub_calls
+! stdout 'limactl (stop|rename|delete -f) devvm-web'
+exec ls -A $WEB_dir
+! stdout 'carried|home'
+rm $STUB_DIR/carried-count
+
+# One whose copy fails keeps it too.
+exec sh -c 'echo "''devvm-carried'' ''save''" > "$STUB_DIR/shell-fails-on"'
+stub_reset
+! exec devvm update --force
+stderr '^devvm: remake_carried_failed command=devvm update dir=/var/lib/devvm/carried vm=devvm-web-[0-9a-f]{14}$'
+stub_calls
+! stdout 'limactl (stop|delete -f) devvm-web'
+
+# When the new VM can't take them, the old machine is put back, with what
+# it has, and nothing stays on this machine.
+exec sh -c 'echo "''devvm-carried'' ''restore''" > "$STUB_DIR/shell-fails-on"'
+stub_reset
+! exec devvm update --force
+stdout '==> restoring_carried dir=/var/lib/devvm/carried vm=devvm-web-[0-9a-f]{14}$'
+stderr 'remake_carried_restore_failed dir=/var/lib/devvm/carried vm=devvm-web-[0-9a-f]{14}$'
+stdout '==> remake_undone vm=devvm-web-[0-9a-f]{14}$'
+rm $STUB_DIR/shell-fails-on
+exec limactl list --json
+! stdout '-old"'
+stdout $WEB
+stub_calls
+stdout 'renamed devvm-web-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n(.*\n)*limactl delete -f devvm-web-[0-9a-f]{14}\n(.*\n)*renamed devvm-[0-9a-f]{14}-old devvm-web-[0-9a-f]{14}\n'
+exec ls -A $WEB_dir
+! stdout 'carried|home'
+vm_state $WEB_dir/vm.json
+stdout '^carried.has=true$'
+! stdout '^remake'
+
+# Killed while the new VM gets them: the next devvm finishes the remake,
+# and only then deletes the old machine.
+exec sh -c 'echo "''devvm-carried'' ''restore''" > "$STUB_DIR/shell-waits-on"'
+! exec devvm update --force &u&
+wait_file $STUB_DIR/waiting
+kill -KILL u
+wait u
+exists $WEB_dir/carried.tar $WEB_dir/home.tar.gz
+exec limactl list --json
+stdout '-old"'
+rm $STUB_DIR/shell-waits-on
+stub_reset
+exec devvm
+stdout '^==> remake_resuming image=foo vm=devvm-web-[0-9a-f]{14}$'
+stdout '==> remade image=foo vm=devvm-web-[0-9a-f]{14}$'
+cmp $WORK/carried $STUB_DIR/carried-in-$WEB
+stub_calls
+stdout '''devvm-carried'' ''restore'' (.*\n)*limactl delete -f devvm-[0-9a-f]{14}-old\n'
+! exists $WEB_dir/carried.tar $WEB_dir/home.tar.gz
+vm_state $WEB_dir/vm.json
+stdout '^carried.has=true$'
+! stdout '^remake'
+
+# --clean-home keeps them too, and not the home folder.
+exec sh -c 'echo "echo again" >> "$LAYERS/foo.sh"'
+rm $STUB_DIR/carried-in-$WEB
+exec devvm update --force --clean-home
+cmp $WORK/carried $STUB_DIR/carried-in-$WEB
+! stdout saving_home
+
+# A stopped VM whose state says nothing of any isn't started for them with
+# --clean-home, as it may be one that can't start.
+exec sh -c 'echo "echo again" >> "$LAYERS/foo.sh"'
+exec limactl stop $WEB
+json_set $WEB_dir/vm.json carried:=null
+stub_reset
+exec devvm update --force --clean-home
+stub_calls
+! stdout 'devvm-carried'
+! stdout 'limactl start [^\n]*devvm-web[^\n]*\n(.*\n)*renamed '
+
+-- carried --
+the tar stream of what an update carried over
+-- yes.txt --
+y

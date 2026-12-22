@@ -235,7 +235,7 @@ stdout '^==> creating_from image=base vm=devvm-upd-[0-9a-f]{14}$'
 stdout '^==> running_script script=postCreateCommand what=devvm-upd-[0-9a-f]{14}$'
 stdout '^==> remade image=base vm=devvm-upd-[0-9a-f]{14}$'
 stub_calls
-stdout 'limactl rename --tty=false devvm-upd-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n(.*\n)*.*tar -xzf - --skip-old-files.*\n(.*\n)*limactl delete -f devvm-[0-9a-f]{14}-old\n'
+stdout 'renamed devvm-upd-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n(.*\n)*.*tar -xzf - --skip-old-files.*\n(.*\n)*limactl delete -f devvm-[0-9a-f]{14}-old\n'
 stdout 'echo updated > ~/updated'
 exec tar -tzf $STUB_DIR/home-in.tgz
 stdout '^\.bash_history$'

@@ -400,23 +400,27 @@ func cutRepos(c cloneInVM) (repos []string, some bool) {
 // holdSeed takes the lock that a devvm holds while it copies into t's VM
 // (paths.SeedLock), waiting, under a status line, for another that
 // does, then reads the VM's state again, as that one may have finished
-// what this one was about to copy.
+// what this one was about to copy. Until release, t says that it's held
+// (t.seedHeld).
 func (e seeder) holdSeed(ctx context.Context, t *target) (release func(), err error) {
 	f := e.Dirs.VM(t.f.Name)
 	if err := state.PrivateDir(f.Run()); err != nil {
 		return nil, err
 	}
-	release, err = platform.LockFile(ctx, paths.SeedLock(f), msg.Waiting(e.Status, msg.CloneSeedWaiting(t.f.Name)))
+	unlock, err := platform.LockFile(ctx, paths.SeedLock(f), msg.Waiting(e.Status, msg.CloneSeedWaiting(t.f.Name)))
 	if err != nil {
 		return nil, err
 	}
 	st, err := state.ReadVM(e.Dirs, t.f.Name)
 	if err != nil {
-		release()
+		unlock()
 		return nil, err
 	}
-	t.st = st
-	return release, nil
+	t.st, t.seedHeld = st, true
+	return func() {
+		t.seedHeld = false
+		unlock()
+	}, nil
 }
 
 // clearCut deletes, in t's running VM, what an earlier launch's seed cut
@@ -424,8 +428,9 @@ func (e seeder) holdSeed(ctx context.Context, t *target) (release func(), err er
 // a start of the VM ends (bringUp), when a lock left there can be told from
 // one made since; and before a launch's setup (setUpVM), which a disk that
 // such a seed filled would fail, so the launch never got to initRepos,
-// which deletes it too. A copy that another devvm is making
-// now, which holds its lock (holdSeed), is left alone. Nothing a start
+// which deletes it too. A copy that another devvm is making now, which
+// holds its lock (holdSeed), is left alone; a remake that starts the VM
+// holds that lock itself (t.seedHeld). Nothing a start
 // relies on changes, so a failure is left to what comes after, and the run
 // log has it.
 func (e seeder) clearCut(ctx context.Context, t *target) {
@@ -433,15 +438,17 @@ func (e seeder) clearCut(ctx context.Context, t *target) {
 	if !some || t.cleared {
 		return
 	}
-	f := e.Dirs.VM(t.f.Name)
-	if err := state.PrivateDir(f.Run()); err != nil {
-		return
+	if !t.seedHeld {
+		f := e.Dirs.VM(t.f.Name)
+		if err := state.PrivateDir(f.Run()); err != nil {
+			return
+		}
+		unlock, ok, err := platform.TryLockFile(paths.SeedLock(f))
+		if err != nil || !ok {
+			return
+		}
+		defer unlock()
 	}
-	unlock, ok, err := platform.TryLockFile(paths.SeedLock(f))
-	if err != nil || !ok {
-		return
-	}
-	defer unlock()
 	t.cleared = true
 	argv := append([]string{"sh", "-c", clearCutRepos, "sh", t.f.Dir, t.freshly()}, repos...)
 	ctx, cancel := context.WithTimeout(ctx, answerWait)

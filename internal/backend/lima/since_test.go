@@ -64,8 +64,6 @@ func limaSince() map[string]string {
 		"limactl edit --tty":              "0.18",
 		"limactl list":                    undated,
 		"limactl list --json":             undated,
-		"limactl rename":                  "2.0",
-		"limactl rename --tty":            "0.18",
 		"limactl shell":                   undated,
 		"limactl shell --start":           "2.0",
 		"limactl shell --workdir":         undated,

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"syscall"
 	"time"
 )
@@ -30,6 +31,23 @@ func LockFile(ctx context.Context, path string, waiting Waiting) (unlock func(),
 // it exclusively (LockFile, TryLockFile).
 func LockFileShared(ctx context.Context, path string, waiting Waiting) (unlock func(), err error) {
 	return lockFile(ctx, path, syscall.LOCK_SH, waiting)
+}
+
+// LockFileWith is LockFile for what cmds do, started once it returns: each
+// has the lock too, by a descriptor of its own, which what it starts in
+// turn has as well. So the lock is held until all of them have ended, even
+// when this process was killed before. unlock lets go for this process
+// alone.
+func LockFileWith(ctx context.Context, path string, waiting Waiting, cmds ...*exec.Cmd) (unlock func(), err error) {
+	f, err := lockedFile(ctx, path, syscall.LOCK_EX, waiting)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cmds {
+		c.ExtraFiles = append(c.ExtraFiles, f)
+	}
+	// Not release: its unlock would let go for them too.
+	return func() { _ = f.Close() }, nil
 }
 
 // TryLockFile is LockFile without waiting: ok is false while another
@@ -70,10 +88,20 @@ func LockHeld(path string) (bool, error) {
 	return !got, err
 }
 
-// lockFile takes the lock how says (LOCK_EX or LOCK_SH) on path, trying
-// again lockTick apart until ctx ends; waiting, if any, is called once it
-// finds the lock held, and what it returned once the wait ends.
+// lockFile is lockedFile, returning what lets go of the lock (release).
 func lockFile(ctx context.Context, path string, how int, waiting Waiting) (unlock func(), err error) {
+	f, err := lockedFile(ctx, path, how, waiting)
+	if err != nil {
+		return nil, err
+	}
+	return func() { release(f) }, nil
+}
+
+// lockedFile takes the lock how says (LOCK_EX or LOCK_SH) on path, trying
+// again lockTick apart until ctx ends; waiting, if any, is called once it
+// finds the lock held, and what it returned once the wait ends. The file
+// it returns, open, holds the lock.
+func lockedFile(ctx context.Context, path string, how int, waiting Waiting) (*os.File, error) {
 	checkWaiting(waiting)
 	var end func()
 	defer func() {
@@ -91,7 +119,7 @@ func lockFile(ctx context.Context, path string, how int, waiting Waiting) (unloc
 			return nil, err
 		}
 		if current(f, path) {
-			return func() { release(f) }, nil
+			return f, nil
 		}
 		release(f)
 	}

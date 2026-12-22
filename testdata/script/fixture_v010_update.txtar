@@ -69,7 +69,7 @@ stdout '==> remade image=base vm=devvm-app-[0-9a-f]{14}$'
 [darwin] stderr '^devvm: git_strict_converted vm=devvm-app-[0-9a-f]{14}$'
 [linux] stderr '^devvm: mount_cache_unchosen mode=mmap vm=devvm-app-[0-9a-f]{14}$'
 stub_calls
-stdout 'limactl stop devvm-app-[0-9a-f]{14}\n(.*\n)*limactl rename --tty=false devvm-app-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n(.*\n)*limactl clone --tty=false devvm-img-[0-9a-f]+ devvm-app-[0-9a-f]{14} .*\n(.*\n)*.*tar -xzf - --skip-old-files.*\n(.*\n)*limactl delete -f devvm-[0-9a-f]{14}-old\n'
+stdout 'limactl stop devvm-app-[0-9a-f]{14}\n(.*\n)*renamed devvm-app-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n(.*\n)*limactl clone --tty=false devvm-img-[0-9a-f]+ devvm-app-[0-9a-f]{14} .*\n(.*\n)*.*tar -xzf - --skip-old-files.*\n(.*\n)*limactl delete -f devvm-[0-9a-f]{14}-old\n'
 stdout 'limactl clone --tty=false devvm-img-[0-9a-f]+ devvm-app-[0-9a-f]{14} --mount-none --set \.mounts = \[\{"location":"\S*/src/app","writable":true\},'
 
 # What it kept, and the new image.
@@ -117,12 +117,13 @@ exec touch $STUB_DIR/disk-import-fails
 stdout '^==> image_ready image=base$'
 stderr '^devvm: slim_disks_failed vm=devvm-app-[0-9a-f]{14}$'
 stdout '^==> remake_undone vm=devvm-app-[0-9a-f]{14}$'
+exec limactl list --json # the stub logs a rename at its next call
 stub_calls
 stdout '^limactl clone --tty=false devvm-img-[0-9a-f]{12} devvm-app-[0-9a-f]{14} .* --set \.additionalDisks = \[\{"name":"devvm-[0-9a-f]{14}-[0-9a-f]{8}-root","format":false,"mount":false\},'
 # Its disk grows from the template's 4 GiB to base's 100.
 stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} .*--disk 100'
 stdout '^limactl delete -f devvm-app-[0-9a-f]{14}\nlimactl disk delete --tty=false --force devvm-[0-9a-f]{14}-[0-9a-f]{8}-root devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods$'
-stdout '^limactl rename --tty=false devvm-[0-9a-f]{14}-old devvm-app-[0-9a-f]{14}$'
+stdout '^renamed devvm-[0-9a-f]{14}-old devvm-app-[0-9a-f]{14}$'
 exec sh -c 'sed -n "s/^  \"chain\": \"\(.*\)\",$/\1/p" "$1"' sh $APP_dir/vm.json
 cmp stdout $WORK/chain
 ! grep '"layout"' $APP_dir/vm.json

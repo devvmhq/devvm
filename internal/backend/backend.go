@@ -178,8 +178,12 @@ type Machines interface {
 	// Rename gives a stopped VM another name, to, which no VM has and
 	// which fits NameMax: a remake keeps the VM's old machine, its disk
 	// included, under to while it makes the new one by the VM's name,
-	// and gives it back if that fails. What the backend keeps for the VM
-	// besides it (Forgetter's) stays the old name's.
+	// and gives it back if that fails. It's one step: whenever it's cut
+	// short, and after an error, the VM is whole under one of the names.
+	// A VM that's Partial while to has the rest of it, as an older
+	// devvm's rename could leave the two, is made whole under to. What
+	// the backend keeps for the VM besides it (Forgetter's) stays the old
+	// name's.
 	Rename(ctx context.Context, vm, to vmname.VM) error
 	// List lists the backend's VMs, without its images, each name as
 	// vmname.ParseListed reads it.
@@ -946,6 +950,9 @@ type Instance struct {
 	ProjectCache    string
 	AgentDirs       []string // its agent folder mounts
 	AgentForwarding bool
+	// Partial is set by Inspect for a VM whose files aren't all there, as
+	// one that was cut short while it was made or deleted.
+	Partial bool
 }
 
 // ExecOpts is where a command run in a VM runs and what it's connected to.

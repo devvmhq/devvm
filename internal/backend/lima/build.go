@@ -143,8 +143,9 @@ func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backen
 			built = backend.Built{Origin: spec.From.Digest, Libc: conv.libc, Glibc: conv.glibc}
 		}
 		built.Fitted = backend.Fitted(want, size)
-	} else if err := l.Runner.Run(ctx, msg.CloningImage(image.Name(spec.Image).Parent().String()), l.limactl(ctx, layerArgs(parent, inst)...)); err != nil {
-		return backend.Built{}, backend.Logged(msg.VMCreateFailed(inst))
+	} else if err := (instanceLock{l.Lima, inst}).run(ctx, msg.CloningImage(image.Name(spec.Image).Parent().String()),
+		l.limactl(ctx, layerArgs(parent, inst)...), msg.VMCreateFailed(inst)); err != nil {
+		return backend.Built{}, err
 	}
 	created.Store(true)
 	// Its proxy ends with it.
@@ -326,10 +327,7 @@ func createArgs(vm vmname.VM, images []limaImage, size backend.Size, opts ...str
 func (l *images) create(ctx context.Context, step msg.M, vm vmname.VM, yaml []byte, args []string) error {
 	cmd := l.limactl(ctx, args...)
 	cmd.Stdin = bytes.NewReader(yaml)
-	if err := l.Runner.Run(ctx, step, cmd); err != nil {
-		return backend.Logged(msg.VMCreateFailed(vm))
-	}
-	return nil
+	return instanceLock{l.Lima, vm}.run(ctx, step, cmd, msg.VMCreateFailed(vm))
 }
 
 // limaArch is Lima's name for a Go architecture.
@@ -445,8 +443,8 @@ func cleanUnfinished(l *images, spec backend.ImageSpec, inst vmname.VM, made *at
 		if built || made.Load() || l.Interrupted() {
 			return
 		}
-		// A Ctrl+C meanwhile doesn't end it part-way: Lima refuses to
-		// delete an instance whose config is gone.
+		// A Ctrl+C meanwhile doesn't end it part-way: what's left of the
+		// instance then would wait for the run's cleanup, past the lock.
 		ctx = platform.AsCleanup(context.WithoutCancel(ctx))
 		l.unfinished(ctx, inst)
 		rest()

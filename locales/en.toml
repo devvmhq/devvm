@@ -474,9 +474,6 @@ other = "{{.vm}} didn't stop."
 [delete_failed]
 other = "Deleting {{.vm}} failed."
 
-[renaming]
-other = "renaming {{.vm}} to {{.to}}"
-
 [rename_failed]
 other = "Renaming {{.vm}} to {{.to}} failed."
 
@@ -609,6 +606,41 @@ other = "saving {{.vm}}'s home folder"
 
 [restoring_home]
 other = "copying {{.vm}}'s home folder onto its new disk"
+
+[remake_home_room]
+description = "command is the command as typed, such as devvm layer add; room is the GiB this machine's disk can spare beside what making a VM needs"
+other = "{{.vm}}'s home folder takes more than the {{.room}} GiB this machine's disk can spare, so devvm kept the VM as it was. Free some space, or run {{.command}} --clean-home to go ahead without it."
+
+[remake_home_partial]
+other = "Some files in {{.vm}}'s home folder lost an extended attribute on the way to its new disk, and the run log names each one."
+
+[saving_carried]
+description = "dir is /var/lib/devvm/carried, the folder in the VM that holds the files updates carried over for the user"
+other = "saving {{.dir}} from {{.vm}}"
+
+[restoring_carried]
+description = "dir is /var/lib/devvm/carried"
+other = "copying {{.dir}} onto {{.vm}}'s new disk"
+
+[remake_carried_failed]
+description = "command is the command as typed, such as devvm update; dir is /var/lib/devvm/carried, which holds files updates carried over for the user"
+other = "Saving the files that updates kept for you in {{.dir}} failed, so devvm kept {{.vm}} as it was. Run {{.command}} again to retry."
+
+[remake_carried_changed]
+description = "command is the command as typed; dir is /var/lib/devvm/carried; size is the number of bytes the VM counted"
+other = "{{.vm}} sent a copy of {{.dir}} that wasn't the {{.size}} bytes it counted, because the folder changed meanwhile or the VM miscounted, so devvm kept the VM as it was. Run {{.command}} again to count it afresh."
+
+[remake_carried_unread]
+description = "dir is /var/lib/devvm/carried, which may hold files updates carried over for the user; the start's own error follows"
+other = "{{.vm}} has to start so devvm can copy the files that updates kept for you in {{.dir}}, so devvm kept the VM as it was. To give up those files with the VM, run devvm rm, then devvm."
+
+[remake_carried_restore_failed]
+description = "dir is /var/lib/devvm/carried"
+other = "Copying {{.dir}} onto {{.vm}}'s new disk failed."
+
+[remake_carried_lost]
+description = "dir is /var/lib/devvm/carried"
+other = "The saved copy of {{.dir}} is gone, so {{.vm}}'s new disk has none of the files that updates kept for you there."
 
 [remade]
 description = "image is the image the VM was made again from: docker+desktop"
@@ -2279,13 +2311,17 @@ other = "waiting for another devvm to finish checking devvm's folders"
 description = "a status step: devvm moves its folders to this devvm's layout version"
 other = "updating devvm's folders to this version's layout"
 
+[instance_waiting]
+description = "a status step: devvm waits while a limactl, another devvm's or one that a killed devvm left running, makes, changes or deletes the VM; what is a VM's name, or a build VM as its steps name it (tools_build_vm)"
+other = "waiting for Lima to finish what it's doing with {{.what}}"
+
 [vm_state_waiting]
 description = "a status step: devvm waits while another devvm changes the VM's state"
 other = "waiting for another devvm to finish changing {{.vm}}"
 
 [clone_seed_waiting]
-description = "a status step: devvm waits while another devvm copies repos into a --clone VM"
-other = "waiting for another devvm to finish copying into {{.vm}}"
+description = "a status step: devvm waits while another devvm copies repos into a --clone VM, or makes that VM again"
+other = "waiting for another devvm to finish copying into {{.vm}} or making it again"
 
 [claims_waiting]
 description = "a status step: devvm waits while another devvm chooses a VM's ssh name or host ports"

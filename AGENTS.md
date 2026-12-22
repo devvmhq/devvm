@@ -146,6 +146,7 @@ Each package's concerns and identifiers: [The packages](docs/content/docs/contri
 - **Lima can report a failed start for a VM that is running but degraded;** starting tolerates it.
 - **Lima reads disks as images at each start:** `vz` converts every additional disk in place (a backing file allowed) and the start parses the main disk, so a header a VM writes can name a host file; slim disks are remade and zero-headed ([the disks Lima attaches](docs/content/docs/contributing/design.md#the-disks-lima-attaches)).
 - **`limactl disk import`** is an APFS clone on macOS that keeps the source's mode (0444: set 0600 after).
+- **`limactl rename` moves an instance's files one by one,** so a kill splits it in two: `Rename` renames its folder instead.
 - **`limactl disk delete` needs `--force`** for a disk an instance names: without it, Lima skips the disk and exits 0.
 - **Linux's `pgrep -f` matches the shell running it** (procps), so e2e's patterns are written `[_]proxy`. mise skips minisign on linux/arm64 (no build).
 

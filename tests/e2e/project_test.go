@@ -1942,6 +1942,10 @@ func projectLayerAdd(s *S) {
 		_, err := s.InVM(vm, "grep -qx in-home ~/e2e-home.txt")
 		return err
 	})
+	s.Check("files with attributes in its home and in /var/lib/devvm/carried", func() error {
+		_, err := s.InVM(vm, setAttrs)
+		return err
+	})
 	s.Check("layer add without a terminal or --force refuses, and changes nothing", func() error {
 		out, err := s.Devvm(r, "layer", "add", "e2eadd")
 		if err == nil || !grepF(out.Out, s.Msg("no_input", "answer=--force")) || st()["image"] != "base" {
@@ -1977,6 +1981,13 @@ func projectLayerAdd(s *S) {
 		_, err := s.InVM(vm, "grep -qx in-home ~/e2e-home.txt")
 		return err
 	})
+	s.Check("it keeps its home's ACL and user attribute, and its carried files whole", func() error {
+		if err := m.carried(s); err != nil {
+			return err
+		}
+		_, err := s.InVM(vm, homeAttrs)
+		return err
+	})
 	projectLayerClean(s, m)
 	projectLayerUpdate(s, m)
 	_, _ = s.Devvm("", "secret", "rm", "github", "--force")
@@ -1998,6 +2009,68 @@ func (m *remade) kept(s *S) error {
 	return nil
 }
 
+// setAttrs gives a file in the VM's home an ACL, a user attribute and a
+// mode the umask would cut, hard-links another from its cache, and puts a
+// file in the carried folder with an owner, a capability and an attribute
+// that only root can set. The values are the kernel's own bytes, set with
+// python3, as a VM may have no setfacl or setcap.
+const setAttrs = `set -e
+mkdir -p ~/.cache/e2e && echo linked > ~/.cache/e2e/a && ln ~/.cache/e2e/a ~/e2e-linked.txt
+echo attrs > ~/e2e-attrs.txt
+python3 - ~/e2e-attrs.txt <<'EOF'
+import os, struct, sys
+e = [(1, 6, -1), (2, 4, 12345), (4, 6, -1), (16, 6, -1), (32, 0, -1)]
+os.setxattr(sys.argv[1], "user.e2e", b"mine")
+os.setxattr(sys.argv[1], "system.posix_acl_access", struct.pack("<I", 2) + b"".join(struct.pack("<HHi", *x) for x in e))
+EOF
+sudo python3 - <<'EOF'
+import os
+d = "/var/lib/devvm/carried"
+os.makedirs(d + "/etc", exist_ok=True)
+f = d + "/etc/e2e tool"
+open(f, "w").write("carried\n")
+os.chown(f, 0, 12345)
+os.chmod(f, 0o750)
+os.setxattr(f, "security.capability", bytes.fromhex("0100000200200000000000000000000000000000"))
+os.setxattr(f, "trusted.e2e", b"root")
+EOF`
+
+// homeAttrs fails unless the home's file has all that setAttrs gave it,
+// and the one hard-linked from its cache is there without the cache.
+const homeAttrs = `set -e
+grep -qx linked ~/e2e-linked.txt
+[[ ! -e ~/.cache/e2e ]]
+python3 - ~/e2e-attrs.txt <<'EOF'
+import os, struct, sys
+f = sys.argv[1]
+acl = os.getxattr(f, "system.posix_acl_access")
+assert open(f).read() == "attrs\n"
+assert os.getxattr(f, "user.e2e") == b"mine"
+assert struct.pack("<HHi", 2, 4, 12345) in acl, acl
+assert os.stat(f).st_mode & 0o777 == 0o660, oct(os.stat(f).st_mode)
+EOF`
+
+// carried checks that the VM has its carried file whole, and that its
+// state says it may have some.
+func (m *remade) carried(s *S) error {
+	if got := s.Paths.State(m.vm)["carried.has"]; got != "true" {
+		return fmt.Errorf("carried.has is %q", got)
+	}
+	if f := filepath.Join(s.Paths.VMDir(m.vm), "carried.tar"); Exists(f) {
+		return errors.New(f + " is left")
+	}
+	_, err := s.InVM(m.vm, `sudo python3 - <<'EOF'
+import os
+f = "/var/lib/devvm/carried/etc/e2e tool"
+st = os.stat(f)
+assert open(f).read() == "carried\n"
+assert (st.st_uid, st.st_gid, st.st_mode & 0o7777) == (0, 12345, 0o750), st
+assert os.getxattr(f, "security.capability").hex() == "0100000200200000000000000000000000000000"
+assert os.getxattr(f, "trusted.e2e") == b"root"
+EOF`)
+	return err
+}
+
 func projectLayerClean(s *S, m *remade) {
 	r, vm := m.r, m.vm
 	st := func() map[string]string { return s.Paths.State(vm) }
@@ -2011,8 +2084,10 @@ func projectLayerClean(s *S, m *remade) {
 		if _, err := s.InVM(vm, "grep -qx e2eadd /etc/devvm-e2eadd && grep -qx e2eadd2 /etc/devvm-e2eadd2"); err != nil {
 			return err
 		}
-		_, err := s.InVM(vm, "[[ ! -e ~/e2e-home.txt ]]")
-		return err
+		if _, err := s.InVM(vm, "[[ ! -e ~/e2e-home.txt && ! -e ~/e2e-attrs.txt ]]"); err != nil {
+			return err
+		}
+		return m.carried(s)
 	})
 	s.Own("e2eadd+e2eadd2")
 	s.Check("layer add of a layer it has changes nothing", func() error {

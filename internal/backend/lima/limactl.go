@@ -135,10 +135,7 @@ func setEnv(env []string, kvs ...string) []string {
 // edit changes a stopped VM's Lima config, with limactl edit's options.
 func (l *Lima) edit(ctx context.Context, vm vmname.VM, opts ...string) error {
 	args := append([]string{"edit", "--tty=false", vm.String()}, opts...)
-	if err := l.Runner.Run(ctx, msg.Configuring(shown(ctx, vm)), l.limactl(ctx, args...)); err != nil {
-		return backend.Logged(msg.LimaEditFailed(vm))
-	}
-	return nil
+	return instanceLock{l, vm}.run(ctx, msg.Configuring(shown(ctx, vm)), l.limactl(ctx, args...), msg.LimaEditFailed(vm))
 }
 
 // instance is a VM as limactl list --json has it: the fields devvm reads.

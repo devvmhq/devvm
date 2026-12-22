@@ -698,8 +698,8 @@ func (l *machines) CreateVM(ctx context.Context, image string, spec backend.VMSp
 		return err
 	}
 	args = append(args, slim...)
-	if err := l.Runner.Run(ctx, msg.Creating(vm), l.limactl(ctx, args...)); err != nil {
-		return backend.Logged(msg.VMCreateFailed(vm))
+	if err := (instanceLock{l.Lima, vm}).run(ctx, msg.Creating(vm), l.limactl(ctx, args...), msg.VMCreateFailed(vm)); err != nil {
+		return err
 	}
 	if l.overlays() {
 		if err := l.overlay(ctx, src, vm, spec.Layout); err != nil {
@@ -794,7 +794,13 @@ func (l *Lima) stop(ctx context.Context, vm vmname.VM, opts ...string) error {
 // slim VM is stopped first, with --force when its stop fails, as
 // limactl delete -f would (slimDisks.stopVM), and its copies' first
 // bytes zeroed (zeroHeads) before Lima reads them.
+//
+// One that a killed devvm's limactl is still making may not be listed yet,
+// so that limactl is waited for first.
 func (l *machines) Delete(ctx context.Context, vm vmname.VM) error {
+	if err := (instanceLock{l.Lima, vm}).settle(ctx); err != nil {
+		return err
+	}
 	in, err := l.inspect(ctx, vm)
 	if err != nil {
 		return err
@@ -842,8 +848,8 @@ func (l *Lima) delete(ctx context.Context, vm vmname.VM) error {
 			}
 		}
 	}
-	if err := l.Runner.Run(ctx, msg.Deleting(shown(ctx, vm)), l.limactl(ctx, "delete", "-f", vm.String())); err != nil {
-		return backend.Logged(msg.DeleteFailed(vm))
+	if err := (instanceLock{l, vm}).delete(ctx); err != nil {
+		return err
 	}
 	if vm.IsProject() {
 		return nil
@@ -854,23 +860,52 @@ func (l *Lima) delete(ctx context.Context, vm vmname.VM) error {
 	return slimDisks{l}.dropOf(ctx, vm, names)
 }
 
-// Rename renames a stopped VM's instance (limactl rename), its disk and
-// Lima's files with it; devvm's files for it keep the old name. A name too
-// long for the VM's ssh socket is refused first.
+// Rename gives a stopped VM's instance its new name by renaming its
+// folder, its disk and Lima's files with it; devvm's files for it keep the
+// old name. A name too long for the VM's ssh socket is refused first. It
+// holds both names' locks (instanceLock), so no command that a killed
+// devvm left running writes to either folder; two devvms never rename one
+// VM both ways at once, as each has its remake lock.
+//
+// It isn't limactl rename, which makes the new folder and moves the files
+// into it one by one: killed halfway, it leaves neither instance whole.
+// The two come to the same, as nothing Lima keeps in a stopped instance's
+// folder but its logs and its ssh config, which each start writes, has its
+// name. An older devvm used it, so one that was cut short is finished
+// (instanceDir.joinTo).
 func (l *machines) Rename(ctx context.Context, vm, to vmname.VM) error {
 	if len(to) > l.NameMax() {
 		return msg.LimaHomeTooLong(l.Dirs.Lima, to)
 	}
-	in, err := l.inspect(ctx, vm)
+	for _, name := range []vmname.VM{vm, to} {
+		release, err := instanceLock{l.Lima, name}.hold(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
+	ins, err := l.list(ctx)
 	if err != nil {
 		return err
 	}
+	in, ok := findInstance(ins, vm)
+	_, taken := findInstance(ins, to)
+	dir, toDir := instanceDir(l.Dirs.LimaVM(vm)), instanceDir(l.Dirs.LimaVM(to))
+	switch {
+	case !ok:
+		return fmt.Errorf("%s: %w", vm, backend.ErrNotFound)
+	case taken && dir.partial():
+		err = dir.joinTo(toDir)
+	case taken:
+		return fmt.Errorf("lima: %s exists", to)
 	// The remake stops it first.
-	if backend.Status(in.Status) != backend.StatusStopped {
+	case backend.Status(in.Status) != backend.StatusStopped:
 		return fmt.Errorf("lima: %s isn't stopped", vm)
+	default:
+		err = os.Rename(string(dir), string(toDir))
 	}
-	if err := l.Runner.Run(ctx, msg.Renaming(to.String(), vm), l.limactl(ctx, "rename", "--tty=false", vm.String(), to.String())); err != nil {
-		return backend.Logged(msg.RenameFailed(to.String(), vm))
+	if err != nil {
+		return msg.RenameFailed(to.String(), vm).Because(err)
 	}
 	return nil
 }
@@ -896,7 +931,9 @@ func (l *machines) Inspect(ctx context.Context, vm vmname.VM) (backend.Instance,
 	if err != nil {
 		return backend.Instance{}, err
 	}
-	return in.backend(), nil
+	b := in.backend()
+	b.Partial = instanceDir(l.Dirs.LimaVM(vm)).partial()
+	return b, nil
 }
 
 const gib = 1 << 30
@@ -1185,8 +1222,9 @@ func (l *machines) overlay(ctx context.Context, src, vm vmname.VM, layout state.
 	if err := os.Remove(disk); err != nil {
 		return err
 	}
-	if err := l.Runner.Run(ctx, msg.M{}, qemuImg(ctx, "create", "-q", "-f", "qcow2", "-b", img, "-F", format, disk)); err != nil {
-		return backend.Logged(msg.VMCreateFailed(vm))
+	if err := (instanceLock{l.Lima, vm}).run(ctx, msg.M{},
+		qemuImg(ctx, "create", "-q", "-f", "qcow2", "-b", img, "-F", format, disk), msg.VMCreateFailed(vm)); err != nil {
+		return err
 	}
 	return os.Chmod(disk, 0o600) // it may hold tokens: owner only
 }

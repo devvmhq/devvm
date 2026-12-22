@@ -102,8 +102,9 @@ func (l *images) BuildTools(ctx context.Context, spec backend.ToolsSpec) error {
 	// Each step names the tool it builds, not the build VM, which every
 	// tool's build in its slot shares.
 	ctx = withShown(l.WithSteps(ctx, steps), vm, msg.ToolsBuildVM(spec.Name).Text())
-	if err := l.Runner.Run(ctx, msg.CloningForTools(spec.Name), l.limactl(ctx, append(toolsArgs(base, vm, mounts, spec.Size), slim...)...)); err != nil {
-		return backend.Logged(msg.VMCreateFailed(vm))
+	if err := (instanceLock{l.Lima, vm}).run(ctx, msg.CloningForTools(spec.Name),
+		l.limactl(ctx, append(toolsArgs(base, vm, mounts, spec.Size), slim...)...), msg.VMCreateFailed(vm)); err != nil {
+		return err
 	}
 	if slim != nil && l.overlays() {
 		if err := l.overlay(ctx, base, vm, state.SlimLayout); err != nil {

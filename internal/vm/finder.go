@@ -65,6 +65,11 @@ type target struct {
 	// cleared: what its clone's copy cut short left has been deleted
 	// (seeder.clearCut).
 	cleared bool
+	// seedHeld: this command holds its copy lock (seeder.holdSeed).
+	seedHeld bool
+	// undoing: a remake of it isn't done, so its undo runs as this command
+	// ends, and its remake lock is held until then (remaking.hold).
+	undoing bool
 }
 
 // need is what a command needs of the VM it acts on. The zero need is

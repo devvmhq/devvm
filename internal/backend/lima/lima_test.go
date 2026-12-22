@@ -69,6 +69,22 @@ type fakeRunner struct {
 	// command line.
 	labelled int
 	steps    map[string]string
+	// t, when set, fails a command that changes an instance without its
+	// lock, and any other that has it (writesInstance).
+	t *testing.T
+}
+
+// writesInstance reports whether a command makes, changes or deletes an
+// instance's folder, so it holds the instance's lock (instanceLock).
+// limactl start doesn't: its hostagent, which runs on, would keep it.
+func writesInstance(argv []string) bool {
+	switch argv[0] {
+	case "limactl":
+		return slices.Contains([]string{"clone", "create", "edit", "delete"}, argv[1])
+	case "qemu-img":
+		return argv[1] == "create" && filepath.Base(argv[len(argv)-1]) == "disk"
+	}
+	return false
 }
 
 // cutMark splits the mark that inGuest has a script print first from the
@@ -86,6 +102,9 @@ func (f *fakeRunner) record(cmd *exec.Cmd) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	argv := append([]string{filepath.Base(cmd.Path)}, cmd.Args[1:]...)
+	if has := len(cmd.ExtraFiles) > 0; f.t != nil && has != writesInstance(argv) {
+		f.t.Errorf("%q has an instance's lock: %v", argv, has)
+	}
 	// A command whose output devvm reads prints its mark first, which the
 	// recorded line leaves out, as it's another each time (inGuest).
 	if len(argv) > 1 && argv[1] == "shell" && cmd.Stdout != nil {
@@ -211,7 +230,7 @@ func limaOn(t *testing.T, goos string) (*Lima, *fakeRunner, *msg.Recorder, *stub
 	t.Helper()
 	d, stubs := sandbox(t)
 	l := New(d, assets.FS, &msg.Fake{}, platform.Host{}, "", fetch.Net{}, nil)
-	f := &fakeRunner{out: map[string]string{}}
+	f := &fakeRunner{t: t, out: map[string]string{}}
 	warned := &msg.Recorder{}
 	l.Runner, l.OS, l.Arch, l.Self = f, goos, "arm64", "/opt/my devvm/devvm"
 	l.Getenv = func(string) string { return "" }
@@ -1489,16 +1508,37 @@ func TestStubLifecycle(t *testing.T) {
 	}
 }
 
+// instanceFiles gives vm's folder in l's Lima home these files, as Lima
+// (and the stub) keeps them, and makes it if need be.
+func instanceFiles(t *testing.T, l *Lima, vm vmname.VM, files ...string) {
+	t.Helper()
+	dir := l.Dirs.LimaVM(vm)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		text := vm.String() // the stub's own names its instance
+		if f == "disk" {
+			text = "the old machine's"
+		}
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // Against the limactl stub: a stopped VM's instance is renamed, its
-// size with it, and a running one, a name too long for its socket or a
-// failed rename is refused. Its old machine, set aside under its VM's
-// aside name, is no stray while its VM has state.
+// size with it, and a running one, a name too long for its socket, one
+// that's taken or a failed rename is refused, changing nothing. Its old
+// machine, set aside under its VM's aside name, is no stray while its VM
+// has state.
 func TestStubRename(t *testing.T) {
 	l, _, stubs := stubLima(t)
 	ctx := t.Context()
-	const vm = "devvm-p-0123456789abcd"
+	const vm, other = "devvm-p-0123456789abcd", "devvm-q-0123456789abcd"
 	aside, _ := vmname.VM(vm).Aside()
 	stubs.VM(t, vm, "Running")
+	stubs.VM(t, other, "Stopped")
 	stubs.Size(t, vm, 2, 4294967296, 107374182400)
 	if err := l.Rename(ctx, vm, aside); err == nil || msg.IDOf(err) != "" {
 		t.Errorf("running: %v", err)
@@ -1507,12 +1547,12 @@ func TestStubRename(t *testing.T) {
 	if err := l.Rename(ctx, vm, vmname.VM(strings.Repeat("x", l.NameMax()+1))); msg.IDOf(err) != "lima_home_too_long" {
 		t.Errorf("too long: %v", err)
 	}
-	stubs.Touch(t, "rename-fails")
 	if err := l.Rename(ctx, vm, aside); msg.IDOf(err) != "rename_failed" {
-		t.Errorf("failed: %v", err)
+		t.Errorf("without its folder: %v", err)
 	}
-	if err := os.Remove(stubs.Path("rename-fails")); err != nil {
-		t.Fatal(err)
+	instanceFiles(t, l, vm, "lima.yaml", "disk", "stub-instance")
+	if err := l.Rename(ctx, vm, other); err == nil || msg.IDOf(err) != "" {
+		t.Errorf("taken: %v", err)
 	}
 	if err := l.Rename(ctx, vm, aside); err != nil {
 		t.Fatal(err)
@@ -1521,8 +1561,11 @@ func TestStubRename(t *testing.T) {
 		t.Errorf("%s after the rename: %v", vm, err)
 	}
 	in, err := l.Inspect(ctx, aside)
-	if err != nil || in.Size.CPUs != 2 || in.Status != backend.StatusStopped {
+	if err != nil || in.Size.CPUs != 2 || in.Status != backend.StatusStopped || in.Partial {
 		t.Errorf("%s: %+v, %v", aside, in, err)
+	}
+	if err := l.Delete(ctx, other); err != nil {
+		t.Fatal(err)
 	}
 	strays, err := l.Strays(ctx)
 	if err != nil || len(strays) != 1 || strays[0].Name != aside {
@@ -1536,5 +1579,193 @@ func TestStubRename(t *testing.T) {
 	}
 	if strays, err := l.Strays(ctx); err != nil || len(strays) != 0 {
 		t.Errorf("with its VM's state, strays %+v, %v", strays, err)
+	}
+}
+
+// Nothing touches an instance's folder while a limactl has its lock, as
+// one that a killed devvm left running does: a delete and a rename, from
+// the name or to it, wait for it to end, and leave no lock's file. Another
+// VM's doesn't matter.
+func TestInstanceLock(t *testing.T) {
+	const vm, other = "devvm-p-0123456789abcd", "devvm-q-0123456789abcd"
+	aside, _ := vmname.VM(vm).Aside()
+	for name, c := range map[string]struct {
+		held vmname.VM
+		do   func(ctx context.Context, l *Lima) error
+		wait bool
+	}{
+		"delete":           {vm, func(ctx context.Context, l *Lima) error { return l.Delete(ctx, vm) }, true},
+		"rename from":      {vm, func(ctx context.Context, l *Lima) error { return l.Rename(ctx, vm, aside) }, true},
+		"rename to":        {aside, func(ctx context.Context, l *Lima) error { return l.Rename(ctx, vm, aside) }, true},
+		"another's delete": {other, func(ctx context.Context, l *Lima) error { return l.Delete(ctx, vm) }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l, _, stubs := stubLima(t)
+			waits := 0
+			l.Reporter = &msg.Fake{OnStatus: func(m msg.M) {
+				if m.ID() == "instance_waiting" {
+					waits++
+				}
+			}}
+			stubs.VM(t, vm, "Stopped")
+			instanceFiles(t, l, vm, "lima.yaml", "disk", "stub-instance")
+			release, err := instanceLock{l, c.held}.hold(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+			defer cancel()
+			if c.wait {
+				if err := c.do(ctx, l); !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("held: %v", err)
+				}
+				if !instanceDir(l.Dirs.LimaVM(vm)).hasDisk() {
+					t.Error("held, but its folder changed")
+				}
+				release()
+			}
+			if err := c.do(t.Context(), l); err != nil {
+				t.Errorf("free: %v", err)
+			}
+			if instanceDir(l.Dirs.LimaVM(vm)).there() {
+				t.Error("free, but its folder stayed")
+			}
+			if !c.wait {
+				release()
+			}
+			// Shown while it waited, and never once the lock was free.
+			if want := map[bool]int{true: 1}[c.wait]; waits != want {
+				t.Errorf("showed %d waits, want %d", waits, want)
+			}
+			if left, _ := filepath.Glob(paths.InstanceLock(l.Dirs, "*")); len(left) > 0 {
+				t.Errorf("left %q", left)
+			}
+		})
+	}
+}
+
+// A start waits for a limactl that has the VM's lock, an edit of its
+// config that a killed devvm left running, before it reads the config.
+func TestStartWaitsForInstanceLock(t *testing.T) {
+	l, f, _ := testLima(t, "darwin")
+	const vm = "devvm-p-0123456789abcd"
+	f.out["limactl list --json"] = `{"name":"` + vm + `","status":"Running"}`
+	release, err := instanceLock{l, vm}.hold(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if err := l.Start(ctx, vm, backend.Want{}, backend.Confinement{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("held: %v", err)
+	}
+	release()
+	if err := l.Start(t.Context(), vm, backend.Want{}, backend.Confinement{}); err != nil {
+		t.Errorf("free: %v", err)
+	}
+}
+
+// A command that has the lock keeps it once this devvm lets go of its own,
+// as what a limactl leaves running does, and the lock's file stays for it.
+func TestInstanceLockRunsOn(t *testing.T) {
+	l, _, _ := stubLima(t)
+	k := instanceLock{l, "devvm-p-0123456789abcd"}
+	cmd := exec.CommandContext(t.Context(), "sleep", "60")
+	release, err := k.hold(t.Context(), cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if held, err := platform.LockHeld(paths.InstanceLock(l.Dirs, k.vm)); err != nil || !held {
+		t.Errorf("its command runs on: held %v, %v", held, err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if err := k.settle(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("settled while its command runs: %v", err)
+	}
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+	if err := k.settle(t.Context()); err != nil {
+		t.Errorf("once its command ended: %v", err)
+	}
+}
+
+// A limactl rename that an older devvm's end cut short, wherever it was,
+// leaves an instance that Inspect says is partial, and Rename makes one
+// whole instance of the two. Two that each have a disk are left alone.
+func TestStubRenameHalves(t *testing.T) {
+	const vm = "devvm-p-0123456789abcd"
+	aside, _ := vmname.VM(vm).Aside()
+	// In the order limactl moves them.
+	files := []string{"cidata.iso", "disk", "lima.yaml", "ssh.config"}
+	for moved := range len(files) + 1 {
+		for _, back := range []bool{false, true} {
+			l, _, stubs := stubLima(t)
+			stubs.VM(t, vm, "Stopped")
+			stubs.VM(t, aside.String(), "Broken")
+			from, to := vmname.VM(vm), aside
+			if back {
+				from, to = to, from
+			}
+			instanceFiles(t, l, to, files[:moved]...)
+			instanceFiles(t, l, from, files[moved:]...)
+			in, err := l.Inspect(t.Context(), aside)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Whole once it has its disk and its config: the rest is Lima's
+			// to write again.
+			if whole := !back && moved >= 3 || back && moved <= 1; in.Partial == whole {
+				t.Errorf("%d moved, back %v: partial %v", moved, back, in.Partial)
+			}
+			if !in.Partial {
+				continue
+			}
+			if err := l.Rename(t.Context(), aside, vm); err != nil {
+				t.Errorf("%d moved, back %v: %v", moved, back, err)
+			}
+			for _, f := range files {
+				if _, err := os.Stat(filepath.Join(l.Dirs.LimaVM(vm), f)); err != nil {
+					t.Errorf("%d moved, back %v: %v", moved, back, err)
+				}
+			}
+			if _, err := os.Stat(l.Dirs.LimaVM(aside)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("%d moved, back %v: %s: %v", moved, back, aside, err)
+			}
+		}
+	}
+
+	l, _, stubs := stubLima(t)
+	stubs.VM(t, vm, "Stopped")
+	stubs.VM(t, aside.String(), "Broken")
+	instanceFiles(t, l, vm, "disk", "lima.yaml")
+	instanceFiles(t, l, aside, "disk")
+	if err := l.Rename(t.Context(), aside, vm); msg.IDOf(err) != "rename_failed" {
+		t.Errorf("two disks: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(l.Dirs.LimaVM(aside), "disk")); err != nil || len(b) == 0 {
+		t.Errorf("two disks: %q, %v", b, err)
+	}
+}
+
+// An instance without its lima.yaml, which limactl delete refuses, is
+// deleted all the same.
+func TestStubDeletePartial(t *testing.T) {
+	l, _, stubs := stubLima(t)
+	const vm = "devvm-p-0123456789abcd"
+	stubs.VM(t, vm, "Broken")
+	instanceFiles(t, l, vm, "disk")
+	if err := l.Delete(t.Context(), vm); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(l.Dirs.LimaVM(vm)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("its folder: %v", err)
+	}
+	if slices.ContainsFunc(stubs.Calls(t), func(c string) bool { return strings.HasPrefix(c, "limactl delete") }) {
+		t.Errorf("limactl deleted it: %q", stubs.Calls(t))
 	}
 }

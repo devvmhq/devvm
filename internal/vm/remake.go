@@ -4,12 +4,12 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"io/fs"
 	"os"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/devvmhq/devvm/internal/backend"
@@ -68,7 +68,7 @@ type remakeInVM struct {
 	// Command is the command that made it again, as typed (devvm layer
 	// add desktop), which its messages name.
 	Command  string `json:"command,omitempty"`
-	Home     bool   `json:"home,omitempty"`      // its home folder is kept (paths.VM.Home holds it until the new disk does)
+	Home     bool   `json:"home,omitempty"`      // its home folder is kept (paths.Saved.Home holds it until the new disk does)
 	NoExport bool   `json:"no_export,omitempty"` // --no-export
 	Made     bool   `json:"made,omitempty"`      // its new machine was made, so the one by its name is no longer the old one
 	// Clone is the mode its new machine is made in, CloneOn or CloneOff
@@ -79,7 +79,10 @@ type remakeInVM struct {
 	// clone its new machine gets, the repos the user chose (planClone);
 	// nil for a clone of the folder's own repo.
 	CloneTo *cloneInVM `json:"clone_to,omitempty"`
-	// Done: its new machine has its home folder and its new image is
+	// Carried is how many bytes its old machine's carriedDir took
+	// (paths.Saved.Carried holds it until the new disk does); 0 for none.
+	Carried int64 `json:"carried,omitempty"`
+	// Done: its new machine has all it keeps and its new image is
 	// recorded, so the new machine is the VM, and only deleting the old
 	// one is left.
 	Done bool `json:"done,omitempty"`
@@ -362,7 +365,10 @@ func (e Lifecycle) refuseRemake(ctx context.Context, t *target, cloneOK bool) (r
 // nothing to lock. Under the lock it reads the VM's state again, as
 // another devvm may have made the VM again since t was found, and asks
 // the backend again whether it has the VM when the remake recorded
-// changed meanwhile.
+// changed meanwhile. A remake whose undo is still to run (t.undoing) keeps
+// the lock past release: it's let go of once the undo has run, as the
+// cleanups run last added first, so no other devvm takes that remake for
+// one that stopped, and deletes the old machine that the undo puts back.
 func (e remaking) hold(ctx context.Context, t *target) (release func(), err error) {
 	if !t.st.Exists() {
 		return func() {}, nil
@@ -391,7 +397,16 @@ func (e remaking) hold(ctx context.Context, t *target) (release func(), err erro
 			return nil, err
 		}
 	}
-	return unlock, nil
+	// Once: after an interrupt's wait, the cleanups can run beside the
+	// command.
+	free := sync.OnceFunc(unlock)
+	done := e.AddCleanup(func(context.Context) { free() })
+	return func() {
+		if !t.undoing {
+			free()
+			done()
+		}
+	}, nil
 }
 
 // remakeTo makes t's VM again as p says (remaking.remake), once
@@ -559,15 +574,24 @@ func wantsClone(st *state.VM, p remakeInVM) bool {
 
 // remake makes t's VM again from p's image, each step safe to interrupt:
 // the image built first, so a failed build changes nothing; the agents'
-// history exported (unless p.NoExport) and its home folder saved (unless
-// it's not kept), so a failure there keeps the VM as it was; then its
+// history exported (unless p.NoExport) and what it keeps of its old disk
+// saved (save), so a failure there keeps the VM as it was; then its
 // remake recorded in its state, the VM stopped and its old machine set
 // aside under another name (vmname.Aside), and the new one made (finish).
-// Until the new one has started with its home folder, a failure or an
+// Until the new one has started with what it keeps, a failure or an
 // interrupt deletes it and puts the old one back as it was (undo); once
-// it has, the old one is deleted.
+// it has, the old one is deleted. A --clone VM's copy that another devvm
+// is making ends first, and none starts meanwhile (seeder.holdSeed): by
+// the VM's name, its next step would run in the new machine, which can
+// have the folder itself mounted at the clone's path.
 func (e remaking) remake(ctx context.Context, t *target, p remakeInVM) error {
-	vm := t.f.Name
+	if isClone(t.st) {
+		release, err := seeder{e.clones}.holdSeed(ctx, t)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	unmaking, err := e.holdTools(ctx, p)
 	if err != nil {
 		return err
@@ -582,13 +606,8 @@ func (e remaking) remake(ctx context.Context, t *target, p remakeInVM) error {
 			return err
 		}
 	}
-	if p.Home {
-		if err := t.ensureRunning(ctx); err != nil {
-			return err
-		}
-		if err := e.saveHome(ctx, t, msg.RemakeHomeFailed(p.Command, vm)); err != nil {
-			return err
-		}
+	if err := e.save(ctx, t, &p); err != nil {
+		return err
 	}
 	// The disk it has, recorded where it kept its image's, so a remake
 	// that resumes after its old machine is gone still makes it again at
@@ -606,11 +625,41 @@ func (e remaking) remake(ctx context.Context, t *target, p remakeInVM) error {
 	}
 	var committed atomic.Bool
 	done := e.AddCleanup(e.undo(t, &committed))
+	t.undoing = true
 	if err := e.finish(ctx, t, p, chain, &committed); err != nil {
 		return err
 	}
 	done()
+	t.undoing = false
 	return nil
+}
+
+// save saves on this machine what p's remake of t's VM keeps of its old
+// disk: the files updates carried over (carried), whichever home folder
+// it gets, then its home folder, unless p gives it the image's. The VM
+// runs for it, but with a clean home it's started only when its state
+// says it may have such files (carriedInVM), so one that doesn't boot can
+// still be made again; one that may have some, and doesn't, is kept.
+func (e remaking) save(ctx context.Context, t *target, p *remakeInVM) error {
+	vm := t.f.Name
+	if err := saves(e).drop(vm); err != nil {
+		return err
+	}
+	p.Carried = 0
+	if !p.Home && !sectionOf[carriedInVM](t.st, carriedSection).Has {
+		return nil
+	}
+	if err := t.ensureRunning(ctx); err != nil {
+		if !p.Home && ctx.Err() == nil {
+			e.Warn(msg.RemakeCarriedUnread(carriedDir, vm))
+		}
+		return err
+	}
+	var err error
+	if p.Carried, err = carried(e).save(ctx, t, p.Command); err != nil || !p.Home {
+		return err
+	}
+	return e.saveHome(ctx, t, p.Command)
 }
 
 // keepDisk records the disk t's VM has in its size section, where that
@@ -747,7 +796,12 @@ func (e remaking) finish(ctx context.Context, t *target, p remakeInVM, c chainOf
 			return err
 		}
 	}
-	// The new machine has its home folder, so it's the VM now: no undo
+	if p.Carried > 0 {
+		if err := carried(e).restore(ctx, t, p.Carried); err != nil {
+			return err
+		}
+	}
+	// The new machine has what it keeps, so it's the VM now: no undo
 	// deletes it, and once its image is recorded, only deleting the old
 	// machine is left (Done), which the next devvm finishes when this
 	// one doesn't. Should recording fail, the next devvm finds the old
@@ -757,6 +811,11 @@ func (e remaking) finish(ctx context.Context, t *target, p remakeInVM, c chainOf
 		st.Image, st.Chain, st.Layout = p.Image, c.chain, c.layout
 		if err := setRoot(e.Dirs, st, c.chain); err != nil {
 			return err
+		}
+		if p.Carried > 0 {
+			if err := setCarried(st); err != nil {
+				return err
+			}
 		}
 		return edit(st, remakeSection, func(r *remakeInVM) error { r.Done = true; return nil })
 	})
@@ -874,65 +933,80 @@ func (e remaking) undo(t *target, committed *atomic.Bool) func(context.Context) 
 
 // putBack deletes t's VM's new machine, if it was made, and gives its old
 // one, set aside, its name again: its next start makes it what its state
-// asks for, as for any VM.
+// asks for, as for any VM. When the one aside is partial, there's no new
+// machine: an older devvm's rename of the old one, there or back, was cut
+// short, so what's by the VM's name is the old one's too, and Rename makes
+// it whole.
 func (e remaking) putBack(ctx context.Context, t *target) error {
 	vm, b := t.f.Name, t.b
 	aside, _ := vm.Aside()
-	if _, err := b.Inspect(ctx, aside); err != nil {
+	old, err := b.Inspect(ctx, aside)
+	if err != nil {
 		return err
 	}
 	e.Proxy.Stop(vm)
 	e.Forwarders.Stop(vm)
 	e.linkRuns.stop(ctx, vm)
-	if err := b.Delete(ctx, vm); err != nil && !errors.Is(err, backend.ErrNotFound) {
-		return err
+	if !old.Partial {
+		if err := b.Delete(ctx, vm); err != nil && !errors.Is(err, backend.ErrNotFound) {
+			return err
+		}
 	}
 	t.exists = false
-	if err := b.Rename(ctx, aside, vm); err != nil {
-		return err
-	}
-	t.exists = true
-	// The machine by its name is the old one again, in its clone mode,
-	// with what it had of what the remake read again, and the disk it asked
-	// for.
+	// The VM is the old machine again, in its clone mode, with what it had
+	// of what the remake read again, and the disk it asked for. That's
+	// recorded before it has its name back: a devvm that's killed in between
+	// would leave it as the new machine (Made) with no old one, which the
+	// next devvm deletes (makeNew).
 	r := sectionOf[remakeInVM](t.st, remakeSection)
 	if r.Made && r.Clone == CloneOff {
 		e.unmountFolder(ctx, t)
 	}
-	return t.st.Update(ctx, func(st *state.VM) error {
-		if r.Made {
-			if err := switchedBack(st, r.Clone); err != nil {
-				return err
-			}
-		}
-		if r.Made && r.Was != nil {
-			if err := setReread(st, *r.Was); err != nil {
-				return err
-			}
-			st.Layout = r.Was.Layout
-			if err := kernel.Set(st, r.Was.Kernel); err != nil {
-				return err
-			}
-		}
-		if r.Disk != "" {
-			if err := edit(st, sizeSection, func(s *Size) error { s.Disk = r.Disk; return nil }); err != nil {
-				return err
-			}
-		}
-		return edit(st, remakeSection, func(r *remakeInVM) error { r.Made, r.Was = false, nil; return nil })
-	})
+	if err := t.st.Update(ctx, r.unmade); err != nil {
+		return err
+	}
+	if err := b.Rename(ctx, aside, vm); err != nil {
+		return err
+	}
+	t.exists = true
+	return nil
 }
 
-// clear ends t's VM's remake: its section goes, then its saved home
-// folder, which stays while the section does.
+// unmade records in st, inside st.Update, that its remake p has no new
+// machine: what st changed for it (madeWith, switchedTo) is as it was.
+func (p remakeInVM) unmade(st *state.VM) error {
+	if p.Made {
+		if err := switchedBack(st, p.Clone); err != nil {
+			return err
+		}
+	}
+	if p.Made && p.Was != nil {
+		if err := setReread(st, *p.Was); err != nil {
+			return err
+		}
+		st.Layout = p.Was.Layout
+		if err := kernel.Set(st, p.Was.Kernel); err != nil {
+			return err
+		}
+	}
+	if p.Disk != "" {
+		if err := edit(st, sizeSection, func(s *Size) error { s.Disk = p.Disk; return nil }); err != nil {
+			return err
+		}
+	}
+	return edit(st, remakeSection, func(r *remakeInVM) error { r.Made, r.Was = false, nil; return nil })
+}
+
+// clear ends t's VM's remake, once one of its machines is the VM again and
+// has all of its files: what the remake saved of the old one goes
+// (saves.drop), then its section, so a devvm that's killed in between
+// leaves a remake to finish, never a copy of the VM's files that nothing
+// deletes.
 func (e remaking) clear(ctx context.Context, t *target) error {
-	if err := update(ctx, t.st, remakeSection, func(r *remakeInVM) error { *r = remakeInVM{}; return nil }); err != nil {
+	if err := saves(e).drop(t.f.Name); err != nil {
 		return err
 	}
-	if err := os.Remove(e.Dirs.VM(t.f.Name).Home()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
+	return update(ctx, t.st, remakeSection, func(r *remakeInVM) error { *r = remakeInVM{}; return nil })
 }
 
 // finishPending finishes a remake of t's VM that didn't (one a devvm
@@ -987,9 +1061,13 @@ func (e remaking) makeNew(ctx context.Context, t *target, p remakeInVM) error {
 		}
 		t.exists = false
 	}
-	if _, err := os.Stat(e.Dirs.VM(vm).Home()); p.Home && err != nil {
+	if _, err := os.Stat(e.Dirs.VM(vm).Saved().Home()); p.Home && err != nil {
 		e.Warn(msg.RemakeHomeLost(vm))
 		p.Home = false
+	}
+	if p.Carried > 0 && carried(e).lost(t) {
+		e.Warn(msg.RemakeCarriedLost(carriedDir, vm))
+		p.Carried = 0
 	}
 	unmaking, err := e.holdTools(ctx, p)
 	if err != nil {

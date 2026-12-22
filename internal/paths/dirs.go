@@ -327,6 +327,14 @@ func (d Dirs) CreateLock(hash string) string {
 	return filepath.Join(d.Run(), "create-"+hash+".lock")
 }
 
+// InstanceLock is held while the backend's own commands make, change or
+// delete the machine of the VM vm, by those commands too, so one that
+// outlives a killed devvm still holds it. It's outside the machine's
+// folder and the VM's, which go while it's held.
+func InstanceLock(d Dirs, vm vmname.VM) string {
+	return filepath.Join(d.Run(), "instance-"+vm.String()+".lock")
+}
+
 // QEMUWrapper is the folder of the wrapper a confined start on a Linux
 // host gives Lima as QEMU, which runs QEMU with the VM's network.
 func (d Dirs) QEMUWrapper() string { return filepath.Join(d.Run(), "qemu") }

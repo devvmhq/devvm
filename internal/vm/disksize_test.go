@@ -332,7 +332,9 @@ func TestUndoneRemakeKeepsDisk(t *testing.T) {
 			remake()
 			if tc.killed {
 				// The devvm that failed is gone before its cleanups ran, with
-				// the disk grown.
+				// the disk grown. Its remake lock, whose release is the first
+				// cleanup (remaking.hold), went with it.
+				undo[0](t.Context())
 				if got := get(readState(t, e.Dirs, vm), keyDisk); got != "80" {
 					t.Fatalf("the disk of a remake under way: %q, want 80", got)
 				}

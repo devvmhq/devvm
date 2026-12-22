@@ -153,6 +153,7 @@ func TestFiles(t *testing.T) {
 		{d.ToolRecord("go-1.2.0-0123456789ab.erofs"), "/d/tools/go-1.2.0-0123456789ab.erofs.json"},
 		{d.Run(), "/d/run"},
 		{d.ClaimsLock(), "/d/run/claims.lock"},
+		{InstanceLock(d, "devvm-p-0123456789abcd"), "/d/run/instance-devvm-p-0123456789abcd.lock"},
 		{d.Logs(), "/d/logs"},
 		{d.RunLogs(), "/d/logs/runs"},
 		{d.Tools(), "/d/tools"},

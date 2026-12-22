@@ -37,7 +37,8 @@
 //     folder's or the one a command line names;
 //     remake.go is the one remake, a VM made again from another image, for
 //     devvm layer add, devvm layer rm, devvm update and devvm clone, and
-//     home.go its home folder's copy.
+//     home.go its home folder's copy, carried.go the copy of the files
+//     updates carried over, and saves.go where both wait on this machine.
 //   - Housekeeping (housekeep.go): images, shared tools, exports and
 //     leftovers, for devvm images, gc, space and retention; slimgc.go,
 //     what gc keeps of the slim layout, its images and kernel bundles, and

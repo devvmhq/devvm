@@ -14,6 +14,7 @@ import "path/filepath"
 //	logs/     its proxy's decisions and output, its link session's and
 //	          its port forwarder's
 //	home.tar.gz  its home folder, while a remake makes it again
+//	carried.tar  the files updates carried over for the user, meanwhile
 //
 // None of them is a socket, so none has the socket limit (SocketMax):
 // the sockets VMs need are in the run folder, by hash.
@@ -37,9 +38,19 @@ func (v VM) Run() string { return filepath.Join(v.Dir, "run") }
 // Logs is the folder of the VM's logs.
 func (v VM) Logs() string { return filepath.Join(v.Dir, "logs") }
 
-// Home is the VM's home folder as a remake saved it from its old disk,
-// for its new one: there only until the new disk has it.
-func (v VM) Home() string { return filepath.Join(v.Dir, "home.tar.gz") }
+// Saved is the files a remake saves of the VM's old disk for its new one:
+// there only until the new disk has them.
+func (v VM) Saved() Saved { return Saved(v) }
+
+// Saved is the files a remake of a VM saves (VM.Saved). They're the VM's
+// own tar streams, which nothing on this machine unpacks.
+type Saved struct{ Dir string }
+
+// Home is the VM's home folder.
+func (s Saved) Home() string { return filepath.Join(s.Dir, "home.tar.gz") }
+
+// Carried is the VM's /var/lib/devvm/carried.
+func (s Saved) Carried() string { return filepath.Join(s.Dir, "carried.tar") }
 
 // RemakeLock is the lock file a devvm holds (flock) while it makes the VM
 // again or finishes doing so, so a second devvm never finishes a remake

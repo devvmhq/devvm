@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/project"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -79,30 +81,31 @@ func TestUpCreateLock(t *testing.T) {
 	}
 }
 
-// A VM's teardown deletes its folder's creation lock that a killed devvm
-// left, and keeps one a devvm holds.
-func TestTeardownDropsCreateLock(t *testing.T) {
+// A VM's teardown deletes its folder's creation lock and its machine's
+// that a killed devvm left, and keeps one that's held.
+func TestTeardownDropsLocks(t *testing.T) {
 	e, _, _ := upEnv(t, allNative())
 	vm := existingVM(t, e, newOpts()).Name()
 	h, _ := vm.Hash()
-	lock := e.Dirs.CreateLock(h)
-	if err := state.WriteFile(lock, nil); err != nil {
-		t.Fatal(err)
+	for _, lock := range []string{e.Dirs.CreateLock(h), paths.InstanceLock(e.Dirs, vm)} {
+		if err := state.WriteFile(lock, nil); err != nil {
+			t.Fatal(err)
+		}
+		dropLocks(e, vm)
+		if _, err := os.Lstat(lock); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("left one stays: %v", err)
+		}
+		release, ok, err := platform.TryLockFile(lock)
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		dropLocks(e, vm)
+		if _, err := os.Lstat(lock); err != nil {
+			t.Errorf("held one: %v", err)
+		}
+		release()
 	}
-	dropCreateLock(e, vm)
-	if _, err := os.Lstat(lock); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("left one stays: %v", err)
-	}
-	release, err := holdCreate(e, vm)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dropCreateLock(e, vm)
-	if _, err := os.Lstat(lock); err != nil {
-		t.Errorf("held one: %v", err)
-	}
-	release()
-	dropCreateLock(e, "not-a-vm")
+	dropLocks(e, "not-a-vm")
 }
 
 // An interrupted creation holds the lock until its cleanups have run,

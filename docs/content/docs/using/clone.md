@@ -420,7 +420,7 @@ The VM keeps its home folder and its settings, as [a VM made again](images.md#wh
 - **Mounts the folder again** with `.git` protection as a new VM gets it, which is `on` on macOS and `off` on Linux hosts.
 - **Removes the remote** before the new VM first starts, and before devvm locks `.git`, and keeps each `devvm/*` branch that has commits no other branch has as a `saved/devvm/` branch, as `devvm rm` does. If the switch is then undone, devvm adds the remote back.
 
-When a step fails, or you press Ctrl+C, before the new VM has its home folder, devvm puts the old VM back as it was, in its old mode, as it does for [any remake](images.md#adding-layers-to-a-vm).
+When a step fails, or you press Ctrl+C, before the new VM has the files it keeps, devvm puts the old VM back as it was, in its old mode, as it does for [any remake](images.md#adding-layers-to-a-vm).
 
 A `--clone` VM keeps its clone on its own disk, so `devvm layer add`, `devvm layer rm` and `devvm update` refuse it. To change its layers or bring it up to date, switch it off first:
 

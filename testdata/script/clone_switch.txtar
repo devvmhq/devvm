@@ -60,7 +60,7 @@ exec devvm clone on --force
 stdout '==> remade image=base vm=devvm-web-[0-9a-f]{14}$'
 stdout '^==> clone_ready branch=main remote=devvm$'
 stub_calls
-stdout 'limactl rename --tty=false devvm-web-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n'
+stdout 'renamed devvm-web-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n'
 stdout '^limactl clone --tty=false devvm-img-[0-9a-f]{12} devvm-web-[0-9a-f]{14} --mount-none --set \.mounts = \[\{"location":"[^"]*/data/devvm/tools","mountPoint":"/mnt/devvm-tools","writable":false\}\] '
 ! stdout 'git-receive-pack'
 stdout 'limactl delete -f devvm-[0-9a-f]{14}-old\n'

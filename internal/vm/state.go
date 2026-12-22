@@ -19,8 +19,9 @@ import (
 // The sections of a VM's state (state.VM) this package keeps: its size,
 // its project folder mount's cache mode, a --clone VM's clone, its
 // devcontainer.json, its desktop, its links, a remake that hasn't
-// finished, a move its setup hasn't followed yet, a slim VM's root and
-// what was said of its ~/.bashrc.
+// finished, a move its setup hasn't followed yet, a slim VM's root, what
+// was said of its ~/.bashrc and whether it may hold files an update
+// carried over.
 // The others are their packages':
 // netpolicy's, gitprotect's, ports', sshagent's, secrets' and tools'.
 const (
@@ -34,6 +35,7 @@ const (
 	movedSection        = "moved"
 	rootSection         = "root"
 	bashrcSection       = "bashrc"
+	carriedSection      = "carried"
 )
 
 // movedInVM is a VM's moved section: the path its project folder had
@@ -317,7 +319,8 @@ func checkState(st *state.VM) error {
 		check(st, secrets.Of), check(st, tools.Of),
 		section[Size](st, sizeSection), check(st, readMount), section[cloneInVM](st, cloneSection),
 		section[devcontainerInVM](st, devcontainerSection), section[desktopInVM](st, desktopSection),
-		section[remakeInVM](st, remakeSection), section[movedInVM](st, movedSection), section[bashrcInVM](st, bashrcSection), check(st, ReadLinks),
+		section[remakeInVM](st, remakeSection), section[movedInVM](st, movedSection), section[bashrcInVM](st, bashrcSection),
+		section[carriedInVM](st, carriedSection), check(st, ReadLinks),
 	} {
 		if err != nil {
 			return err

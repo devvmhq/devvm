@@ -21,7 +21,8 @@ import (
 // limactl stands in for Lima's limactl. It logs every call to $STUB_LOG,
 // and the folder and Lima home of the last one to $STUB_DIR/limactl-env.
 // Its instances are the state's (name, status, size and config): create,
-// clone, start, stop, edit, rename and delete keep them up to date, and
+// clone, start, stop, edit and delete keep them up to date, the next call
+// after one's folder is renamed gives it that name (follow), and
 // list --json shows them as Lima does, sorted by name: on a Linux host as
 // QEMU's, each mount's 9p cache mode filled in where devvm set none.
 //
@@ -61,12 +62,13 @@ import (
 //	start-hangs                   start hangs (touching hanging first)
 //	start-hangs-running           for a VM whose name holds its text, start hangs once the VM runs
 //	                              and has its ha.pid, as Lima's waits for a VM's ssh
+//	clone-waits                   a clone to the instance its text names makes the new folder,
+//	                              touches waiting, then waits until this file is gone and carries on
 //	clone-fails                   clone fails, leaving its instance (a partial clone)
 //	create-fails                  create fails, leaving its instance
 //	delete-fails                  delete fails, after deleting
 //	delete-refused                delete fails, deleting nothing
 //	stop-fails                    stop without --force fails, changing nothing
-//	rename-fails                  rename fails, changing nothing
 //	interrupt-on                  a call whose arguments hold its text is Ctrl+C: it interrupts
 //	                              devvm, once
 //	start-links, stop-links       its text is DIR TARGET: once, as start begins or once stop ends,
@@ -75,6 +77,10 @@ import (
 // Everything else succeeds.
 func limactl(c *call) int {
 	loginShell(c)
+	l := &lima{call: c, names: vmNames(c.args)}
+	if err := l.follow(); err != nil {
+		return c.status(err)
+	}
 	c.log()
 	cwd, _ := os.Getwd()
 	if p, err := filepath.EvalSymlinks(cwd); err == nil {
@@ -86,7 +92,6 @@ func limactl(c *call) int {
 		c.interrupt()
 		return 130
 	}
-	l := &lima{call: c, names: vmNames(c.args)}
 	if vm := toolsVMOf(c.args); c.arg(0) == "clone" && vm != "" {
 		if err := l.toolsOut(vm); err != nil {
 			return c.status(err)
@@ -173,6 +178,15 @@ func (l *lima) command() (code int, done bool) {
 			return l.status(err), true
 		}
 	}
+	if to, ok := l.text("clone-waits"); ok && l.arg(0) == "clone" && l.name(1) == to {
+		if err := mkdir(l.vmDir(l.name(1))); err != nil {
+			return l.status(err), true
+		}
+		l.touch("waiting")
+		for l.on("clone-waits") {
+			l.sleep(100 * time.Millisecond)
+		}
+	}
 	switch l.arg(0) {
 	case "create", "clone", "edit":
 		if err := l.update(l.configure); err != nil {
@@ -192,8 +206,6 @@ func (l *lima) command() (code int, done bool) {
 		return l.status(l.update(l.resize)), true
 	case "delete":
 		return l.status(l.delete()), true
-	case "rename":
-		return l.status(l.rename()), true
 	case "shell":
 		return l.shell(), true
 	case "disk":
@@ -478,7 +490,7 @@ func (l *lima) create() error {
 			if err := mkdir(l.vmDir(n)); err != nil {
 				return err
 			}
-			if err := l.slimDisk(st, n); err != nil {
+			if err := errors.Join(l.slimDisk(st, n), fill(l.vmDir(n))); err != nil {
 				return err
 			}
 		}
@@ -502,9 +514,11 @@ func (l *lima) clone() error {
 			return err
 		}
 		if disk, err := readFile(filepath.Join(l.vmDir(l.name(0)), "disk")); err == nil {
-			return writeFile(filepath.Join(l.vmDir(l.name(1)), "disk"), disk)
+			if err := writeFile(filepath.Join(l.vmDir(l.name(1)), "disk"), disk); err != nil {
+				return err
+			}
 		}
-		return nil
+		return fill(l.vmDir(l.name(1)))
 	})
 	if err == nil && l.on("clone-fails") {
 		return errStatus(1)
@@ -512,10 +526,59 @@ func (l *lima) clone() error {
 	return err
 }
 
+// instanceFile is a file of the stub's own in each instance's folder: the
+// name the state has the instance by.
+const instanceFile = "stub-instance"
+
+// fill makes what Lima's every instance has in its folder, dir, where it
+// lacks it: its lima.yaml and its disk, both empty, and the stub's
+// instanceFile.
+func fill(dir string) error {
+	for file, text := range map[string]string{"lima.yaml": "", "disk": "", instanceFile: filepath.Base(dir)} {
+		if f := filepath.Join(dir, file); !exists(f) {
+			if err := writeFile(f, []byte(text)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// follow gives each instance whose folder was renamed its folder's name in
+// the state, as Lima lists the folders of its home, and logs it to
+// $STUB_LOG: renamed OLD NEW.
+func (l *lima) follow() error {
+	files, err := filepath.Glob(filepath.Join(l.vmDir("*"), instanceFile))
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		b, err := readFile(f)
+		if err != nil {
+			continue // deleted meanwhile
+		}
+		old, name := string(b), filepath.Base(filepath.Dir(f))
+		if old == name || exists(l.vmDir(old)) {
+			continue
+		}
+		if err := l.update(func(st *stubstate.State) error {
+			if in := st.Instances[old]; in != nil {
+				delete(st.Instances, old)
+				st.Instances[name] = in
+				l.logLine(l.getenv("STUB_LOG"), "renamed "+old+" "+name)
+			}
+			return writeFile(f, []byte(name))
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // slimDisk makes the disk of a slim base's instance, name, as Lima makes
 // it from its image: the first 64 KiB of the template its images name,
-// when its kernel's command line names devvm.base= (a slim base). No
-// other instance gets one.
+// when its kernel's command line names devvm.base= (a slim base). Any
+// other instance's is empty (fill).
 func (l *lima) slimDisk(st *stubstate.State, name string) error {
 	in := st.Instances[name]
 	if in == nil {
@@ -529,7 +592,7 @@ func (l *lima) slimDisk(st *stubstate.State, name string) error {
 	}
 	if err := json.Unmarshal([]byte(in.Config["images"]), &imgs); err != nil || len(imgs) != 1 ||
 		imgs[0].Kernel == nil || !strings.Contains(imgs[0].Kernel.Cmdline, "devvm.base=") {
-		return nil // not a slim base's: no disk
+		return nil // not a slim base's
 	}
 	f, err := os.Open(imgs[0].Location)
 	if err != nil {
@@ -649,7 +712,7 @@ func (l *lima) start() error {
 	if t, ok := l.text("hostagent"); ok {
 		ha = t
 	}
-	if err := writeFile(filepath.Join(l.vmDir(vm), "ha.pid"), []byte(ha+"\n")); err != nil {
+	if err := errors.Join(fill(l.vmDir(vm)), writeFile(filepath.Join(l.vmDir(vm), "ha.pid"), []byte(ha+"\n"))); err != nil {
 		return err
 	}
 	if t, ok := l.text("start-hangs-running"); ok && strings.Contains(vm, t) {
@@ -757,32 +820,6 @@ func (l *lima) delete() error {
 		return errStatus(1)
 	}
 	return err
-}
-
-// rename moves a stopped instance (status, config, size and folder) to
-// its new name.
-func (l *lima) rename() error {
-	if l.on("rename-fails") {
-		return errStatus(1)
-	}
-	old, name := l.name(0), l.name(1)
-	return l.update(func(st *stubstate.State) error {
-		in := st.Instances[old]
-		if in == nil || in.Status != "Stopped" {
-			l.say("limactl stub: " + old + " isn't there, stopped")
-			return errStatus(1)
-		}
-		if st.Instances[name] != nil {
-			l.say("limactl stub: " + name + " exists")
-			return errStatus(1)
-		}
-		delete(st.Instances, old)
-		st.Instances[name] = in
-		if exists(l.vmDir(old)) {
-			return os.Rename(l.vmDir(old), l.vmDir(name))
-		}
-		return nil
-	})
 }
 
 // listed is an instance as list --json shows it.

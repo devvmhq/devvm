@@ -3,6 +3,7 @@ package backend_test
 import (
 	"errors"
 	"io/fs"
+	"math"
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/backend"
@@ -88,6 +89,32 @@ func TestSpaceCheckDir(t *testing.T) {
 	enough := freeOf(map[string]uint64{"/data": 1 << 30}, nil)
 	if err := (backend.Space{Free: enough}).CheckDir("/data", "node", backend.ToolImages(1)); err != nil {
 		t.Errorf("CheckDir with enough = %v", err)
+	}
+}
+
+// What a step may write leaves the room that making a VM needs, and has no
+// limit where the free space isn't checked.
+func TestSpaceSpare(t *testing.T) {
+	b := stored("/lima")
+	floor := b.Floors().VM
+	statErr := &fs.PathError{Op: "statfs", Path: "/data", Err: fs.ErrPermission}
+	for _, tc := range []struct {
+		name string
+		free func(string) (uint64, error)
+		want uint64
+		err  string
+	}{
+		{"above", freeOf(map[string]uint64{"/data": floor + 5}, nil), 5, ""},
+		{"at", freeOf(map[string]uint64{"/data": floor}, nil), 0, ""},
+		{"below", freeOf(map[string]uint64{"/data": floor - 1}, nil), 0, ""},
+		{"statfs fails", freeOf(nil, statErr), 0, "disk_free_unknown dir=/data"},
+		{"a system without it", freeOf(nil, errors.ErrUnsupported), math.MaxUint64, ""},
+		{"no free space func", nil, math.MaxUint64, ""},
+	} {
+		got, err := backend.Space{Free: tc.free}.Spare(b, "/data")
+		if got != tc.want || msg.NamesOf(err) != tc.err {
+			t.Errorf("%s: %d, %q, want %d, %q", tc.name, got, msg.NamesOf(err), tc.want, tc.err)
+		}
 	}
 }
 

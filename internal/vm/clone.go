@@ -722,7 +722,9 @@ func (e remaking) mountFolder(ctx context.Context, t *target) error {
 // machine that mounted the folder: .git's locks come off, once what that
 // machine did to .git is named as a launch names it (Check), as a clone
 // VM's .git is never checked, and the repo's remote for the clone, which
-// the old machine still has, is added again when it's gone.
+// the old machine still has, is added again when it's gone. A submodule's
+// isn't, as the new machine could write the submodule's folder, so the
+// undo adds nothing there: devvm clone fetch does (Clone.fetchRepo).
 func (e remaking) unmountFolder(ctx context.Context, t *target) {
 	dir, vm := t.f.Dir, t.f.Name
 	defer e.Status(msg.GitProtecting(vm))()

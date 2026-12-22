@@ -1104,6 +1104,9 @@ func TestSlimForget(t *testing.T) {
 	if err := l.Rename(ctx, slimVMName, aside); err != nil {
 		t.Fatal(err)
 	}
+	if in, err := l.Inspect(ctx, aside); err != nil || in.Partial {
+		t.Fatalf("%s: %+v, %v", aside, in, err)
+	}
 	orphan := []string{"devvm-0123456789abcd-89abcdef-root", "devvm-0123456789abcd-89abcdef-mods"}
 	other := "devvm-0123456789abce-89abcdef-root"
 	for _, n := range append(slices.Clone(orphan), other) {

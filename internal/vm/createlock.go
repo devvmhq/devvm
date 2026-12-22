@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -52,20 +53,23 @@ func createLock(e *Env, vm vmname.VM) (string, error) {
 	return e.Dirs.CreateLock(h), nil
 }
 
-// dropCreateLock deletes the creation lock of vm's project folder that a
-// devvm killed while it held it left, for the VM's teardown; one a devvm
-// holds stays, and its holder deletes it.
-func dropCreateLock(e *Env, vm vmname.VM) {
-	path, err := createLock(e, vm)
-	if err != nil {
-		return
+// dropLocks deletes the locks outside vm's folder that a devvm killed
+// while it held them left, the creation lock of its project folder and its
+// machine's (paths.InstanceLock), for the VM's teardown; one that's held
+// stays.
+func dropLocks(e *Env, vm vmname.VM) {
+	locks := []string{paths.InstanceLock(e.Dirs, vm)}
+	if path, err := createLock(e, vm); err == nil {
+		locks = append(locks, path)
 	}
-	if _, err := os.Lstat(path); err != nil {
-		return
-	}
-	if unlock, ok, err := platform.TryLockFile(path); err == nil && ok {
-		_ = os.Remove(path)
-		unlock()
+	for _, path := range locks {
+		if _, err := os.Lstat(path); err != nil {
+			continue
+		}
+		if unlock, ok, err := platform.TryLockFile(path); err == nil && ok {
+			_ = os.Remove(path)
+			unlock()
+		}
 	}
 }
 

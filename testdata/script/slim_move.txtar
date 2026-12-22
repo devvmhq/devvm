@@ -47,8 +47,9 @@ exec sh -c 'echo "clone --tty=false devvm-img" > "$STUB_DIR/interrupt-on"'
 stub_reset
 ! exec devvm layer add foo --force --no-export
 stdout '^==> remake_undone vm=devvm-app-[0-9a-f]{14}$'
+exec limactl list --json # the stub logs a rename at its next call
 stub_calls
-stdout 'limactl rename --tty=false devvm-app-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n(.*\n)*limactl rename --tty=false devvm-[0-9a-f]{14}-old devvm-app-[0-9a-f]{14}\n'
+stdout 'renamed devvm-app-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n(.*\n)*renamed devvm-[0-9a-f]{14}-old devvm-app-[0-9a-f]{14}\n'
 ! grep '"layout"' $APP_dir/vm.json
 vm_state $APP_dir/vm.json
 stdout '^image=base$'

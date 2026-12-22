@@ -63,8 +63,8 @@ stdout '==> creating_from image=docker vm=devvm-web-[0-9a-f]{14}$'
 stdout '==> remade image=docker vm=devvm-web-[0-9a-f]{14}$'
 stdout '^==> building_image image=docker '
 stub_calls
-stdout 'exec ''bash'' ''-c'' ''if IFS= read -r n .*\n(.*\n)*.*tar -czf - --one-file-system.*\n(.*\n)*limactl stop devvm-web-[0-9a-f]{14}\n(.*\n)*limactl rename --tty=false devvm-web-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n'
-stdout 'limactl rename --tty=false devvm-web-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n(.*\n)*limactl clone --tty=false devvm-img-[0-9a-f]+ devvm-web-[0-9a-f]{14} .*\n(.*\n)*limactl start --tty=false devvm-web-[0-9a-f]{14}\n(.*\n)*.*tar -xzf - --skip-old-files.*\n(.*\n)*limactl delete -f devvm-[0-9a-f]{14}-old\n(.*\n)*limactl shell --start=false --workdir /\S*/web devvm-web-[0-9a-f]{14}\n'
+stdout 'exec ''bash'' ''-c'' ''if IFS= read -r n .*\n(.*\n)*.*tar -czf - --one-file-system.*\n(.*\n)*limactl stop devvm-web-[0-9a-f]{14}\n(.*\n)*renamed devvm-web-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n'
+stdout 'renamed devvm-web-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n(.*\n)*limactl clone --tty=false devvm-img-[0-9a-f]+ devvm-web-[0-9a-f]{14} .*\n(.*\n)*limactl start --tty=false devvm-web-[0-9a-f]{14}\n(.*\n)*.*tar -xzf - --skip-old-files.*\n(.*\n)*limactl delete -f devvm-[0-9a-f]{14}-old\n(.*\n)*limactl shell --start=false --workdir /\S*/web devvm-web-[0-9a-f]{14}\n'
 vm_state $WEB_dir/vm.json
 stdout '^image=docker$'
 stdout '^ports.forward=3000,5173$'
@@ -118,8 +118,9 @@ exec sh -c 'echo "clone --tty=false devvm-img" > "$STUB_DIR/interrupt-on"'
 stub_reset
 ! exec devvm layer add desktop --force --no-export
 stdout '^==> remake_undone vm=devvm-web-[0-9a-f]{14}$'
+exec limactl list --json # the stub logs a rename at its next call
 stub_calls
-stdout 'limactl rename --tty=false devvm-web-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n(.*\n)*limactl rename --tty=false devvm-[0-9a-f]{14}-old devvm-web-[0-9a-f]{14}\n'
+stdout 'renamed devvm-web-[0-9a-f]{14} devvm-[0-9a-f]{14}-old\n(.*\n)*renamed devvm-[0-9a-f]{14}-old devvm-web-[0-9a-f]{14}\n'
 vm_state $WEB_dir/vm.json
 stdout '^image=docker\+nix$'
 ! stdout '^remake'
@@ -130,7 +131,7 @@ stdout '"name":"devvm-web-[0-9a-f]{14}"'
 
 # A remake a killed devvm left, its old machine aside: other commands
 # refuse, and the next devvm puts it back and finishes the remake.
-exec sh -c 'limactl stop "$WEB" && limactl rename --tty=false "$WEB" "devvm-${WEB##*-}-old"'
+exec sh -c 'limactl stop "$WEB" && mv "$LIMA_HOME/$WEB" "$LIMA_HOME/devvm-${WEB##*-}-old"'
 json_set $WEB_dir/vm.json 'remake:={"image":"docker+nix+desktop","command":"devvm layer add desktop","home":true}'
 ! exec devvm ports
 stderr '^devvm: remake_pending dir=/\S*/web vm=devvm-web-[0-9a-f]{14}$'
@@ -139,7 +140,7 @@ exec devvm
 stdout '^==> remake_resuming image=docker\+nix\+desktop vm=devvm-web-[0-9a-f]{14}$'
 stdout '==> remade image=docker\+nix\+desktop vm=devvm-web-[0-9a-f]{14}$'
 stub_calls
-stdout 'limactl rename --tty=false devvm-[0-9a-f]{14}-old devvm-web-[0-9a-f]{14}\n'
+stdout 'renamed devvm-[0-9a-f]{14}-old devvm-web-[0-9a-f]{14}\n'
 vm_state $WEB_dir/vm.json
 stdout '^image=docker\+nix\+desktop$'
 ! stdout '^remake'

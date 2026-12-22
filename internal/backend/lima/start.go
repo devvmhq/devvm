@@ -88,9 +88,14 @@ func (l *machines) start(ctx context.Context, vm vmname.VM, w *backend.Want, c b
 }
 
 // boot is start, a slim VM booting the kernel k (zero for the one it
-// came with): a slim build VM's, its spec's.
+// came with): a slim build VM's, its spec's. It reads the VM's config, and
+// writes files of its folder itself (remake), so a killed devvm's limactl
+// edit that still writes there is waited for first.
 func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k backend.Kernel, c backend.Confinement) error {
 	if err := l.checkGlobalConfigs(); err != nil {
+		return err
+	}
+	if err := (instanceLock{l.Lima, vm}).settle(ctx); err != nil {
 		return err
 	}
 	in, err := l.inspect(ctx, vm)

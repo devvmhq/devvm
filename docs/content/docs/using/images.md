@@ -273,6 +273,7 @@ devvm keeps the project folder, which is on this machine, the VM's home folder, 
 - The VM keeps its name, its shared tools, its size, its ports, its network tier and allowlist, its secrets' bindings, its SSH agent choice and its `.git` protection.
 - It keeps its links, group and published ports, its desktop's password and port, and what its `devcontainer.json` gave it. The commands in its `devcontainer.json` that run once, such as `postCreateCommand`, run again on the new disk.
 - It keeps its identity, so [links](links.md#which-vm-a-link-reaches) to it still reach it. It gets new SSH host keys, which devvm pins as it does for any new VM.
+- It keeps `/var/lib/devvm/carried`, the folder in the VM for files of yours that an update couldn't put back where they were, with everything about them. `--clean-home` keeps it too, and only `devvm rm` deletes it.
 
 devvm reads the home folder as the VM's user before it stops the VM, and copies it onto the new disk before devvm's own setup runs there. `--clean-home` gives the VM the new image's home folder instead. Some of the home folder stays behind:
 
@@ -280,7 +281,9 @@ devvm reads the home folder as the VM's user before it stops the VM, and copies 
 - A file that the new image puts in your home itself, such as `~/.bashrc`, stays the image's, so put shell settings of your own in a file of yours in `~/.bashrc.d`.
 - devvm leaves out what the new VM gets from devvm itself: `~/.config/devvm`, `~/.ssh/authorized_keys`, the agents' logins, and the agents' folders and files that devvm links or copies from this machine. It leaves out `~/.cache` too. It keeps opencode's `~/.local/state/opencode/machine`, which an export of the VM's history leaves out, so the machines that opencode paired still trust the VM.
 - Claude Code's logins to MCP servers, which it keeps in its login file, don't come along, so you log in to those servers again in the new VM ([MCP servers' logins](coding-agents.md#mcp-servers-logins)).
-- devvm keeps only files, folders and symlinks, without setuid bits, and nothing from a filesystem mounted inside your home.
+- devvm keeps only files, folders and symlinks, and nothing from a filesystem mounted inside your home. Each one keeps its permissions and its time, and becomes your user's in the VM. A file or folder also keeps its access control lists (ACLs) and its `user.*` extended attributes, but not a setuid, setgid or sticky bit, or what only root can set, such as a program's capabilities.
+- An ACL names users and groups by number, so an entry for an account you added goes to whichever account has that number in the new VM.
+- A folder that you can't write to yourself, such as one with mode 0555, loses its `user.*` attributes. devvm warns, and the run log names each one.
 
 Everything else on the VM's disk is lost:
 
@@ -290,11 +293,17 @@ Everything else on the VM's disk is lost:
 - the Nix store
 - the processes that ran in it
 
-When saving the home folder fails, devvm keeps the VM as it was, and `--clean-home` goes ahead without it. With `--clean-home`, opencode's worktrees go with the home folder, so devvm checks them for uncommitted changes first and asks before they go, as `devvm rm` does. `--no-worktree-check`, which works only with `--clean-home`, skips that check ([opencode's worktrees](coding-agents.md#opencodes-worktrees)).
+When saving any of this fails, devvm keeps the VM as it was:
+
+- **The home folder:** run the command again, or add `--clean-home` to go ahead without it. devvm also stops when the copy would take the room on this machine's disk that making a VM needs, so free some space first.
+- **`/var/lib/devvm/carried`:** run the command again, and devvm counts the folder afresh, which it does before the copy to check that this machine has the room.
+- **A VM that doesn't start:** `--clean-home --no-export` makes it again without starting it, unless it may have files in `/var/lib/devvm/carried`. devvm then keeps the VM and says so, and to give those files up, run `devvm rm`, then `devvm`.
+
+With `--clean-home`, opencode's worktrees go with the home folder, so devvm checks them for uncommitted changes first and asks before they go, as `devvm rm` does. `--no-worktree-check`, which works only with `--clean-home`, skips that check ([opencode's worktrees](coding-agents.md#opencodes-worktrees)).
 
 ### A remake that stops halfway
 
-If devvm itself is killed while it makes a VM again, such as when this machine loses power, the VM's state records the remake. The next `devvm`, `devvm layer add`, `devvm layer rm`, `devvm update`, `devvm clone on` or `devvm clone off` in the folder finishes it without asking. When the new VM already has its home folder, devvm only deletes the old disk. When the old disk is still set aside otherwise, devvm puts it back and makes the VM again from the start, and when it's gone, devvm makes the new VM with the home folder it saved. Until then, other commands on the VM refuse and name `devvm`, and `devvm rm` deletes the VM together with its old disk.
+If devvm itself is killed while it makes a VM again, such as when this machine loses power, the VM's state records the remake. The next `devvm`, `devvm layer add`, `devvm layer rm`, `devvm update`, `devvm clone on` or `devvm clone off` in the folder finishes it without asking. devvm deletes the old disk only once the new one has your files, so when the new VM already has its home folder and `/var/lib/devvm/carried`, that's all it does. When the old disk is still set aside otherwise, devvm puts it back and makes the VM again from the start, and when it's gone, devvm makes the new VM with the files it saved. Until then, other commands on the VM refuse and name `devvm`, and `devvm rm` deletes the VM together with its old disk.
 
 ## Taking layers out of a VM
 
