@@ -441,6 +441,7 @@ func (e seeder) runInit(ctx context.Context, t *target, seeds []repoSeed, exclud
 		}
 		argv = append(argv, s.path, s.format, how)
 	}
+	argv = append(argv, t.freshly())
 	log := e.vmLog()
 	out := &bounded{max: cloneOutMax}
 	err := t.exec(ctx, argv, backend.ExecOpts{Stdin: bytes.NewReader(exclude), Stdout: out, Stderr: log})
@@ -451,7 +452,7 @@ func (e seeder) runInit(ctx context.Context, t *target, seeds []repoSeed, exclud
 	case a.oldGit != "":
 		return a, msg.CloneVMGitOld(a.oldGit, t.f.Name)
 	case err != nil:
-		return a, backend.Logged(msg.CloneSeedFailed(t.f.Name))
+		return a, seedFailed(t.f.Name, out.String())
 	}
 	return a, nil
 }
@@ -622,8 +623,9 @@ func (e seeder) seedWorkspace(ctx context.Context, t *target) error {
 }
 
 // copyFiles copies the files of t's project folder outside every repo in
-// it (workspaceFiles) into its running VM, at the same paths, once, and
-// says how many it left out. A folder that's a repo itself has no files
+// it (workspaceFiles) into its running VM, at the same paths, once
+// (putFiles), says how many it left out, and names those that the VM had
+// its own of already, which stay. A folder that's a repo itself has no files
 // of its own outside it: its files are its repo's, chosen or not.
 func (e seeder) copyFiles(ctx context.Context, t *target) error {
 	if hasGit(t.f.Dir) {
@@ -639,13 +641,16 @@ func (e seeder) copyFiles(ctx context.Context, t *target) error {
 	if tarball == nil {
 		return nil
 	}
-	log := e.vmLog()
-	argv := []string{"sh", "-c", `exec tar -x -f - --no-same-owner -C "$1"`, "sh", t.f.Dir}
-	if err := t.exec(ctx, argv, backend.ExecOpts{Stdin: bytes.NewReader(tarball), Stdout: log, Stderr: log}); err != nil {
+	out := &bounded{max: cloneOutMax}
+	argv := []string{"sh", "-c", putFiles, "sh", t.f.Dir}
+	if err := t.exec(ctx, argv, backend.ExecOpts{Stdin: bytes.NewReader(tarball), Stdout: out, Stderr: e.vmLog()}); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return backend.Logged(msg.CloneSeedFailed(t.f.Name))
+		return diskFull(ctx, t.b, t.f.Name, t.agent, backend.Logged(msg.CloneSeedFailed(t.f.Name)))
+	}
+	if kept := strings.FieldsFunc(out.String(), func(r rune) bool { return r == 0 }); len(kept) > 0 {
+		e.Warn(msg.CloneKeptFiles(len(kept), t.f.Dir, shown(kept)))
 	}
 	return nil
 }
@@ -904,6 +909,22 @@ func (e Clone) Add(ctx context.Context, dir string) error {
 	}
 	// Once it runs: its start's agent may ask for a passphrase.
 	defer e.Status(msg.CloneAdding(rel, vm))()
+	release, err := sd.holdSeed(ctx, t)
+	if err != nil {
+		return err
+	}
+	defer release()
+	// Added by another devvm meanwhile, or left by one cut short, or made
+	// again with the folder mounted.
+	if !isClone(t.st) {
+		return msg.CloneAddMounted(vm)
+	}
+	c = sectionOf[cloneInVM](t.st, cloneSection)
+	i = slices.IndexFunc(c.repos(), func(r cloneRepo) bool { return r.Path == rel })
+	if i >= 0 && c.repos()[i].Seeded {
+		e.Info(msg.CloneAddAlready(rel, vm))
+		return nil
+	}
 	// Recorded first, so rm checks it however far the copy gets; one
 	// recorded whose copy didn't finish is copied again.
 	if i < 0 {

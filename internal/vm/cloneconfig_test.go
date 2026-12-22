@@ -342,7 +342,8 @@ func TestReadConfigHooksPathWorktree(t *testing.T) {
 }
 
 // The settings go in once: a try again with the marker there keeps a key
-// the VM changed since; without the marker, they go in again.
+// the VM changed since, and one without it too, but gives one the VM lacks
+// the host's value again.
 func TestSeedConfigRetry(t *testing.T) {
 	dir := settingsRepo(t)
 	vm := seedOK(t, dir)
@@ -364,9 +365,9 @@ func TestSeedConfigRetry(t *testing.T) {
 		if err := data.writeTar(&tb); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(vm, ".git", seedMarker), []byte("pending\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeIn(t, filepath.Join(vm, ".git"), seedMarker, "pending\n")
+		// As a seed cut short leaves it: only its end takes this file.
+		writeIn(t, filepath.Join(vm, ".git"), "devvm-seeded-refs", "")
 		if _, err := runSeedScript(t, seedStage, &tb, vm, "1"); err != nil {
 			t.Fatalf("stage: %v", err)
 		}
@@ -388,8 +389,16 @@ func TestSeedConfigRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	again()
-	if got := gitIn(t, vm, "config", "--get-all", "user.name"); got != "Repo Person" {
+	if got := gitIn(t, vm, "config", "--get-all", "user.name"); got != "VM Person" {
 		t.Errorf("without the marker: user.name %q", got)
+	}
+	gitIn(t, vm, "config", "--unset", "user.name")
+	if err := os.Remove(filepath.Join(vm, ".git", seedConfigMarker)); err != nil {
+		t.Fatal(err)
+	}
+	again()
+	if got := gitIn(t, vm, "config", "--get-all", "user.name"); got != "Repo Person" {
+		t.Errorf("without the marker or a value: user.name %q", got)
 	}
 }
 

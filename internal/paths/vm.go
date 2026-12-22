@@ -46,6 +46,11 @@ func (v VM) Home() string { return filepath.Join(v.Dir, "home.tar.gz") }
 // that's still running.
 func (v VM) RemakeLock() string { return filepath.Join(v.Run(), "remake.lock") }
 
+// SeedLock is the lock file a devvm holds (flock) while it copies repos
+// into v, a --clone VM, so another never clears, or copies over, a copy
+// that's still running.
+func SeedLock(v VM) string { return filepath.Join(v.Run(), "seed.lock") }
+
 // ProxyConfig is the config the VM's proxy runs with
 // (proxy.Config): everything it started with, its password among it.
 func (v VM) ProxyConfig() string { return filepath.Join(v.Run(), "proxy.json") }

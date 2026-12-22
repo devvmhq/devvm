@@ -1223,7 +1223,7 @@ func CloneKeepFailed(dir string, vm vmname.VM) M {
 	return M{id: "clone_keep_failed", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
 }
 
-// CloneKeptBranches is [clone_kept_branches]: "The VM has commits of its own on {{.count}} branches in {{.dir}}, such as {{.branches}}, so devvm left them as they are instead of moving them to this machine's."
+// CloneKeptBranches is [clone_kept_branches]: "The VM has commits of its own on {{.count}} branches in {{.dir}}, such as {{.branches}}, or has them checked out, so devvm left them as they are instead of moving them to this machine's."
 func CloneKeptBranches(branches string, count int, dir string) M {
 	return M{id: "clone_kept_branches", plural: true, count: count, vals: []val{{"branches", branches}, {"count", strconv.Itoa(count)}, {"dir", dir}}}
 }
@@ -1233,9 +1233,14 @@ func CloneKeptFiles(count int, dir string, files string) M {
 	return M{id: "clone_kept_files", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"dir", dir}, {"files", files}}}
 }
 
-// CloneKeptHead is [clone_kept_head]: "HEAD in the VM's clone of {{.dir}} stays where the VM put it, not where it is on this machine, because the VM moved it or checked out something else."
+// CloneKeptHead is [clone_kept_head]: "HEAD in the VM's clone of {{.dir}} stays where it was, not where it is on this machine, because the VM moved it or has that branch checked out in a worktree, or because you switched to something else here since the copy that didn't finish."
 func CloneKeptHead(dir string) M {
 	return M{id: "clone_kept_head", vals: []val{{"dir", dir}}}
+}
+
+// CloneKeptSettings is [clone_kept_settings]: "The VM's clone of {{.dir}} had {{.count}} settings or hooks of its own in .git, such as {{.settings}}, so devvm kept them instead of copying this machine's."
+func CloneKeptSettings(count int, dir string, settings string) M {
+	return M{id: "clone_kept_settings", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"dir", dir}, {"settings", settings}}}
 }
 
 // CloneLfsBad is [clone_lfs_bad]: "{{.count}} Git LFS objects in {{.path}}, such as {{.objects}}, aren't what their pointers name, so they stay on this machine, and their files are only pointers in the VM."
@@ -1273,6 +1278,11 @@ func CloneLfsUnfetched(count int, objects string, path string) M {
 	return M{id: "clone_lfs_unfetched", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"objects", objects}, {"path", path}}}
 }
 
+// CloneLocked is [clone_locked]: "Copying the repo's branches into {{.vm}} failed, and {{.count}} of git's locks are in the VM, such as {{.locks}}. If no git runs there, delete the locks, then run devvm again."
+func CloneLocked(count int, locks string, vm vmname.VM) M {
+	return M{id: "clone_locked", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"locks", locks}, {"vm", string(vm)}}}
+}
+
 // CloneNeedsGit is [clone_needs_git]: "--clone needs git, and git isn't installed on this machine."
 func CloneNeedsGit() M {
 	return M{id: "clone_needs_git"}
@@ -1291,6 +1301,16 @@ func CloneNoCommits() M {
 // CloneNotTop is [clone_not_top]: "--clone needs the top folder of a git repo, and {{.dir}} isn't one. Run devvm --clone in the repo's top folder."
 func CloneNotTop(dir string) M {
 	return M{id: "clone_not_top", vals: []val{{"dir", dir}}}
+}
+
+// CloneOwnChanges is [clone_own_changes]: "The copy of the repo's branches into {{.vm}} isn't finished, and going on would replace what the VM has staged, or a merge, rebase or other operation in progress there. In the VM, commit or unstage it, or finish the operation, then run devvm again."
+func CloneOwnChanges(vm vmname.VM) M {
+	return M{id: "clone_own_changes", vals: []val{{"vm", string(vm)}}}
+}
+
+// CloneOwnFlags is [clone_own_flags]: "The copy of the repo's branches into {{.vm}} isn't finished, and going on would replace the sparse checkout in the VM's clone, or the marks there on files that git should take as unchanged. In the VM, run git sparse-checkout disable, or git update-index --no-assume-unchanged or --no-skip-worktree with those files, then run devvm again."
+func CloneOwnFlags(vm vmname.VM) M {
+	return M{id: "clone_own_flags", vals: []val{{"vm", string(vm)}}}
 }
 
 // ClonePartialBlocked is [clone_partial_blocked]: "{{.dir}} is a partial clone, and the VM's allowlist blocks {{.host}}, where {{.remote}} is, so git there can't fetch the objects it lacks. To allow it, run devvm network allow {{.host}}."
@@ -1333,6 +1353,11 @@ func ClonePushUrlsKept(count int, dir string, remotes string) M {
 	return M{id: "clone_push_urls_kept", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"dir", dir}, {"remotes", remotes}}}
 }
 
+// ClonePutBack is [clone_put_back]: "What's staged in {{.dir}}, and a merge, rebase or other operation in progress there, are in the VM's clone again, though the VM had unstaged or ended them after the copy that didn't finish."
+func ClonePutBack(dir string) M {
+	return M{id: "clone_put_back", vals: []val{{"dir", dir}}}
+}
+
 // CloneReading is [clone_reading]: "reading the repo at {{.path}}"
 func CloneReading(path string) M {
 	return M{id: "clone_reading", vals: []val{{"path", path}}}
@@ -1346,6 +1371,11 @@ func CloneReady(branch string, remote string) M {
 // CloneReadyDetached is [clone_ready_detached]: "The VM has its own clone of your branches, detached at the commit you have checked out, without untracked or ignored files.\nTo get its work, run devvm clone fetch, which fetches its branches as {{.remote}}/<branch>, and its detached HEAD's own commits too, then review them with git log -p before you merge."
 func CloneReadyDetached(remote string) M {
 	return M{id: "clone_ready_detached", vals: []val{{"remote", remote}}}
+}
+
+// CloneRefClash is [clone_ref_clash]: "The copy of the repo's branches into {{.vm}} isn't finished, because git can't have this machine's {{.ref}} beside the VM's {{.vm_ref}}. Rename or delete the VM's, then run devvm again."
+func CloneRefClash(ref string, vm vmname.VM, vmRef string) M {
+	return M{id: "clone_ref_clash", vals: []val{{"ref", ref}, {"vm", string(vm)}, {"vm_ref", vmRef}}}
 }
 
 // CloneRefNoObject is [clone_ref_no_object]: "{{.ref}} points to an object the repo doesn't have, and it isn't a partial clone, so the repo is broken. Run git fsck there to see what's missing."
@@ -1396,6 +1426,11 @@ func CloneRepoUnchecked(path string, vm vmname.VM) M {
 // CloneSeedFailed is [clone_seed_failed]: "Copying the repo's branches into {{.vm}} failed. Run devvm again to retry."
 func CloneSeedFailed(vm vmname.VM) M {
 	return M{id: "clone_seed_failed", vals: []val{{"vm", string(vm)}}}
+}
+
+// CloneSeedWaiting is [clone_seed_waiting]: "waiting for another devvm to finish copying into {{.vm}}"
+func CloneSeedWaiting(vm vmname.VM) M {
+	return M{id: "clone_seed_waiting", vals: []val{{"vm", string(vm)}}}
 }
 
 // CloneShowFailed is [clone_show_failed]: "Showing whether this folder's VM has its own clone of the repo failed: {{.reason}}."
@@ -7046,6 +7081,7 @@ var specs = map[string]spec{
 	"clone_kept_branches":              {plural: true, fields: []string{"branches", "count", "dir"}},
 	"clone_kept_files":                 {plural: true, fields: []string{"count", "dir", "files"}},
 	"clone_kept_head":                  {fields: []string{"dir"}},
+	"clone_kept_settings":              {plural: true, fields: []string{"count", "dir", "settings"}},
 	"clone_lfs_bad":                    {plural: true, fields: []string{"count", "objects", "path"}},
 	"clone_lfs_failed":                 {fields: []string{"path"}},
 	"clone_lfs_kept":                   {plural: true, fields: []string{"count", "objects", "path"}},
@@ -7053,10 +7089,13 @@ var specs = map[string]spec{
 	"clone_lfs_setup_failed":           {fields: []string{"path"}},
 	"clone_lfs_storage":                {fields: []string{"path"}},
 	"clone_lfs_unfetched":              {plural: true, fields: []string{"count", "objects", "path"}},
+	"clone_locked":                     {plural: true, fields: []string{"count", "locks", "vm"}},
 	"clone_needs_git":                  {},
 	"clone_needs_new_vm":               {fields: []string{"vm"}},
 	"clone_no_commits":                 {},
 	"clone_not_top":                    {fields: []string{"dir"}},
+	"clone_own_changes":                {fields: []string{"vm"}},
+	"clone_own_flags":                  {fields: []string{"vm"}},
 	"clone_partial_blocked":            {fields: []string{"dir", "host", "remote"}},
 	"clone_partial_blocked_none":       {fields: []string{"dir", "host", "remote"}},
 	"clone_partial_denied":             {fields: []string{"dir", "host", "remote"}},
@@ -7065,9 +7104,11 @@ var specs = map[string]spec{
 	"clone_partial_unreachable":        {fields: []string{"dir", "remote", "url"}},
 	"clone_planning":                   {fields: []string{"dir"}},
 	"clone_push_urls_kept":             {plural: true, fields: []string{"count", "dir", "remotes"}},
+	"clone_put_back":                   {fields: []string{"dir"}},
 	"clone_reading":                    {fields: []string{"path"}},
 	"clone_ready":                      {fields: []string{"branch", "remote"}},
 	"clone_ready_detached":             {fields: []string{"remote"}},
+	"clone_ref_clash":                  {fields: []string{"ref", "vm", "vm_ref"}},
 	"clone_ref_no_object":              {fields: []string{"ref"}},
 	"clone_remote_elsewhere":           {fields: []string{"path", "remote"}},
 	"clone_repo_changed":               {fields: []string{"path"}},
@@ -7078,6 +7119,7 @@ var specs = map[string]spec{
 	"clone_repo_mounted":               {fields: []string{"path", "vm"}},
 	"clone_repo_unchecked":             {fields: []string{"path", "vm"}},
 	"clone_seed_failed":                {fields: []string{"vm"}},
+	"clone_seed_waiting":               {fields: []string{"vm"}},
 	"clone_show_failed":                {fields: []string{"reason"}},
 	"clone_skip_worktree_kept":         {plural: true, fields: []string{"count", "dir", "files"}},
 	"clone_stash_all_kept":             {plural: true, fields: []string{"count", "dir", "entries"}},

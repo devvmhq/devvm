@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
@@ -22,10 +23,15 @@ import (
 // bash, sudo a plain call, args its arguments and stdin its input, and
 // returns its output and error. Its git gets stubtest's environment
 // (GitEnv), so a git that runs the tests can't point it at another repo,
-// with the global config the test set (gitEnv's, none), else none.
+// with the global config the test set (gitEnv's, none), else none. Its
+// /proc is a VM's (vmProc), in its first boot, unless script has another's
+// already (bootedAt), never this machine's, whose gits aren't the VM's.
 func runSeedScript(t *testing.T, script string, stdin io.Reader, args ...string) (string, error) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "bash", append([]string{"-c", `sudo() { "$@"; }; ` + script, "sh"}, args...)...) //nolint:gosec // the test's own
+	script = vmProc(t, script, firstBoot, time.Time{})
+	// sync is the VM's: here it would wait for the whole machine's disks.
+	// One on PATH, a test's own, runs in its place (hookSync).
+	cmd := exec.CommandContext(t.Context(), "bash", append([]string{"-c", `sudo() { "$@"; }; sync() { if [ -n "$TEST_SYNC" ]; then "$TEST_SYNC"; fi; }; ` + script, "sh"}, args...)...) //nolint:gosec // the test's own
 	global := os.Getenv("GIT_CONFIG_GLOBAL")
 	if global == "" {
 		global = os.DevNull
@@ -336,9 +342,9 @@ func TestSeedDetached(t *testing.T) {
 	gitIn(t, vm, "fsck", "--no-progress")
 	again := func() string {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(vm, ".git", seedMarker), []byte("pending\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeIn(t, filepath.Join(vm, ".git"), seedMarker, "pending\n")
+		// As a seed cut short leaves it: only its end takes this file.
+		writeIn(t, filepath.Join(vm, ".git"), "devvm-seeded-refs", "")
 		out, err := seedInto(t, host, vm)
 		if err != nil {
 			t.Fatal(err)
@@ -364,9 +370,10 @@ func TestSeedDetached(t *testing.T) {
 }
 
 // A VM whose older devvm's push failed, where the agent then staged files
-// in the empty repo: the seed's index is the branch's, every file of the
-// branch is written but those the VM has, which are kept and named, and
-// the VM's own new file stays, untracked.
+// in the empty repo: the seed fails, as its index would replace what's
+// staged. Once that's unstaged, the index is the branch's, every file of
+// the branch is written but those the VM has, which are kept and named,
+// and the VM's own new file stays, untracked.
 func TestSeedOldIndex(t *testing.T) {
 	gitEnv(t)
 	root := t.TempDir()
@@ -386,6 +393,10 @@ func TestSeedOldIndex(t *testing.T) {
 		}
 	}
 	gitIn(t, vm, "add", ".")
+	if out, err := seedInto(t, host, vm); err == nil || out != "own-changes\n" || gitIn(t, vm, "ls-files") != "a\nx" {
+		t.Fatalf("what's staged isn't kept: %q, %v", out, err)
+	}
+	gitIn(t, vm, "rm", "-rq", "--cached", ".")
 	out, err := seedInto(t, host, vm)
 	if err != nil {
 		t.Fatal(err)

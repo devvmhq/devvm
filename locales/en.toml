@@ -2283,6 +2283,10 @@ other = "updating devvm's folders to this version's layout"
 description = "a status step: devvm waits while another devvm changes the VM's state"
 other = "waiting for another devvm to finish changing {{.vm}}"
 
+[clone_seed_waiting]
+description = "a status step: devvm waits while another devvm copies repos into a --clone VM"
+other = "waiting for another devvm to finish copying into {{.vm}}"
+
 [claims_waiting]
 description = "a status step: devvm waits while another devvm chooses a VM's ssh name or host ports"
 other = "waiting for another devvm to finish choosing a VM's name or ports"
@@ -3239,16 +3243,21 @@ other = "The empty repo at {{.paths}} in {{.vm}} stays as it is, so it has none 
 
 [clone_kept_branches]
 description = "branches is a space-separated list of at most 20 quoted branch names, and count how many there are in all"
-one = "The VM has commits of its own on {{.branches}} in {{.dir}}, so devvm left that branch as it is instead of moving it to this machine's."
-other = "The VM has commits of its own on {{.count}} branches in {{.dir}}, such as {{.branches}}, so devvm left them as they are instead of moving them to this machine's."
+one = "The VM has commits of its own on {{.branches}} in {{.dir}}, or has it checked out, so devvm left that branch as it is instead of moving it to this machine's."
+other = "The VM has commits of its own on {{.count}} branches in {{.dir}}, such as {{.branches}}, or has them checked out, so devvm left them as they are instead of moving them to this machine's."
 
 [clone_kept_files]
 description = "files is a space-separated list of at most 20 quoted paths, relative to dir, and count how many there are in all"
 one = "The VM had its own copy of {{.files}} in {{.dir}}, so devvm kept it, and git status in the VM shows how it differs."
 other = "The VM had its own copies of {{.count}} tracked files in {{.dir}}, such as {{.files}}, so devvm kept them, and git status in the VM shows how they differ."
 
+[clone_kept_settings]
+description = "settings is a space-separated list of at most 20 quoted names of git settings, hooks and files in .git, such as user.email and hooks/pre-commit, and count how many there are in all"
+one = "The VM's clone of {{.dir}} had its own {{.settings}} in .git, so devvm kept it instead of copying this machine's."
+other = "The VM's clone of {{.dir}} had {{.count}} settings or hooks of its own in .git, such as {{.settings}}, so devvm kept them instead of copying this machine's."
+
 [clone_kept_head]
-other = "HEAD in the VM's clone of {{.dir}} stays where the VM put it, not where it is on this machine, because the VM moved it or checked out something else."
+other = "HEAD in the VM's clone of {{.dir}} stays where it was, not where it is on this machine, because the VM moved it or has that branch checked out in a worktree, or because you switched to something else here since the copy that didn't finish."
 
 [clone_uncommitted_kept]
 other = "The uncommitted changes in {{.dir}} stay on this machine, because HEAD in the VM's clone isn't where it is here, so they'd apply to something else. To give them to the VM, commit them, then run git push to the VM's remote."
@@ -3325,6 +3334,24 @@ other = "devvm makes {{.vm}} again with this folder mounted instead of its own c
 
 [copying_branches]
 other = "copying the repo's branches into the VM"
+
+[clone_locked]
+description = "locks is a space-separated list of at most 20 quoted paths in the VM, and count how many there are in all"
+one = "Copying the repo's branches into {{.vm}} failed, and git's lock {{.locks}} is in the VM. If no git runs there, delete the lock, then run devvm again."
+other = "Copying the repo's branches into {{.vm}} failed, and {{.count}} of git's locks are in the VM, such as {{.locks}}. If no git runs there, delete the locks, then run devvm again."
+
+[clone_own_changes]
+other = "The copy of the repo's branches into {{.vm}} isn't finished, and going on would replace what the VM has staged, or a merge, rebase or other operation in progress there. In the VM, commit or unstage it, or finish the operation, then run devvm again."
+
+[clone_own_flags]
+other = "The copy of the repo's branches into {{.vm}} isn't finished, and going on would replace the sparse checkout in the VM's clone, or the marks there on files that git should take as unchanged. In the VM, run git sparse-checkout disable, or git update-index --no-assume-unchanged or --no-skip-worktree with those files, then run devvm again."
+
+[clone_ref_clash]
+description = "ref and vm_ref are quoted full ref names, such as refs/heads/dev and refs/heads/dev/x"
+other = "The copy of the repo's branches into {{.vm}} isn't finished, because git can't have this machine's {{.ref}} beside the VM's {{.vm_ref}}. Rename or delete the VM's, then run devvm again."
+
+[clone_put_back]
+other = "What's staged in {{.dir}}, and a merge, rebase or other operation in progress there, are in the VM's clone again, though the VM had unstaged or ended them after the copy that didn't finish."
 
 [clone_seed_failed]
 other = "Copying the repo's branches into {{.vm}} failed. Run devvm again to retry."

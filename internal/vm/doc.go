@@ -56,7 +56,8 @@
 //     the folder's path at each start when that path is in a folder the
 //     VM empties (clonekeep.go), its seed (cloneseed.go's seeder: the
 //     repos made in one command, then each repo's refs and pack sent
-//     through the backend's Exec, never git push; its uncommitted changes
+//     through the backend's Exec, never git push; what one cut short left
+//     is cleared by clonecut.go's scripts; its uncommitted changes
 //     are cloneworktree.go's seedTree: the index normalised, each working
 //     copy read through a safefile root, folder by folder, never through a
 //     link, and the record of what went; its operation in progress and

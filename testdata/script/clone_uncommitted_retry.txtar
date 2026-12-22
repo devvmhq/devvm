@@ -17,6 +17,11 @@ exec sh -c 'echo index-pack > "$STUB_DIR/shell-fails-on"'
 stderr '^devvm: clone_seed_failed vm=devvm-web-[0-9a-f]{14}$'
 rm $STUB_DIR/shell-fails-on
 exec sh -c 'echo the-vms > "$STUB_DIR/vmfs$(pwd -P)/b"'
+# A lock that a git in the VM may hold stays, and devvm says what to do.
+exec sh -c ': > "$STUB_DIR/vmfs$(pwd -P)/.git/index.lock"'
+! exec devvm
+stderr '^devvm: clone_locked count=1 locks="/\S*/web/\.git/index\.lock" vm=devvm-web-[0-9a-f]{14}$'
+exec sh -c 'rm "$STUB_DIR/vmfs$(pwd -P)/.git/index.lock"'
 exec devvm
 stderr '^devvm: clone_kept_files count=1 dir=/\S*/web files="b"$'
 stderr '^devvm: clone_typechange_kept count=1 dir=/\S*/web files="a"$'

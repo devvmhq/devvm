@@ -60,6 +60,11 @@ type target struct {
 	// kernel is the kernel a slim VM's start boots, which its launch
 	// chose (kernels.move); zero for any other start.
 	kernel kernel.Move
+	// fresh: this command started the VM (starter.bringUp).
+	fresh bool
+	// cleared: what its clone's copy cut short left has been deleted
+	// (seeder.clearCut).
+	cleared bool
 }
 
 // need is what a command needs of the VM it acts on. The zero need is

@@ -72,6 +72,7 @@ func cloneSection(s *S) {
 		return nil
 	})
 	cloneRestart(s, g, vm, c)
+	cloneKilled(s, g, vm, c)
 	cloneRm(s, g, vm, c)
 	cloneWorktree(s, g, c)
 	cloneSwitch(s, g)
@@ -236,6 +237,37 @@ func cloneRestart(s *S, g cloneGit, vm, c string) {
 		return nil
 	})
 	_, _ = in("rm -f kept.txt")
+}
+
+// cloneKilled: a VM killed while its clone's files were checked out, made
+// here by hand as such a copy leaves it (its refs set, a file not there
+// yet, the marker emptied, its stage and git's lock on the index there), then
+// killed hard, has the whole clone after the next launch.
+func cloneKilled(s *S, g cloneGit, vm, c string) {
+	s.Check("a copy that the VM was killed in the middle of goes in whole at the next launch, git's lock it left and its empty marker included", func() error {
+		cut := `set -e; cd ` + shell.Quote(c) + `
+git rev-parse main | sed 's,$, refs/heads/main,' > .git/devvm-seeded-refs
+rm -f .git/index .git/devvm-seed-tips; : > .git/devvm-seeded
+cat /proc/sys/kernel/random/boot_id > .git/devvm-seeded-try
+mkdir -p .git/devvm-seed/cut; sleep 1; rm a; : > .git/index.lock; sync`
+		if r, err := s.InVM(vm, cut); err != nil {
+			return errors.New("cutting the copy short: " + r.Out)
+		}
+		if err := SetState(s.Paths, vm, "clone.made.seeded", "false"); err != nil {
+			return err
+		}
+		if r, err := s.Limactl("stop", "--force", vm); err != nil {
+			return errors.New("killing the VM: " + r.Out)
+		}
+		if r, err := g.devvm(c, "exit\n"); err != nil {
+			return errors.New("the next launch: " + lastLines(r.Out, 10))
+		}
+		r, err := s.InVM(vm, "cd "+shell.Quote(c)+" && cat .git/devvm-seeded a && ls .git && git status --porcelain")
+		if err != nil || !strings.HasPrefix(r.Stdout, "done\na\n") || strings.Contains(r.Stdout, "index.lock") || strings.Contains(r.Stdout, "devvm-seed\n") || strings.Contains(r.Stdout, " a\n") {
+			return errors.New("the clone isn't whole:\n" + r.Out)
+		}
+		return nil
+	})
 }
 
 // cloneRm: rm refuses a clone's unfetched commits and uncommitted

@@ -272,7 +272,7 @@ func seedRoom(ctx context.Context, t *target, dir string, data seedData) error {
 // seedBegun reports whether an earlier try of the seed into the clone at
 // dir in t's VM, whose repo isn't marked done (initRepos), was cut short
 // once its pack was in (seedApply's devvm-seeded-refs). The VM's disk can
-// then hold files that this try won't write again, so what's free is held
+// then have files that this try won't write again, so what's free is held
 // only against the pack, which git there writes whole before it finds it
 // has it. What a try cut short before then left is gone (initRepos). The
 // VM answers, which only chooses between a refusal and a copy that its

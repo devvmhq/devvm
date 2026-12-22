@@ -90,6 +90,7 @@ func (s starter) bringUp(ctx context.Context, t *target, o upOpts) (backend.Conf
 	start := func(ctx context.Context) error {
 		var err error
 		conf, err = s.start(ctx, t, confinementFor(st))
+		t.fresh = err == nil
 		return err
 	}
 	if running {
@@ -128,8 +129,9 @@ func (s starter) bringUp(ctx context.Context, t *target, o upOpts) (backend.Conf
 	if err := clones(s).keepClone(ctx, t); err != nil {
 		return conf, err
 	}
+	seeder{clones(s)}.clearCut(ctx, t)
 	agentFolders(s).started(ctx)
-	return conf, nil
+	return conf, ctx.Err()
 }
 
 // check is bringUp's checks before t's VM starts or goes on as it runs,

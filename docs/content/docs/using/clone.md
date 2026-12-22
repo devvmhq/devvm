@@ -160,9 +160,40 @@ devvm   # in the folder, to copy again
 
 The VM's repo counts as copied only once the whole copy is done, so a copy that stopped part way never leaves a clone that devvm thinks is complete. `devvm rm` and `devvm clone off` check a clone whose copy didn't finish as they check any other, so its commits and changes are never lost without a question ([deleting the VM](#deleting-the-vm)). A copy that runs again keeps what the VM did meanwhile, and devvm names what it kept:
 
-- **A branch that has commits from the VM** stays as it is instead of moving to this machine's.
-- **HEAD stays where the VM put it** when the VM checked out something else, such as a branch of its own, or moved its detached HEAD. That includes the case where you switched this repo between a branch and a detached HEAD since the copy that didn't finish. Your uncommitted changes, and a rebase or other operation in progress, would then apply to something else, so they stay on this machine.
-- **A file in the clone's folder that the VM wrote** stays as it is, even where you have a change of your own. devvm names it when it's at a path you changed or deleted, or when it differs from what you've staged, and `git status` in the VM shows it as changed. What the VM had staged isn't staged any more, unless HEAD stayed where the VM put it, because the clone gets what you've staged instead, so a version that was only staged in the VM, and differs from the file there, is no longer in the clone's index.
+- **A branch that has commits from the VM** stays as it is instead of moving to this machine's. So does one that you've checked out in the VM since, in the clone or in a worktree of it.
+- **HEAD stays where the VM put it** when the VM checked out something else, such as a branch of its own, even one with no commit yet, or moved its detached HEAD. It also stays when a worktree in the VM has your branch checked out, and when you switched this repo to another branch, or between a branch and a detached HEAD, since a copy that got as far as the files. Your uncommitted changes, and a rebase or other operation in progress, would then apply to something else, so they stay on this machine.
+- **A file in the clone's folder that the VM wrote** stays as it is, even where you have a change of your own. devvm names it when it's at a path you changed or deleted, or when it differs from what you've staged, and `git status` in the VM shows it as changed. A tracked file that was deleted in the VM comes back.
+- **A git setting or a hook that the VM has of its own** stays, and devvm names it when it differs from yours.
+
+What's staged in the VM stays too, and so does a merge, a rebase or another operation in progress there. Unless the VM moved HEAD, the clone would get what you've staged on this machine instead, so the copy stops and says so. Commit or unstage it in the VM over [ssh](ssh.md), or finish the operation, then run devvm again:
+
+```sh
+ssh devvm-my-repo   # the VM's alias, which devvm ls lists; commit or unstage there
+devvm               # in the folder, to copy again
+```
+
+The same goes for a sparse checkout that you set in the VM, and for files that you marked with `git update-index --assume-unchanged` or `--skip-worktree` there, which `git status` doesn't show. `git ls-files -v | grep -v '^H'` lists those files. Undo it in the clone in the VM, run devvm again, and set it once more after the copy:
+
+```sh
+git sparse-checkout disable                    # for a sparse checkout
+git update-index --no-assume-unchanged FILE    # for a file you marked
+git update-index --no-skip-worktree FILE
+```
+
+If you unstaged in the VM what the first copy staged there, or ended an operation that it brought, the next copy puts it there again and says so. Unstage it or end it once more after the copy.
+
+Git can't have a branch `dev` beside a branch `dev/x`. When this machine has one and the VM's clone the other, the copy stops before it changes any branch and names both. Rename or delete the VM's, then run devvm again:
+
+```sh
+ssh devvm-my-repo   # the VM's alias; git branch -m dev/x dev-x in the clone there
+devvm               # in the folder, to copy again
+```
+
+A VM that was killed during the copy can still have git's locks in its clone, such as `.git/index.lock`. devvm deletes them when it starts the VM, but only when it's sure that no git holds them. When it isn't, the copy fails and devvm names the locks. If a git runs in the VM, let it finish and run devvm again. If none does, delete the locks in the VM over [ssh](ssh.md):
+
+```sh
+ssh devvm-my-repo   # the VM's alias, which devvm ls lists; delete the locks there
+```
 
 Running devvm in the folder again is also how a VM that an older devvm made, whose copy failed, gets its clone. An older devvm made every VM's repo with SHA-1 object names. When such a VM's copy failed and your repo uses SHA-256, its empty repo can't take your commits, so devvm asks before it deletes that empty repo's `.git` and makes it again. Only the repo is made again, never the VM. Without a terminal devvm leaves it and says what to run, which is devvm in a terminal, or devvm rm, then `devvm --clone`.
 
@@ -286,7 +317,7 @@ devvm names each repo you chose that it can't copy, and leaves it out, and it re
 
 ### The folder's own files
 
-A folder of repos often has files of its own at its top, outside every repo, such as a `docker-compose.yml`, a `Makefile` or an `.envrc`. When the folder isn't a repo itself, devvm copies these into the VM once, when it creates the clone, at the same paths. It never copies them again, and nothing comes back from the VM, so a later change on either side stays there. To change one in the VM, edit it there, and to bring a change back, copy it out yourself, for example with `scp` and the VM's name, which `devvm host` shows:
+A folder of repos often has files of its own at its top, outside every repo, such as a `docker-compose.yml`, a `Makefile` or an `.envrc`. When the folder isn't a repo itself, devvm copies these into the VM once, when it creates the clone, at the same paths. It never copies them again, and nothing comes back from the VM, so a later change on either side stays there. If the copy has to run again because it didn't finish, a file that's already in the VM stays as it is, and devvm names it when it differs from yours. To change one in the VM, edit it there, and to bring a change back, copy it out yourself, for example with `scp` and the VM's name, which `devvm host` shows:
 
 ```sh
 devvm host                                                       # start the VM and show its name

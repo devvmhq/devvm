@@ -910,6 +910,7 @@ func (e creation) undoCreate(b backend.Backend, f project.Folder, locking *atomi
 func (e Launch) setUpVM(ctx context.Context, t *target, conf backend.Confinement) error {
 	b, st, f := t.b, t.st, t.f
 	defer e.Status(msg.SettingUpVM(f.Name))()
+	seeder{e.clones}.clearCut(ctx, t)
 	r, err := e.syncer.sync(ctx, b, st, f.Slug(), tools.Files(st), conf)
 	if err != nil {
 		return err
@@ -924,16 +925,34 @@ func (e Launch) setUpVM(ctx context.Context, t *target, conf backend.Confinement
 	if err := e.linkRuns.atLaunch(ctx, b, st); err != nil {
 		return err
 	}
-	if c := sectionOf[cloneInVM](st, cloneSection); c.On && !c.Made.Seeded {
-		seed := seeder{e.clones}.seedClone
-		if c.Workspace {
-			seed = seeder{e.clones}.seedWorkspace
-		}
-		if err := seed(ctx, t); err != nil {
-			return err
-		}
+	if err := (seeder{e.clones}).seedOnce(ctx, t); err != nil {
+		return err
 	}
-	return e.devcontainers.run(ctx, b, st, f.Dir, conf.AgentSocket)
+	return e.devcontainers.run(ctx, b, t.st, f.Dir, conf.AgentSocket)
+}
+
+// seedOnce makes a --clone VM's clone if it isn't made yet, holding its
+// lock (holdSeed): one that another devvm was making meanwhile is made.
+func (e seeder) seedOnce(ctx context.Context, t *target) error {
+	unmade := func() bool {
+		c := sectionOf[cloneInVM](t.st, cloneSection)
+		return c.On && !c.Made.Seeded
+	}
+	if !unmade() {
+		return nil
+	}
+	release, err := e.holdSeed(ctx, t)
+	if err != nil {
+		return err
+	}
+	defer release()
+	switch {
+	case !unmade():
+		return nil
+	case sectionOf[cloneInVM](t.st, cloneSection).Workspace:
+		return e.seedWorkspace(ctx, t)
+	}
+	return e.seedClone(ctx, t)
 }
 
 // checkUnsafe refuses a folder that is or holds the home folder or

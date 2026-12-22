@@ -29,8 +29,9 @@ import (
 // normalised by host git (a v3 index with no split index, no untracked
 // cache, which names untracked files and this machine's path, no
 // fsmonitor data, no resolve-undo, whose blobs the pack doesn't carry,
-// and a real hash), so what's staged is staged in the VM too, conflicts,
-// intent-to-add and skip-worktree included. The tracked files whose
+// and a real hash), without the stat of what the VM checks out (forget),
+// so what's staged is staged in the VM too, conflicts, intent-to-add and
+// skip-worktree included. The tracked files whose
 // working copy isn't the index's go as they are, but only a regular file
 // or a symbolic link where the index has one of those: never a folder (a
 // tracked file turned into one, a submodule, an embedded repo, with
@@ -172,11 +173,56 @@ func (t *seedTree) run(c *exec.Cmd, stdin []byte) ([]byte, error) {
 // machine's path), no fsmonitor data, no resolve-undo, whose blobs no ref
 // may reach, and a real trailing hash.
 func (t *seedTree) normalise(ctx context.Context, dir string) error {
-	_, err := t.git(ctx, dir, nil, "-c", "index.sparse=false", "-c", "core.splitIndex=false", "-c", "core.untrackedCache=false",
-		"-c", "core.fsmonitor=false", "-c", "index.skipHash=false", "-c", "feature.manyFiles=false",
-		"update-index", "-q", "--unmerged", "--ignore-missing", "--ignore-submodules", "--refresh",
+	return t.update(ctx, dir, nil, "-q", "--unmerged", "--ignore-missing", "--ignore-submodules", "--refresh",
 		"--index-version", "3", "--no-split-index", "--no-untracked-cache", "--clear-resolve-undo", "--force-write-index")
+}
+
+// update runs git update-index with args and stdin on t's index, with no
+// setting that would write it as normalise mustn't.
+func (t *seedTree) update(ctx context.Context, dir string, stdin []byte, args ...string) error {
+	_, err := t.git(ctx, dir, stdin, append([]string{
+		"-c", "index.sparse=false", "-c", "core.splitIndex=false", "-c", "core.untrackedCache=false",
+		"-c", "core.fsmonitor=false", "-c", "index.skipHash=false", "-c", "feature.manyFiles=false", "update-index",
+	}, args...)...)
 	return err
+}
+
+// The names of an empty blob, in SHA-1 and SHA-256.
+const (
+	emptyBlob    = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+	emptyBlob256 = "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813"
+)
+
+// forget takes this machine's stat out of t's entries for the paths that the
+// VM checks out. Git takes a file whose size isn't its entry's for a changed
+// one without reading it, and the VM's can have another size than this
+// machine's: a Git LFS file that's a pointer here has its content there, and
+// core.autocrlf can give a file other line endings. An
+// entry with a flag of its own (ls-files -v), which this would drop, stays
+// as it is, as git doesn't look at those files, and so does an empty blob's,
+// which has no size to forget and may be there only to be added (git add
+// -N).
+func (t *seedTree) forget(ctx context.Context, dir string) error {
+	out, err := t.git(ctx, dir, nil, "ls-files", "-v", "-z")
+	if err != nil {
+		return err
+	}
+	plain := map[string]bool{}
+	for rec := range strings.SplitSeq(string(out), "\x00") {
+		if p, ok := strings.CutPrefix(rec, "H "); ok {
+			plain[p] = true
+		}
+	}
+	var info bytes.Buffer
+	for p := range strings.SplitSeq(string(t.checkout), "\x00") {
+		if s := t.stages[p]; plain[p] && len(s) == 1 && s[0].sha != emptyBlob && s[0].sha != emptyBlob256 {
+			info.WriteString(s[0].mode + " " + s[0].sha + " 0\t" + p + "\x00")
+		}
+	}
+	if info.Len() == 0 {
+		return nil
+	}
+	return t.update(ctx, dir, info.Bytes(), "-z", "--index-info")
 }
 
 // read reads, with t's index, what of the working tree t sends and names.
@@ -243,7 +289,10 @@ func (t *seedTree) read(ctx context.Context, dir string) error {
 		}
 	}
 	t.checkout = checkout.Bytes()
-	return t.cover(ctx, dir, dirty)
+	if err := t.cover(ctx, dir, dirty); err != nil {
+		return err
+	}
+	return t.forget(ctx, dir)
 }
 
 // entries reads t's index (git ls-files -s): each path's entry, a

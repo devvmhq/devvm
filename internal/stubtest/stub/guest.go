@@ -144,7 +144,8 @@ func (l *lima) shell() int {
 }
 
 // cloneGit reports whether line is a --clone VM's git: git -C DIR, the
-// script that makes its clone's repos, the seed's that applies its pack
+// script that makes its clone's repos, the one that clears what a copy
+// cut short left (clear_cut), the seed's that applies its pack
 // (git index-pack), the one that asks whether an earlier try's pack is in
 // (devvm-seeded-refs), the one that reads them for the clone check, devvm
 // clone fetch's of a detached HEAD (rev-list … --not --branches), a
@@ -155,7 +156,7 @@ func (g *guest) cloneGit(line string) bool {
 		return true
 	}
 	return strings.HasPrefix(line, shellPrefix+"'sh' '-c' ") &&
-		(strings.Contains(line, "receive.denyCurrentBranch") || strings.Contains(line, "status --porcelain") ||
+		(strings.Contains(line, "receive.denyCurrentBranch") || strings.Contains(line, "clear_cut ") || strings.Contains(line, "status --porcelain") ||
 			strings.Contains(line, "--no-same-owner") || strings.Contains(line, "index-pack") ||
 			strings.Contains(line, "/.git/devvm-seeded-refs\" ]") || strings.Contains(line, "--not --branches") || strings.Contains(line, "devvm-lfs-send"))
 }
@@ -176,7 +177,8 @@ func (g *guest) git(words []string) int {
 		return g.replace(append([]string{"bash", "-c"}, words[2:]...), []string{"HOME=" + g.path("vmhome-"+g.vm)})
 	}
 	if words[0] != "git" {
-		sudo := "sudo() { \"$@\"; }; export -f sudo\n"
+		// The guest's sync would wait for this machine's own disks.
+		sudo := "sudo() { \"$@\"; }; export -f sudo; sync() { :; }\n"
 		argv := []string{"bash", "-c", sudo + words[2]}
 		if len(words) > 3 {
 			argv = append(argv, words[3])

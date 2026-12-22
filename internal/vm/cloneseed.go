@@ -69,46 +69,71 @@ const seedConfigMarker = "devvm-seeded-config"
 // command: the project folder ($1), the user's; whether ($2) the folder's
 // own repo's info/exclude gets what's on stdin; then for each repo its
 // path relative to it, the host repo's object format, and remake when the
-// user agreed to make its empty repo again. A repo there already that's
-// seeded (seedMarker done, or none and a commit) is left as it is, and
-// printed as landed; only a done seed's own files go, which one cut short
-// as it deleted them left (seedApply), and any that stay just take space.
-// So do a pending one's stage and git's part of its pack, before devvm
-// asks what the VM has free (seedRoom). A git folder that git can't read,
-// where git would find the repo above it instead, is what a git init cut
-// short left, and git init runs over it, unless it holds an object, a ref
-// or an index, which fails. One of another object format with no commit
-// is printed as format, or with remake made again; a git before 2.29 has
-// only SHA-1, and its rev-parse prints --show-object-format back, so any
-// answer but sha1 or sha256 is sha1. Otherwise it's made, unless it's
-// there (git 2.54's git init of a reftable repo drops its
-// extensions.refStorage, which breaks it), taking pushes to its
-// checked-out branch and shallow updates, as the user's own git push
-// devvm BRANCH needs, and marked pending. --object-format is passed only
-// for SHA-256, which gits older than 2.29 don't know: one that fails
-// prints oldgit and its git --version, and stops. Its git runs no hook
-// (core.hooksPath=/dev/null), as git init can run reference-transaction.
-const initRepos = `ws=$1; ex=$2; shift 2
+// user agreed to make its empty repo again; and last, whether devvm
+// started the VM just now (target.freshly). A repo there already that's
+// seeded (mark's done, or no marker and a commit) is left as it is, and
+// printed as landed; only what a seed cut short left goes (clear_cut),
+// before devvm asks what the VM has free (seedRoom). One of another object
+// format with no commit is printed as format, or with remake made again; a
+// git before 2.29 has only SHA-1, and its rev-parse prints
+// --show-object-format back, so any answer but sha1 or sha256 is sha1.
+// Otherwise it's made, unless it's there (git 2.54's git init of a
+// reftable repo drops its extensions.refStorage, which breaks it), taking
+// pushes to its checked-out branch and shallow updates, as the user's own
+// git push devvm BRANCH needs, unless the VM set that otherwise, and marked
+// pending. It's made beside its
+// place (.git.devvm-init), synced and then renamed there whole, so a git
+// init cut short, by a VM killed as well, leaves nothing that the next
+// launch doesn't delete. The stage goes before the marker is read, as the
+// seed whose stage it was can't finish from then on (seedApply): read
+// first, another devvm's seed could finish in between, and this one's
+// would run over the finished clone.
+//
+// A git folder that git can't read, where git would find the repo above it
+// instead, is what a git init of devvm 0.2.1 and older cut short left: a
+// new repo takes its place, with its hooks and info, unless it holds an
+// object, a ref or an index (holds), which fails. Cut short between the
+// two renames, the old one is put back first. A reftable repo's refs/heads
+// is a file that names no ref, and its first table, which holds HEAD
+// alone, is read in a copy to tell whether it has a ref. A git init that
+// was whole, its config locked by a git config the VM was killed in, has
+// no marker and nothing in it, and only that lock goes, once it's older
+// than the boot and no git runs (no_git). A failure names the locks in the
+// repo it stopped at (say_locks), and so does seedApply's.
+//
+// --object-format is passed only for SHA-256, which gits older than 2.29
+// don't know: one that fails prints oldgit and its git --version, and
+// stops. Its git runs no hook (core.hooksPath=/dev/null), as git init can
+// run reference-transaction.
+const initRepos = cutFuncs + `ws=$1; ex=$2; shift 2
+for started; do :; done
+g=; trap 'say_locks "$?" "$g"' EXIT
 git() { command git -c core.hooksPath=/dev/null "$@"; }
+set_conf() { [ -n "$(git -C "$1" config --local --get "$2")" ] || git -C "$1" config "$2" "$3"; }
+holds() {
+  [ -z "$(cd -- "$1" && find objects packed-refs index refs -type f ! -path refs/heads 2>/dev/null | head -n 1)" ] || return 0
+  [ -n "$(find "$1/reftable" -type f ! -name '*.lock' ! -name '*.temp.*' 2>/dev/null | head -n 1)" ] || return 1
+  [ -d "$2/reftable" ] && rm -rf -- "$2/reftable" && cp -R -- "$1/reftable" "$2/reftable" || return 0
+  find "$2/reftable" -type f \( -name '*.lock' -o -name '*.temp.*' \) -exec rm -f -- {} +
+  [ -s "$2/reftable/tables.list" ] || (cd -- "$2/reftable" && for f in *.ref; do printf '%s\n' "$f"; done > tables.list) || return 0
+  refs=$(git --git-dir="$2" for-each-ref 2>&1) && [ -z "$refs" ] || return 0
+  git --git-dir="$2" rev-parse -q --verify HEAD >/dev/null 2>&1
+}
 sudo mkdir -p -- "$ws" && sudo chown -- "$(id -u):$(id -g)" "$ws" || exit 1
 while [ "$#" -ge 3 ]; do
   p=$1 fmt=$2 how=$3; shift 3
-  d=$ws/$p; g=$ws/$p/.git; new=
+  d=$ws/$p; g=$ws/$p/.git; t=$ws/$p/.git.devvm-init; m=; old=
+  if [ ! -e "$g" ] && [ -d "$t/old" ]; then mv -- "$t/old" "$g" || exit 1; fi
+  rm -rf -- "$t" || exit 1
   if [ -e "$g" ]; then
-    m=$(cat -- "$g/` + seedMarker + `" 2>/dev/null) || m=
+    clear_cut "$g"; m=$(mark "$g")
     if [ "$m" = 'done' ]; then
-      rm -rf -- "$g/devvm-seed" "$g/devvm-seeded-refs"
+      [ "$(cat -- "$g/` + seedMarker + `" 2>/dev/null)" = 'done' ] || set_mark "$g" 'done' || exit 1
       printf 'landed %s\n' "$p"; continue
     fi
-    if [ -n "$m" ]; then rm -rf -- "$g/devvm-seed" "$g"/objects/pack/tmp_*; fi
-    if [ -d "$g" ] && ! git --git-dir="$g" rev-parse --git-dir >/dev/null 2>&1; then
-      if [ -n "$(find "$g/objects" "$g/refs" "$g/reftable" "$g/packed-refs" "$g/index" -type f 2>/dev/null | head -n 1)" ]; then
-        printf 'git cannot read %s\n' "$g" >&2; exit 1
-      fi
-      new=1
-    fi
+    if [ -d "$g" ] && ! git --git-dir="$g" rev-parse --git-dir >/dev/null 2>&1; then old=1; fi
   fi
-  if [ -z "$new" ] && [ -e "$g" ]; then
+  if [ -z "$old" ] && [ -e "$g" ]; then
     if [ -z "$m" ] && git -C "$d" rev-parse -q --verify HEAD >/dev/null 2>&1; then
       printf 'landed %s\n' "$p"; continue
     fi
@@ -119,18 +144,33 @@ while [ "$#" -ge 3 ]; do
         printf 'format %s\n' "$p"; continue
       fi
       rm -rf -- "$g" || exit 1
+    elif [ -z "$m" ] && [ -f "$g/config.lock" ] && [ -z "$(find "$g/objects" "$g/index" -type f 2>/dev/null | head -n 1)" ] && [ -z "$(git -C "$d" for-each-ref 2>&1)" ]; then
+      if at=$(stat -c %Y -- "$g/config.lock") && [ "$at" -lt "$(booted "$g/HEAD")" ] && no_git; then rm -f -- "$g/config.lock"; fi
     fi
   fi
-  mkdir -p -- "$d" || exit 1
-  if [ -z "$new" ] && [ -e "$g" ]; then
-    :
-  elif [ "$fmt" = sha256 ]; then
-    git -C "$d" init -q --object-format=sha256 || { printf 'oldgit %s\n' "$(git --version | head -n 1)"; exit 3; }
-  else
-    git -C "$d" init -q || exit 1
+  r=$d
+  if [ -n "$old" ] || [ ! -e "$g" ]; then
+    r=$t
+    mkdir -p -- "$t" || exit 1
+    if [ "$fmt" = sha256 ]; then
+      git -C "$t" init -q --object-format=sha256 || { rm -rf -- "$t"; printf 'oldgit %s\n' "$(git --version | head -n 1)"; exit 3; }
+    else
+      git -C "$t" init -q || exit 1
+    fi
+    git -C "$t" symbolic-ref HEAD > "$t/.git/` + seedHead + `" || exit 1
   fi
-  git -C "$d" config receive.denyCurrentBranch updateInstead && git -C "$d" config receive.shallowUpdate true || exit 1
-  [ -e "$g/` + seedMarker + `" ] || echo pending > "$g/` + seedMarker + `" || exit 1
+  if [ -n "$old" ]; then
+    if holds "$g" "$t/.git"; then rm -rf -- "$t"; printf 'git cannot read %s\n' "$g" >&2; exit 1; fi
+    for f in hooks info; do
+      if [ -d "$g/$f" ]; then cp -R -- "$g/$f" "$t/.git/" || exit 1; fi
+    done
+  fi
+  set_conf "$r" receive.denyCurrentBranch updateInstead && set_conf "$r" receive.shallowUpdate true || exit 1
+  [ "$(cat -- "$r/.git/` + seedMarker + `" 2>/dev/null)" = pending ] || set_mark "$r/.git" pending || exit 1
+  if [ "$r" = "$t" ]; then
+    if [ -n "$old" ]; then mv -- "$g" "$t/old" || exit 1; fi
+    mv -- "$t/.git" "$g" && rm -rf -- "$t" || exit 1
+  fi
 done
 if [ "$ex" = exclude ]; then
   mkdir -p -- "$ws/.git/info" && cat >> "$ws/.git/info/exclude" || exit 1
@@ -139,10 +179,15 @@ fi`
 // seedStage is the script that unpacks a seed's tar, on stdin, into the
 // repo at $1's git dir (devvm-seed), never /tmp, which can be in memory,
 // once its init marked it: in a folder of this try's own ($2), any other
-// try's gone, so one that still runs in the VM fails (seedApply).
-const seedStage = `s=$1/.git/devvm-seed/$2
-[ -f "$1/.git/` + seedMarker + `" ] || exit 1
-rm -rf -- "$1/.git/devvm-seed" && mkdir -p -- "$s" && exec tar -x -f - --no-same-owner -C "$s"`
+// try's gone, so one that still runs in the VM fails (seedApply). It notes
+// when the seed began and this try's boot (seedTry). One that another devvm's
+// seed has finished since its init fails, as nothing may run over it: read
+// again once the other's stage is gone, as it can't finish from then on.
+const seedStage = cutFuncs + `s=$1/.git/devvm-seed/$2; started=-
+[ "$(mark "$1/.git")" = pending ] || exit 1
+t=$1/.git/` + seedTry + `; from=$t; [ -e "$from" ] || from=$1/.git/` + seedMarker + `
+printf '%s\n' "$(boot_id)" > "$t.new" && touch -r "$from" -- "$t.new" && mv -f -- "$t.new" "$t" || exit 1
+rm -rf -- "$1/.git/devvm-seed" && [ "$(mark "$1/.git")" = pending ] && mkdir -p -- "$s" && exec tar -x -f - --no-same-owner -C "$s"`
 
 // seedApply is the script that applies a staged seed (seedStage) to the
 // repo at $1, the pack on stdin: git index-pack reads it into the repo
@@ -151,61 +196,110 @@ rm -rf -- "$1/.git/devvm-seed" && mkdir -p -- "$s" && exec tar -x -f - --no-same
 // the settings name as their promisor, then the shallow file, the refs,
 // HEAD and the checkout, then the settings, then the repo is marked done
 // and, last, the stage goes: a seed cut short in between is whole, so no
-// later one runs over it, and initRepos deletes what's left. The stage is
-// this try's own ($2), and one that's gone, as a later try's stage takes
-// its place, fails the seed, never marked done. Its git runs no hook
+// later one runs over it, and initRepos deletes what's left. Everything
+// is synced before the marker says done, as a VM killed within about half
+// a minute of writing a new file can have it empty. The marker is written
+// in the stage and renamed from there: the stage is this try's own ($2),
+// so one that's gone, as a later try's stage takes its place, fails the
+// seed, never marked done. Its git runs no hook
 // (core.hooksPath=/dev/null), the VM's own or one the seed brings, so
 // none can fail a try or a try again. devvm-seeded-refs is there once the
 // pack is in (seedBegun).
 // It never moves a ref the VM moved: a ref is set when it's missing, at
 // the host's value already, or at a value an earlier try of this seed set
-// (devvm-seeded-refs); any other is left and printed (kept-ref). A symref
+// (devvm-seeded-refs), unless the VM's user has it checked out (busy). Any
+// other is left and printed (kept-ref), and one that the VM moves
+// meanwhile fails the try. One that git can't have beside a ref of the
+// VM's is printed (clash) and fails it before anything changes. A symref
 // (symrefs: "NAME TARGET" lines, such as origin/HEAD) is set only where
 // NAME isn't a ref already. Each stash entry (stash: "SHA MESSAGE" lines,
-// oldest first) is stored once, and recorded (seedStashRecord), so a try
-// again skips as many as the record has, and an entry the stash holds
-// twice is stored twice. HEAD, a branch's full name or, detached, a
-// commit, is set only when HEAD was unborn, it's on the branch the seed
-// just set, or it's detached at the commit (or at one an earlier try
-// set), so a VM that checked out a branch of its own keeps it, and one
-// that moved its detached HEAD keeps it too. A HEAD left where the VM put
-// it, which isn't where the host has it, is printed (kept-head), once
-// the branch it's on, if the VM moved that, has been (kept-ref). With
-// HEAD set, the index is the host's (index, from seedTree), the paths of
-// changed.list and gone.list (each ending in a NUL) that the VM has a
-// file at already are noted (pre), the working copies the host sent (the
-// copies under changed/) are put where the VM has nothing, the record
-// (tree.rec) goes in the git dir (seedTreeRecord), so do the state files
-// (state/, seedState) and the pseudo-refs and the operation's refs
-// (pseudo: "SHA NAME" lines, set with update-ref), applied-tree is
-// printed, and the paths checkout lists are checked out from the index,
-// those of skip.list (skip-worktree here) with the bit off while they
-// are, so checkout-index writes them;
-// without the host's index, the index is HEAD's (git reset, which keeps
-// the working tree), and every path is checked out. The Git LFS objects
-// (lfs/<oid>, writeLFS) go into the git dir's lfs/objects where it has
-// none, before anything else, and where the VM has git-lfs, its filter is
-// set in this repo's config alone (git lfs install --local --skip-repo:
-// no hooks), never the VM's, so a VM that mounts its folder keeps the
-// pointers as git stores them, and a failure prints lfs-setup-failed;
-// the checkout skips git-lfs's smudge
-// (GIT_LFS_SKIP_SMUDGE=1, so it never fetches), and git lfs checkout,
-// where the VM has git-lfs, then writes the files whose object is there.
-// checkout-index without -f writes only the files that aren't there, so the VM's own
-// files stay, and those that differ from the index are printed, after a
-// kept-files line, each NUL-terminated; then, after applied-tree, an
-// empty one, and pre's, to the end. The settings (config: key, value,
-// each ending in a NUL; config.keys, each key, unset first; the hooks,
-// hooks/NAME, into the git dir's hooks, only where the VM has none) go
-// in once, last, with seedConfigMarker written once they're all in, so a
-// try again sets them again only when the first didn't finish. What the
-// copy set the refs to (devvm-seeded-refs) is kept as devvm-seed-tips,
-// where the walk for the VM's own LFS objects stops (vmLFS.only).
-const seedApply = `d=$1; g=$1/.git; s=$1/.git/devvm-seed/$2
+// oldest first) is stored once, and all are recorded (seedStashRecord) once
+// synced, so a try again skips as many as the record has, and those past it
+// that the stash has already, and an entry the stash holds twice is stored
+// twice. A stash with no entries, as a killed VM can have it, gets them all
+// again, whatever the record says, over the VM's own when its ref still
+// names one, whose entry is written back first.
+//
+// HEAD, a branch's full name or, detached, a commit, is set only when it
+// was unborn on the branch devvm put it on (seedHead; an older devvm didn't
+// note it, so git init's then), it's on the branch the seed sets, or
+// it's detached at the commit (or at one an earlier try set). With no
+// index, HEAD at a commit that a try set there, on the branch or detached
+// as devvm noted, or with no note, counts as unborn too: that try was cut
+// before its index (an older devvm's, on git init's branch, as it set the
+// refs first), and a checkout of anything else moves HEAD off that. It's
+// never set to a branch that a linked worktree has checked out (busy), as
+// git refuses that.
+//
+// So a VM that checked out a branch of its own, a new one with no commit
+// too, keeps it, and so does one that moved its detached HEAD. A new one
+// stays with no commit, though the host has a branch of its name. HEAD
+// is set before any ref, or a try cut between the two would leave it on
+// git init's branch with a commit of the host's, like one the user checked
+// out. It's read again just before it's set and before the index goes in,
+// and one that the VM moved meanwhile fails the try. A HEAD left where the
+// VM put it, which isn't where the host has it, is printed (kept-head),
+// once the branch it's on, if the VM moved that, has been (kept-ref).
+//
+// With HEAD to be set, a try that would replace what the VM's user staged,
+// or an operation they're in (own_index, own_op), prints own-changes (or
+// own-flags) and fails before it moves a ref, git's lock on the index held
+// from then until the index is in, which fails if that lock is another's
+// by then (held). What an earlier try staged, or an operation it copied,
+// goes in again though the user took it back since, and undone says so,
+// noted in seedWrote until the copy is done, as this try can be cut too,
+// unless the host has nothing staged and no operation by then. The index
+// is then the host's (index, from seedTree), or HEAD's when the host has
+// none, noted before (seedWrote), and so are the state files (state/,
+// seedState), the pseudo-refs and the operation's refs (pseudo: "SHA NAME"
+// lines, set with update-ref), once an earlier try's are gone (drop_op),
+// and the record goes in the git dir (tree.rec, seedTreeRecord). With
+// HEAD where the VM put it, the index is the VM's, or HEAD's when a killed
+// VM has it empty. One that git can't read is kept beside it
+// (index.unreadable).
+//
+// No file is ever written at its own path in the working tree. The paths
+// with nothing there are checked out into the stage (checkout-index
+// --prefix, tree/): those checkout lists, or every one of the index's
+// with none sent, from a copy of the index with the bit of skip.list's
+// (skip-worktree here) off, so git writes them. Then, all synced, they and
+// the working copies the host sent (changed/) move to their paths where
+// nothing is (put). So the VM's own files stay, and so do those that an
+// older devvm's seed left cut, as nothing tells the two apart. applied-tree
+// says that the host's working tree went in. The files that differ from
+// the index are printed, after a kept-files line, each ending in a NUL;
+// then, after applied-tree, an empty one, and those at the paths of the
+// copies sent and of gone.list (each ending in a NUL) that aren't the
+// seed's (pre), to the end.
+//
+// The Git LFS objects (lfs/<oid>, writeLFS) go into the git dir's
+// lfs/objects, over any there, as each is named by its content and a
+// killed VM can have one empty, before anything else, and where the VM has
+// git-lfs, its filter is set in this repo's config alone (git lfs install
+// --local --skip-repo: no hooks), never the VM's, so a VM that mounts its
+// folder keeps the pointers as git stores them, and a failure prints
+// lfs-setup-failed. The checkout skips git-lfs's smudge
+// (GIT_LFS_SKIP_SMUDGE=1, so it never fetches), and in the stage, git lfs
+// smudge then fills each file whose object is there. A pointer that an
+// earlier try left in the working tree, unchanged since, moves out first,
+// so it's written again with its object.
+//
+// The settings (config: key, value, each ending in a NUL; config.keys,
+// each key) go in once, last, all in one rename under git's lock, and the
+// hooks (hooks/NAME), with seedConfigMarker written once they're in and
+// synced. A key or a hook that the VM has stays, and one that isn't the
+// host's is printed (kept-setting), and so is a state file (info/).
+// The shallow file keeps the VM's lines at a try again, and gets only
+// those of the host's whose parents the VM lacks, so history that the user
+// fetched stays in reach. What the copy set the refs to
+// (devvm-seeded-refs) is kept as devvm-seed-tips, where the walk for the
+// VM's own LFS objects stops (vmLFS.only).
+const seedApply = cutFuncs + placeFuncs + ownFuncs + lfsFuncs + `d=$1; g=$1/.git; s=$1/.git/devvm-seed/$2; started=-; held=
+trap 'r=$?; let_go; say_locks "$r" "$g"' EXIT
+trap 'exit 1' HUP INT TERM PIPE
 git() { command git -c core.hooksPath=/dev/null "$@"; }
 [ -f "$s/HEAD" ] && [ -f "$s/refs" ] && head=$(cat -- "$s/HEAD") && [ -n "$head" ] || exit 1
 tree=; if [ -f "$s/index" ]; then tree=1; fi
-unborn=; git -C "$d" rev-parse -q --verify HEAD >/dev/null 2>&1 || unborn=1
 if [ -f "$s/partial" ]; then
   git -C "$d" index-pack --stdin --promisor >/dev/null || exit 1
 else
@@ -217,20 +311,96 @@ if [ -d "$s/lfs" ]; then
     [ -f "$f" ] || continue
     o=${f##*/}; a=$(printf %s "$o" | cut -c1-2); b=$(printf %s "$o" | cut -c3-4)
     mkdir -p -- "$g/lfs/objects/$a/$b" || exit 1
-    [ -e "$g/lfs/objects/$a/$b/$o" ] || mv -- "$f" "$g/lfs/objects/$a/$b/$o" || exit 1
+    mv -f -- "$f" "$g/lfs/objects/$a/$b/$o" || exit 1
   done
 fi
 if command -v git-lfs >/dev/null 2>&1; then git -C "$d" lfs install --local --skip-repo >/dev/null 2>&1 || printf 'lfs-setup-failed\n'; fi
-if [ -f "$s/shallow" ]; then cp -- "$s/shallow" "$g/shallow" || exit 1; fi
-: > "$s/update" || exit 1
+if [ -f "$s/shallow" ]; then
+  hold "$g/shallow"
+  if [ -s "$g/shallow" ]; then cat -- "$g/shallow"; fi > "$s/shallow.new" || exit 1
+  if [ -s "$s/shallow.new" ]; then grep -vxF -f "$s/shallow.new" "$s/shallow"; else cat -- "$s/shallow"; fi > "$s/shallow.add"
+  if [ -s "$s/shallow.add" ]; then
+    (GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1; export GIT_NO_REPLACE_OBJECTS GIT_NO_LAZY_FETCH
+      git -C "$d" rev-list --no-walk --ignore-missing --parents --stdin < "$s/shallow.add" > "$s/parents" &&
+      awk '{ for (i = 2; i <= NF; i++) print $i }' "$s/parents" | git -C "$d" cat-file --batch-check | awk '$2 == "missing" { print $1 }' > "$s/lacks") || exit 1
+    awk 'NR == FNR { lacks[$1] = 1; next } { for (i = 2; i <= NF; i++) if ($i in lacks) { print $1; next } }' "$s/lacks" "$s/parents" >> "$s/shallow.new" || exit 1
+  fi
+  held
+  if [ -s "$s/shallow.new" ]; then mv -f -- "$s/shallow.new" "$g/shallow" || exit 1; fi
+  let_go
+fi
+on=$(git -C "$d" symbolic-ref -q HEAD) || on=
+was=$(git -C "$d" rev-parse -q --verify HEAD) || was=
+unborn=; if [ -z "$was" ] || { [ ! -e "$g/index" ] && grep -qxF -- "$was ${on:-HEAD}" "$g/devvm-seeded-refs"; }; then unborn=1; fi
+if [ -n "$unborn" ] && [ "$on" != "$head" ]; then
+  if [ -s "$g/` + seedHead + `" ]; then
+    grep -qxF -- "${on:-HEAD}" "$g/` + seedHead + `" || unborn=
+  else
+    case $on in "" | refs/heads/master | refs/heads/main | "refs/heads/$(git -C "$d" config init.defaultBranch)") ;; *) unborn= ;; esac
+  fi
+fi
+set=; undone=; flags=
+case $head in
+refs/heads/*) if [ -n "$unborn" ]; then set=1; fi ;;
+*) if [ -n "$unborn" ] || { [ -z "$on" ] && { [ "$was" = "$head" ] || grep -qxF -- "$was HEAD" "$g/devvm-seeded-refs"; }; }; then set=1; fi ;;
+esac
+busy > "$s/busy" && clash > "$s/clash" || exit 1
+if [ -s "$s/clash" ]; then cat -- "$s/clash"; exit 1; fi
+if [ "$on" != "$head" ] && grep -qxF -- "$head" "$s/busy"; then set=; fi
+: > "$s/update" && zeros=$(git -C "$d" hash-object --stdin < /dev/null | sed 's/./0/g') || exit 1
 while read -r sha ref; do
   cur=$(git -C "$d" rev-parse -q --verify "$ref") || cur=
-  if [ -z "$cur" ] || [ "$cur" = "$sha" ] || grep -qxF -- "$cur $ref" "$g/devvm-seeded-refs"; then
-    printf '%s %s\n' "$sha" "$ref" >> "$g/devvm-seeded-refs" && printf 'update %s %s\n' "$ref" "$sha" >> "$s/update" || exit 1
+  if [ "$cur" = "$sha" ] || { { [ -z "$cur" ] || grep -qxF -- "$cur $ref" "$g/devvm-seeded-refs"; } && ! grep -qxF -- "$ref" "$s/busy"; }; then
+    printf '%s %s\n' "$sha" "$ref" >> "$g/devvm-seeded-refs" && printf 'update %s %s %s\n' "$ref" "$sha" "${cur:-$zeros}" >> "$s/update" || exit 1
   else
     printf 'kept-ref %s\n' "$ref"
   fi
 done < "$s/refs"
+case $head in
+refs/heads/*)
+  if grep -qF -- "update $head " "$s/update"; then
+    if [ "$on" = "$head" ]; then set=1; fi
+  elif awk -v r="$head" '$2 == r { f = 1 } END { exit !f }' "$s/refs"; then
+    set=
+  fi ;;
+esac
+if [ -z "$set" ] && [ -z "$was" ] && [ "$on" != "$head" ] && grep -qF -- "update $on " "$s/update"; then
+  awk -v r="$on" '$2 != r' "$s/update" > "$s/update.new" && mv -f -- "$s/update.new" "$s/update" || exit 1
+  printf 'kept-ref %s\n' "$on"
+fi
+hold "$g/index"
+if [ -n "$set" ]; then
+  case $head in refs/heads/*) new=$(awk -v r="$head" '$2 == r { print $1 }' "$s/refs") ;; *) new=$head ;; esac
+  if [ -z "$tree" ]; then with "$s/index" read-tree "${new:---empty}" || exit 1; fi
+  cp -- "$s/index" "$s/index.out" || exit 1
+  if [ -s "$s/skip.list" ]; then with "$s/index.out" update-index --no-skip-worktree -z --stdin < "$s/skip.list" || exit 1; fi
+  if own_index || own_op; then printf 'own-%s\n' "${flags:-changes}"; exit 1; fi
+  ended_op
+  if wrote undone; then undone=1; fi
+  if [ -n "$undone" ]; then
+    if [ -f "$s/pseudo" ] || files "$s/state" . | grep -qv '^info/' || [ -z "$new" ] || ! with "$s/index" diff-index --cached --quiet --ignore-submodules=none "$new"; then printf 'undone\n'; else undone=; fi
+  fi
+  { if [ -f "$g/` + seedWrote + `" ]; then grep -vxF undone "$g/` + seedWrote + `" || [ "$?" = 1 ] || exit 1; fi
+    if [ -n "$undone" ]; then echo undone || exit 1; fi
+    printf 'index %s\n' "$(index_hash "$s/index")" || exit 1
+    files "$s/state" . | ops "$s/state" || exit 1
+    if [ -f "$s/pseudo" ]; then sed 's/^/ref /' "$s/pseudo"; fi; } > "$s/wrote" && mv -f -- "$s/wrote" "$g/` + seedWrote + `" || exit 1
+  case $head in refs/heads/*) to=$head ;; *) to=HEAD; printf '%s HEAD\n' "$head" >> "$g/devvm-seeded-refs" || exit 1 ;; esac
+  printf '%s\n' "${on:-HEAD}" "$to" > "$s/head" && mv -f -- "$s/head" "$g/` + seedHead + `" || exit 1
+fi
+sync || exit 1
+at_head() { [ "$(git -C "$d" symbolic-ref -q HEAD)" = "$1" ] || { printf 'the VM moved HEAD meanwhile\n' >&2; exit 1; }; }
+if [ -n "$set" ]; then
+  at_head "$on"
+  [ "$(git -C "$d" rev-parse -q --verify HEAD)" = "$was" ] || { printf 'the VM made a commit meanwhile\n' >&2; exit 1; }
+  case $head in
+  refs/heads/*) if [ "$on" != "$head" ]; then git -C "$d" symbolic-ref HEAD "$head" || exit 1; fi ;;
+  *) git -C "$d" update-ref --no-deref HEAD "$head" ${was:+"$was"} || exit 1 ;;
+  esac
+  printf '%s\n' "$to" > "$s/head" && mv -f -- "$s/head" "$g/` + seedHead + `" || exit 1
+elif [ "$on" != "$head" ]; then
+  printf 'kept-head\n'
+fi
 git -C "$d" update-ref --stdin < "$s/update" || exit 1
 if [ -f "$s/symrefs" ]; then
   while read -r name target; do
@@ -238,86 +408,116 @@ if [ -f "$s/symrefs" ]; then
   done < "$s/symrefs"
 fi
 if [ -f "$s/stash" ]; then
-  : >> "$g/` + seedStashRecord + `" || exit 1
-  stored=$(wc -l < "$g/` + seedStashRecord + `") && n=0 || exit 1
-  while read -r sha m; do
-    n=$((n+1)); if [ "$n" -le "$stored" ]; then continue; fi
-    git -C "$d" stash store -m "$m" "$sha" && printf '%s\n' "$sha" >> "$g/` + seedStashRecord + `" || exit 1
-  done < "$s/stash"
-fi
-on=$(git -C "$d" symbolic-ref -q HEAD) || on=
-set=
-case $head in
-refs/heads/*)
-  if [ -n "$unborn" ] || { [ "$on" = "$head" ] && grep -qF -- "update $head " "$s/update"; }; then
-    git -C "$d" symbolic-ref HEAD "$head" || exit 1
-    set=1
-  else
-    [ "$on" = "$head" ] || printf 'kept-head\n'
-  fi ;;
-*)
-  cur=$(git -C "$d" rev-parse -q --verify HEAD) || cur=
-  if [ -n "$unborn" ] || { [ -z "$on" ] && { [ "$cur" = "$head" ] || grep -qxF -- "$cur HEAD" "$g/devvm-seeded-refs"; }; }; then
-    printf '%s HEAD\n' "$head" >> "$g/devvm-seeded-refs" && git -C "$d" update-ref --no-deref HEAD "$head" || exit 1
-    set=1
-  else
-    printf 'kept-head\n'
-  fi ;;
-esac
-list=
-if [ -n "$set" ] && [ -n "$tree" ]; then
-  cp -- "$s/index" "$g/index" || exit 1
-  cat -- "$s/changed.list" "$s/gone.list" | xargs -0 sh -c 'd=$1; shift
-    for p; do
-      if [ -e "$d/$p" ] || [ -L "$d/$p" ]; then printf "%s\000" "$p"; fi
-    done' sh "$d" > "$s/pre" || exit 1
-  xargs -0 sh -c 'd=$1 s=$2; shift 2
-    for p; do
-      if [ -e "$d/$p" ] || [ -L "$d/$p" ]; then continue; fi
-      mkdir -p -- "$(dirname -- "$d/$p")" && cp -P -p -- "$s/changed/$p" "$d/$p" || exit 1
-    done' sh "$d" "$s" < "$s/changed.list" || exit 1
-  if [ -f "$s/tree.rec" ]; then cp -- "$s/tree.rec" "$g/` + seedTreeRecord + `" || exit 1; fi
-  if [ -s "$s/skip.list" ]; then git -C "$d" update-index --no-skip-worktree -z --stdin < "$s/skip.list" || exit 1; fi
-  if [ -d "$s/state" ]; then cp -R -- "$s/state/." "$g/" || exit 1; fi
-  if [ -f "$s/exclude" ] && ! grep -qxF '# devvm: from info/exclude on the host' "$g/info/exclude" 2>/dev/null; then
-    mkdir -p -- "$g/info" && { echo '# devvm: from info/exclude on the host'; cat -- "$s/exclude"; } >> "$g/info/exclude" || exit 1
+  : >> "$g/` + seedStashRecord + `" && : > "$s/stash.seen" && cp -- "$g/` + seedStashRecord + `" "$s/stash.rec" || exit 1
+  git -C "$d" reflog show --format=%H refs/stash -- > "$s/stash.have" 2>/dev/null || : > "$s/stash.have"
+  if [ ! -s "$s/stash.have" ]; then
+    if top=$(git -C "$d" rev-parse -q --verify refs/stash); then
+      if grep -qF -- "$top " "$s/stash"; then
+        git -C "$d" update-ref -d refs/stash || exit 1
+      elif [ ! -e "$g/reftable" ]; then
+        printf '%s %s devvm <devvm> %s +0000\t%s\n' "$(printf %s "$top" | sed 's/./0/g')" "$top" "$(date +%s)" "$(git -C "$d" log -1 --format=%s "$top")" > "$g/logs/refs/stash" || exit 1
+      fi
+    fi
+    : > "$s/stash.rec" || exit 1
   fi
+  stored=$(wc -l < "$s/stash.rec") && n=0 || exit 1
+  while read -r sha m; do
+    n=$((n+1)); printf '%s\n' "$sha" >> "$s/stash.seen" || exit 1
+    if [ "$n" -le "$stored" ]; then continue; fi
+    if [ "$(grep -cxF -- "$sha" "$s/stash.have")" -lt "$(grep -cxF -- "$sha" "$s/stash.seen")" ]; then git -C "$d" stash store -m "$m" "$sha" || exit 1; fi
+    printf '%s\n' "$sha" >> "$s/stash.rec" || exit 1
+  done < "$s/stash"
+  sync && mv -f -- "$s/stash.rec" "$g/` + seedStashRecord + `" || exit 1
+fi
+: > "$s/settings" && : > "$s/pre" || exit 1
+held
+if [ -s "$g/index" ] && ! readable "$g/index"; then mv -f -- "$g/index" "$g/index.unreadable" || exit 1; fi
+if [ -n "$set" ]; then
+  case $head in refs/heads/*) at_head "$head" ;; *) at_head "" ;; esac
+  mv -f -- "$s/index" "$g/index" && printf 'index-in\nop-out\n' >> "$g/` + seedWrote + `" && drop_op || exit 1
+  if [ -f "$s/tree.rec" ]; then mv -f -- "$s/tree.rec" "$g/` + seedTreeRecord + `" || exit 1; fi
+  if [ -d "$s/state" ]; then (put "$s/state" "$g" "") >> "$s/settings" || exit 1; fi
   if [ -f "$s/pseudo" ]; then
     while read -r sha name; do git -C "$d" update-ref --no-deref "$name" "$sha" || exit 1; done < "$s/pseudo"
   fi
-  printf 'applied-tree\n'
-  list=1
-elif [ -n "$set" ]; then
-  git -C "$d" reset -q >/dev/null || exit 1
-elif [ ! -f "$g/index" ]; then
-  git -C "$d" read-tree HEAD || exit 1
+  echo op-in >> "$g/` + seedWrote + `" || exit 1
+elif [ ! -s "$g/index" ]; then
+  if git -C "$d" rev-parse -q --verify HEAD >/dev/null 2>&1; then new=HEAD; else new=--empty; fi
+  with "$s/index.new" read-tree "$new" && mv -f -- "$s/index.new" "$g/index" || exit 1
 fi
+let_go
+from=$g/index; list=
+if [ -n "$set" ]; then from=$s/index.out; if [ -n "$tree" ]; then list=1; fi; fi
+if [ -d "$s/lfs" ] && command -v git-lfs >/dev/null 2>&1; then lfs_files "$from" > "$s/lfs.list" || exit 1; else : > "$s/lfs.list"; fi
+mkdir -p -- "$s/old" || exit 1
+top=$(cd -P -- "$d" && pwd -P) || exit 1
+while IFS= read -r p; do
+  f=$d/$p; case $p in */*) up=/${p%/*} ;; *) up= ;; esac
+  if [ "$(cd -P -- "$d$up" 2>/dev/null && pwd -P)" != "$top$up" ] || ! object "$f" || [ "$(git -C "$d" hash-object --no-filters -- "$f")" != "$(with "$from" rev-parse -q --verify ":0:$p")" ]; then continue; fi
+  mv -- "$f" "$s/old/file" || exit 1
+  if [ "$(git -C "$d" hash-object --no-filters -- "$s/old/file")" != "$(with "$from" rev-parse -q --verify ":0:$p")" ]; then link "$s/old/file" "$f" || exit 1; fi
+  rm -f -- "$s/old/file" || exit 1
+done < "$s/lfs.list"
 if [ -n "$list" ]; then
-  LC_ALL=C GIT_LFS_SKIP_SMUDGE=1 git -C "$d" checkout-index -u -z --stdin < "$s/checkout" 2>"$s/checkout.err"
+  xargs -0 sh -c 'd=$1; shift
+    for p; do
+      if [ ! -e "$d/$p" ] && [ ! -L "$d/$p" ]; then printf "%s\000" "$p"; fi
+    done' sh "$d" < "$s/checkout" > "$s/missing" || exit 1
 else
-  LC_ALL=C GIT_LFS_SKIP_SMUDGE=1 git -C "$d" checkout-index -a -u 2>"$s/checkout.err"
-fi || if grep -v -e ' already exists, no checkout$' "$s/checkout.err" >&2; then exit 1; fi
-if [ -d "$s/lfs" ] && command -v git-lfs >/dev/null 2>&1; then
-  GIT_LFS_SKIP_SMUDGE=0 git -C "$d" lfs checkout >/dev/null 2>&1 || true
+  with "$from" diff-files --name-only --diff-filter=D --ignore-submodules=dirty -z > "$s/missing" || exit 1
 fi
-if [ -n "$list" ] && [ -s "$s/skip.list" ]; then git -C "$d" update-index --skip-worktree -z --stdin < "$s/skip.list" || exit 1; fi
-git -C "$d" update-index -q --refresh >/dev/null 2>&1
-echo kept-files; git -C "$d" diff-files --name-only -z
-if [ -n "$list" ]; then printf '\000'; cat -- "$s/pre"; fi
-if [ -f "$s/config" ] && [ ! -f "$g/` + seedConfigMarker + `" ]; then
-  if [ -s "$s/config.keys" ]; then xargs -0 -n 1 git -c core.hooksPath=/dev/null -C "$d" config --unset-all < "$s/config.keys" >/dev/null 2>&1; fi
-  if [ -s "$s/config" ]; then xargs -0 -n 2 git -c core.hooksPath=/dev/null -C "$d" config --add < "$s/config" || exit 1; fi
-  if [ -d "$s/hooks" ]; then
-    mkdir -p -- "$g/hooks" || exit 1
-    for f in "$s/hooks"/*; do
-      if [ -e "$g/hooks/${f##*/}" ] || [ -L "$g/hooks/${f##*/}" ]; then continue; fi
-      cp -p -- "$f" "$g/hooks/${f##*/}" || exit 1
-    done
+mkdir -p -- "$s/tree" "$s/changed" && (GIT_LFS_SKIP_SMUDGE=1; export GIT_LFS_SKIP_SMUDGE; with "$from" checkout-index --prefix="$s/tree/" -z --stdin < "$s/missing") || exit 1
+while IFS= read -r p; do
+  if ! object "$s/tree/$p"; then continue; fi
+  if (GIT_LFS_SKIP_SMUDGE=0; export GIT_LFS_SKIP_SMUDGE; git -C "$d" lfs smudge -- "$p") < "$s/tree/$p" > "$s/smudged" 2>/dev/null; then cat -- "$s/smudged" > "$s/tree/$p" || exit 1; fi
+done < "$s/lfs.list"
+rm -f -- "$s/smudged"
+sync || exit 1
+if [ -n "$list" ]; then (put "$s/changed" "$d" "") > "$s/pre" || exit 1; fi
+(put "$s/tree" "$d" "") > /dev/null || exit 1
+rm -rf -- "$s/changed" "$s/tree" || exit 1
+if [ -n "$list" ]; then
+  xargs -0 sh -c 'd=$1; shift
+    for p; do
+      if [ -e "$d/$p" ] || [ -L "$d/$p" ]; then printf "%s\000" "$p"; fi
+    done' sh "$d" < "$s/gone.list" >> "$s/pre" || exit 1
+  if [ -f "$s/exclude" ] && ! grep -qxF '# devvm: from info/exclude on the host' "$g/info/exclude" 2>/dev/null; then
+    { if [ -f "$g/info/exclude" ]; then cat -- "$g/info/exclude"; fi; echo '# devvm: from info/exclude on the host'; cat -- "$s/exclude"; } > "$s/exclude.new" &&
+    sync && mkdir -p -- "$g/info" && mv -f -- "$s/exclude.new" "$g/info/exclude" || exit 1
   fi
-  [ -d "$s" ] && : > "$g/` + seedConfigMarker + `" || exit 1
+  printf 'applied-tree\n'
 fi
-{ [ ! -f "$g/devvm-seeded-refs" ] || cp -- "$g/devvm-seeded-refs" "$g/devvm-seed-tips"; } && [ -d "$s" ] &&
-echo 'done' > "$g/` + seedMarker + `" && rm -rf -- "$g/devvm-seed" "$g/devvm-seeded-refs"`
+git -C "$d" update-index -q --refresh >/dev/null 2>&1
+git -C "$d" diff-files --name-only --ignore-submodules=dirty -z > "$s/kept" || exit 1
+if [ -f "$s/config" ] && [ ! -f "$g/` + seedConfigMarker + `" ]; then
+  hold "$g/config"
+  cp -p -- "$g/config" "$s/config.new" && : > "$s/config.sent" && : > "$s/config.have" || exit 1
+  if [ -s "$s/config.keys" ]; then
+    tr '\000' '\n' < "$s/config.keys" > "$s/config.names" || exit 1
+    git -C "$d" config --file "$g/config" --name-only --list | grep -xF -f "$s/config.names" | sort -u > "$s/config.have"
+  fi
+  if [ -s "$s/config.have" ]; then
+    xargs -0 -n 2 git -C "$d" config --file "$s/config.sent" --add < "$s/config" || exit 1
+    while IFS= read -r k; do
+      [ "$(git -C "$d" config --file "$g/config" --get-all "$k")" = "$(git -C "$d" config --file "$s/config.sent" --get-all "$k")" ] || printf '%s\000' "$k" >> "$s/settings" || exit 1
+    done < "$s/config.have"
+  fi
+  if [ -s "$s/config" ]; then
+    xargs -0 -n 2 sh -c 'if ! grep -qxF -- "$3" "$1/config.have"; then git -C "$2" config --file "$1/config.new" --add "$3" "$4"; fi' sh "$s" "$d" < "$s/config" || exit 1
+  fi
+  sync || exit 1
+  held
+  mv -f -- "$s/config.new" "$g/config" || exit 1
+  let_go
+  if [ -d "$s/hooks" ]; then mkdir -p -- "$g/hooks" && (put "$s/hooks" "$g/hooks" hooks/) >> "$s/settings" || exit 1; fi
+  sync && [ -d "$s" ] && : > "$g/` + seedConfigMarker + `" || exit 1
+fi
+tr '\000' '\n' < "$s/settings" | sed 's/^/kept-setting /'
+echo kept-files; cat -- "$s/kept"
+if [ -n "$list" ]; then printf '\000'; cat -- "$s/pre"; fi
+{ [ ! -f "$g/devvm-seeded-refs" ] || cp -- "$g/devvm-seeded-refs" "$g/devvm-seed-tips"; } &&
+echo 'done' > "$s/done" && sync && mv -f -- "$s/done" "$g/` + seedMarker + `" && sync &&
+rm -rf -- "$g/devvm-seed" "$g/devvm-seeded-refs" "$g/` + seedTry + `"* "$g/` + seedWrote + `" "$g/` + seedHead + `"`
 
 // shallowMax is the most of a repo's shallow file the seed sends: a line
 // of at most 65 bytes for each shallow commit.
@@ -721,6 +921,43 @@ type initAnswer struct {
 	oldGit         string
 }
 
+// seedLocked are the paths of the locks that a script of the seed that
+// failed in vm found in the repo, in out, what it printed (say_locks).
+func seedLocked(out string) []string {
+	var locks []string
+	for line := range strings.Lines(out) {
+		if l, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "locked "); ok && l != "" {
+			locks = append(locks, l)
+		}
+	}
+	return locks
+}
+
+// seedFailed is a script of the seed that failed in vm, out what it
+// printed: clone_locked, with what to do about them, when git's locks are
+// there, which devvm leaves when a git could still hold them (clear_cut),
+// or clone_own_changes, when going on would replace what the VM's user
+// staged or the operation they're in (own_index, own_op), clone_own_flags,
+// when it would replace only their flags on files in the index, or
+// clone_ref_clash, when git can't have a ref beside one of the VM's (clash).
+func seedFailed(vm vmname.VM, out string) error {
+	if strings.Contains("\n"+out, "\nown-changes\n") {
+		return backend.Logged(msg.CloneOwnChanges(vm))
+	}
+	if strings.Contains("\n"+out, "\nown-flags\n") {
+		return backend.Logged(msg.CloneOwnFlags(vm))
+	}
+	for line := range strings.Lines(out) {
+		if f := strings.Split(strings.TrimSuffix(line, "\n"), " "); len(f) == 3 && f[0] == "clash" {
+			return backend.Logged(msg.CloneRefClash(shown(f[1:2]), vm, shown(f[2:])))
+		}
+	}
+	if locks := seedLocked(out); len(locks) > 0 {
+		return backend.Logged(msg.CloneLocked(len(locks), shown(locks), vm))
+	}
+	return backend.Logged(msg.CloneSeedFailed(vm))
+}
+
 // gitVersion matches what git --version prints, as the VM's answer may
 // name it: anything else is shown as unknown.
 var gitVersion = regexp.MustCompile(`^git version [0-9A-Za-z.+ ()-]{1,64}$`)
@@ -753,7 +990,12 @@ func parseInit(out string, seeds []repoSeed) initAnswer {
 // files whose content isn't the branch's, which it didn't write over.
 type seedKept struct {
 	refs, files []string
-	head        bool // HEAD stays where the VM put it
+	// Its settings, hooks and files in .git that differ from the host's.
+	settings []string
+	head     bool // HEAD stays where the VM put it
+	// undone: what an earlier try staged, or an operation it copied, which
+	// the VM had unstaged or ended, is there again.
+	undone bool
 	// The working tree the host sent was applied (applied-tree), and the
 	// paths of it the VM had a file at already.
 	tree bool
@@ -764,9 +1006,9 @@ type seedKept struct {
 }
 
 // parseKept reads seedApply's answer, out: kept-ref, kept-head,
-// applied-tree and lfs-setup-failed lines, then, after a kept-files line, paths each ending in
-// a NUL, and after an empty one, pre's. What the VM printed is untrusted,
-// so it's only shown (shown).
+// kept-setting, undone, applied-tree and lfs-setup-failed lines, then,
+// after a kept-files line, paths each ending in a NUL, and after an empty
+// one, pre's. What the VM printed is untrusted, so it's only shown (shown).
 func parseKept(out string) seedKept {
 	var k seedKept
 	refs, files, _ := strings.Cut("\n"+out, "\nkept-files\n")
@@ -775,6 +1017,10 @@ func parseKept(out string) seedKept {
 		if r, ok := strings.CutPrefix(line, "kept-ref "); ok && r != "" {
 			k.refs = append(k.refs, strings.TrimPrefix(r, "refs/heads/"))
 		}
+		if s, ok := strings.CutPrefix(line, "kept-setting "); ok && s != "" {
+			k.settings = append(k.settings, s)
+		}
+		k.undone = k.undone || line == "undone"
 		k.head = k.head || line == "kept-head"
 		k.tree = k.tree || line == "applied-tree"
 		k.lfs = k.lfs || line == "lfs-setup-failed"
@@ -893,6 +1139,9 @@ func (e seeder) sayKept(dir string, tree *seedTree, kept seedKept) {
 	if kept.head {
 		e.Warn(msg.CloneKeptHead(dir))
 	}
+	if kept.undone {
+		e.Warn(msg.ClonePutBack(dir))
+	}
 	switch {
 	case tree == nil:
 	case !kept.tree:
@@ -913,6 +1162,9 @@ func (e seeder) sayKept(dir string, tree *seedTree, kept seedKept) {
 	}
 	if len(kept.files) > 0 {
 		e.Warn(msg.CloneKeptFiles(len(kept.files), dir, shown(kept.files)))
+	}
+	if len(kept.settings) > 0 {
+		e.Warn(msg.CloneKeptSettings(len(kept.settings), dir, shown(kept.settings)))
 	}
 }
 
@@ -1056,7 +1308,7 @@ func (e seeder) sendPack(ctx context.Context, t *target, dir, try string, data s
 		return "", msg.CloneSeedFailed(vm).Because(werr)
 	case err != nil:
 		_, _ = io.WriteString(e.LogWriter(), redact.String(out.String()))
-		return "", backend.Logged(msg.CloneSeedFailed(vm))
+		return "", seedFailed(vm, out.String())
 	}
 	return out.String(), nil
 }
