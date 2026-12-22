@@ -469,18 +469,48 @@ cut_short() {
   die "$1"
 }
 
-# whiteouts DIR DO: runs DO for each of overlayfs's whiteouts below DIR, character devices numbered
-# 0:0, with its path below DIR.
-whiteouts() {
-  local f
-  (
-    set -o pipefail
-    find "$1" -type c -print0 | while IFS= read -r -d '' f; do
-      ! whiteout "$f" || "$2" "${f#"$1"/}" || exit 1
-    done
-  )
+# The steps below that go through the VM's Nix files pass lists of paths, each with a NUL after it,
+# from one command to the next, as a process for each path would take minutes for tens of thousands.
+
+# whiteout PATH: whether PATH is one of overlayfs's whiteouts, a character device numbered 0:0.
+whiteout() { whiteout_stat "$(stat -c '%f %t %T' "$1" 2>/dev/null)"; }
+whiteout_stat() { [[ $1 == 2[0-9a-f][0-9a-f][0-9a-f]' 0 0' ]]; }
+
+# sift KIND [TEST ARG…]: of the paths on standard input that TEST ARG… PATH is true for, prints the
+# whiteouts, or with the KIND others, the rest.
+sift() {
+  local kind=$1 f n=0 batch=()
+  shift
+  while IFS= read -r -d '' f; do
+    (($# == 0)) || "$@" "$f" || continue
+    batch[n]=$f
+    (((n += 1) < 256)) && continue # paths of 4096 bytes still fit a command line
+    sift_batch
+    n=0 batch=()
+  done
+  ((n == 0)) || sift_batch
 }
-whiteout() { [[ $(stat -c '%f %t %T' "$1" 2>/dev/null) =~ ^2[0-9a-f]{3}\ 0\ 0$ ]]; }
+
+# sift_batch: sift's work on the paths in batch. stat's lines are matched with them by their order,
+# as Ubuntu's stat changes a name that isn't UTF-8. When it can't read one of them, each is read
+# alone, and one it can't read is no whiteout.
+sift_batch() {
+  local f out line i=0 whiteouts=() others=() IFS=$'\n'
+  out=$(stat -c '%f %t %T' "${batch[@]}" 2>/dev/null) || out=''
+  for line in $out; do
+    if whiteout_stat "$line"; then whiteouts[i]=${batch[i]-}; else others[i]=${batch[i]-}; fi
+    i=$((i + 1))
+  done
+  if ((i != n)); then
+    whiteouts=() others=() i=0
+    for f in "${batch[@]}"; do
+      if whiteout "$f"; then whiteouts[i]=$f; else others[i]=$f; fi
+      i=$((i + 1))
+    done
+  fi
+  [[ $kind == whiteouts ]] || whiteouts=(${others[@]+"${others[@]}"})
+  ((${#whiteouts[@]} == 0)) || printf '%s\0' "${whiteouts[@]}"
+}
 
 # clear_opaque DIR [OPTION…]: takes overlayfs's opaque mark, under which a folder hides the same one
 # in the layers below, off DIR and each folder in it that find's options let through. setfattr fails
@@ -519,23 +549,13 @@ is_opaque() {
 
 # shows LOWERS PATH: by, which of LOWERS, folders top first with a colon after each, an overlay of
 # them would show PATH from, or nothing when it would show nothing there. It fails when a mark can't
-# be read. The layers' Nix files never change, so it remembers which of them reach the last folder it
-# looked in, as most of a VM's whiteouts are in one.
-reached='' reached_dir=''
+# be read. It starts processes for each folder on the way, so it's for a path or two: clear_whiteouts
+# looks many up.
 shows() {
-  local on dir='' reach rc=0
+  local on dir='' reach
   by=''
   [[ $2 != */* ]] || dir=${2%/*}
-  if [[ $1 == "$nixlower" && -n $dir && $dir == "$reached_dir" ]]; then
-    reach=$reached
-  else
-    # A name from the VM's disk may hold a * or a ?, which is no pattern here.
-    set -f
-    merged "$1" "$dir" || rc=1
-    set +f
-    [[ $rc == 0 ]] || return 1
-    [[ $1 != "$nixlower" ]] || reached=$reach reached_dir=$dir
-  fi
+  merged "$1" "$dir" || return 1
   while [[ -n $reach ]]; do
     on=${reach%%:*} reach=${reach#*:}
     there "$on/$2" || continue
@@ -565,18 +585,52 @@ merged() {
   done
 }
 
-# shown PATH: deletes the whiteout at PATH in /nix's upper folder when the new stack's layers show
-# something there, as a collection that deleted the old layers' store paths would hide the new
-# layers'. A default profile of the VM's own, or its deletion, keeps the generations the user deleted.
-shown() {
-  local by
-  if [[ $1 == "$profiles/default" || ${1%/*} == "$profiles" && ${1##*/} =~ $generation ]]; then
-    ! there "$D/nix/upper/$profiles/default" || return 0
-  fi
-  shows "$nixlower" "$1" || return 1
-  [[ -z $by ]] || rm -f "$D/nix/upper/$1"
+# The options of /nix's overlay, under which overlayfs allows other lower layers under a kept upper
+# one.
+nix_options=redirect_dir=off,index=off,metacopy=off,xino=off
+
+# clear_hiding: deletes the whiteouts in /nix's upper folder where the new stack's layers show
+# something, as a collection that deleted the old layers' store paths would hide the new layers'.
+# What they show is what overlayfs shows of them alone, as /nix's overlay will, mounted for now where
+# the root overlay goes later. Overlayfs takes no fewer than two folders without an upper one, so an
+# empty one of the root's is below them.
+clear_hiding() {
+  local rc=0
+  mount -t overlay overlay -o "ro,lowerdir=$nixlower$m/carry,$nix_options" "$N" || return 1
+  if mountpoint -q "$N"; then clear_whiteouts hiding || rc=1; else rc=1; fi
+  umount "$N" && return "$rc"
 }
-bare() { rm -f "$D/nix/upper/$1"; }
+
+# clear_whiteouts [TEST]: deletes the whiteouts in /nix's upper folder, or those that TEST is true
+# for, whatever the order: none decides on another's.
+clear_whiteouts() {
+  local dir='' reached=1 own=''
+  ! there "$D/nix/upper/$profiles/default" || own=1
+  (
+    set -o pipefail
+    cd "$D/nix/upper" && find . -type c -print0 | sift whiteouts "$@" | xargs -0 rm -f
+  )
+}
+
+# hiding PATH: whether the layers show something at PATH, ./ and a path below /nix. A default profile
+# of the VM's own, or its deletion, which own says, keeps the generations the user deleted. Most
+# whiteouts are in one folder, so it remembers the last it looked in, dir, and whether the layers
+# show it as a folder with no link on the way, reached.
+hiding() {
+  local f=${1#./} in=''
+  [[ $f != */* ]] || in=${f%/*}
+  if [[ -n $own && $in == "$profiles" ]]; then
+    [[ ${f##*/} != default && ! ${f##*/} =~ $generation ]] || return 1
+  fi
+  if [[ $in != "$dir" ]]; then
+    # A name from the VM's disk may hold a * or a ?, which is no pattern here.
+    set -f
+    dir=$in reached=''
+    ! folder "$N" "$in" || reached=1
+    set +f
+  fi
+  [[ -n $reached ]] && there "$N/$f"
+}
 
 # find_nix FILE OWN: other_nix, whether the VM's own default profile, among its Nix files in OWN on
 # the disk, is set aside. It is when it leads nowhere, on a generation that the VM wouldn't see over
@@ -614,19 +668,30 @@ profile_place() {
 }
 
 # set_profile_aside: the default profile out of /nix's upper folder and into the old system layer, at
-# the path it had, so the new layer's shows.
+# the path it had, so the new layer's shows. The profile goes first, as once it's there a later boot
+# does the rest, and the whiteouts of its generations go last, as without them the VM could see the
+# generation that the profile is on again.
 set_profile_aside() {
-  local at
+  local at from=$D/nix/upper/$profiles to=$D/system.prev/upper/nix/$profiles
   folder "$D" "nix/upper/$profiles" || return 0
-  profile_place system.prev && default_profile "$D/nix/upper/$profiles" put_aside
+  profile_place system.prev || return 1
+  (
+    set -o pipefail
+    default_profile "$from" printf '%s\0' | sift others | into_place "$to" | xargs -0 -r mv -t "$to" &&
+      default_profile "$from" printf '%s\0' | sift whiteouts | xargs -0 rm -f
+  )
 }
-put_aside() {
-  local to=$D/system.prev/upper/nix/$profiles
-  if whiteout "$1"; then
-    rm -f "$1"
-  else
-    mkdir -p "$to" && ! there "$to/${1##*/}" && mv -T "$1" "$to/${1##*/}"
-  fi
+
+# into_place DIR: prints the paths on standard input, up to one whose name is in DIR already, which
+# fails. It makes DIR for the first.
+into_place() {
+  local f made=''
+  while IFS= read -r -d '' f; do
+    [[ -n $made ]] || mkdir -p "$1" || return 1
+    made=1
+    ! there "$1/${f##*/}" || return 1
+    printf '%s\0' "$f"
+  done
 }
 
 # overlaid: whether the disk's nix/ is in the form that /nix's overlay has, an upper folder and
@@ -641,7 +706,7 @@ handover_nix() {
   if [[ -z $nixlower ]]; then
     if overlaid; then
       # What the layers showed is gone, so nothing is left for its marks to hide.
-      if ! { whiteouts "$up" bare && clear_opaque "$up"; }; then
+      if ! { clear_whiteouts && clear_opaque "$up"; }; then
         cut_short "can't clear overlayfs's marks from the VM's Nix files"
       fi
       mv -T "$up" "$tmp" || cut_short "can't move the VM's Nix files to $tmp"
@@ -670,7 +735,7 @@ handover_nix() {
     [[ ! -d $up/var || -L $up/var ]] || clear_opaque "$up/var" || cut_short "can't clear overlayfs's marks from the VM's Nix files"
   fi
   [[ ! -d $up/store || -L $up/store ]] || clear_opaque "$up/store" -maxdepth 0 || cut_short "can't clear overlayfs's marks from the VM's Nix store"
-  whiteouts "$up" shown || cut_short "can't clear overlayfs's whiteouts from the VM's Nix files"
+  clear_hiding || cut_short "can't clear overlayfs's whiteouts from the VM's Nix files"
 }
 
 # check_init: stops the boot unless the new stack shows an /sbin/init, which a layer may hide, through
@@ -823,8 +888,7 @@ mount -t overlay overlay -o "lowerdir=$lower$R/,upperdir=$D/system/upper,workdir
   die "can't mount the root overlay"
 mountpoint -q "$N" || die "the root overlay isn't a mount point"
 
-# mount_nix: the layers' Nix files under an overlay of /nix's own, with the options under which
-# overlayfs allows other lower layers under a kept upper one. Its folders are in the disk's nix/,
+# mount_nix: the layers' Nix files under an overlay of /nix's own. Its folders are in the disk's nix/,
 # which holds nothing else then: a store there would be hidden, so the boot stops.
 mount_nix() {
   local f
@@ -833,7 +897,7 @@ mount_nix() {
       die "the VM's disk has Nix files of its own, which its layers' would hide"
   done
   mkdir -p "$D/nix/upper" "$D/nix/work" || die "can't make the folders of /nix's overlay"
-  mount -t overlay overlay -o "lowerdir=${nixlower%:},upperdir=$D/nix/upper,workdir=$D/nix/work,redirect_dir=off,index=off,metacopy=off,xino=off" "$N/nix" ||
+  mount -t overlay overlay -o "lowerdir=${nixlower%:},upperdir=$D/nix/upper,workdir=$D/nix/work,$nix_options" "$N/nix" ||
     die "can't mount /nix's overlay"
 }
 for b in home:/home docker:/var/lib/docker containerd:/var/lib/containerd nix:/nix; do

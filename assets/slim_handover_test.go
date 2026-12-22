@@ -25,20 +25,35 @@ const (
 
 // The fakes of the commands that read and clear those marks: find, whose
 // -type c finds the whiteouts and devices, stat, for its %f %t %T alone,
-// setfattr and getfattr.
+// setfattr and getfattr. stat goes on after a path it can't read, as the
+// real one does, and can't read one that holds $T/stat.fails's text.
+//
+// The ones that change many paths call snap before each, as a stop can
+// fall between any two: noSnap's, or snapshotter's.
 const (
 	findFake = `case " $* " in
-*" -type c "*) /usr/bin/find "$1" -type f -size -2 -exec /bin/sh -c 'case $(/bin/cat "$1") in "` + whiteoutMark + `" | "` + deviceMark + `") printf "%s\0" "$1" ;; esac' - {} \; ;;
+*" -type c "*) /usr/bin/find "$1" -type f -size -2 -exec /bin/sh -c 'for f; do
+  is=; IFS= read -r is < "$f"
+  case $is in "` + whiteoutMark + `" | "` + deviceMark + `") printf "%s\0" "$f" ;; esac
+done' - {} + ;;
 *) exec /usr/bin/find "$@" ;;
 esac`
-	statFake = `[ -e "$3" ] || [ -L "$3" ] || exit 1
-is=
-[ -L "$3" ] || [ ! -f "$3" ] || is=$(/bin/cat "$3")
-case $is in "` + whiteoutMark + `") echo "2000 0 0" ;; "` + deviceMark + `") echo "21b6 0 3" ;; *) echo "81a4 0 0" ;; esac`
+	statFake = `[ "$1 $2" = "-c %f %t %T" ] || exit 2
+shift 2; rc=0 fails=
+[ ! -f "$T/stat.fails" ] || fails=$(/bin/cat "$T/stat.fails")
+for f; do
+  if [ ! -e "$f" ] && [ ! -L "$f" ]; then rc=1; continue; fi
+  if [ -n "$fails" ]; then case $f in *"$fails"*) rc=1; continue ;; esac; fi
+  is=
+  if [ ! -L "$f" ] && [ -f "$f" ]; then IFS= read -r is < "$f"; fi
+  case $is in "` + whiteoutMark + `") echo "2000 0 0" ;; "` + deviceMark + `") echo "21b6 0 3" ;; *) echo "81a4 0 0" ;; esac
+done
+exit $rc`
 	setfattrFake = `[ "$1 $2 $3" = "-h -x trusted.overlay.opaque" ] || exit 2
 shift 3; rc=0
-for d; do [ -f "$d/` + opaqueMark + `" ] && /bin/rm "$d/` + opaqueMark + `" || rc=1; done
+for d; do [ -f "$d/` + opaqueMark + `" ] && snap && /bin/rm "$d/` + opaqueMark + `" || rc=1; done
 exit $rc`
+	noSnap = "snap() { :; }\n"
 	// getfattr either lists the marked folders among those given or reads
 	// the mark of one (-d). The first fails with $T/getfattr.fails, and the
 	// second for a path that holds $T/marks.fails's text, once the mark of
@@ -66,22 +81,57 @@ if [ -f "$T/pinned" ] && /usr/bin/grep -qxF -e "$2" "$T/pinned"; then
   [ ! -f "$T/flag" ] || flags=$(/bin/cat "$T/flag")
 fi
 echo "$flags $2"`
-	// mvFake is mv with GNU's -T, a plain rename(2), which the Mac's
-	// lacks, and which refuses to move what's immutable, as ext4 does.
+	// mvFake is mv with GNU's -T, a plain rename(2), and its -t, which the
+	// Mac's lacks, and which refuses to move what's immutable, as ext4
+	// does.
 	mvFake = `for a; do
   [ ! -f "$T/pinned" ] || ! /usr/bin/grep -qxF -e "$a" "$T/pinned" || { echo "mv: $a: Operation not permitted" >&2; exit 1; }
 done
+if [ "$1" = -t ]; then
+  to=$2; shift 2
+  [ $# != 0 ] || { echo "mv: missing file operand" >&2; exit 1; }
+  for a; do snap; /bin/mv "$a" "$to/" || exit 1; done
+  exit 0
+fi
 if [ "$1" = -T ]; then
   shift
   if [ -d "$2" ] && [ ! -L "$2" ]; then /bin/rmdir "$2" || exit 1; fi
 fi
 exec /bin/mv "$@"`
+	// rmFake is rm, which deletes the files that -f names one by one, and
+	// half of a folder before the rest of it where snapshotter has half.
+	rmFake = `if [ "$1" = -f ]; then
+  shift; rc=0
+  for a; do snap; /bin/rm -f "$a" || rc=1; done
+  exit $rc
+fi
+for a; do [ ! -d "$a" ] || half "$a"; done
+exec /bin/rm "$@"`
+	// viewMountFake is mountFake with the mount that shows what the
+	// layers' Nix files show together, over what's at the root overlay's
+	// mount point: $T/view, an overlay's model of them, for the options in
+	// $T/view.options alone. It fails with $T/view.fails.
+	viewMountFake = `N=$R/usr/lib/devvm/mnt/root
+case "$*" in
+"-t overlay overlay -o ro,lowerdir="*"/meta/nix"*)
+  [ "$4 $5 $6" = "-o $(/bin/cat "$T/view.options") $N" ] && [ ! -f "$T/view.fails" ] || exit 1
+  /bin/rm -rf "$T/under"
+  /bin/mv "$N" "$T/under" && /bin/cp -R "$T/view" "$N" || exit 1
+  [ -f "$T/unbound" ] || printf '%s\n' "$N" >> "$T/mounted"
+  exit 0 ;;
+esac
+` + mountFake
+	viewUmountFake = `[ "$*" = "$R/usr/lib/devvm/mnt/root" ] && [ ! -f "$T/umount.fails" ] || exit 1
+/bin/rm -rf "$1" && /bin/mv "$T/under" "$1" || exit 1
+/usr/bin/grep -vxF -e "$1" "$T/mounted" > "$T/mounted.left"
+/bin/mv "$T/mounted.left" "$T/mounted"`
 )
 
 // snapshotter wraps a fake's body, so the VM's disk is copied as it is
 // before the command runs, one of the disks a stop there would leave. Of
-// a folder's deletion and of tar's extraction, it copies the disk with
-// half the work done too. The last is the first with no move left to
+// a command that changes many paths, it copies the disk before each, and
+// of a folder's deletion and of tar's extraction, the disk with half the
+// work done too. The last is the first with no move left to
 // finish, as the steps after it are any boot's.
 const snapshotter = `D=$R/usr/lib/devvm/mnt/disk
 snap() {
@@ -216,7 +266,7 @@ func newMachine(t *testing.T, base string, layers []fakeLayer, stops bool) *aMac
 	if stops {
 		for name, body := range map[string]string{
 			"mv": mvFake, "rmdir": `exec /bin/rmdir "$@"`, "mkdir": `exec /bin/mkdir "$@"`, "sync": "", "setfattr": setfattrFake, "chroot": "",
-			"rm":  `for a; do [ ! -d "$a" ] || half "$a"; done; exec /bin/rm "$@"`,
+			"rm":  rmFake,
 			"tar": tarFake + "\n" + `case $1 in -x) half "$3" ;; esac`,
 		} {
 			h.fake(t, name, snapshotter+body)
@@ -258,9 +308,13 @@ func handoverHarness(t *testing.T, d disk, base string, layers []fakeLayer) *sli
 	t.Helper()
 	h := stackHarness(t, layers)
 	h.lend(t, "xargs", "readlink")
-	for name, body := range map[string]string{"mv": mvFake, "find": findFake, "stat": statFake, "setfattr": setfattrFake, "getfattr": getfattrFake, "lsattr": lsattrFake} {
+	for name, body := range map[string]string{
+		"mv": noSnap + mvFake, "find": findFake, "stat": statFake, "setfattr": noSnap + setfattrFake, "getfattr": getfattrFake, "lsattr": lsattrFake,
+		"mount": viewMountFake, "umount": viewUmountFake,
+	} {
 		h.fake(t, name, body)
 	}
+	h.putView(t, layers)
 	cmdline := "quiet devvm.base=" + base
 	if len(layers) > 0 {
 		cmdline += " " + layersParam(layers)
@@ -269,6 +323,24 @@ func handoverHarness(t *testing.T, d disk, base string, layers []fakeLayer) *sli
 	h.put(t, "sbin/init", "")
 	d.write(t, filepath.Join(h.root, "dev/vda.tree"))
 	return h
+}
+
+// putView makes the view that viewMountFake mounts: what an overlay of the
+// layers' Nix files shows, and the options it has to be mounted with, the
+// layers top first and an empty folder of the root's below them.
+func (h *slimHarness) putView(t *testing.T, layers []fakeLayer) {
+	t.Helper()
+	m := filepath.Join(h.root, "usr/lib/devvm/mnt")
+	options := "ro,lowerdir="
+	var stack []disk
+	for i, l := range layers {
+		if nix := disk(l.files).under("meta/nix"); len(nix) > 0 {
+			stack = append(stack, nix)
+			options += fmt.Sprintf("%s/layer%d/meta/nix:", m, i+1)
+		}
+	}
+	overlay(stack...).write(t, filepath.Join(h.dir, "view"))
+	h.put(t, "../view.options", options+m+"/carry,redirect_dir=off,index=off,metacopy=off,xino=off")
 }
 
 // stamp is the stack's keys as the disk has them, with its newline.
@@ -540,27 +612,118 @@ func overlay(stack ...disk) disk {
 	return out
 }
 
+// manyMarks is n of a VM's marks over two layers, spread over as many
+// folders as folders says. Most are whiteouts that hide something of a
+// layer's, and these stay: a device that isn't a whiteout, a whiteout of
+// what no layer shows, for want of it or as the top one deleted it, one
+// below a link of a layer's, which overlayfs never follows, and with
+// unread one that can't be read. It returns the VM's Nix files, the two
+// layers', top first, and the VM's that stay.
+func manyMarks(n, folders int, unread bool) (mine disk, layers []disk, stay disk) {
+	mine, stay = disk{"store/mine": "m"}, disk{"store/mine": "m"}
+	layers = []disk{{"store/any": "x"}, {"store/any": "x", "store/real/p": "x"}}
+	for i := range n {
+		p := fmt.Sprintf("store/d%d/p%d", i%folders, i)
+		body, stays := whiteoutMark, i%8 < 4
+		switch i % 8 {
+		case 0: // no layer has it
+		case 1:
+			body = deviceMark
+			layers[1][p] = "x"
+		case 2:
+			layers[0][p], layers[1][p] = whiteoutMark, "x"
+		case 3:
+			p = fmt.Sprintf("store/link%d/p", i)
+			layers[0][filepath.Dir(p)] = "-> real"
+		case 4:
+			if unread {
+				p, stays = p+"unread", true
+			}
+			layers[1][p] = "x"
+		case 5: // a link that leads nowhere here, as most of Nix's do
+			layers[1][p] = "-> /nix/store/none"
+		default:
+			layers[i%2][p] = "x"
+		}
+		mine[p] = body
+		if stays {
+			stay[p] = body
+		}
+	}
+	return mine, layers, stay
+}
+
+// However many whiteouts the VM has, in one folder or in one each, and
+// however many generations of Nix's default profile, the handover clears
+// or moves the right ones. Hundreds more take a few more commands, not
+// one each, unless one can't be read.
+func TestShimHandoverManyMarks(t *testing.T) {
+	for name, tc := range map[string]struct {
+		folders int
+		unread  bool
+	}{"one folder": {1, false}, "a folder each": {1 << 20, false}, "some that stat fails for": {3, true}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			few := moveManyMarks(t, 16, tc.folders, tc.unread)
+			if many := moveManyMarks(t, 600, tc.folders, tc.unread); many > few+12 && !tc.unread {
+				t.Errorf("%d commands for 600 marks, and %d for 16", many, few)
+			}
+		})
+	}
+}
+
+// moveManyMarks moves a VM with manyMarks's files, and as many generations
+// of a default profile, which is set aside, every other one deleted. It
+// checks what's left of them, and returns how many commands that took.
+func moveManyMarks(t *testing.T, n, folders int, unread bool) int {
+	t.Helper()
+	const profiles = "var/nix/profiles"
+	mine, below, stay := manyMarks(n, folders, unread)
+	aside := disk{"default": "-> default-1-link"}
+	for i := range n {
+		g := fmt.Sprintf("default-%d-link", i+1)
+		mine[profiles+"/"+g] = whiteoutMark
+		if i%2 == 0 {
+			aside[g] = "-> /nix/store/p"
+		}
+	}
+	below[0][profiles+"/default"] = "x"
+	var to []fakeLayer
+	for i, files := range below {
+		to = append(to, fakeLayer{key: fmt.Sprintf("%012x", 0xa0+i), at: 1 - i, size: 1, files: files.in("meta/nix")})
+	}
+	machine := newMachine(t, rootKey, to, false)
+	must(t, os.WriteFile(filepath.Join(machine.dir, "stat.fails"), []byte("unread"), 0o600))
+	d := prepared(nil, to).with(mine.with(aside.in(profiles)).in("nix/upper")).with(disk{"nix/work/work/x": "x"})
+	after, out, booted, _ := machine.boot(t, slimBash(t), d)
+	got := after.under("nix/upper")
+	maps.DeleteFunc(got, func(_, body string) bool { return body == "/" })
+	if !booted || got.String() != stay.String() {
+		t.Fatalf("%d marks: booted %v, the VM's Nix files\n%s\nwant\n%s\n%s", n, booted, got, stay, out)
+	}
+	if got := after.under("system.prev/upper/nix/" + profiles); got.String() != aside.String() {
+		t.Fatalf("%d marks: set aside\n%s\nwant\n%s", n, got, aside)
+	}
+	// From the mark on: before it, a whiteout here, a file, is asked for the
+	// flags that a real one, a device, can't have.
+	calls := machine.calls(t)
+	return len(calls) - slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, "mv ") })
+}
+
 // A whiteout's name is never taken for a pattern, though it matches a file
-// in the shim's own folder, and looking up many in one folder reads the
-// layers' marks on the way there once.
+// in the shim's own folder, nor for an option or a line's end.
 func TestShimHandoverWhiteoutNames(t *testing.T) {
 	var to []fakeLayer
 	for i := range 4 {
 		to = append(to, fakeLayer{key: fmt.Sprintf("%012x", 0xa0+i), at: 3 - i, size: 1, files: map[string]string{"meta/nix/store/any": "x"}})
 	}
 	before, after := prepared(nil, to), moved(nil, to).with(disk{"nix/upper/store/mine": "m", "nix/work/work/x": "x"})
-	names := []string{"[s]lim", "sl?m", "*", "plain"}
-	for i := range 20 {
-		names = append(names, fmt.Sprintf("p%d", i))
-	}
-	for _, name := range names {
-		to[3].files["meta/nix/store/"+name+"/x"] = "x"
-		// One below the pattern, so the pattern is on the way to it.
-		before["nix/upper/store/"+name+"/x"] = whiteoutMark
-	}
-	for i := range 20 {
-		to[2].files[fmt.Sprintf("meta/nix/store/many/q%d", i)] = "x"
-		before[fmt.Sprintf("nix/upper/store/many/q%d", i)] = whiteoutMark
+	for i, name := range []string{"[s]lim", "sl?m", "*", "plain", "-rf", "a\nb", "\n", "a b ", "%n\\0", "2000 0 0"} {
+		// One below the name, so it's on the way to it, and one named so.
+		for _, p := range []string{name + "/x", "in/" + name} {
+			to[i%4].files["meta/nix/store/"+p] = "x"
+			before["nix/upper/store/"+p] = whiteoutMark
+		}
 	}
 	before = before.with(disk{"nix/upper/store/mine": "m", "nix/work/work/x": "x"})
 	shimCase(t, "names", func(t *testing.T) *slimHarness { return handoverHarness(t, before, rootKey, to) }, func(t *testing.T, h *slimHarness, out string, ok bool) {
@@ -569,22 +732,15 @@ func TestShimHandoverWhiteoutNames(t *testing.T) {
 		if want := after.moving(); !ok || got.String() != want.String() {
 			t.Errorf("ok %v, the disk\n%s\nwant\n%s\n%s", ok, got, want, out)
 		}
-		reads := 0
-		for _, c := range h.calls(t) {
-			if strings.HasPrefix(c, "getfattr -h --absolute-names -d ") && strings.HasSuffix(c, "/meta/nix/store/many") {
-				reads++
-			}
-		}
-		if reads != 1 {
-			t.Errorf("read the mark of the one layer's store/many %d times for its 20 whiteouts, want once", reads)
-		}
 	})
 }
 
 // Whiteouts of whole folders at the top of /nix go, also at a boot that
 // finishes a handover whose profile is already set aside, so nothing was
 // looked up before them. A profile behind a link in the VM's own files
-// isn't one of its own: it leads nowhere, but the marks above it stay.
+// isn't one of its own: it leads nowhere, but the marks above it stay, and
+// where a new layer's profile takes the place of the VM's own, it isn't
+// moved.
 func TestShimHandoverNixTop(t *testing.T) {
 	const profiles = "var/nix/profiles"
 	nix, old := []fakeLayer{nixLayer("aaaaaaaaaaaa")}, []fakeLayer{nixLayer("bbbbbbbbbbbb")}
@@ -597,7 +753,8 @@ func TestShimHandoverNixTop(t *testing.T) {
 			moved(old, nix).with(aside).with(disk{"system.handover": stamp(rootKey, nix), "nix/upper/store": whiteoutMark, "nix/upper/var/mine": "x"}),
 			moved(old, nix).with(aside).with(disk{"nix/upper/var/mine": "x"}),
 		},
-		"a profile behind a link": {prepared(nix, nix).with(link), moved(nix, nix).with(link)},
+		"a profile behind a link":                  {prepared(nix, nix).with(link), moved(nix, nix).with(link)},
+		"a profile behind a link, another layer's": {prepared(old, nix).with(link), moved(old, nix).with(link).with(disk{"nix/upper/var/" + opaqueMark: ""})},
 	} {
 		shimCase(t, name, func(t *testing.T) *slimHarness { return handoverHarness(t, tc.before.with(work), rootKey, nix) }, func(t *testing.T, h *slimHarness, out string, ok bool) {
 			got, want := readDisk(t, filepath.Join(h.root, stackDisk)).moving(), tc.after.with(work).moving()
@@ -1260,15 +1417,25 @@ func TestShimHandoverStepFails(t *testing.T) {
 		"folders it can't check": {plain, func(t *testing.T, h *slimHarness) {
 			h.fake(t, "find", `case "$*" in *"-type d"*) ! /usr/bin/grep -q '^setfattr' "$T/calls" || exit 1 ;; esac`+"\n"+findFake)
 		}, "can't clear"},
-		"whiteouts it can't see": {plain, func(t *testing.T, h *slimHarness) { h.fake(t, "find", "exit 1") }, "can't clear"},
+		"whiteouts it can't see": {plain, func(t *testing.T, h *slimHarness) {
+			h.fake(t, "find", `case "$*" in *"-type c"*) exit 1 ;; esac`+"\n"+findFake)
+		}, "can't clear overlayfs's marks"},
+		"whiteouts it can't see over layers": {m, func(t *testing.T, h *slimHarness) {
+			h.fake(t, "find", `case "$*" in *"-type c"*) exit 1 ;; esac`+"\n"+findFake)
+		}, "can't clear overlayfs's whiteouts"},
 		"the layers' marks": {m, func(t *testing.T, h *slimHarness) {
 			h.put(t, "../marks.late", "")
 			h.put(t, "../marks.fails", "/meta/nix/var")
 		}, "can't read overlayfs's marks in the layers' Nix files"},
-		"the marks above a whiteout": {m, func(t *testing.T, h *slimHarness) {
-			h.put(t, "../marks.late", "")
-			h.put(t, "../marks.fails", "/meta/nix/store")
+		"what the layers show":            {m, func(t *testing.T, h *slimHarness) { h.put(t, "../view.fails", "") }, "can't clear overlayfs's whiteouts"},
+		"what the layers show, unmounted": {m, func(t *testing.T, h *slimHarness) { h.put(t, "../unbound", h.root+"/usr/lib/devvm/mnt/root\n") }, "can't clear overlayfs's whiteouts"},
+		"what the layers show, kept":      {m, func(t *testing.T, h *slimHarness) { h.put(t, "../umount.fails", "") }, "can't clear overlayfs's whiteouts"},
+		"whiteouts that stay": {m, func(t *testing.T, h *slimHarness) {
+			h.fake(t, "rm", `case "$*" in *./store/*) exit 1 ;; esac; exec /bin/rm "$@"`)
 		}, "can't clear overlayfs's whiteouts"},
+		"generations that stay": {m, func(t *testing.T, h *slimHarness) {
+			h.fake(t, "mv", `[ "$1" != -t ] || exit 1`+"\n"+noSnap+mvFake)
+		}, "can't set aside the VM's Nix profile"},
 	} {
 		shimCase(t, name, func(t *testing.T) *slimHarness {
 			h := handoverHarness(t, tc.move.before, rootKey, tc.move.to)
