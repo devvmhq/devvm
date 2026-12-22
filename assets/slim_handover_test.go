@@ -870,10 +870,13 @@ func checkHiddenProfile(t *testing.T, machine *aMachine, vm string, profile disk
 }
 
 // emptyDocker is the Docker and containerd data of a VM that holds
-// nothing of its user's, as each daemon leaves it.
+// nothing of its user's, as each daemon leaves it, dockerd's own containerd
+// and a build's cache in the older image store included.
 func emptyDocker() disk {
 	return disk{
-		"docker/image/overlay2/repositories.json": `{"Repositories":{}}`, "docker/containers": "/", "docker/volumes/metadata.db": "db",
+		"docker/containerd/daemon/io.containerd.content.v1.content/blobs/sha256": "/", "docker/containerd/daemon/io.containerd.metadata.v1.bolt/meta.db": "db",
+		"docker/buildkit/content/blobs/sha256/0123": "cache",
+		"docker/image/overlay2/repositories.json":   `{"Repositories":{}}`, "docker/containers": "/", "docker/volumes/metadata.db": "db",
 		"docker/volumes/backingFsBlockDev": deviceMark, "docker/image/identity-cache.db": "db", "docker/network/files/local-kv.db": "db",
 		"docker/swarm": "/", "docker/plugins/tmp": "/", "docker/plugins/storage": "/", "docker/image/overlay2/imagedb/content/sha256": "/",
 		"containerd/io.containerd.content.v1.content/blobs/sha256": "/", "containerd/io.containerd.metadata.v1.bolt/meta.db": "db",
@@ -923,7 +926,10 @@ func dockerMoves() map[string]aMove {
 // it is.
 func TestShimHandoverDockerInUse(t *testing.T) {
 	m := dockerMoves()["nothing held"]
-	const content = "containerd/io.containerd.content.v1.content"
+	const (
+		content = "containerd/io.containerd.content.v1.content"
+		own     = "docker/containerd/daemon/io.containerd.content.v1.content"
+	)
 	type held struct {
 		files  disk
 		pinned string
@@ -934,13 +940,16 @@ func TestShimHandoverDockerInUse(t *testing.T) {
 		"a container":       {files: disk{"docker/containers/0123/config.v2.json": "{}"}},
 		"a swarm":           {files: disk{"docker/swarm/docker-state.json": "{}"}},
 		"a plugin":          {files: disk{"docker/plugins/" + strings.Repeat("a", 64) + "/config.json": "{}"}},
+		"a volume":          {files: disk{"docker/volumes/data/_data": "/"}},
 		"containerd's blob": {files: disk{content + "/blobs/sha256/0123": "b"}},
+		"dockerd's own":     {files: disk{own + "/blobs/sha256/0123": "b"}},
 		"docker, fixed":     {pinned: "docker"},
 		"containerd, fixed": {pinned: "containerd"},
 	}
 	for _, dir := range []string{
 		"docker", "docker/image", "docker/containers", "docker/volumes", "docker/swarm", "docker/plugins", "docker/image/overlay2", "docker/image/overlay2/imagedb",
 		"docker/image/overlay2/imagedb/content", "docker/image/overlay2/imagedb/content/sha256", "containerd", content, content + "/blobs", content + "/blobs/sha256",
+		"docker/containerd", "docker/containerd/daemon", own, own + "/blobs", own + "/blobs/sha256",
 	} {
 		cases["a link for "+dir] = held{files: disk{dir: "-> /mnt/big"}}
 	}

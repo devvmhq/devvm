@@ -402,14 +402,17 @@ free() { ! pinned "$1"; }
 
 # in_use: whether the VM's Docker and containerd data hold an image, a container, a volume, a swarm
 # or a plugin, by the daemons' own files, as neither runs yet. What it can't read as empty, such as
-# a link, or can't move is in use.
+# a link, or can't move is in use. A dockerd that found no containerd running starts its own, which
+# keeps its images in docker/.
 in_use() {
-  local d=$D/docker blobs=$D/containerd/io.containerd.content.v1.content/blobs f held
+  local d=$D/docker f held
+  local blobs=$D/containerd/io.containerd.content.v1.content/blobs own=$d/containerd/daemon/io.containerd.content.v1.content/blobs
   ! pinned "$d" && ! pinned "$D/containerd" || return 0
-  for f in "$d" "$d/image" "$d/containers" "$d/volumes" "$d/swarm" "$d/plugins" "$D/containerd" "${blobs%/*}" "$blobs"; do
+  for f in "$d" "$d/image" "$d/containers" "$d/volumes" "$d/swarm" "$d/plugins" "$D/containerd" "${blobs%/*}" "$blobs" \
+    "$d/containerd" "$d/containerd/daemon" "${own%/*}" "$own"; do
     ! there "$f" || [[ -d $f && ! -L $f ]] || return 0
   done
-  for f in "$d"/image/* "$d"/image/*/imagedb "$d"/image/*/imagedb/content "$d"/image/*/imagedb/content/* "$blobs"/*; do
+  for f in "$d"/image/* "$d"/image/*/imagedb "$d"/image/*/imagedb/content "$d"/image/*/imagedb/content/* "$blobs"/* "$own"/*; do
     [[ ! -L $f ]] || return 0
   done
   ! holds "$d/containers" && ! holds "$d/swarm" && ! holds "$d/volumes" metadata.db backingFsBlockDev &&
@@ -419,7 +422,7 @@ in_use() {
     read_keys "$f"
     [[ $was == '{"Repositories":{}}' ]] || return 0
   done
-  for f in "$d"/image/*/imagedb/content/*/* "$blobs"/*/*; do
+  for f in "$d"/image/*/imagedb/content/*/* "$blobs"/*/* "$own"/*/*; do
     ! there "$f" || return 0
   done
   return 1

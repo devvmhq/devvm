@@ -656,7 +656,20 @@ Finding the whiteouts, telling them from other devices and deleting them each go
 
 The shim alone decides whether a profile stays, because only it sees both the VM's files and the new layers. A profile at `system.prev/upper/nix/var/nix/profiles/default` says that it was set aside, and only then does what root installed in it have to be installed again.
 
-**Docker's data in a handover** stays as it is unless `move/seed` is there, the new stack has data of its own, and the VM's holds no image, container, volume, swarm, plugin or containerd blob. The shim looks for those itself, since whatever wrote `move/seed` did so while Docker ran, and takes data it can't read or rename as in use. It copies the new data as it does for a new VM, then renames each folder to `docker.old` or `containerd.old` and the copy into its place. A copy that fails, or that leaves the disk full, is deleted, and the VM keeps the data it had, because an image can be pulled again and a VM that doesn't boot is worse. So `docker.old` tells whether the swap was made, and the shim never deletes it.
+**Docker's data in a handover** stays as it is unless `move/seed` is there, the new stack has data of its own, and the VM's holds nothing of the user's. The shim looks for that itself, since whatever wrote `move/seed` did so while Docker ran, and takes data it can't read or rename as in use. These are the places it looks in, which is where Docker 29.10.2 put each thing when it ran with both of its image stores, and with and without a containerd already running:
+
+| What | Where, on the VM's disk |
+| --- | --- |
+| images in containerd's store, and what builds cached there | `containerd/io.containerd.content.v1.content/blobs`, or the same folder in `docker/containerd/daemon` when dockerd found no containerd running and started its own |
+| images in Docker's older store | `docker/image/<driver>/repositories.json` and `docker/image/<driver>/imagedb/content` |
+| containers | `docker/containers` |
+| volumes | `docker/volumes`, but for Docker's own `metadata.db` and `backingFsBlockDev` |
+| a swarm | `docker/swarm` |
+| plugins | `docker/plugins`, but for Docker's own `storage` and `tmp` |
+
+With the older store, a build's cache is in `docker/buildkit`, which doesn't count. Whatever writes `move/seed` looks in the same places, and at Docker's networks too.
+
+The shim copies the new data as it does for a new VM, then renames each folder to `docker.old` or `containerd.old` and the copy into its place. A copy that fails, or that leaves the disk full, is deleted, and the VM keeps the data it had, because an image can be pulled again and a VM that doesn't boot is worse. So `docker.old` tells whether the swap was made, and the shim never deletes it.
 
 **`/var/lib/devvm/previous`** shows `system.prev/upper`, the VM's old system layer, at every boot that finds one. It's bound read-only, `nosuid`, `nodev` and `noexec`, so nothing in it runs or changes. It holds the VM's changes to its old stack and not the stack itself.
 
