@@ -349,16 +349,17 @@ func TestBuildBundleAlone(t *testing.T) {
 }
 
 // A slim VM's console is vz's virtio console on macOS, and QEMU's serial
-// port on Linux, ttyS0 on amd64 and ttyAMA0 on arm64; the root's key and
-// base's image key end the command line, and devvm reads the image key
-// back from an instance's config (slimBaseOf).
+// port on Linux, ttyS0 on amd64 and ttyAMA0 on arm64; systemd makes no ssh
+// sockets on any of them; the root's key and base's image key end the
+// command line, and devvm reads the image key back from an instance's
+// config (slimBaseOf).
 func TestSlimCmdline(t *testing.T) {
 	for _, c := range []struct{ os, arch, console string }{
-		{"darwin", "arm64", "hvc0"}, {"linux", "amd64", "ttyS0"}, {"linux", "arm64", "ttyAMA0"},
+		{"darwin", "arm64", "hvc0"}, {"darwin", "amd64", "hvc0"}, {"linux", "amd64", "ttyS0"}, {"linux", "arm64", "ttyAMA0"},
 	} {
 		got := slimCmdline(c.os, c.arch, backend.SlimFiles{Key: baseKey, Root: rootKey})
 		if !strings.HasPrefix(got, "console="+c.console+" quiet ") ||
-			!strings.HasSuffix(got, " net.ifnames=0 dummy.numdummies=0 devvm.base="+rootKey+" devvm.image="+baseKey) {
+			!strings.HasSuffix(got, " net.ifnames=0 dummy.numdummies=0 systemd.ssh_auto=no devvm.base="+rootKey+" devvm.image="+baseKey) {
 			t.Errorf("%s/%s: %s", c.os, c.arch, got)
 		}
 		in := instance{Config: &config{Images: []limaImage{{Kernel: &limaKernel{Cmdline: got}}}}}

@@ -594,20 +594,68 @@ func TestOldLayerOverlays(t *testing.T) {
 	if in, err := l.inspect(ctx, slimVMName); err != nil || layersOf(in) != "" || len(slimNamed(in)) != 2 {
 		t.Errorf("its layers %q, its disks %v, %v", layersOf(in), slimNamed(in), err)
 	}
-	if exists(filepath.Join(l.Dirs.LimaVM(slimVMName), "kernel.cmdline")) {
-		t.Error("its command line was written again")
+	line, err := os.ReadFile(filepath.Join(l.Dirs.LimaVM(slimVMName), "kernel.cmdline"))
+	if err != nil || !strings.HasSuffix(string(line), " devvm.image="+slimKey) {
+		t.Errorf("Lima boots %q, %v; want base's line, with no layers", line, err)
 	}
 	if got, want := msg.NamesOf(l.DeleteImage(ctx, layerKey)), "image_in_use key="+layerKey+" vms="+slimVMName.String(); got != want {
 		t.Errorf("the layer under its VM: %q, want %q", got, want)
 	}
 	// The layer's image and the VM boot the base's root, as on macOS.
-	err := l.DeleteImage(ctx, slimKey)
+	err = l.DeleteImage(ctx, slimKey)
 	if got := msg.NamesOf(err); got != "base_in_use key="+slimKey+" vms="+slimVMName.String() {
 		t.Errorf("the base under a layer: %q", got)
 	}
 	stubs.Write(t, "backing-"+inst.String(), "/etc/shadow")
 	if err := l.CreateVM(ctx, layerKey, slimVMSpec("devvm-q-0123456789abce")); err == nil || !strings.Contains(err.Error(), "not a slim base's raw disk") {
 		t.Errorf("an overlay of anything else: %v", err)
+	}
+}
+
+// On a base that devvm 0.2.1 made, whose config leaves systemd's ssh
+// sockets on, a layer's build VM and a shared tool's boot with them off,
+// as Lima would reach neither VM on an Intel Mac otherwise.
+func TestBuildsTurnSSHSocketsOff(t *testing.T) {
+	const off = " systemd.ssh_auto=no"
+	for name, build := range map[vmname.VM]func(t *testing.T, l *Lima) error{
+		vmname.ImagePrefix + layerKey: func(t *testing.T, l *Lima) error {
+			t.Helper()
+			_, err := l.BuildImage(t.Context(), slimLayerSpec(t, l))
+			return err
+		},
+		ToolsVM: func(t *testing.T, l *Lima) error {
+			t.Helper()
+			spec := toolsSpec(t, t.TempDir())
+			spec.Base, spec.Kernel = slimKey, backend.Kernel{Bundle: bundleKey}
+			return l.BuildTools(t.Context(), spec)
+		},
+	} {
+		t.Run(name.String(), func(t *testing.T) {
+			sandboxed(t, runtime.GOOS)
+			l, _ := slimStub(t, runtime.GOOS)
+			base := vmname.VM(vmname.ImagePrefix + slimKey)
+			in, err := l.inspect(t.Context(), base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			line := strings.Replace(in.Config.Images[0].Kernel.Cmdline, off, "", 1)
+			if err := l.edit(t.Context(), base, "--set", ".images[0].kernel.cmdline = "+yqJSON(line)); err != nil {
+				t.Fatal(err)
+			}
+			var boots []string
+			l.Runner = &stubRecorder{before: func(args []string) {
+				if slices.Contains(args, "start") && slices.Contains(args, name.String()) {
+					b, _ := os.ReadFile(filepath.Join(l.Dirs.LimaVM(name), "kernel.cmdline"))
+					boots = append(boots, string(b))
+				}
+			}}
+			if err := build(t, l); err != nil {
+				t.Fatal(err)
+			}
+			if len(boots) != 1 || boots[0] != line+off {
+				t.Errorf("Lima boots %q, want %q", boots, line+off)
+			}
+		})
 	}
 }
 

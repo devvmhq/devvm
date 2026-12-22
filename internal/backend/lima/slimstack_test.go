@@ -588,7 +588,8 @@ func TestLayeredVM(t *testing.T) {
 				t.Fatal(err)
 			}
 			b, err := os.ReadFile(cmdline) //nolint:gosec // the test's own file
-			if err != nil || !strings.HasSuffix(string(b), " devvm.layers="+layers) || !strings.Contains(string(b), "devvm.image="+slimKey) {
+			if err != nil || !strings.HasSuffix(string(b), " devvm.layers="+layers) || !strings.Contains(string(b), "devvm.image="+slimKey) ||
+				strings.Count(string(b), "systemd.ssh_auto=no ") != 1 {
 				t.Errorf("%s: Lima boots %q, %v", c.goos, b, err)
 			}
 			calls := stubCalls(t, stubs)
@@ -614,6 +615,61 @@ func TestLayeredVM(t *testing.T) {
 		for _, n := range names {
 			if exists(slimDisks{l}.dir(n)) {
 				t.Errorf("%s: %s is still there", c.goos, n)
+			}
+		}
+	}
+}
+
+// A VM whose image devvm 0.2.1 made has a config that leaves systemd's ssh
+// sockets on, and so has a build VM cloned from that image, on layers or
+// not: each start turns them off in the file Lima boots from, once, with
+// no edit, which would give the VM new ssh host keys. What the user set by
+// hand stays: the setting in the file isn't undone or repeated, nor is
+// either value in the config.
+func TestStartTurnsSSHSocketsOff(t *testing.T) {
+	const off = " systemd.ssh_auto=no"
+	for name, c := range map[string]struct {
+		key, config, file, added string // the VM's image; more of its config's line; its file's end; what the start adds
+	}{
+		"on base":                    {slimKey, "", "", off},
+		"on layers":                  {topKey, "", "", off},
+		"on base, off in its file":   {slimKey, "", off, off},
+		"on layers, off in its file": {topKey, "", off, off},
+		"on base, off in its config": {slimKey, off, off, ""},
+		"on layers, off by config":   {topKey, off, "", ""},
+		"on base, on by config":      {slimKey, " systemd.ssh_auto=yes", "", ""},
+	} {
+		for _, goos := range []string{"darwin", "linux"} {
+			l, stubs := slimStub(t, goos)
+			stackLayer(t, l, "foo", layerKey, slimKey, layerBytes(layerKey, 5000), 0)
+			stackLayer(t, l, "foo+bar", topKey, layerKey, layerBytes(topKey, 5000), 0)
+			if err := l.CreateVM(t.Context(), c.key, slimVMSpec(slimVMName)); err != nil {
+				t.Fatal(err)
+			}
+			in, err := l.inspect(t.Context(), slimVMName)
+			if err != nil {
+				t.Fatal(err)
+			}
+			line := strings.Replace(in.Config.Images[0].Kernel.Cmdline, off, "", 1) + c.config
+			if err := l.edit(t.Context(), slimVMName, "--set", ".images[0].kernel.cmdline = "+yqJSON(line)); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(l.Dirs.LimaVM(slimVMName), "kernel.cmdline")
+			writeTestFile(t, path, line+c.file)
+			for range 2 {
+				stubs.Reset(t)
+				if err := l.Start(t.Context(), slimVMName, backend.Want{}, backend.Confinement{}); err != nil {
+					t.Fatal(err)
+				}
+				if b, err := os.ReadFile(path); err != nil || string(b) != line+c.added { //nolint:gosec // the test's own file
+					t.Errorf("%s, %s: Lima boots %q, %v; want %q", goos, name, b, err, line+c.added)
+				}
+				if calls := stubCalls(t, stubs); slices.ContainsFunc(calls, func(s string) bool { return strings.HasPrefix(s, "limactl edit") }) {
+					t.Errorf("%s, %s: edited: %q", goos, name, calls)
+				}
+				if err := l.Stop(t.Context(), slimVMName); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 	}

@@ -10,7 +10,8 @@
 # agent's login. The read-only commands change no file, each --json has
 # all that 0.2.1's had, and a launch starts each VM as it is, its disks
 # made again from base's root and the bundle's modules, with one Lima
-# edit, to one mount per agent. Then today's commands work on app as 0.2.1 left it: a secret of
+# edit, to one mount per agent, and systemd's ssh sockets turned off on
+# the kernel's command line. Then today's commands work on app as 0.2.1 left it: a secret of
 # your own set again, devvm stop and devvm rm on a VM named from another
 # folder, and devvm rm.
 [!darwin] [!linux] skip 'a fixture for macOS and Linux only'
@@ -169,6 +170,10 @@ stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.mounts = \[\{.*
 [linux] stdout '^limactl disk delete --tty=false --force devvm-[0-9a-f]{14}-[0-9a-f]{8}-root devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods\nqemu-img create -q -f qcow2 -b \S+/images/[0-9a-f]{12}/root\.erofs -F raw \S+\nlimactl disk import '
 [darwin] stdout '^chflags -R -P uchg \S*/home/src/app/\.git/config$'
 stdout '^limactl shell --start=false --workdir \S*/home/src/app devvm-app-[0-9a-f]{14}$'
+# Lima boots it with 0.2.1's command line and systemd's ssh sockets off,
+# which its config, as 0.2.1 made it, doesn't say.
+exec sh -c 'cat "$DEVVM_LIMA_HOME"/devvm-app-*/kernel.cmdline'
+stdout '\Aconsole=.* dummy\.numdummies=0 devvm\.base=[0-9a-f]{12} devvm\.image=[0-9a-f]{12} systemd\.ssh_auto=no\z'
 # Transparent mode stays off, as 0.2.1 set it.
 exec tar -xOf $STUB_DIR/sync.tar vm
 ! stdout 'DEVVM_TRANSPARENT_ADDR=''198'
@@ -208,6 +213,8 @@ stub_calls
 stdout '^limactl edit --tty=false devvm-scratch-[0-9a-f]{14} --set \.mounts = \S.*/agents/claude/dirs","writable":false\}\] --set \.ssh\.forwardAgent=true$'
 ! stdout '(?s)limactl edit .*limactl edit'
 ! stdout 'limactl (create|clone|delete) '
+exec sh -c 'cat "$DEVVM_LIMA_HOME"/devvm-scratch-*/kernel.cmdline'
+stdout ' devvm\.image=[0-9a-f]{12} systemd\.ssh_auto=no\z'
 vm_state $SCRATCH_dir/vm.json
 stdout '^agent\.mode=devvm$'
 stdout '^image=foo$'

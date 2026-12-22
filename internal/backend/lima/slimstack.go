@@ -628,11 +628,13 @@ func (s slimStacks) remove(key string) error {
 }
 
 // placeCmdline puts the kernel command line of in's config in the file
-// Lima boots it from, for a VM on layers: a clone keeps its image's file,
-// and one that names no layer would boot the VM without them.
+// Lima boots it from, with no edit of the config: a clone keeps its
+// image's file, and one that names no layer would boot a VM on layers
+// without them. A config from an image that devvm 0.2.1 made doesn't turn
+// systemd's ssh sockets off, so the file does (withoutSSHSockets).
 func placeCmdline(d paths.Dirs, in instance) error {
 	path := filepath.Join(d.LimaVM(in.Name), "kernel.cmdline")
-	want := in.Config.Images[0].Kernel.Cmdline
+	want := withoutSSHSockets(in.Config.Images[0].Kernel.Cmdline)
 	have, err := os.ReadFile(path) //nolint:gosec // Lima's own file in the VM's folder, which no VM writes
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

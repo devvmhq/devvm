@@ -350,8 +350,8 @@ func (d slimDisks) baseWhole(key string) (bool, error) {
 // Only once it's stopped, as Lima has them in use otherwise. On macOS it
 // checks the VM's main disk first (checkHead). It puts the bundle's
 // kernel and initrd, checked, in the VM's Lima folder (placeKernel), so
-// a VM moves to another kernel with no edit, and the command line of a VM
-// on layers (placeCmdline), then on macOS zeroes the first bytes of the
+// a VM moves to another kernel with no edit, and its command line
+// (placeCmdline), then on macOS zeroes the first bytes of the
 // copies the VM wrote, so Lima reads nothing the VM put there, then
 // deletes them in one call and imports each from its file, checked
 // (backend.CheckDiskSource, slimStacks.source). A start cut short between the delete and
@@ -397,10 +397,8 @@ func (d slimDisks) remake(ctx context.Context, in instance, stopped bool, k back
 	if err := d.placeKernel(vm, s); err != nil {
 		return err
 	}
-	if s.layers != "" {
-		if err := placeCmdline(d.Dirs, in); err != nil {
-			return err
-		}
+	if err := placeCmdline(d.Dirs, in); err != nil {
+		return err
 	}
 	if err := d.drop(ctx, msg.SlimDisks(vm), msg.SlimDisksFailed(vm), s.names); err != nil {
 		return err

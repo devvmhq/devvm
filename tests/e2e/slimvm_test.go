@@ -30,7 +30,8 @@ import (
 // naming a file on this machine brings nothing of it in (on macOS the
 // start with one in its main disk asks, or is refused without a
 // terminal). Its stop replays no journal, a link at ~/.ssh/authorized_keys
-// leads devvm-init nowhere, its disk takes little of the host's at 100
+// leads devvm-init nowhere, systemd makes no ssh socket in it that Lima
+// would be refused on, its disk takes little of the host's at 100
 // GiB and 200 GiB, every device it presents has a driver, the kernel
 // features VMs use work, and a port it publishes reaches this machine. A
 // VM on the docker layer runs a container and passes Docker's check of
@@ -91,6 +92,7 @@ func slimSection(s *S) {
 	sv.plantedHeader(dir, vm)
 	sv.fifoHeader(dir, vm)
 	sv.authorizedKeysLink(dir, vm)
+	sshRun{sv}.sockets(dir, vm)
 	sv.cleanStop(dir, vm)
 	sv.allocated(vm, 20)
 	sv.smallDisks()

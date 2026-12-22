@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync/atomic"
 
 	"github.com/devvmhq/devvm/internal/backend"
@@ -37,9 +38,10 @@ func buildable(spec backend.ImageSpec) error {
 // slimCmdline is a slim VM's kernel command line on a host of goos and
 // goarch: its console, which Lima logs (vz's virtio console, QEMU's
 // serial port), quiet, systemd told the console's size so it doesn't
-// ask, eth0 by its name and no dummy device, the key of the root the
-// initrd mounts (devvm.base=), and the image key of the base whose folder
-// holds it (devvm.image=), which devvm reads back (slimBaseOf).
+// ask, eth0 by its name and no dummy device, no ssh sockets of systemd's
+// (sshAutoParam), the key of the root the initrd mounts (devvm.base=), and
+// the image key of the base whose folder holds it (devvm.image=), which
+// devvm reads back (slimBaseOf).
 func slimCmdline(goos, goarch string, f backend.SlimFiles) string {
 	console := "hvc0"
 	if goos == "linux" {
@@ -49,8 +51,27 @@ func slimCmdline(goos, goarch string, f backend.SlimFiles) string {
 		}
 	}
 	return "console=" + console + " quiet systemd.show_status=0 TERM=linux systemd.tty.term.console=linux " +
-		"systemd.tty.rows.console=24 systemd.tty.columns.console=80 net.ifnames=0 dummy.numdummies=0 devvm.base=" + f.Root +
+		"systemd.tty.rows.console=24 systemd.tty.columns.console=80 net.ifnames=0 dummy.numdummies=0 " + sshAutoParam + "no devvm.base=" + f.Root +
 		" " + imageParam + f.Key
+}
+
+// sshAutoParam says on the kernel's command line whether systemd makes
+// ssh sockets of its own in the VM (systemd-ssh-generator), on vsock's
+// port 22 and on a unix socket. Their sshd takes only the keys in the
+// user's home, never Lima's (devvm-init), and on vz Lima sends all its ssh
+// to vsock once something answers there, so a VM with one never starts.
+const sshAutoParam = "systemd.ssh_auto="
+
+// withoutSSHSockets is cmdline with sshAutoParam's no added, or as it is
+// when it already says either way, as slimCmdline's does, or one the user
+// changed.
+func withoutSSHSockets(cmdline string) string {
+	for _, f := range strings.Fields(cmdline) {
+		if strings.HasPrefix(f, sshAutoParam) {
+			return cmdline
+		}
+	}
+	return cmdline + " " + sshAutoParam + "no"
 }
 
 // imageParam names a slim base's image key on the kernel's command line.
