@@ -84,9 +84,13 @@ func readMarks(dir string) fakeMarks {
 	return m
 }
 
+// write puts the marks in place whole, as another command of the same
+// pipeline can be reading them.
 func (m fakeMarks) write(dir string) {
 	b, _ := json.Marshal(m) // strings and booleans, which always marshal
-	if err := os.WriteFile(filepath.Join(dir, "marks"), b, 0o600); err != nil {
+	f := filepath.Join(dir, "marks")
+	next := f + "." + strconv.Itoa(os.Getpid())
+	if err := errors.Join(os.WriteFile(next, b, 0o600), os.Rename(next, f)); err != nil {
 		panic(err)
 	}
 }
@@ -272,7 +276,7 @@ func fakeStat(m fakeMarks, format string, paths []string) error {
 			owner = "0:0"
 		}
 		fmt.Fprintln(fakeOut(), strings.NewReplacer("%f", fmt.Sprintf("%x", st.Mode), "%a", strconv.FormatUint(uint64(st.Mode)&0o7777, 8),
-			"%u:%g", owner, "%t:%T", dev, "%s", strconv.FormatInt(fi.Size(), 10)).Replace(format))
+			"%u:%g", owner, "%t:%T", dev, "%d", "1", "%s", strconv.FormatInt(fi.Size(), 10), "%Y", strconv.FormatInt(fi.ModTime().Unix(), 10)).Replace(format))
 	}
 	return nil
 }

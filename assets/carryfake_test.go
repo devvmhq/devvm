@@ -1,6 +1,7 @@
 package assets
 
 import (
+	"archive/tar"
 	"bytes"
 	"cmp"
 	"crypto/md5" //nolint:gosec // G501: dpkg's own sums are MD5
@@ -35,6 +36,8 @@ func carryFake(m fakeMarks, dir, name string, args []string) (error, bool) { //n
 	}
 	last := strings.Join(args[max(len(args)-1, 0):], "")
 	switch name {
+	case "apt-get", "apt-cache", "apt-mark", "dpkg", "dpkg-deb", "dpkg-query":
+		return carryApt(m, dir, name, args), name == "apt-get" || name == "dpkg"
 	case "sed":
 		return carrySed(args), false
 	case "sort":
@@ -108,8 +111,8 @@ func carrySed(args []string) error {
 		sep, change = "\x00", strings.NewReplacer("%", "%25", "\t", "%09", "\n", "%0A").Replace
 	case args[0] == "-z" && script == `s/%09/\t/g; s/%0A/\n/g; s/%25/%/g`:
 		sep, change = "\x00", strings.NewReplacer("%25", "%", "%09", "\t", "%0A", "\n").Replace
-	case script == `s/^\(place\|aside\|dpkg\|again\) //`:
-		re := regexp.MustCompile(`^(place|aside|dpkg|again) `)
+	case script == `s/^\(place\|aside\|dpkg\|again\|wait\) //`:
+		re := regexp.MustCompile(`^(place|aside|dpkg|again|wait) `)
 		change = func(s string) string { return re.ReplaceAllString(s, "") }
 	case script == `1~2{s/^[^ ]* [^ ]* [^ ]* //;p}`:
 		n := 0
@@ -224,7 +227,8 @@ func carryFind(m fakeMarks, args []string) error {
 		}
 		return nil
 	}
-	if at < 0 && !devices {
+	// Only the owners and modes that a listing prints are the marks' to fake.
+	if (at < 0 && !devices) || (at >= 0 && !strings.Contains(args[at+1], "%U")) {
 		return run(nil, "/usr/bin/find", args...)
 	}
 	var skip []string
@@ -363,6 +367,18 @@ func carryTar(m fakeMarks, dir string, args []string) error {
 		}
 		_, err = fakeOut().Write(says)
 		return err
+	}
+	if args[0] == "-t" { // a package's files
+		for r := tar.NewReader(os.Stdin); ; {
+			h, err := r.Next()
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(fakeOut(), h.Name)
+		}
 	}
 	numeric := slices.Contains(args, "--numeric-owner")
 	need := []string{"--xattrs", "--acls", "--sparse", "--null", "--no-recursion"}

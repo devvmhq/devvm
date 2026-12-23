@@ -148,13 +148,13 @@ devvm runs in `$WORK` or a folder made in it (`mkdir`, then `cd`), never in `HOM
 
 ### The carry with real tools
 
-The tests of `assets/guest/carry.sh`, which [brings a VM's own files to its new system](design.md#carrying-a-vms-own-files), run on any machine as you, with fakes for the commands that need root or Linux. With `DEVVM_CARRY_REAL=1`, the same tests run the machine's own commands on real owners, attributes and whiteouts, and a few that only root can run aren't skipped. They need root and a file system that takes `trusted` attributes, so run them in a container that you throw away, after a change to the script or its tests, on a [Linux host](testing.md#linux-hosts):
+The tests of `assets/guest/carry.sh`, which [brings a VM's own files to its new system](design.md#carrying-a-vms-own-files), run on any machine as you, with fakes for the commands that need root or Linux. With `DEVVM_CARRY_REAL=1`, the same tests run the machine's own commands on real owners, attributes and whiteouts, and a few that only root can run aren't skipped. They need root and a file system that takes `trusted` attributes, and `apt`, `dpkg` and `nix` stay fakes in them, so that no test needs the archive. Run them in a container that you throw away, after a change to the script or its tests, on a [Linux host](testing.md#linux-hosts):
 
 ```sh
 CGO_ENABLED=0 go test -c -o /tmp/assets.test ./assets
 docker run --rm --privileged -v /tmp/assets.test:/assets.test:ro ubuntu:26.04 sh -c '
   apt-get update -qq && apt-get install -y -qq attr acl jq
-  truncate -s 2G /disk && mkfs.ext4 -q /disk && mkdir /w && mount -o loop /disk /w && cd /w
+  truncate -s 12G /disk && mkfs.ext4 -q /disk && mkdir /w && mount -o loop /disk /w && cd /w
   TMPDIR=/w DEVVM_CARRY_REAL=1 /assets.test -test.run TestCarry'
 ```
 
@@ -183,6 +183,26 @@ docker run --rm --privileged -v /tmp/assets.test:/assets.test:ro ubuntu:26.04 sh
   mkdir /w && mount -t tmpfs -o size=12g none /w && cd /w
   TMPDIR=/w DEVVM_PIN_REAL=1 /assets.test -test.run TestSlimPinReal -test.timeout 55m'
 ```
+
+### The carry's matrix of /etc
+
+`TestCarryMatrix` proves the carry's rule for the files below `/etc`, [which go by a record of their contents](design.md#carrying-a-vms-own-files): in every state that one stop leaves, and in a sample of those that two leave, each version of a file or link that's the user's is in its place, or aside below `carried` and named in the report, or in one of the carry's own copies, from which the next run puts it aside and names it before anything changes the path. It's one test that makes those cases, so that none is left to a review to find. A third stop isn't run.
+
+Its VM has a path below `/etc/mx` for each kind of path and each thing that a package's script does to it. The kinds are a file that the stacks have, a link that they have, a file of settings of the stacks' own package, one that the user deleted, one that nobody has until the user makes it, the user's own file, the user's change to the stacks' file, with and without the new stack's version beside it as `.dpkg-dist` (that one a path too), a link of the user's where the stacks have a file, one that the carry puts in place before the packages' scripts and one after them, a file of settings of the user's own package as it ships it and as the user changed it, a file of the user's and one of the stacks' too big to hash, and the stacks' file whose mode alone the user changed, with the new stack's contents the old one's or others. A version is what a file holds, or where a link leads. A mode isn't one, as the record of `/etc` holds none, so the stacks' contents count as the user's in a file whose mode they changed. `/etc/hosts`, `/etc/environment`, `/etc/fstab` and `/etc/nix/nix.conf`, which both the user and the machine write, are paths too, and the new system's hosts has Lima's lines, so the carry puts the user's lines together with them: a version of those is the user's lines. A script writes the path (through a link, as a shell does), puts a new file in its place, deletes it or leaves it, in the first run, the second or the third: package `a` installs in the first, `b` waits until the second and `c` until the third. Writing a file of both and putting a new one in its place are the same, and the second run is as late as the third, so each of those four has one script.
+
+The test runs each run to its end, stopping before each command that changes a file, before each `sync`, which follows each of the carry's own marks, before `cat`, `awk`, `tr` or `paste` writes a file of the VM's through a redirect, which has emptied it already or is about to add to it (on Linux, which says where a command's output goes), and in dpkg between an unpack and its configure. That's in the first run, in the plan as well, and in the second after the first ended, after the user wrote every path between them, after the record was gone, and when it gives up on what waits (`close`), and in the third, also when that one gives up on `c`. A stop at the end of a run stands for the time between two. Two stops that leave the same state for the run that goes on, as a digest of all that it reads says, are one. At each stop, the user does one thing to every path: nothing, a new file or link, deletes it, puts the new stack's version there, or the version that the old system had, and the record of `/etc` stays or is gone. Then the carry goes on to its end, through the third run. For each stop of the first two runs' sets that begins a new set of the carry's marks, it also goes on once the user has done one thing there to every path, and stops again.
+
+At the stop, every version that the user hasn't replaced in its place must be in place, aside, or in one of the carry's copies: the old system, what goes in place, `/etc` as the scripts found it, the copies of a run that stopped, or what goes aside. At the end, it must be in place or aside, or be as the new stack or one of the user's packages has it, which holds nothing that's only the user's. Each copy aside must be one of a path's, by its name or by the line that says it's beside an earlier one, and the report must say why each path's copies are aside. The report doesn't say which of a path's copies a line is of, so the test checks what its lines come from: at each stop, as each run's scripts begin and after each run, a file that the record of `/etc` has as the user's for sure, and the copy of `/etc` from before the scripts that the list of the user's files names so, must be a version of theirs. A path whose lines say that it's the user's for sure must have a copy of theirs aside too.
+
+The carry writes no file in its place through a redirect: it writes a copy and moves it there, so a stop leaves no half of one. Its other writes that aren't commands are marks, which come just before the next `sync`, so a stop there leaves what a stop before it does, or lines added to a list. Where two of those go together, such as a path that goes aside and the report's line for it, the one that a run that goes on reads to skip the other comes last, so a stop between them has the step done again. What a file alone doesn't do, such as `/etc/passwd`, the alternatives and the bundle of certificates, the carry makes again, so they're not paths of the matrix, and neither is a folder, as the record has files and links. What dpkg does with a package's files where the user's link leads elsewhere, a package that's upgraded or fails, and `.ucf-dist`, which goes as `.dpkg-dist` does, have tests of their own beside it.
+
+By default every fourth stop has one of the twelve actions in turn, a second stop comes after every eighth new set of marks, and every twelfth of those stops runs, so that the gate stays within its time. On a [Linux host](testing.md#linux-hosts), after a change to the carry's rules for `/etc`, `DEVVM_CARRY_MATRIX=1` runs all twelve at every stop, a second stop after every new set of marks, with each first action and the record gone in turn, and every third of those, with one action in turn:
+
+```sh
+DEVVM_CARRY_MATRIX=1 go test ./assets -run TestCarryMatrix -parallel 16 -timeout 4h
+```
+
+Each stop keeps a copy of the VM in one archive, and no more than four runs of stops keep theirs at once, so it needs a few GiB in `TMPDIR`. It runs on the fakes alone, which do what the carry's rules ask of the real tools, so `DEVVM_CARRY_REAL` skips it, and the other cases check the tools.
 
 ## Coverage
 

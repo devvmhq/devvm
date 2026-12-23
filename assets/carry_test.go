@@ -174,6 +174,7 @@ func newCarrier(t *testing.T, vm carryVM) *carrier {
 	must(t, os.MkdirAll(filepath.Join(c.root, carryMove), 0o755)) //nolint:gosec // G301: as the shim's
 	c.records(t)
 	must(t, c.remove(filepath.Join(c.root, "old")))
+	c.packaged(t)
 	if vm.first != "" {
 		c.put(t, carryMove+"/first-boot", vm.first+"\n")
 	}
@@ -292,7 +293,7 @@ func (c *carrier) socket(t *testing.T, p string) {
 // commands fills the script's PATH.
 func (c *carrier) commands(t *testing.T) {
 	t.Helper()
-	c.lend(t, "bash", "cat", "head", "tr", "awk", "grep", "cmp", "readlink", "xargs", "paste", "wc", "env", "pwd")
+	c.lend(t, "bash", "cat", "head", "tr", "awk", "grep", "cmp", "readlink", "xargs", "paste", "wc", "env", "pwd", "ln", "touch")
 	c.fake(t, "systemctl", `case "$1 $2" in
 "is-active --quiet") grep -qxF "$3" "$T/units" ;;
 "stop "*) shift; for u; do grep -vxF "$u" "$T/units" > "$T/units.new"; /bin/mv "$T/units.new" "$T/units"; done ;;
@@ -349,9 +350,9 @@ func (c *carrier) records(t *testing.T) {
 	}
 }
 
-func (c *carrier) carry(t *testing.T) (string, int) {
+func (c *carrier) carry(t *testing.T, more ...string) (string, int) {
 	t.Helper()
-	return c.exitOf(t, slimBash(t), "guest/carry.sh", "user=me")
+	return c.exitOf(t, slimBash(t), "guest/carry.sh", append([]string{"user=me"}, more...)...)
 }
 
 // carried runs vm's carry, which must be whole.
@@ -362,9 +363,9 @@ func carried(t *testing.T, vm carryVM) *carrier {
 	return c
 }
 
-func (c *carrier) whole(t *testing.T) string {
+func (c *carrier) whole(t *testing.T, more ...string) string {
 	t.Helper()
-	out, code := c.carry(t)
+	out, code := c.carry(t, more...)
 	if code != 0 || !strings.HasSuffix(out, "\ndevvm-carry done\n") {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
@@ -507,7 +508,7 @@ func (c *carrier) everyKind(t *testing.T) {
 		return err
 	}))
 	for _, p := range paths {
-		if !slices.Contains([]string{"place", "aside", "dpkg", "again"}, kinds[p]) {
+		if !slices.Contains([]string{"place", "aside", "dpkg", "again", "wait"}, kinds[p]) || kinds[p] == "wait" && c.read(t, carryMove+"/carry/waiting") == "" {
 			t.Errorf("%q has the kind %q", p, kinds[p])
 		}
 		delete(kinds, p)

@@ -332,6 +332,13 @@ func devvmVars() map[string]string {
 		"internal/leaktest.allowed":               table,
 		"internal/state.held":                     "the state locks this process's goroutines hold, which test builds check the order of: the locks are the process's",
 		"internal/platform.waitingChecked":        "whether this process's locks refuse a nil Waiting, which test builds turn on: the locks are the process's",
+		"assets.sl":                               fixture,
+		"assets.libsl":                            fixture,
+		"assets.mxKinds":                          table,
+		"assets.mxScripts":                        table,
+		"assets.mxMixed":                          table,
+		"assets.mxActions":                        table,
+		"assets.mxCopies":                         table,
 	}
 }
 

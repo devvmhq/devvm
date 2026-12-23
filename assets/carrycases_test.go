@@ -8,9 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // What only the user made comes back at its path with all that it had, an
@@ -327,13 +329,14 @@ func TestCarryPackages(t *testing.T) {
 		"usr/local/bin/ours":                              {"aside", "f 755 0:0 devvm's", "f 755 0:0 changed", "you changed it, and the new stack has its own"},
 		"var/cache/x":                                     {kind: "again"},
 		"var/lib/dpkg/statoverride":                       {"aside", "", "f 644 0:0 root adm 750 /usr/bin/git\n", "rules of your own"},
-		"var/lib/dpkg/info/sl.list":                       {kind: "aside", aside: "f 644 0:0 " + vm.changed["var/lib/dpkg/info/sl.list"].body},
+		// dpkg has it as a removed package's, whose settings are still there.
+		"var/lib/dpkg/info/sl.list": {kind: "aside", place: "f 644 0:0 /etc/sl.conf\n", aside: "f 644 0:0 " + vm.changed["var/lib/dpkg/info/sl.list"].body},
 	})
 	if got := c.read(t, carryAside+"/var/lib/dpkg/status"); !regexp.MustCompile(`^Package: tool\n(.+\n)+Version: 6\n(.+\n)+\nPackage: sl\n(.+\n)+\n$`).MatchString(got) {
 		t.Errorf("the lost packages' entries are\n%s", got)
 	}
 	r := c.report(t)
-	for _, want := range []string{"package sl 3: the new system doesn't have that version", "package tool:amd64 6: "} {
+	for _, want := range []string{"package sl 3: it isn't installed: no source has it. ", "package tool: you had 6, and it's 5 now: no source has it. "} {
 		if strings.Count(r, want) != 1 {
 			t.Errorf("the report doesn't say %q once:\n%s", want, r)
 		}
@@ -357,7 +360,7 @@ func TestCarryDeletions(t *testing.T) {
 	})
 }
 
-// What a package's removal deleted is the package's, which is named once.
+// A package that the user purged is purged again, with nothing to say of it.
 func TestCarryRemovedPackage(t *testing.T) {
 	t.Parallel()
 	status, _, _ := strings.Cut(carryStack("1")["var/lib/dpkg/status"].body, "Package: tool")
@@ -365,8 +368,11 @@ func TestCarryRemovedPackage(t *testing.T) {
 		"usr/bin/tool": aGap(), "etc/tool.conf": aGap(), "var/lib/dpkg/info/tool:amd64.list": aGap(), "var/lib/dpkg/info/tool:amd64.md5sums": aGap(),
 		"var/lib/dpkg/status": aFile(status),
 	}))
-	c.expect(t, map[string]expect{"usr/bin/tool": {kind: "dpkg", place: "f 755 0:0 tool"}, "etc/tool.conf": {kind: "dpkg", place: "f 644 0:0 tool\n"}})
-	if r := c.report(t); r != "package tool: you removed it, and the new stack has it\n"+carryRenumbered {
+	c.expect(t, map[string]expect{"usr/bin/tool": {kind: "dpkg"}, "etc/tool.conf": {kind: "dpkg"}})
+	if got := carryHas(t, c, "tool"); got != "" {
+		t.Errorf("dpkg has tool as %q", got)
+	}
+	if r := c.report(t); r != carryRenumbered {
 		t.Errorf("the report is\n%s", r)
 	}
 }
@@ -942,7 +948,7 @@ func TestCarryModes(t *testing.T) {
 		"etc/fstab":         {"place", "f 600 0:888 # none\n", "", ""},
 		"etc/ucf.conf":      {"place", "f 600 0:0 the stack's\n", "", ""},
 		"tmp/work":          {"place", "f 644 0:0 work", "", ""},
-		"var/lib/dpkg/arch": {"aside", "", "f 644 0:0 amd64\ni386\n", "an architecture"},
+		"var/lib/dpkg/arch": {kind: "again", place: "f 644 0:0 amd64\ni386\n"},
 		"opt/ff/diff":       {"aside", "", "d 755 777:777 trusted.overlay.overlay.opaque=y", "another overlay's marks"},
 	})
 	for _, p := range []string{"kinds", "report"} {
@@ -1152,45 +1158,122 @@ fi`)
 	}
 }
 
+// stopsInThePlan, in the harness's folder, has stops also stop in the plan,
+// before it's done.
+const stopsInThePlan = "stops.in-the-plan"
+
+// stopsInWrites, in the harness's folder, has stops also stop as a file of the
+// VM's is written through a redirect.
+const stopsInWrites = "stops.in-writes"
+
 // stops runs a whole carry and returns a copy of the VM as it was before
-// each command that changes something, and what puts one back. first is
-// what each such command does before it runs.
+// each command that changes something, once the plan is done, and what puts
+// one back. first is what each such command does before it runs.
 func (c *carrier) stops(t *testing.T, first string) (stops []string, restore func(stop string)) {
+	t.Helper()
+	return stopsLeast(t, c, first, 20)
+}
+
+// stopsLeast is stops, for a carry that stops least times at the least: one
+// that goes on from a stop can have few commands left. more are the carry's
+// arguments after user=.
+func stopsLeast(t *testing.T, c *carrier, first string, least int, more ...string) (stops []string, restore func(stop string)) {
 	t.Helper()
 	snaps := filepath.Join(c.dir, "snaps")
 	must(t, os.Mkdir(snaps, 0o700))
+	tar, err := exec.LookPath("tar")
+	must(t, err)
 	behind := map[string]string{}
-	for _, n := range []string{"mv", "rm", "mkdir", "cp", "chown", "chmod", "tar"} { // what changes a VM's files
+	// Each copy is one archive, as a carry that stops many times would fill a disk of small files.
+	snap := "T=" + shellQuote(c.dir) + "; R=" + shellQuote(c.root) + `
+i=$(/bin/ls "$T/snaps" | /usr/bin/wc -l | /usr/bin/tr -d ' ')
+printf '%s\n' "${0##*/} $*" > "$T/snaps/$i.command"
+` + shellQuote(tar) + ` -cf "$T/snaps/$i.tar" -C "$R" ` + carryTops + ` 2> /dev/null
+[ ! -f "$T/marks" ] || /bin/cp "$T/marks" "$T/snaps/$i.marks"
+`
+	// dpkg can also be stopped between an unpack and what ends it.
+	must(t, os.WriteFile(filepath.Join(c.dir, midwayFile), []byte(snap), 0o600))
+	// What changes a VM's files, and sync, which the script calls after it writes one of its own marks.
+	for _, n := range []string{"mv", "rm", "mkdir", "cp", "chown", "chmod", "setfattr", "ln", "touch", "sync", "tar", "apt-get", "apt-mark", "dpkg"} {
 		behind[n] = c.behind(t, n)
-		c.fake(t, n, `if [ -e "$R/`+carryMove+`/carry/planned" ] && [ "$1" != -c ]; then
-  i=$(/bin/ls "$T/snaps" | /usr/bin/wc -l | /usr/bin/tr -d ' ')
-  /bin/mkdir "$T/snaps/$i"
-  for d in `+carryTops+`; do /bin/cp -pPR "$R/$d" "$T/snaps/$i/"; done
-  [ ! -f "$T/marks" ] || /bin/cp "$T/marks" "$T/snaps/$i.marks"
+		c.fake(t, n, `case "${0##*/} $*" in "tar -c"* | *--compare-versions* | *" -s install "* | *--print-uris* | *--print-architecture) ;; *) if [ -e "$R/`+carryMove+`/carry/planned" ] || [ -e "$T/`+stopsInThePlan+`" ]; then
+  `+snap+`
   `+cmp.Or(first, ":")+`
-fi
+fi ;; esac
 exec `+behind[n]+` "$@"`)
 	}
-	c.whole(t)
-	stops, err := filepath.Glob(filepath.Join(snaps, "*[0-9]"))
+	// With stopsInWrites, also before cat, awk, tr or paste writes a file of the VM's through a redirect, which has
+	// emptied it or is to add to it: on Linux, where /proc says where the standard output goes.
+	if _, err := os.Stat(filepath.Join(c.dir, stopsInWrites)); err == nil {
+		for _, n := range []string{"cat", "awk", "tr", "paste"} {
+			behind[n] = c.behind(t, n)
+			c.fake(t, n, `o=$(readlink /proc/$$/fd/1 2> /dev/null) || o=''
+case $o in "$R/`+carryMove+`/carry/tmp/"* | "") ;; "$R"/*) if [ -e "$R/`+carryMove+`/carry/planned" ] || [ -e "$T/`+stopsInThePlan+`" ]; then
+  `+snap+`
+  `+cmp.Or(first, ":")+`
+fi ;; esac
+exec `+behind[n]+` "$@"`)
+		}
+	}
+	if out, code := c.carry(t, more...); code != 0 || !strings.HasSuffix(out, "\ndevvm-carry done\n") { // packages may wait after it
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	stops, err = filepath.Glob(filepath.Join(snaps, "*.tar"))
 	must(t, err)
-	if len(stops) < 20 {
+	for i, s := range stops {
+		stops[i] = strings.TrimSuffix(s, ".tar")
+	}
+	if len(stops) < least {
 		t.Fatalf("it stopped only %d times", len(stops))
 	}
 	for n, real := range behind {
 		must(t, os.Rename(strings.Trim(real, "'"), filepath.Join(c.bin, n)))
 	}
+	must(t, os.Remove(filepath.Join(c.dir, midwayFile)))
 	return stops, func(s string) {
-		for _, d := range strings.Fields(carryTops) {
-			to := filepath.Join(c.root, d)
-			must(t, os.RemoveAll(to))
-			if out, err := exec.CommandContext(t.Context(), "/bin/cp", "-pPR", filepath.Join(s, d), to).CombinedOutput(); err != nil { //nolint:gosec // G204: the harness's own paths
-				t.Fatalf("cp: %v\n%s", err, out)
-			}
-		}
+		unpackStop(t, c, s)
 		if b, err := os.ReadFile(s + ".marks"); err == nil { //nolint:gosec // G304: the harness's own file
 			must(t, os.WriteFile(filepath.Join(c.dir, "marks"), b, 0o600))
 		}
+		redate(t, c)
+	}
+}
+
+// unpackStop puts the folders of a stop's copy in place of c's root's own.
+func unpackStop(t *testing.T, c *carrier, s string) {
+	t.Helper()
+	for _, d := range strings.Fields(carryTops) {
+		must(t, os.RemoveAll(filepath.Join(c.root, d)))
+	}
+	tar, err := exec.LookPath("tar")
+	must(t, err)
+	if out, err := exec.CommandContext(t.Context(), tar, "-xpf", s+".tar", "-C", c.root).CombinedOutput(); err != nil { //nolint:gosec // G204: the harness's own paths
+		t.Fatalf("tar: %v\n%s", err, out)
+	}
+}
+
+// redate has dpkg's lists dated after the links that they have, as dpkg
+// writes them, since a stop's copy gives every file a new change time,
+// which nothing can set back. They're dated by the file system's own clock,
+// which is coarser than Go's, and then that clock goes on past it, so
+// whatever the case does next is newer.
+func redate(t *testing.T, c *carrier) {
+	t.Helper()
+	lists, err := filepath.Glob(filepath.Join(c.root, "var/lib/dpkg/info/*.list"))
+	must(t, err)
+	clock := filepath.Join(c.dir, "clock")
+	tick := func() time.Time {
+		must(t, os.WriteFile(clock, nil, 0o600))
+		fi, err := os.Stat(clock)
+		must(t, err)
+		return fi.ModTime()
+	}
+	now := tick()
+	for _, l := range lists {
+		must(t, os.Chtimes(l, now, now))
+	}
+	for !tick().After(now) {
+		runtime.Gosched()
 	}
 }
 
@@ -1209,7 +1292,7 @@ func (c *carrier) shape(t *testing.T) string {
 		switch rel, _ := filepath.Rel(c.root, p); rel {
 		case carryPrevious, carryLowers, "run":
 			return filepath.SkipDir
-		case ".", carryMove + "/carry.done":
+		case ".", carryMove + "/carry.done", carryMove + "/packages.log":
 		default:
 			out.WriteString(rel + " " + c.at(t, rel) + "\n")
 		}
