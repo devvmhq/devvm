@@ -214,10 +214,13 @@ func carrySums(name string, args []string) error {
 	return nil
 }
 
-// carryFind is this machine's find, but for GNU's -printf and for -type c.
+// carryFind is this machine's find, but for GNU's -printf, which macOS's
+// lacks, and for -type c. A listing walks the folder it's given, below it
+// alone with -mindepth 1, past what -path names, and keeps the kind -type
+// names.
 func carryFind(m fakeMarks, args []string) error {
 	at := slices.Index(args, "-printf")
-	devices := slices.Contains(args, "c")
+	devices := at < 0 && slices.Contains(args, "c")
 	if i := max(slices.Index(args, "-uid"), slices.Index(args, "-gid")); i > 0 {
 		for p, a := range m.Attrs {
 			if u, g, _ := strings.Cut(a[ownerMark], ":"); strings.HasPrefix(p, whole(args[1])+"/") && args[i+1] == map[string]string{"-uid": u, "-gid": g}[args[i]] {
@@ -227,22 +230,30 @@ func carryFind(m fakeMarks, args []string) error {
 		}
 		return nil
 	}
-	// Only the owners and modes that a listing prints are the marks' to fake.
-	if (at < 0 && !devices) || (at >= 0 && !strings.Contains(args[at+1], "%U")) {
+	if at < 0 && !devices {
 		return run(nil, "/usr/bin/find", args...)
 	}
+	start := args[slices.IndexFunc(args, func(a string) bool { return !slices.Contains([]string{"-P", "-H", "-L"}, a) })]
 	var skip []string
+	only := ""
 	for i, a := range args {
-		if a == "-path" {
+		switch a {
+		case "-path":
 			skip = append(skip, filepath.Clean(args[i+1]))
+		case "-type":
+			only = args[i+1]
 		}
 	}
-	names, err := tree(".")
+	names, err := tree(start)
 	if err != nil {
 		return err
 	}
+	if slices.Contains(args, "-mindepth") {
+		names = names[1:]
+	}
 	var out strings.Builder
-	for _, n := range names[1:] {
+	for _, rel := range names {
+		n := filepath.Join(start, rel)
 		if slices.ContainsFunc(skip, func(s string) bool { return n == s || strings.HasPrefix(n, s+"/") }) {
 			continue
 		}
@@ -274,13 +285,16 @@ func carryFind(m fakeMarks, args []string) error {
 		case fi.Mode()&fs.ModeSocket != 0:
 			kind = "s"
 		}
+		if only != "" && kind != only {
+			continue
+		}
 		owner := mine[ownerMark]
 		if owner == "" {
 			owner = "0:0"
 		}
 		uid, gid, _ := strings.Cut(owner, ":")
 		out.WriteString(strings.NewReplacer("%y", kind, "%m", strconv.FormatUint(uint64(mode), 8), "%U", uid, "%G", gid, "%s", strconv.FormatInt(fi.Size(), 10),
-			"%b", strconv.FormatInt(st.Blocks, 10), "%C@", fmt.Sprintf("%d.5", fi.ModTime().Unix()), "%D", "1", "%p", "./"+n, "%l", to, `\0`, "\x00", `\n`, "\n").Replace(args[at+1]))
+			"%b", strconv.FormatInt(st.Blocks, 10), "%C@", fmt.Sprintf("%d.5", fi.ModTime().Unix()), "%D", "1", "%p", strings.TrimSuffix("./"+n, "/."), "%l", to, `\0`, "\x00", `\n`, "\n").Replace(args[at+1]))
 	}
 	_, err = io.WriteString(fakeOut(), out.String())
 	return err
