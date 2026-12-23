@@ -14,14 +14,10 @@ import (
 // inside its folders as the root names them. /.nofollow and /.resolve/N
 // are the root by other names.
 func TestInFirmlinks(t *testing.T) {
-	d, err := FromEnv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	home, err := filepath.EvalSymlinks(d.Home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// /Users, the firmlink that holds the home folders, which every Mac
+	// has: HOME, which the test runner points at a temporary folder, may
+	// be anywhere.
+	home := "/Users"
 	// The user's own temporary folder, as getconf names it, whatever
 	// $TMPDIR says: it's unset over ssh.
 	out, err := exec.CommandContext(t.Context(), "getconf", "DARWIN_USER_TEMP_DIR").Output()

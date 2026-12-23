@@ -60,14 +60,11 @@ func TestUnsafeTempDarwin(t *testing.T) {
 // volume, in any case; a folder named through the volume is inside
 // devvm's data folder too.
 func TestUnsafeFirmlinks(t *testing.T) {
-	d, err := paths.FromEnv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	home, err := filepath.EvalSymlinks(d.Home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// A home folder in /Users, the firmlink that holds them, which every
+	// Mac has: HOME, which the test runner points at a temporary folder,
+	// may be anywhere. It needn't exist: what isn't there is compared by
+	// name.
+	home := "/Users/devvm-test-home"
 	data, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
