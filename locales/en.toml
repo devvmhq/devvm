@@ -262,6 +262,10 @@ other = "Lima would add {{.files}} to every VM devvm starts. Move them out of de
 [vm_has_networks]
 other = "{{.vm}} has a network that devvm didn't give it. Remove the networks from {{.file}}."
 
+[sandbox_folder_moved]
+description = "at is the path that vm mounts its project folder at, where that folder no longer is, so the sandbox on macOS can't open it"
+other = "{{.vm}}'s project folder is no longer at {{.at}}, so its VM can't share it. Run devvm in the folder where it is now."
+
 [vm_devices_over]
 description = "have is how many disks and shared folders the VM would start with, beside its own disk, room the most it can have, driver what runs the VM (QEMU, or Apple's Virtualization framework), file the VM's lima.yaml"
 other = "{{.vm}} can't start with {{.have}} disks and shared folders, because {{.driver}} attaches at most {{.room}}. Remove ones you added from {{.file}}."

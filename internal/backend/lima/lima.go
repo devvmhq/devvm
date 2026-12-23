@@ -109,6 +109,10 @@ type Lima struct {
 	FreeSpace func(path string) (uint64, error)
 	// Getenv reads the environment (the proxy settings, USER).
 	Getenv func(string) string
+	// SandboxOpen is folders a start's sandbox profile on macOS opens to
+	// the hostagent, read-write, beyond its own: the stubs' in tests,
+	// where sandbox-exec runs the stub limactl. devvm opens none.
+	SandboxOpen []string
 	// Company is the company proxy builds go through (buildUpstream).
 	Company *settings.CompanyProxy
 	// Ports chooses a build VM's ssh port (ports.Allocator.Build), which
@@ -1007,18 +1011,28 @@ func colorTerm(v string) string {
 	return "export COLORTERM=" + shell.Quote(v) + " && "
 }
 
-// sshLogin is the options of Lima's ssh config, lowercase, that say how
-// to log in. Anything else Lima (or a later version) writes there stays
-// out: it turns host key checks off and shares one connection. Its first
-// IdentityFile is the target's Key, apart.
-var sshLogin = []string{
-	"identitiesonly", "preferredauthentications", "batchmode",
-	"compression", "gssapiauthentication", "ciphers",
+// sshLogin returns how ssh logs in to a VM, as Lima's own ssh config has
+// it: Lima's key alone, by public key, never asking. They're devvm's, not
+// that file's, which the VM's hostagent writes: one it took over could
+// otherwise have your ssh offer it your agent's keys or ask for a
+// password. The rest of Lima's file stays out: it turns host key checks
+// off and shares one connection.
+func sshLogin() []backend.SSHOption {
+	return []backend.SSHOption{
+		{Key: "IdentitiesOnly", Value: "yes"},
+		{Key: "PreferredAuthentications", Value: "publickey"},
+		{Key: "BatchMode", Value: "yes"},
+		{Key: "GSSAPIAuthentication", Value: "no"},
+		{Key: "Compression", Value: "no"},
+		{Key: "Ciphers", Value: `"^aes128-gcm@openssh.com,aes256-gcm@openssh.com"`},
+	}
 }
 
-// SSH returns how ssh reaches a running VM: the address, port, user, key
-// (its first IdentityFile, Lima's _config/user) and login options in the
-// ssh config Lima keeps for it.
+// SSH returns how ssh reaches a running VM: this machine's loopback at
+// the ssh port Lima lists for it, Lima's own key (_config/user), its
+// login options (sshLogin), and the user in the ssh config Lima keeps for
+// it. The VM's hostagent writes that config at each start, so on macOS a
+// hostagent the VM took over could too, and nothing else of it counts.
 func (l *machines) SSH(ctx context.Context, vm vmname.VM) (backend.SSHTarget, error) {
 	in, err := l.inspect(ctx, vm)
 	if err != nil {
@@ -1027,7 +1041,7 @@ func (l *machines) SSH(ctx context.Context, vm vmname.VM) (backend.SSHTarget, er
 	if backend.Status(in.Status) != backend.StatusRunning {
 		return backend.SSHTarget{}, msg.VMNotRunning(vm)
 	}
-	t := backend.SSHTarget{Host: "127.0.0.1", Port: in.SSHLocalPort, ConfigFile: in.SSHConfigFile}
+	t := backend.SSHTarget{Host: "127.0.0.1", Port: in.SSHLocalPort, ConfigFile: in.SSHConfigFile, Key: filepath.Join(l.Dirs.Lima, "_config", "user"), Options: sshLogin()}
 	if in.SSHConfigFile == "" {
 		return t, nil
 	}
@@ -1039,23 +1053,8 @@ func (l *machines) SSH(ctx context.Context, vm vmname.VM) (backend.SSHTarget, er
 	s := bufio.NewScanner(f)
 	for s.Scan() {
 		k, raw, _ := strings.Cut(strings.TrimSpace(s.Text()), " ")
-		raw = strings.TrimSpace(raw)
-		v := strings.Trim(raw, `"`)
-		switch lk := strings.ToLower(k); {
-		case lk == "hostname":
-			t.Host = v
-		case lk == "port":
-			if p, err := strconv.Atoi(v); err == nil {
-				t.Port = p
-			}
-		case lk == "user":
-			t.User = v
-		case lk == "identityfile":
-			if t.Key == "" {
-				t.Key = v
-			}
-		case slices.Contains(sshLogin, lk) && raw != "":
-			t.Options = append(t.Options, backend.SSHOption{Key: k, Value: raw})
+		if strings.EqualFold(k, "user") {
+			t.User = strings.Trim(strings.TrimSpace(raw), `"`)
 		}
 	}
 	return t, s.Err()

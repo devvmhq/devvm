@@ -114,6 +114,9 @@ func limactl(c *call) int {
 		c.print("limactl version " + cmp.Or(v, "2.3.0") + "\n")
 	case c.arg(0) == "list" && c.arg(1) == "--json":
 		return l.list()
+	case c.arg(0) == "info":
+		// Lima's own folders, which the stub doesn't read.
+		c.print(`{"sharePaths":[],"libexecPaths":[]}` + "\n")
 	}
 	return 0
 }

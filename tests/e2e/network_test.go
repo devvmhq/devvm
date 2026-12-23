@@ -2742,6 +2742,7 @@ func netSelfChecks(n *netRun) {
 func sandboxTitles() []string {
 	return []string{
 		"the hostagent's profile denies every bind but its ssh port's (TCP) and its own unix sockets'; it has no other",
+		"the hostagent's profile opens no file but the system's, Lima's and the VM's own: not its proxy's config, nor the sandbox's",
 		"with Lima's own forwards on, the sandbox refuses the hostagent a VM server's port, TCP or UDP",
 		"... and the VM works: ssh, devvm's forwarder (on loopback alone), the proxy, the self-check",
 		"the next start puts Lima's ignore rules back",
@@ -2809,8 +2810,16 @@ func netSandbox(n *netRun) {
 			if _, err := s.Run(Cmd{Args: []string{"python3", "-c", py}}); err != nil {
 				return err
 			}
-			if _, err := s.Run(Cmd{Args: []string{"/usr/bin/sandbox-exec", "-f", sbf, "python3", "-c", py}}); err == nil {
-				return errors.New("the profile let python3 bind: " + py)
+		}
+		// Under the profile, which opens no python3 outside the system's
+		// folders, nc tries the same binds, its error in the VM's own temp
+		// folder, which the profile opens: refused at once, or killed
+		// after two seconds when it listens.
+		tmp := filepath.Join(n.vmd, "run", "lima-tmp")
+		for _, nc := range []string{"-l 127.0.0.1 " + strconv.Itoa(s.Port(47197)), "-u -l 127.0.0.1 " + sp} {
+			try := "/usr/bin/nc " + nc + " 2>" + shell.Quote(tmp+"/nc.err") + " & p=$!; /bin/sleep 2; kill $p 2>/dev/null; /usr/bin/grep -q 'Operation not permitted' " + shell.Quote(tmp+"/nc.err")
+			if _, err := s.Run(Cmd{Args: []string{"/usr/bin/sandbox-exec", "-f", sbf, "/bin/sh", "-c", try}}); err != nil {
+				return fmt.Errorf("the profile let nc %s bind: %w", nc, err)
 			}
 		}
 		if l := haListens(); l != "TCP 127.0.0.1:"+sp {
@@ -2821,16 +2830,22 @@ func netSandbox(n *netRun) {
 		}
 		return nil
 	})
+	s.Check(titles[1], func() error { return netSandboxFiles(n, lvm) })
 	bypass := filepath.Join(s.sb.work, "lima-bypass")
 	madeFile(s.sb, bypass)
 	berr := limaBypass(bypass)
-	s.Check(titles[1], func() error {
+	s.Check(titles[2], func() error {
 		if berr != nil {
 			return berr
 		}
 		if _, err := n.dv("", n.home(), "stop"); err != nil {
 			return err
 		}
+		editor, err := bypassEditor(s, vm, filepath.Join(n.vmd, "run", "lima-tmp"))
+		if err != nil {
+			return err
+		}
+		defer editor.Stop()
 		if _, err := n.dv("exit\n", n.home("PATH="+bypass+":"+os.Getenv("PATH"))); err != nil {
 			return err
 		}
@@ -2840,7 +2855,7 @@ func netSandbox(n *netRun) {
 		case !HasLine(readText(filepath.Join(lvm, "lima.yaml")), "portForwards: []") || s.Paths.State(vm)["ports.host.ssh"] != sp:
 			return errors.New("Lima's own rule isn't on, or the ssh port changed")
 		}
-		err := inVM(s, vm, fmt.Sprintf(`setsid -f python3 -m http.server -b 0.0.0.0 %d </dev/null >/dev/null 2>&1; `+
+		err = inVM(s, vm, fmt.Sprintf(`setsid -f python3 -m http.server -b 0.0.0.0 %d </dev/null >/dev/null 2>&1; `+
 			`setsid -f python3 -c 'import socket,time; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(("0.0.0.0",%d)); time.sleep(600)' devvm-e2e-udp </dev/null >/dev/null 2>&1`, p95, p96))
 		if err != nil {
 			return err
@@ -2866,7 +2881,7 @@ func netSandbox(n *netRun) {
 		}
 		return nil
 	})
-	s.Check(titles[2], func() error {
+	s.Check(titles[3], func() error {
 		switch {
 		case !ReachesWithin(s, 20*time.Second, Local(p95)):
 			return fmt.Errorf("nothing forwards %d", p95)
@@ -2886,7 +2901,7 @@ func netSandbox(n *netRun) {
 		return nil
 	})
 	_ = inVM(s, vm, fmt.Sprintf("pkill -f '[h]ttp.server -b 0.0.0.0 %s'; pkill -f '[d]evvm-e2e-udp'", strconv.Itoa(p95)[:len(strconv.Itoa(p95))-1]))
-	s.Check(titles[3], func() error {
+	s.Check(titles[4], func() error {
 		if _, err := n.dv("", n.home(), "stop"); err != nil {
 			return err
 		}
@@ -2918,9 +2933,78 @@ func hostResolverOff(yaml string) bool {
 	return false
 }
 
+// netSandboxFiles: under the VM's profile, its own Lima folder and temp
+// folder take a file and lima.yaml reads, while the VM's proxy's config,
+// with its password, a file of the sandbox's, the VM's devvm folder and
+// the sandbox's work folder are refused, and so are writing lima.yaml or a
+// preference of any app's, removing a disk's folder and unlocking a file
+// that .git protection would lock.
+func netSandboxFiles(n *netRun, lvm string) error {
+	s := n.s
+	sbf := filepath.Join(n.vmd, "run", "sandbox.sb")
+	mine, locked := filepath.Join(s.sb.work, "sandbox-secret"), filepath.Join(n.n, "sandbox-locked")
+	madeFile(s.sb, mine)
+	madeFile(s.sb, locked)
+	for _, f := range []string{mine, locked} {
+		if err := os.WriteFile(f, []byte("secret\n"), 0o600); err != nil {
+			return err
+		}
+	}
+	if _, err := s.Run(Cmd{Args: []string{"chflags", "uchg", locked}}); err != nil {
+		return err
+	}
+	defer func() { _, _ = s.Run(Cmd{Args: []string{"chflags", "nouchg", locked}}) }()
+	in := func(script string) error {
+		_, err := s.Run(Cmd{Args: []string{"/usr/bin/sandbox-exec", "-f", sbf, "/bin/sh", "-c", script}})
+		return err
+	}
+	probe := filepath.Join(n.vmd, "run", "lima-tmp", "probe")
+	for _, ok := range []string{
+		"echo x > " + shell.Quote(filepath.Join(lvm, "sandbox-probe")) + " && /bin/rm " + shell.Quote(filepath.Join(lvm, "sandbox-probe")),
+		"echo x > " + shell.Quote(probe) + " && /bin/rm " + shell.Quote(probe),
+		"/bin/cat " + shell.Quote(filepath.Join(lvm, "lima.yaml")) + " >/dev/null",
+	} {
+		if err := in(ok); err != nil {
+			return fmt.Errorf("the profile refused %s: %w", ok, err)
+		}
+	}
+	written := filepath.Join(s.sb.work, "sandbox-written")
+	madeFile(s.sb, written)
+	disks, _ := filepath.Glob(filepath.Join(s.sb.lima, "_disks", "devvm-*"))
+	for _, refused := range []string{
+		"/bin/cat " + shell.Quote(n.pxc),
+		"/bin/cat " + shell.Quote(mine),
+		"/bin/ls " + shell.Quote(n.vmd),
+		"echo x > " + shell.Quote(written),
+		// Opened to write, but nothing written when it's let.
+		": >> " + shell.Quote(filepath.Join(lvm, "lima.yaml")),
+		"/usr/bin/chflags nouchg " + shell.Quote(locked),
+		"/usr/bin/defaults write dev.devvm.e2e-sandbox k v",
+	} {
+		if err := in(refused); err == nil {
+			return errors.New("the profile let the hostagent run " + refused)
+		}
+	}
+	// A disk's folder, which isn't empty, so rmdir removes nothing when
+	// it's let: refused by the profile rather than for that.
+	for _, d := range disks {
+		_ = in("/bin/rmdir " + shell.Quote(d) + " 2>" + shell.Quote(probe))
+		if !strings.Contains(readText(probe), "Operation not permitted") {
+			return errors.New("the profile let the hostagent remove " + d + ": " + readText(probe))
+		}
+	}
+	switch {
+	case Exists(written):
+		return errors.New("the profile let the hostagent write " + written)
+	case Exists(filepath.Join(os.Getenv("HOME"), "Library", "Preferences", "dev.devvm.e2e-sandbox.plist")):
+		return errors.New("the profile let the hostagent write a preference")
+	}
+	return nil
+}
+
 // limaBypass writes dir/limactl: Lima's own rule for the start it runs,
-// set where limactl start runs, inside devvm's sandbox, then the real
-// limactl.
+// which bypassEditor sets outside devvm's sandbox once that start, inside
+// it, asks, then the real limactl.
 func limaBypass(dir string) error {
 	lima, err := exec.LookPath("limactl")
 	if err != nil {
@@ -2930,10 +3014,24 @@ func limaBypass(dir string) error {
 		return err
 	}
 	q := shell.Quote(lima)
-	script := "#!/bin/bash\n# e2e: Lima's own rule for this start, set where limactl start runs: inside devvm's sandbox.\n" +
-		"if [[ $1 == start ]]; then " + q + " edit --tty=false --set '.portForwards = []' \"${@: -1}\" >/dev/null 2>&1 || exit 1; fi\n" +
+	// The sandbox keeps lima.yaml from the start, so the start asks
+	// bypassEditor, outside it, through its temp folder, which the sandbox
+	// opens, and waits at most a minute.
+	script := "#!/bin/bash\n# e2e: Lima's own rule for this start, set once devvm's sandboxed start runs.\n" +
+		"if [[ $1 == start ]]; then /usr/bin/touch \"$TMPDIR/e2e-edit\" || exit 1\n" +
+		"  for _ in $(/usr/bin/seq 600); do [[ -e $TMPDIR/e2e-edited ]] && break; /bin/sleep 0.1; done\n" +
+		"  [[ -e $TMPDIR/e2e-edited ]] || exit 1\nfi\n" +
 		"exec " + q + " \"$@\"\n"
 	return exectest.WriteFile(filepath.Join(dir, "limactl"), []byte(script), 0o700)
+}
+
+// bypassEditor starts what edits Lima's own rule into vm's lima.yaml for
+// limaBypass's start, outside the sandbox, once the start asks in tmp, its
+// temp folder: within two minutes, or it gives up.
+func bypassEditor(s *S, vm, tmp string) (*Proc, error) {
+	ask, done := shell.Quote(filepath.Join(tmp, "e2e-edit")), shell.Quote(filepath.Join(tmp, "e2e-edited"))
+	return s.Start(Cmd{Args: []string{"/bin/sh", "-c", "for _ in $(seq 1200); do if [ -e " + ask + " ]; then " +
+		"limactl edit --tty=false --set '.portForwards = []' " + shell.Quote(vm) + " >/dev/null 2>&1 && touch " + done + "; exit; fi; sleep 0.1; done; exit 1"}})
 }
 
 // Ctrl+C while Lima's start waits for the VM, its hostagent running it:

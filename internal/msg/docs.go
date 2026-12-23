@@ -141,6 +141,7 @@ var docs = map[string]string{ //nolint:gosec // message IDs and pages, not crede
 	"kvm_access":                       "backends/lima#requirements",
 	"lima_global_config":               "backends/lima#devvms-lima-home",
 	"vm_has_networks":                  "backends/lima#devvms-lima-home",
+	"sandbox_folder_moved":             "using/vms#a-moved-or-renamed-folder",
 	"vm_devices_over":                  "backends/lima#limits",
 	"lima_home_too_long":               "backends/lima#limits",
 	"mount_comma":                      "backends/lima#limits",

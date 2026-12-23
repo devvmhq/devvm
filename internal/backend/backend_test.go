@@ -33,9 +33,9 @@ func TestRealPath(t *testing.T) {
 	}
 }
 
-// Only a confined VM's guest has its own loopback as its one name server;
-// an open VM, with or without devvm's proxy, and a build keep their
-// network's own.
+// Only a confined VM's guest and a build with no network have their own
+// loopback as their one name server; an open VM, with or without devvm's
+// proxy, and a build with the internet keep their network's own.
 func TestResolver(t *testing.T) {
 	for _, tc := range []struct {
 		c    Confinement
@@ -45,7 +45,7 @@ func TestResolver(t *testing.T) {
 		{Confinement{Net: NetDirect}, ""},
 		{Confinement{Net: NetDirect, ProxyPort: 3128}, ""},
 		{Confinement{Net: NetInternet}, ""},
-		{Confinement{Net: NetNone}, ""},
+		{Confinement{Net: NetNone}, "127.0.0.1"},
 	} {
 		if got := tc.c.Resolver(); got != tc.want {
 			t.Errorf("%+v: Resolver() = %q, want %q", tc.c.Net, got, tc.want)

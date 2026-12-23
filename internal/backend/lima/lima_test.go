@@ -166,13 +166,13 @@ func (f *fakeRunner) Output(cmd *exec.Cmd) ([]byte, error) {
 func (f *fakeRunner) Attach(cmd *exec.Cmd) error { return f.record(cmd) }
 
 // lines returns the calls' command lines, without the read-only ones
-// (list, --version, qemu-img info).
+// (list, --version, info, qemu-img info).
 func (f *fakeRunner) lines() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var ls []string
 	for _, c := range f.calls {
-		if l := c.line(); !strings.HasPrefix(l, "limactl list") && !strings.HasPrefix(l, "qemu-img info") && l != "limactl --version" {
+		if l := c.line(); !strings.HasPrefix(l, "limactl list") && !strings.HasPrefix(l, "qemu-img info") && l != "limactl --version" && l != "limactl info" {
 			ls = append(ls, l)
 		}
 	}
@@ -230,9 +230,12 @@ func limaOn(t *testing.T, goos string) (*Lima, *fakeRunner, *msg.Recorder, *stub
 	t.Helper()
 	d, stubs := sandbox(t)
 	l := New(d, assets.FS, &msg.Fake{}, platform.Host{}, "", fetch.Net{}, nil)
-	f := &fakeRunner{t: t, out: map[string]string{}}
+	f := &fakeRunner{t: t, out: map[string]string{"limactl info": `{"sharePaths":["/opt/lima/share/lima"],"libexecPaths":["/opt/lima/libexec/lima"]}`}}
 	warned := &msg.Recorder{}
 	l.Runner, l.OS, l.Arch, l.Self = f, goos, "arm64", "/opt/my devvm/devvm"
+	// The stub limactl's state, which it reads and writes under
+	// sandbox-exec.
+	l.SandboxOpen = []string{stubs.Dir}
 	l.Getenv = func(string) string { return "" }
 	l.Spawn = func(daemon.Cmd) (*daemon.Handle, error) { return nil, errors.New("no build proxy here") }
 	l.Tick = time.Millisecond
@@ -1178,31 +1181,36 @@ func TestNoForwardsSet(t *testing.T) {
 	}
 }
 
-// SSH is what ssh, links and devvm's forwarder reach a running VM by: its
-// key is the first IdentityFile of Lima's ssh config, Lima's own
-// (_config/user), which every VM authorizes; a stopped VM has none. It
-// runs nothing but limactl list: nothing of the VM's config changes.
+// SSH is what ssh, links and devvm's forwarder reach a running VM by:
+// this machine's loopback at the port Lima lists, and Lima's own key
+// (_config/user), which every VM authorizes, whatever address, port and
+// keys the ssh config that the VM's hostagent writes names; a stopped VM
+// has none. It runs nothing but limactl list: nothing of the VM's config
+// changes.
 func TestSSH(t *testing.T) {
 	l, f, _ := testLima(t, "darwin")
 	cfg := filepath.Join(t.TempDir(), "ssh.config")
-	// Lima's own: host keys unchecked, a shared connection, and (here) a
-	// command to run. Only the login options are kept.
-	content := "Host lima-v\n  IdentityFile \"/h/.lima/_config/user\"\n  IdentityFile \"/h/.ssh/id_ed25519\"\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n" +
-		"  NoHostAuthenticationForLocalhost yes\n  PreferredAuthentications publickey\n  Compression no\n  BatchMode yes\n  IdentitiesOnly yes\n" +
+	// As a hostagent the VM took over could write it: host keys unchecked,
+	// a shared connection, a command to run, and login options that would
+	// offer your agent's keys and ask for a password. Only the user counts.
+	content := "Host lima-v\n  IdentityFile \"/h/.ssh/id_ed25519\"\n  IdentityFile \"/h/.lima/_config/user\"\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n" +
+		"  NoHostAuthenticationForLocalhost yes\n  PreferredAuthentications keyboard-interactive\n  Compression yes\n  BatchMode no\n  IdentitiesOnly no\n" +
 		"  ControlMaster auto\n  ControlPath \"/h/.lima/v/ssh.sock\"\n  ControlPersist yes\n  PermitLocalCommand yes\n  LocalCommand touch /x/ran\n" +
-		"  User cj\n  Hostname 127.0.0.1\n  Port 41083\n"
+		"  User cj\n  Hostname 10.0.0.9\n  Port 22\n"
 	if err := os.WriteFile(cfg, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	f.out["limactl list --json"] = `{"name":"v","status":"Running","sshLocalPort":41083,"sshConfigFile":"` + cfg + `"}
 {"name":"s","status":"Stopped"}`
 	got, err := l.SSH(t.Context(), "v")
-	// The first IdentityFile is its key, alone.
-	want := backend.SSHTarget{Host: "127.0.0.1", Port: 41083, User: "cj", Key: "/h/.lima/_config/user", ConfigFile: cfg, Options: []backend.SSHOption{
-		{Key: "PreferredAuthentications", Value: "publickey"},
-		{Key: "Compression", Value: "no"},
-		{Key: "BatchMode", Value: "yes"},
+	// Lima's key, alone, on loopback at the port Lima lists.
+	want := backend.SSHTarget{Host: "127.0.0.1", Port: 41083, User: "cj", Key: filepath.Join(l.Dirs.Lima, "_config", "user"), ConfigFile: cfg, Options: []backend.SSHOption{
 		{Key: "IdentitiesOnly", Value: "yes"},
+		{Key: "PreferredAuthentications", Value: "publickey"},
+		{Key: "BatchMode", Value: "yes"},
+		{Key: "GSSAPIAuthentication", Value: "no"},
+		{Key: "Compression", Value: "no"},
+		{Key: "Ciphers", Value: `"^aes128-gcm@openssh.com,aes256-gcm@openssh.com"`},
 	}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("SSH: %+v, %v; want %+v", got, err, want)

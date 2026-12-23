@@ -5533,6 +5533,11 @@ func RunningScript(script string, what string) M {
 	return M{id: "running_script", vals: []val{{"script", script}, {"what", what}}}
 }
 
+// SandboxFolderMoved is [sandbox_folder_moved]: "{{.vm}}'s project folder is no longer at {{.at}}, so its VM can't share it. Run devvm in the folder where it is now."
+func SandboxFolderMoved(at string, vm vmname.VM) M {
+	return M{id: "sandbox_folder_moved", vals: []val{{"at", at}, {"vm", string(vm)}}}
+}
+
 // SavedBranches is [saved_branches]: "devvm kept the VM's branches as the local branches {{.branches}}."
 func SavedBranches(branches string) M {
 	return M{id: "saved_branches", vals: []val{{"branches", branches}}}
@@ -8135,6 +8140,7 @@ var specs = map[string]spec{
 	"rule_removed_global":              {fields: []string{"rule"}},
 	"run_log_failed":                   {fields: []string{"dir", "reason"}},
 	"running_script":                   {fields: []string{"script", "what"}},
+	"sandbox_folder_moved":             {fields: []string{"at", "vm"}},
 	"saved_branches":                   {fields: []string{"branches"}},
 	"saved_names_taken":                {fields: []string{"command", "remote", "vm"}},
 	"saved_names_taken_fetch":          {fields: []string{"remote"}},

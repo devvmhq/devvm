@@ -943,15 +943,16 @@ func (c Confinement) GuestProxy() bool {
 
 // confinedResolver is a NetProxy guest's one name server: its own
 // loopback, where only transparent mode answers (assets/guest/transparent.sh
-// sends 127.0.0.1:53 to its dnsmasq), so nothing else does.
+// sends 127.0.0.1:53 to its dnsmasq), so nothing else does. A NetNone
+// guest's too, where nothing answers.
 const confinedResolver = "127.0.0.1"
 
 // Resolver is the one name server the guest's DNS settings name, which
 // its programs ask directly (assets/guest/sync.sh), or "" when the
 // backend's own network gives its DNS: NetProxy's names resolve in the
-// proxy.
+// proxy, and NetNone's nowhere, so its lookups fail at once.
 func (c Confinement) Resolver() string {
-	if c.Net == NetProxy {
+	if c.Net == NetProxy || c.Net == NetNone {
 		return confinedResolver
 	}
 	return ""

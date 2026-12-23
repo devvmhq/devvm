@@ -162,7 +162,18 @@ func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k bac
 	if !c.Pins.Empty() && (l.pinSupport() != backend.Native || in.Config.MountType != "" && in.Config.MountType != "9p") {
 		return msg.BackendLacks(Name, string(backend.FeatureReadOnlyPaths), vm.String())
 	}
-	wrap, env, err := l.confine(vm, c, sshPort, forwarding)
+	cmd := l.limactl(ctx, "start", "--tty=false", vm.String())
+	files := filesOf(in, w, cmd.Path)
+	if l.OS == "darwin" && c.Net != backend.NetDirect {
+		// The sandbox opens Lima's own files to it, and it runs in the
+		// VM's Lima folder, which the sandbox opens, as devvm's data
+		// folder is closed to it.
+		if files.Install, err = install(ctx, l.Lima); err != nil {
+			return err
+		}
+		cmd.Dir = l.Dirs.LimaVM(vm)
+	}
+	wrap, env, err := l.confine(vm, c, sshPort, forwarding, files)
 	if err != nil {
 		return err
 	}
@@ -170,9 +181,8 @@ func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k bac
 	if err := os.Remove(l.Dirs.VM(vm).Started()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	cmd := l.limactl(ctx, "start", "--tty=false", vm.String())
 	if len(wrap) > 0 {
-		// sandbox-exec runs limactl by its path, in the same folder.
+		// sandbox-exec runs limactl by its path.
 		cmd.Args = append(slices.Clone(wrap), append([]string{cmd.Path}, cmd.Args[1:]...)...)
 		cmd.Path = wrap[0]
 	}
@@ -279,9 +289,9 @@ func (l *machines) degraded(ctx context.Context, was instance, agent string, sta
 }
 
 // confine returns how limactl start runs confined: the command it runs
-// under (sandbox-exec and its profile; none), and the environment it adds
-// (KEY=value, or a bare KEY to remove).
-func (l *machines) confine(vm vmname.VM, c backend.Confinement, sshPort int, forwarding bool) (wrap, env []string, err error) {
+// under (sandbox-exec and its profile, which opens s's to it; none), and
+// the environment it adds (KEY=value, or a bare KEY to remove).
+func (l *machines) confine(vm vmname.VM, c backend.Confinement, sshPort int, forwarding bool, s sandboxFiles) (wrap, env []string, err error) {
 	// Lima's processes forward the agent they find at start: the VM's
 	// own, or none (limactl gives it none).
 	agent := c.AgentSocket
@@ -300,15 +310,30 @@ func (l *machines) confine(vm vmname.VM, c backend.Confinement, sshPort int, for
 	}
 	switch l.OS {
 	case "darwin":
-		p := profile{LimaDir: l.Dirs.LimaVM(vm), SSHPort: sshPort}
-		switch c.Net {
-		case backend.NetDirect:
+		if c.Net == backend.NetDirect {
 			// Unconfined, an open VM's included: no profile. Its guest
 			// reaches devvm's proxy on host loopback as Lima's network has
 			// it (proxyURL).
 			return nil, env, nil
+		}
+		// Its own temp folder, emptied of an earlier start's: the
+		// sandbox opens it alone of the run folder.
+		s.VM, s.LimaHome, s.LimaDir, s.Temp, s.Open = vm, l.Dirs.Lima, l.Dirs.LimaVM(vm), limaTemp(l.Dirs, vm), l.SandboxOpen
+		if err := os.RemoveAll(s.Temp); err != nil {
+			return nil, nil, err
+		}
+		if err := state.PrivateDir(s.Temp); err != nil {
+			return nil, nil, err
+		}
+		env = append(env, "TMPDIR="+s.Temp+"/")
+		p, err := newProfile(s)
+		if err != nil {
+			return nil, nil, err
+		}
+		p.SSHPort = sshPort
+		switch c.Net {
 		case backend.NetProxy:
-			p.ProxyPort, p.NoBinds = c.ProxyPort, true
+			p.ProxyPort = c.ProxyPort
 			if !forwarding {
 				agent = ""
 			}
@@ -318,6 +343,8 @@ func (l *machines) confine(vm vmname.VM, c backend.Confinement, sshPort int, for
 		case backend.NetInternet:
 			// A build's own proxy, behind a company proxy (buildproxy.go).
 			p.Internet, p.ProxyPort = true, c.ProxyPort
+		case backend.NetDirect:
+			// Unconfined: returned above.
 		}
 		if err := writeProfile(l.Dirs.VM(vm).Profile(), p); err != nil {
 			return nil, nil, err
@@ -429,14 +456,17 @@ func (l *machines) startSets(cfg *config, c backend.Confinement, sshPort int) (o
 	// loopback ports, which the sandbox denies (seatbelt.go). The guest's
 	// one name server is its own loopback (Confinement.Resolver), which
 	// its programs ask directly (guest/sync.sh), so with nothing listening
-	// there a lookup fails at once.
+	// there a lookup fails at once. A build with the internet on macOS
+	// runs in the sandbox too, so its resolver is off as well, and the
+	// guest asks the name servers Lima's network gives it.
 	dns := c.Resolver()
 	noDNS := dns != ""
+	off := noDNS || l.OS == "darwin" && c.Net == backend.NetInternet
 	resolver := cfg.HostResolver.Enabled == nil || *cfg.HostResolver.Enabled
 	switch {
-	case noDNS && resolver:
+	case off && resolver:
 		sets = append(sets, ".hostResolver.enabled=false")
-	case !noDNS && !resolver:
+	case !off && !resolver:
 		sets = append(sets, "del(.hostResolver)")
 	}
 	switch {

@@ -569,7 +569,7 @@ func TestBuildImageHostProxy(t *testing.T) {
 			}
 			if goos == "darwin" {
 				if !strings.Contains(string(profile), `(deny network-outbound (remote ip "localhost:*"))`) ||
-					!strings.HasSuffix(strings.TrimSpace(string(profile)), `(allow network-outbound (remote ip "localhost:40000"))`) {
+					!strings.Contains(string(profile), "\n(allow network-outbound (remote ip \"localhost:40000\"))\n(deny network-bind)\n") {
 					t.Errorf("profile: %s", profile)
 				}
 			}
@@ -585,11 +585,11 @@ func TestConfineProxyEnv(t *testing.T) {
 		l.Getenv = func(k string) string {
 			return map[string]string{"HTTPS_PROXY": "http://u:p@proxy.corp:8080", "no_proxy": ".corp"}[k] //nolint:gosec // a fake proxy's fake password
 		}
-		_, env, err := l.confine("vm", backend.Confinement{Net: backend.NetDirect}, 0, false)
+		_, env, err := l.confine("vm", backend.Confinement{Net: backend.NetDirect}, 0, false, sandboxFiles{})
 		if err != nil || !slices.Contains(env, "HTTPS_PROXY=http://u:p@proxy.corp:8080") || !slices.Contains(env, "no_proxy=.corp") {
 			t.Errorf("%s NetDirect: %v %v", goos, env, err)
 		}
-		_, env, err = l.confine("vm", backend.Confinement{Net: backend.NetInternet}, 2222, false)
+		_, env, err = l.confine("vm", backend.Confinement{Net: backend.NetInternet}, 2222, false, sandboxFiles{})
 		if err != nil || slices.ContainsFunc(env, func(e string) bool { return strings.Contains(strings.ToLower(e), "_proxy=") }) {
 			t.Errorf("%s NetInternet: %v %v", goos, env, err)
 		}

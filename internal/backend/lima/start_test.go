@@ -4,19 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/ports"
 	"github.com/devvmhq/devvm/internal/redact"
 	"github.com/devvmhq/devvm/internal/shell"
@@ -86,12 +90,19 @@ func TestStartConfined(t *testing.T) {
 			},
 		},
 		{
+			// No name server answers, so a lookup fails at once.
 			name: "macOS, a build with no network", os: "darwin", c: backend.Confinement{Net: backend.NetNone, SSHPort: 2223}, wrapped: true,
-			edits: []string{".ssh.localPort=2223", ".propagateProxyEnv=false", noForwardsSet()},
+			edits: []string{".ssh.localPort=2223", ".propagateProxyEnv=false", ".hostResolver.enabled=false", `.dns=["127.0.0.1"]`, noForwardsSet()},
+		},
+		{
+			// Lima's host resolver binds ports the system picks, which the
+			// sandbox denies: the name servers Lima's network gives answer.
+			name: "macOS, a build with the internet", os: "darwin", c: backend.Confinement{Net: backend.NetInternet, SSHPort: 2226}, wrapped: true,
+			edits: []string{".ssh.localPort=2226", ".propagateProxyEnv=false", ".hostResolver.enabled=false", noForwardsSet()},
 		},
 		{
 			name: "Linux, a build with no network", os: "linux", c: backend.Confinement{Net: backend.NetNone, SSHPort: 2224}, qemu: true,
-			edits: []string{".ssh.localPort=2224", ".propagateProxyEnv=false", noForwardsSet()},
+			edits: []string{".ssh.localPort=2224", ".propagateProxyEnv=false", ".hostResolver.enabled=false", `.dns=["127.0.0.1"]`, noForwardsSet()},
 		},
 		{
 			// Not the host's proxy settings: its image would keep them.
@@ -153,12 +164,15 @@ func TestStartConfined(t *testing.T) {
 			checkLimaYAML(t, l, yaml, tc.c)
 			s := startCall(t, f)
 			checkStartCall(t, l, s, tc.wrapped)
-			// Only the proxy's VMs have their binds denied: builds keep
-			// Lima's host resolver, which binds loopback ports.
+			// Every sandboxed start has its binds denied and its files
+			// confined, a build's as a VM's, with a temp folder of its own.
 			if tc.wrapped {
 				sb, err := os.ReadFile(l.Dirs.VM("v").Profile())
-				if err != nil || strings.Contains(string(sb), "(deny network-bind)") != (tc.c.Net == backend.NetProxy) {
+				if err != nil || !strings.Contains(string(sb), "\n(deny network-bind)\n") || !strings.Contains(string(sb), "\n(deny file-read* file-write*)\n") {
 					t.Errorf("profile (%v):\n%s", err, sb)
+				}
+				if tmp, _ := envOf(s, "TMPDIR"); tmp != limaTemp(l.Dirs, "v")+"/" {
+					t.Errorf("TMPDIR=%q", tmp)
 				}
 				if fi, err := os.Stat(l.Dirs.VM("v").Profile()); err != nil || fi.Mode().Perm() != 0o600 {
 					t.Errorf("profile: %v, %v", fi.Mode(), err)
@@ -405,8 +419,10 @@ func checkStartCall(t *testing.T, l *Lima, s call, wrapped bool) {
 	if !slices.Equal(args, []string{"start", "--tty=false", "v"}) {
 		t.Errorf("start's arguments: %q", args)
 	}
-	if s.dir != l.Dirs.Data {
-		t.Errorf("ran in %s", s.dir)
+	// Sandboxed, in the VM's Lima folder, which its profile opens, and
+	// otherwise in devvm's data folder.
+	if want := map[bool]string{false: l.Dirs.Data, true: l.Dirs.LimaVM("v")}[wrapped]; s.dir != want {
+		t.Errorf("ran in %s, want %s", s.dir, want)
 	}
 	if (s.argv[0] == "sandbox-exec") != wrapped {
 		t.Errorf("under sandbox-exec: %q", s.argv)
@@ -869,7 +885,11 @@ func TestProfile(t *testing.T) {
 	if err := os.Symlink(filepath.Join(tmp, "real"), filepath.Join(tmp, "link")); err != nil {
 		t.Fatal(err)
 	}
-	p := profile{LimaDir: filepath.Join(tmp, "link", "lima", "vm1"), AgentSocket: filepath.Join(tmp, "link", "agent", "s"), SSHPort: 2222, ProxyPort: 3128}
+	p, err := newProfile(sandboxFiles{LimaHome: filepath.Join(tmp, "link", "lima"), LimaDir: filepath.Join(tmp, "link", "lima", "vm1"), Temp: filepath.Join(tmp, "link", "t")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.AgentSocket, p.SSHPort, p.ProxyPort = filepath.Join(tmp, "link", "agent", "s"), 2222, 3128
 	got := strings.Split(p.render(), "\n")
 	for _, line := range []string{
 		"(deny network-outbound)",
@@ -886,29 +906,211 @@ func TestProfile(t *testing.T) {
 	if slices.Contains(got, "(allow network-outbound (remote unix-socket))") {
 		t.Error("every unix socket allowed")
 	}
-	if strings.Contains(p.render(), "network-bind") {
-		t.Error("binds denied without NoBinds")
-	}
 	p.AgentSocket, p.ProxyPort = "", 0
-	if n := strings.Count(p.render(), "unix-socket"); n != 1 {
+	if n := strings.Count(p.render(), "unix-socket"); n != 2 {
 		t.Errorf("%d unix-socket rules without an agent", n)
 	}
 	if strings.Contains(p.render(), "localhost:3128") {
 		t.Error("a proxy port without a proxy")
 	}
-	// NoBinds: no bind but the ssh port's and the VM's own unix sockets',
-	// after every other rule, so none allows more.
-	p.NoBinds = true
-	wantBinds := "(deny network-bind)\n(allow network-bind (local tcp \"localhost:2222\"))\n" +
+	// No bind but the ssh port's and the VM's own unix sockets', on every
+	// tier, a build's with the internet included.
+	wantBinds := "\n(deny network-bind)\n(allow network-bind (local tcp \"localhost:2222\"))\n" +
 		"(allow network-bind (local unix-socket (subpath \"" + tmp + "/real/lima/vm1\")))\n"
-	if got := p.render(); !strings.HasSuffix(got, wantBinds) || strings.Count(got, "network-bind") != 3 {
-		t.Errorf("NoBinds profile:\n%s\nwant it to end\n%s", got, wantBinds)
+	for _, internet := range []bool{false, true} {
+		p.Internet = internet
+		if got := p.render(); !strings.Contains(got, wantBinds) || strings.Count(got, "network-bind") != 3 {
+			t.Errorf("internet %v:\n%s\nwant\n%s", internet, got, wantBinds)
+		}
 	}
 	// A build with the internet: everything but host loopback.
-	p = profile{Internet: true, LimaDir: "/l/vm", SSHPort: 2224}
-	want := "(version 1)\n(allow default)\n(deny network-outbound (remote ip \"localhost:*\"))\n(allow network-outbound (remote ip \"localhost:2224\"))\n"
-	if got := p.render(); got != want {
-		t.Errorf("internet profile:\n%s\nwant\n%s", got, want)
+	got = strings.Split(p.render(), "\n")
+	if i, j := slices.Index(got, `(deny network-outbound (remote ip "localhost:*"))`), slices.Index(got, `(allow network-outbound (remote ip "localhost:2222"))`); i < 0 || j < i || slices.Contains(got, "(deny network-outbound)") {
+		t.Errorf("internet profile:\n%s", p.render())
+	}
+}
+
+// The profile denies the hostagent every file but the system's, Lima's
+// own and the VM's: its Lima folder and disks, its temp folder and its
+// mounts, read-only or read-write as they're mounted, each with its links
+// resolved and after the rule that denies the rest. A mount by device and
+// inode opens the folder at its path in the VM when that's the same
+// folder, and a folder that resolves to the root is refused.
+func TestProfileFiles(t *testing.T) {
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"real/lima/vm1", "real/lima/_disks/d1", "real/proj", "real/tools", "real/t", "real/other", "opt/lima/bin"} {
+		if err := os.MkdirAll(filepath.Join(tmp, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(tmp, "real"), filepath.Join(tmp, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "opt", "lima", "bin", "limactl"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(tmp, "opt", "lima", "bin", "limactl"), filepath.Join(tmp, "limactl")); err != nil {
+		t.Fatal(err)
+	}
+	link := func(p string) string { return filepath.Join(tmp, "link", p) }
+	resolved := func(p string) string { return filepath.Join(tmp, "real", p) }
+	s := sandboxFiles{
+		LimaHome: link("lima"), LimaDir: link("lima/vm1"), Temp: link("t"), Disks: []string{"d1"}, Limactl: filepath.Join(tmp, "limactl"),
+		// As limactl info has them, the real limactl beside its libexec
+		// folder, which a wrapper on PATH would run.
+		Install: limaInstall{Share: []string{filepath.Join(tmp, "opt/lima/share/lima")}, Libexec: []string{filepath.Join(tmp, "opt/lima/libexec/lima")}},
+		Mounts:  []mount{{Location: link("proj"), Writable: ptr(true)}, {Location: link("tools"), MountPoint: ptr("/mnt/devvm-tools")}},
+	}
+	p, err := newProfile(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := p.render()
+	got := strings.Split(text, "\n")
+	deny := slices.Index(got, "(deny file-read* file-write*)")
+	if deny < 0 {
+		t.Fatalf("no file rule in\n%s", text)
+	}
+	for _, line := range []string{
+		`(allow file-read* (literal "` + resolved("lima") + `") (subpath "` + resolved("lima") + `/_config"))`,
+		`(allow file-read* file-write* (subpath "` + resolved("lima/vm1") + `") (subpath "` + resolved("t") + `"))`,
+		`(allow file-read* file-write* (subpath "` + resolved("lima/_disks/d1") + `"))`,
+		`(allow file-read* file-write* (subpath "` + resolved("proj") + `"))`,
+		`(allow file-read* (subpath "` + resolved("tools") + `"))`,
+		`(allow file-read* file-map-executable (literal "` + filepath.Join(tmp, "opt/lima/bin/limactl") + `"))`,
+		`(allow file-read* file-map-executable (subpath "` + filepath.Join(tmp, "opt/lima/share/lima") + `"))`,
+		`(allow file-read* file-map-executable (subpath "` + filepath.Join(tmp, "opt/lima/libexec/lima") + `"))`,
+	} {
+		if i := slices.Index(got, line); i < deny {
+			t.Errorf("no %s after the file rule in\n%s", line, text)
+		}
+	}
+	// The VM's config in its Lima folder stays devvm's, after every rule
+	// that opens a folder.
+	vm1 := resolved("lima/vm1")
+	if last := got[len(got)-3]; !strings.HasPrefix(last, `(deny file-write* (literal "`+vm1+`/lima.yaml") (literal "`+vm1+`/kernel") (literal "`+vm1+`/initrd") (literal "`+vm1+`/kernel.cmdline")`) ||
+		!strings.Contains(last, `(literal "`+resolved("lima/_disks/d1")+`")`) {
+		t.Errorf("last file rule %s", last)
+	}
+	// Nothing else of the folders' parents, nor of the home folder.
+	for _, not := range []string{`"` + tmp + `"`, `"` + resolved("lima") + `")`, resolved("other"), `"` + filepath.Join(tmp, "opt") + `"`, os.Getenv("HOME") + `"`} {
+		if strings.Contains(text, "subpath "+not) {
+			t.Errorf("%s opened in\n%s", not, text)
+		}
+	}
+	// The link to limactl and the real one beside libexec are one file,
+	// opened once.
+	if n := strings.Count(text, "limactl\"))"); n != 1 {
+		t.Errorf("%d rules for limactl in\n%s", n, text)
+	}
+	// A wrapper on PATH: it and the real limactl.
+	wrapper := filepath.Join(tmp, "real/other/limactl")
+	if err := os.WriteFile(wrapper, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.Limactl = wrapper
+	if p, err := newProfile(s); err != nil || !slices.Equal(p.Limactl, []string{filepath.Join(tmp, "opt/lima/bin/limactl"), wrapper}) {
+		t.Errorf("a wrapper: %q, %v", p.Limactl, err)
+	}
+	// limactl not found: nothing of Lima's install opened.
+	s.Limactl, s.Install = "limactl", limaInstall{}
+	if p, err := newProfile(s); err != nil || len(p.Limactl) != 0 || len(p.Lima) != 0 {
+		t.Errorf("limactl not found: %+v, %v", p, err)
+	}
+	// A Lima folder that resolves to the root.
+	s.Install = limaInstall{Share: []string{"/"}}
+	if _, err := newProfile(s); err == nil {
+		t.Error("Lima's share folder at / opened")
+	}
+	// By device and inode: the folder at its path in the VM, which must be
+	// the same folder.
+	fi, err := os.Stat(resolved("proj"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := fi.Sys().(*syscall.Stat_t)
+	vol := mount{Location: resolved("proj"), MountPoint: ptr(link("proj")), Writable: ptr(true)}
+	if dir, err := mountFolder("v", vol); err != nil || dir != resolved("proj") {
+		t.Errorf("a mount at its path: %q, %v", dir, err)
+	}
+	if runtime.GOOS == "darwin" {
+		vol.Location = platform.VolPath(fmt.Sprintf("%d:%d", st.Dev, st.Ino))
+		if dir, err := mountFolder("v", vol); err != nil || dir != resolved("proj") {
+			t.Errorf("by inode: %q, %v", dir, err)
+		}
+		vol.MountPoint = ptr(resolved("other"))
+		if dir, err := mountFolder("v", vol); msg.IDOf(err) != "sandbox_folder_moved" {
+			t.Errorf("another folder at its path: %q, %v", dir, err)
+		}
+	}
+	// The root, or a folder that resolves to it.
+	if err := os.Symlink("/", filepath.Join(tmp, "root")); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []string{"/", filepath.Join(tmp, "root")} {
+		s.Mounts = []mount{{Location: m}}
+		if _, err := newProfile(s); err == nil {
+			t.Errorf("%s opened", m)
+		}
+	}
+	// A disk's name is one part of a path, never one out of _disks.
+	s.Mounts = nil
+	for _, d := range []string{"", ".", "..", "../vm2", "a/b"} {
+		s.Disks = []string{d}
+		if _, err := newProfile(s); err == nil {
+			t.Errorf("the disk %q opened", d)
+		}
+	}
+}
+
+// The profile lets the hostagent act as you through no other program, a
+// build with the internet reach no unix socket of the host's but its own
+// and the system's resolver, and no rule after the last ones open the
+// VM's config, its folders' places or a file's flags again.
+func TestProfileHardening(t *testing.T) {
+	p, err := newProfile(sandboxFiles{LimaHome: "/l", LimaDir: "/l/vm", Temp: "/r/t", Disks: []string{"d"}, Mounts: []mount{{Location: "/p", Writable: ptr(true)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.SSHPort = 2222
+	for _, internet := range []bool{false, true} {
+		p.Internet = internet
+		got := strings.Split(strings.TrimSpace(p.render()), "\n")
+		for _, line := range []string{
+			"(deny lsopen)", "(deny appleevent-send)", "(deny user-preference-write)",
+			`(deny mach-lookup (global-name "com.apple.pasteboard.1"))`,
+			"(deny signal)", "(allow signal (target self))", "(allow signal (target children))",
+		} {
+			if !slices.Contains(got[:10], line) {
+				t.Errorf("internet %v: no %s first in\n%s", internet, line, p.render())
+			}
+		}
+		if i, j := slices.Index(got, `(deny file-read* file-map-executable (subpath "/usr/local"))`), slices.Index(got, `(allow file-read* file-map-executable (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin"))`); i != j+1 || j < 0 {
+			t.Errorf("internet %v: /usr/local not closed right after /usr in\n%s", internet, p.render())
+		}
+		want := []string{
+			`(deny file-write* (literal "/l/vm/lima.yaml") (literal "/l/vm/kernel") (literal "/l/vm/initrd") (literal "/l/vm/kernel.cmdline") (literal "/l/vm") (literal "/r/t") (literal "/l/_disks/d"))`,
+			"(deny file-write-flags file-write-acl file-write-setugid)",
+		}
+		if !slices.Equal(got[len(got)-2:], want) {
+			t.Errorf("internet %v: last rules\n%s\nwant\n%s", internet, strings.Join(got[len(got)-2:], "\n"), strings.Join(want, "\n"))
+		}
+		sockets := slices.Contains(got, "(deny network-outbound (remote unix-socket))") &&
+			slices.Contains(got, `(allow network-outbound (remote unix-socket (subpath "/l/vm")))`) &&
+			slices.Contains(got, `(allow network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))`)
+		if internet && !sockets {
+			t.Errorf("a build with the internet reaches other unix sockets:\n%s", p.render())
+		}
+		// Of /dev, no terminal of yours: only named devices and its own.
+		if strings.Contains(p.render(), `(subpath "/dev")`) || !strings.Contains(p.render(), `(literal "/dev/tty")`) {
+			t.Errorf("internet %v: /dev opened whole:\n%s", internet, p.render())
+		}
+		if !internet && strings.Contains(p.render(), "mDNSResponder") {
+			t.Errorf("a confined VM reaches macOS's resolver:\n%s", p.render())
+		}
 	}
 }
 
