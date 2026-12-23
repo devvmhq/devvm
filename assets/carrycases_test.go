@@ -1179,6 +1179,9 @@ func (c *carrier) stops(t *testing.T, first string) (stops []string, restore fun
 // arguments after user=.
 func stopsLeast(t *testing.T, c *carrier, first string, least int, more ...string) (stops []string, restore func(stop string)) {
 	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("the carry runs in Linux VMs alone, and a case that stops it before each command, then goes on from each stop, runs it with the host's own tools, so a Linux host's gate proves it; a Mac starts the processes of those many runs too slowly for them to end within the gate's time")
+	}
 	snaps := filepath.Join(c.dir, "snaps")
 	must(t, os.Mkdir(snaps, 0o700))
 	tar, err := exec.LookPath("tar")

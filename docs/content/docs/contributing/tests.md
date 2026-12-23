@@ -160,6 +160,8 @@ docker run --rm --privileged -v /tmp/assets.test:/assets.test:ro ubuntu:26.04 sh
 
 Do the same on `debian:trixie` and on `alpine:3`, whose tools differ. Alpine needs `apk add bash tar findutils coreutils attr acl util-linux sed grep jq e2fsprogs` in place of the `apt-get` line.
 
+The cases that stop the carry before each command that changes something, and then go on from each stop, run on Linux alone, as the carry does. They run the script with the host's own tools, so a Linux host's gate proves them, and a Mac starts the processes of their many runs too slowly for them to end within the gate's time. The carry's other cases still run on a Mac.
+
 ### The carried folder's copy as root
 
 `TestCarriedCopies` runs `assets/guest/carried.sh`, which [copies a VM's carried folder](design.md#the-carried-folders-copy), with the machine's own GNU tar, and as you it leaves out what only root can set: owners, capabilities, setuid bits, `trusted` attributes and devices. After a change to the script, run it as root too, in a container that you throw away, on a [Linux host](testing.md#linux-hosts):
