@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
@@ -144,6 +145,11 @@ type Env struct {
 	mu       sync.Mutex
 	fresh    string
 	fellBack bool
+	// originPinned is set once the backend has pinned what base starts
+	// from in this run (pin), which nothing unpins. lookUp leaves it unset
+	// when it finds a slim base made, so a build of base that then finds
+	// it isn't built looks again (errUnpinned).
+	originPinned atomic.Bool
 }
 
 // withReporter is a copy of e's settings, with r as its Reporter, and
@@ -205,9 +211,10 @@ func (b *Env) Chain(name image.Name) (image.Chain, error) {
 	return b.chain(in, name)
 }
 
-// lookUp looks up From's digest and has the backend pin what base starts
-// from when nothing is pinned yet (PinOrigin), once a run, before any key
-// that builds is worked out: every key holds base's.
+// lookUp looks up From's digest and makes base ready (orPin): downloaded,
+// or what it starts from pinned when nothing is pinned yet (PinOrigin),
+// once a run, before any key that builds is worked out: every key holds
+// base's.
 func (b Builds) lookUp(ctx context.Context) error {
 	b.lookMu.Lock()
 	defer b.lookMu.Unlock()
@@ -223,17 +230,8 @@ func (b Builds) lookUp(ctx context.Context) error {
 			return err
 		}
 	}
-	// A slim base downloaded, or built already, needs no build VM, so
-	// nothing of Ubuntu's cloud image is pinned for it: its key leaves
-	// the cloud image out.
-	ready, err := (downloads{b}).try(ctx)
-	if err != nil {
+	if err := (downloads{b}).orPin(ctx, true); err != nil {
 		return err
-	}
-	if !ready {
-		if err := b.pin(ctx, backend.PinFirst); err != nil {
-			return err
-		}
 	}
 	if err := (snapshotPins{b}).first(ctx, backend.PinFirst); err != nil {
 		return err
@@ -410,6 +408,7 @@ func (b Builds) pin(ctx context.Context, how backend.Pin) error {
 	if err != nil {
 		return err
 	}
+	b.originPinned.Store(true)
 	if pinned != "" {
 		b.Info(msg.OriginPinned(pinned))
 		b.mu.Lock()
@@ -614,11 +613,32 @@ func (b Builds) warnUnknown(p planned) {
 	}
 }
 
+// errUnpinned is base's build when its lock finds it isn't built, though
+// lookUp found it made and pinned nothing for its build VM: another devvm
+// deleted it since, or pinned a newer snapshot, which moves base's key,
+// and ended before base's record at it, as a download or a rebuild
+// stopped then does. It never leaves build.
+var errUnpinned = errors.New("base isn't built, and nothing was pinned for its build in this run")
+
 // build builds name and what it's built on, unless they're built, base
 // falling back to an older origin when it doesn't boot (fallBack) once its
-// first build has let go of its lock.
+// first build has let go of its lock. A base that turns out not to be
+// built after all (errUnpinned) is made as a run that finds it unbuilt
+// makes it, its lock let go, under buildOnce's status line: downloaded,
+// else pinned and built. When it still isn't built after that, it's
+// pinned and built, so buildOnce runs at most three times before
+// fallBack's.
 func (b Builds) build(ctx context.Context, name image.Name) error {
-	return b.fallBack(ctx, name, b.buildOnce(ctx, name))
+	err := b.buildOnce(ctx, name)
+	for again := false; errors.Is(err, errUnpinned); again = true {
+		stop := b.Status(msg.CheckingImage(name.String()))
+		err = (downloads{b}).orPin(ctx, !again)
+		stop()
+		if err == nil {
+			err = b.buildOnce(ctx, name)
+		}
+	}
+	return b.fallBack(ctx, name, err)
 }
 
 // buildOnce is one of build's builds, under a status line, as it looks
@@ -673,6 +693,9 @@ func (b Builds) buildOnce(ctx context.Context, name image.Name) error {
 			imageMarks(b).tidy(ctx, key)
 		}
 		return onItsRoot(b.Dirs, name, chain)
+	}
+	if name == image.Base && !b.originPinned.Load() {
+		return errUnpinned
 	}
 	if b.Building != nil {
 		b.Building()

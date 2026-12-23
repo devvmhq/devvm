@@ -169,7 +169,7 @@ func TestPublishedKernelChosen(t *testing.T) {
 // field added to Env fails here until withReporter copies it, or this
 // test says it's a run's own state.
 func TestWithReporter(t *testing.T) {
-	runState := map[string]bool{"lookMu": true, "looked": true, "mu": true, "fresh": true, "fellBack": true}
+	runState := map[string]bool{"lookMu": true, "looked": true, "mu": true, "fresh": true, "fellBack": true, "originPinned": true}
 	e := &Env{}
 	v := reflect.ValueOf(e).Elem()
 	for i := range v.NumField() {

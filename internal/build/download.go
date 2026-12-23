@@ -69,9 +69,26 @@ const PublishedURL = "https://github.com/devvmhq/base"
 // would build it.
 type downloads struct{ Builds }
 
+// orPin makes base ready for the run: from devvm's newest published base
+// when download is set and it can (try), or else by having the backend pin
+// what base starts from when nothing is (PinFirst), for its build. A slim
+// base downloaded, or built already, needs no build VM, so nothing of
+// Ubuntu's cloud image is pinned for it: its key leaves the cloud image
+// out. lookUp makes it ready once a run, and build again when its lock
+// finds it isn't built after all (errUnpinned).
+func (b downloads) orPin(ctx context.Context, download bool) error {
+	if download {
+		ready, err := b.try(ctx)
+		if err != nil || ready {
+			return err
+		}
+	}
+	return b.pin(ctx, backend.PinFirst)
+}
+
 // try makes base from devvm's newest published base, when base, a slim
 // base of Ubuntu's own, is to be made: it isn't built at its key now
-// (none before a snapshot is pinned), once a run (lookUp). Nothing when
+// (none before a snapshot is pinned), as orPin asks. Nothing when
 // it's built, for a --from base, for a rebuild's --local (Local), in
 // another layout, and with no BaseURL, as the tests' Env has. When
 // downloading isn't possible, it says why (fallBackFrom) and returns
