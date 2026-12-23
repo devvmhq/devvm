@@ -37,6 +37,7 @@ type fetcher struct {
 	sh        []string // the shell it runs in
 	home, bin string
 	env       []string // more of its environment, NAME=value
+	vm        string   // a folder that stands for the build VM's /, "" for none
 }
 
 // fetchers is a fetcher for each sh here: this machine's, dash (Debian's
@@ -63,7 +64,7 @@ func fetchers(t *testing.T) []*fetcher {
 // run runs devvm-fetch with args, and returns what it printed.
 func (f *fetcher) run(t *testing.T, args ...string) (string, error) {
 	t.Helper()
-	argv := slices.Concat(f.sh, []string{"-c", fetchText(t), "devvm-fetch"}, args)
+	argv := slices.Concat(f.sh, []string{"-c", inVM(fetchText(t), f.vm), "devvm-fetch"}, args)
 	cmd := exec.CommandContext(t.Context(), argv[0], argv[1:]...) //nolint:gosec // G204: devvm's own embedded script, with the test's arguments
 	cmd.Env = append([]string{"PATH=" + f.bin + string(os.PathListSeparator) + os.Getenv("PATH"), "HOME=" + f.home}, f.env...)
 	out, err := cmd.CombinedOutput()

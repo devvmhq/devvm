@@ -1,0 +1,32 @@
+# A layer that pins a file devvm has builds with a share of it, read-only,
+# which goes with the build. One whose build fails keeps its VM, stopped,
+# whose config names the share no more, so starting it for a look inside
+# makes no folder in the cache again.
+[!darwin] [!linux] skip 'the slim layout on macOS and Linux only'
+slim_archive $WORK/archive
+env DEVVM_LAYOUT=
+env PINNED=$XDG_DATA_HOME/devvm/downloads
+exec devvm build base
+
+# The file x, cached under its SHA-256, which the layer pins.
+env X=73cb3858a687a8494ca3323053016282f3dad39d42cf62ca4e79dda2aac7d9ac
+mkdir $PINNED $XDG_CONFIG_HOME/devvm/layers
+exec sh -c 'echo x > "$PINNED/$X" && echo "# $X" > "$XDG_CONFIG_HOME/devvm/layers/foo.sh"'
+stub_reset
+exec devvm build foo
+stub_calls
+stdout '^limactl clone .*--set \.mounts = \[\{"location":"[^"]*/downloads/\.share-[0-9]+","mountPoint":"/mnt/devvm-downloads","writable":false\}\]'
+exec ls -A $PINNED
+cmp stdout only
+
+exec sh -c 'echo "echo fails-here" >> "$XDG_CONFIG_HOME/devvm/layers/foo.sh" && echo fails-here > "$STUB_DIR/shell-fails-on"'
+stub_reset
+! exec devvm build foo
+stderr '^devvm: script_failed '
+stub_calls
+stdout '(?s)limactl stop devvm-img-[0-9a-f]{12}\n.*limactl edit --tty=false devvm-img-[0-9a-f]{12} --set \.mounts = \[\]\n'
+exec ls -A $PINNED
+cmp stdout only
+
+-- only --
+73cb3858a687a8494ca3323053016282f3dad39d42cf62ca4e79dda2aac7d9ac

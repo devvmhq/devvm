@@ -79,10 +79,21 @@ wait u
 rm $STUB_DIR/start-hangs
 rm $STUB_DIR/hanging
 
-# Then --tool-images deletes node's three, but never claude (a VM's).
+# Then --tool-images deletes node's three, but never claude (a VM's), and
+# with node the cached download that only its record names.
+env PINNED=$XDG_DATA_HOME/devvm/downloads
+env A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+mkdir $PINNED
+exec sh -c 'echo x > "$PINNED/$A" && touch -t 202001010000 "$PINNED/$A" && cp "$SHARE"/node-*.erofs.json node.json'
+json_set node.json downloads:=["$A"]
+exec sh -c 'cp node.json "$(ls "$SHARE"/node-*.erofs.json)"'
+exec devvm gc --force
+stdout '^==> nothing_to_clean$'
 exec devvm gc --force --tool-images
 stdout '^gc_tools_no_vm count=3 size=\S+ tools=node \S+, pnpm \S+, bun \S+$'
 stdout '^==> deleted_tools_no_vm count=3$'
+stdout '^==> deleted_pinned count=1$'
+! exists $PINNED/$A
 ! stdout gc_tools_making
 exec sh -c 'cd "$SHARE" && ls *.erofs'
 ! stdout '^(node|pnpm|bun)-'

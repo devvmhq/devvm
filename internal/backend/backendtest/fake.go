@@ -89,6 +89,10 @@ type Fake struct {
 	// ToolsBuild, when set, is what BuildTools does after recording the
 	// call, in place of writing the images.
 	ToolsBuild func(context.Context, backend.ToolsSpec) error
+	// DownloadsOut is the tar of what each build gives back of its
+	// downloads (backend.Downloads' Take), its images' and its tools':
+	// nil for nothing.
+	DownloadsOut []byte
 	// ToolGlibc is the glibc version each tool's build says it needs, by
 	// its name in the lock: none for a tool it doesn't name.
 	ToolGlibc map[string]string
@@ -273,6 +277,7 @@ func (f *images) BuildImage(_ context.Context, spec backend.ImageSpec) (backend.
 			}
 		}
 	}
+	f.giveDownloads(spec.Downloads)
 	if s := spec.Slim; s != nil {
 		files, err := s.Take(bytes.NewReader(f.SlimOut))
 		if err != nil {
@@ -292,6 +297,14 @@ func (f *images) BuildImage(_ context.Context, spec backend.ImageSpec) (backend.
 		f.ImageKeys = append(f.ImageKeys, spec.Key)
 	}
 	return built, nil
+}
+
+// giveDownloads gives d DownloadsOut, when there is any. As a backend, it
+// fails no build when d won't take it.
+func (f *images) giveDownloads(d *backend.Downloads) {
+	if d != nil && d.Take != nil && f.DownloadsOut != nil {
+		_ = d.Take(bytes.NewReader(f.DownloadsOut))
+	}
 }
 
 // stack gives spec's Layer what a slim layer's pack writes (LayerOut),
@@ -433,6 +446,7 @@ func (f *images) BuildTools(ctx context.Context, spec backend.ToolsSpec) error {
 	if err != nil {
 		return err
 	}
+	f.giveDownloads(spec.Downloads)
 	if f.ToolsBuild != nil {
 		return f.ToolsBuild(ctx, spec)
 	}

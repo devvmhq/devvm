@@ -30,8 +30,8 @@ func toolsVMs() [backend.MaxToolSlots]vmname.VM {
 }
 
 // BuildTools clones base's instance into its slot's build VM (toolsVMs),
-// with spec.Out its only mount and spec.Size's CPUs and memory where
-// they're set, starts it confined as spec.Net asks, runs the script with
+// with spec.Out and spec's Shares its only mounts and spec.Size's CPUs and
+// memory where they're set, starts it confined as spec.Net asks, runs the script with
 // its arguments, and deletes it. A build VM a killed run left in the slot
 // is deleted first, and the first slot's build deletes those left in the
 // slots this run doesn't use (spec.Slots), so none stays however few
@@ -63,7 +63,7 @@ func (l *images) BuildTools(ctx context.Context, spec backend.ToolsSpec) error {
 			return err
 		}
 	}
-	mounts, err := mountsSet([]mount{outMount(spec.Out, spec.OutAt)})
+	mounts, err := mountsSet(append([]mount{outMount(spec.Out, spec.OutAt)}, shareMounts(spec.Shares())...))
 	if err != nil {
 		return err
 	}
@@ -123,12 +123,18 @@ func (l *images) BuildTools(ctx context.Context, spec backend.ToolsSpec) error {
 	if err := l.runScript(ctx, vm, spec.Trust.Add, true); err != nil {
 		return err
 	}
+	if err := backend.OpenDownloads(ctx, buildVM{l.Lima, vm}, spec.Downloads); err != nil {
+		return err
+	}
 	cmd := l.limactl(ctx, append([]string{"shell", "--workdir", "/", vm.String(), "bash", "-s", "--"}, spec.Args...)...)
 	// The CAs' variables and the build's proxy for its commands, as each
 	// image build's step has them, never written into the VM.
 	cmd.Stdin = bytes.NewReader(slices.Concat(spec.Trust.Env, withProxy(hp, spec.Script).Data))
 	if err := l.Runner.Run(ctx, msg.BuildingTool(spec.Name), cmd); err != nil {
 		return backend.Logged(msg.ToolsBuildFailed())
+	}
+	if err := backend.TakeDownloads(ctx, buildVM{l.Lima, vm}, spec.Downloads); err != nil {
+		return err
 	}
 	// A slim one stopped first, as a slim VM is, so its disks are read
 	// as it's deleted only once it's stopped (delete).

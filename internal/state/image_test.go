@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ import (
 func TestImage(t *testing.T) {
 	d := testDirs(t)
 	built := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
-	want := Image{Name: "base", Chain: "base=0123456789ab", From: "alpine:3", Digest: "alpine@sha256:aa", Libc: "musl", Built: built, MadeBy: "0.1.0"}
+	want := Image{Name: "base", Chain: "base=0123456789ab", From: "alpine:3", Digest: "alpine@sha256:aa", Libc: "musl", Downloads: []string{"aa"}, Built: built, MadeBy: "0.1.0"}
 	if err := WriteImage(d, "0123456789ab", want); err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +24,7 @@ func TestImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	data := read(t, filepath.Join(d.Images(), "0123456789ab", "record.json"))
@@ -302,11 +303,11 @@ func TestToolImage(t *testing.T) {
 	d := testDirs(t)
 	const file = "go-1.2.0-0123456789ab.erofs"
 	built := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
-	want := ToolImage{SHA256: "aa", Libc: "gnu", Format: "plain-0123456789ab", Backend: "qemu", Built: built, MadeBy: "0.1.0"}
+	want := ToolImage{SHA256: "aa", Libc: "gnu", Format: "plain-0123456789ab", Backend: "qemu", Built: built, MadeBy: "0.1.0", Downloads: []string{"aa"}}
 	if err := WriteToolImage(d, file, want); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := ReadToolImage(d, file); err != nil || got != want {
+	if got, err := ReadToolImage(d, file); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v; want %+v", got, err, want)
 	}
 	if data := read(t, d.ToolRecord(file)); strings.Contains(data, "idle_since") {
@@ -316,7 +317,7 @@ func TestToolImage(t *testing.T) {
 	if err := WriteToolImage(d, file, want); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := ReadToolImage(d, file); err != nil || got != want {
+	if got, err := ReadToolImage(d, file); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("idle: got %+v, %v; want %+v", got, err, want)
 	}
 	if _, err := ReadToolImage(d, "go-1.1.0-0123456789ab.erofs"); !errors.Is(err, fs.ErrNotExist) {

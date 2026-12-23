@@ -30,6 +30,9 @@ func LockFileInherited(context.Context, string, Waiting) (*os.File, func(), erro
 // LockDir is unsupported here.
 func LockDir(context.Context, string, Waiting) (func(), error) { return nil, noLock() }
 
+// TryLockDir is unsupported here.
+func TryLockDir(string) (func(), bool, error) { return nil, false, noLock() }
+
 // LockHeld is unsupported here.
 func LockHeld(string) (bool, error) { return false, noLock() }
 

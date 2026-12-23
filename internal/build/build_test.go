@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -343,10 +344,10 @@ func TestBuild(t *testing.T) {
 			t.Errorf("build %d: %+v, want %+v", i, got, want)
 		}
 	}
-	if base := record(t, b, chain[0].Key); base != (state.Image{Name: "base", Chain: chain[:1].String(), Digest: f.Built.Origin, Libc: "gnu"}) {
+	if base := record(t, b, chain[0].Key); !reflect.DeepEqual(base, state.Image{Name: "base", Chain: chain[:1].String(), Digest: f.Built.Origin, Libc: "gnu"}) {
 		t.Errorf("base's record: %+v", base)
 	}
-	if top := record(t, b, chain[2].Key); top != (state.Image{Name: "foo+bar", Chain: chain.String(), Libc: "gnu"}) {
+	if top := record(t, b, chain[2].Key); !reflect.DeepEqual(top, state.Image{Name: "foo+bar", Chain: chain.String(), Libc: "gnu"}) {
 		t.Errorf("foo+bar's record: %+v", top)
 	}
 
@@ -1061,7 +1062,7 @@ func TestBuildFrom(t *testing.T) {
 	}
 	for i, name := range []string{"base", "foo"} {
 		rec := record(t, b, chain[i].Key)
-		if want := (state.Image{Name: name, Chain: chain[:i+1].String(), From: "node:24", Digest: "node@" + digest, Libc: "musl"}); rec != want {
+		if want := (state.Image{Name: name, Chain: chain[:i+1].String(), From: "node:24", Digest: "node@" + digest, Libc: "musl"}); !reflect.DeepEqual(rec, want) {
 			t.Errorf("%s's record: %+v; want %+v", name, rec, want)
 		}
 	}

@@ -359,6 +359,10 @@ type ImageSpec struct {
 	// Packages is what base's build is given for its packages, and what
 	// it gives back (internal/build's): nil for neither.
 	Packages *Packages
+	// Downloads is how the build gets the downloads its recipe pins
+	// without fetching them again, and gives back those it fetched: nil
+	// for a recipe that pins none.
+	Downloads *Downloads
 	// Slim is what a slim base's build gives back (internal/build's): nil
 	// for any other image.
 	Slim *Slim
@@ -597,7 +601,8 @@ type Script struct {
 }
 
 // ToolsSpec is a shared tools build: Script, fed to bash with Args, in a
-// VM made from base's image, which mounts nothing from the host but Out.
+// VM made from base's image, which mounts nothing from the host but Out
+// and, read-only, its Shares.
 type ToolsSpec struct {
 	Name   string // what it builds, as messages name it: its tools
 	Base   string // base's image key
@@ -610,6 +615,10 @@ type ToolsSpec struct {
 	// Trust is the user's CAs for the build VM: added before the script
 	// runs (Remove isn't needed: the VM is deleted, only Out is kept).
 	Trust Trust
+	// Downloads is how the build gets the downloads it pins, and gives
+	// back those it fetched, as an image's does (ImageSpec's); nil for
+	// none.
+	Downloads *Downloads
 	// Slot is which of the builds running at once this is, from 0: each
 	// slot has a build VM of its own, which only one devvm uses at a
 	// time, as builds hold the share's lock. Slots is how many this run
@@ -975,7 +984,8 @@ type ExecOpts struct {
 	ColorTerm string
 	// Drain is how long what the command wrote may still be read once it
 	// has ended, for a reader that writes a lot to a disk: 0 for the
-	// backend's own short grace. Past it, the command fails.
+	// backend's own short grace, which is also all it gets once the
+	// caller's context ends. Past it, the command fails.
 	Drain time.Duration
 }
 

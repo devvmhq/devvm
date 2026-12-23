@@ -89,6 +89,9 @@ func TestImageSpecValidate(t *testing.T) {
 			slimBase(s)
 			s.Recipe.Steps[0].Chroot = "/"
 		}, "chroot"},
+		{"downloads", func(s *backend.ImageSpec) { s.Downloads = &backend.Downloads{Dir: "/d/downloads/x"} }, ""},
+		{"downloads with none cached", func(s *backend.ImageSpec) { s.Downloads = &backend.Downloads{} }, ""},
+		{"downloads in a relative folder", func(s *backend.ImageSpec) { s.Downloads = &backend.Downloads{Dir: "x"} }, "absolute"},
 	} {
 		spec := base
 		tc.change(&spec)
@@ -147,6 +150,8 @@ func TestToolsSpecValidate(t *testing.T) {
 		{"a bad kernel", func(s *backend.ToolsSpec) { s.Kernel.Bundle = "../x" }, "", "kernel"},
 		{"the full set", func(s *backend.ToolsSpec) { s.Kernel = backend.Kernel{Bundle: "bbbbbbbbbbbb", Full: true} }, "", "kernel"},
 		{"a set with no kernel", func(s *backend.ToolsSpec) { s.Kernel.Full = true }, "", "kernel"},
+		{"downloads", func(s *backend.ToolsSpec) { s.Downloads = &backend.Downloads{Dir: "/d/downloads/x"} }, "", ""},
+		{"downloads in a folder that isn't clean", func(s *backend.ToolsSpec) { s.Downloads = &backend.Downloads{Dir: "/d/../x"} }, "", "absolute"},
 	} {
 		spec := toolsSpec()
 		tc.change(&spec)

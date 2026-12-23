@@ -23,6 +23,9 @@ type ToolImage struct {
 	Backend string    `json:"backend"` // the backend that built it
 	Built   time.Time `json:"built"`   // when it was moved in
 	MadeBy  string    `json:"made_by"` // the version of the devvm that built it
+	// Downloads are the pinned files its build used, as an image's record
+	// has them (Image's).
+	Downloads []string `json:"downloads,omitempty"`
 	// IdleSince is when retention first found it current with no VM:
 	// zero while a VM has it.
 	IdleSince time.Time `json:"idle_since,omitzero"`

@@ -1,12 +1,15 @@
 package lima
 
 import (
+	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/exectest"
@@ -182,6 +185,77 @@ func TestExecOneWriter(t *testing.T) {
 	}
 	if o, e := strings.Count(out.String(), "out\n"), strings.Count(out.String(), "err\n"); o != 200 || e != 200 {
 		t.Errorf("%d and %d lines, want 200 of each", o, e)
+	}
+}
+
+// stallingWriter takes its time over its first write, as a slow disk does.
+type stallingWriter struct {
+	strings.Builder
+	stall time.Duration
+}
+
+func (w *stallingWriter) Write(p []byte) (int, error) {
+	time.Sleep(w.stall)
+	w.stall = 0
+	return w.Builder.Write(p)
+}
+
+// With a Drain, all that a command and its children write is read for that
+// long after it ends, on both outputs, however slow the reader, and output
+// cut short is an error.
+func TestExecDrain(t *testing.T) {
+	l := loginShell(t, "")
+	for name, c := range map[string]struct {
+		script    string
+		stall     time.Duration
+		drain     time.Duration
+		out, errs string
+		err       error
+	}{
+		"a slow reader":       {"echo first; sleep 0.3; echo warn >&2", 2 * time.Second, time.Minute, "first\n", "warn\n", nil},
+		"a child's output":    {"(sleep 2; echo late) & echo first", 0, time.Minute, "first\nlate\n", "", nil},
+		"a child's errors":    {"(sleep 2; echo late >&2) >/dev/null & echo first", 0, time.Minute, "first\n", "late\n", nil},
+		"a child held it on":  {"sleep 4 2>/dev/null & echo first", 0, 200 * time.Millisecond, "first\n", "", exec.ErrWaitDelay},
+		"its errors held on":  {"sleep 4 >/dev/null & echo first", 0, 200 * time.Millisecond, "first\n", "", exec.ErrWaitDelay},
+		"a command's failure": {"echo first; exit 3", 0, time.Minute, "first\n", "", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, errs := &stallingWriter{stall: c.stall}, &strings.Builder{}
+			err := l.Exec(t.Context(), "v", []string{"sh", "-c", c.script}, backend.ExecOpts{Stdout: out, Stderr: errs, Drain: c.drain})
+			failed := strings.HasSuffix(c.script, "exit 3")
+			if failed != (err != nil && err.Error() == "exit status 3") || !failed && !errors.Is(err, c.err) || out.String() != c.out || errs.String() != c.errs {
+				t.Errorf("%v, %q and %q", err, out.String(), errs.String())
+			}
+		})
+	}
+}
+
+// An interrupt cuts the drain short, both one that comes just as the
+// command ends and one that comes while a child still holds its output.
+func TestDrainedInterrupted(t *testing.T) {
+	for name, interrupt := range map[string]func(cancel func()){
+		"as it ends": func(cancel func()) {
+			cancel()
+			time.Sleep(50 * time.Millisecond) // what ctx's end starts has run
+		},
+		"in the drain": func(cancel func()) { time.AfterFunc(300*time.Millisecond, cancel) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var out strings.Builder
+			cmd := exec.CommandContext(t.Context(), "sh", "-c", "sleep 8 2>/dev/null & echo first")
+			cmd.Stdout, cmd.WaitDelay = &out, 100*time.Millisecond
+			start := time.Now()
+			err := drained(ctx, cmd, time.Minute, func() error {
+				err := cmd.Run()
+				interrupt(cancel)
+				return err
+			})
+			if took := time.Since(start); !errors.Is(err, exec.ErrWaitDelay) || out.String() != "first\n" || took > 5*time.Second {
+				t.Errorf("%v after %v, %q", err, took, out.String())
+			}
+		})
 	}
 }
 

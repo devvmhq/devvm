@@ -615,4 +615,41 @@ func toolsDotnet(s *S) {
 		[[ $(readlink -f "$(mise which dotnet)") == $HOME/.local/share/mise/installs/dotnet/`+dotnetOther+`/dotnet ]]; r=$?; rm global.json
 		[[ $r == 0 && $(dotnet --version) == `+v+` ]]`))
 	_, _ = s.Limactl("stop", vm) // two VMs at once starve a nested Linux host
+	toolsDotnetAgain(s, t)
+}
+
+// toolsDotnetAgain: dotnet's tool image, deleted with the VM of the project
+// t that has it, builds again with the SDK that its last build downloaded,
+// from devvm's cache, and its record names it. The cache may lack it at
+// first, as the image can be an earlier run's: then the first build here
+// downloads it, and the second is the check's.
+func toolsDotnetAgain(s *S, t string) {
+	s.Check("dotnet's tool image builds again from the SDK in devvm's cache, without Microsoft's server", func() error {
+		for range 2 {
+			cached, since := s.Paths.pinnedDownloads(), time.Now()
+			if _, err := s.Devvm(t, "rm", "--force", "--no-export"); err != nil {
+				return err
+			}
+			if _, err := s.Devvm("", "gc", "--tool-images", "dotnet", "--force"); err != nil {
+				return err
+			}
+			vm, _, err := s.Launch(t, "exit", "--network", "allowlist", "--no-git-protect")
+			if err != nil {
+				return err
+			}
+			_, _ = s.Limactl("stop", vm)
+			file := s.Paths.State(vm)["tools.made.files"]
+			sum := CaptureLine(readText(filepath.Join(s.Paths.Share, file+".json")), `^ *"([0-9a-f]{128})",?$`)
+			switch {
+			case sum == "" || !slices.Contains(s.Paths.pinnedDownloads(), sum):
+				return fmt.Errorf("the record of %s names no SDK in devvm's cache", file)
+			case !slices.Contains(cached, sum):
+				continue
+			case s.Paths.fromCache(since) == 0:
+				return errors.New("the build downloaded the SDK that devvm's cache has")
+			}
+			return nil
+		}
+		return errors.New("the SDK that a build downloaded wasn't in devvm's cache for the next")
+	}, Builds())
 }

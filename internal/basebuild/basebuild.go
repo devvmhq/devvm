@@ -306,9 +306,11 @@ func checkSnapshot(at string) error {
 
 // env is the build's Env: devvm's own files, its folders d (a work
 // folder of the build's), the architecture asked for and the run's
-// Reporter, which writes every message and status line to the log.
+// Reporter, which writes every message and status line to the log. No
+// build gets anything cached (NoShares), not even what this run's own
+// builds before it fetched.
 func (o opts) env(d paths.Dirs) build.BaseBuild {
-	return build.BaseBuild{Env: &build.Env{Dirs: d, Assets: assets.FS, Arch: o.arch, Reporter: o.reporter}}
+	return build.BaseBuild{Env: &build.Env{Dirs: d, Assets: assets.FS, Arch: o.arch, Reporter: o.reporter, NoShares: true}}
 }
 
 // build builds the base and writes what's published of it to o.out: the

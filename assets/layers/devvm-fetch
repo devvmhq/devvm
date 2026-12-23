@@ -12,7 +12,15 @@
 #
 # DEVVM_MIRRORS is config.toml's [mirrors], a host=address line for each, the host in lower case with
 # no dot at its end. Nothing sets it in a VM's own shells.
+#
+# While devvm builds an image or a shared tool, two folders are there that no VM has. $given, mounted
+# read-only, holds the files that earlier builds fetched and that this one pins, each named by its
+# checksum: a file in it is used instead of the network, once its own checksum is right. $back is what
+# this build gives devvm: out/, a copy of each file that the network gave it, and used, the names of
+# all it took.
 set -eu
+given=/mnt/devvm-downloads
+back=/var/cache/devvm/downloads
 # Every character class and length below is of ASCII and bytes: in a UTF-8 locale, macOS's bash has
 # other letters than ASCII's between a and z.
 export LC_ALL=C
@@ -170,12 +178,54 @@ fetch() {
   [ -f "$out" ] || : > "$out"
 }
 
+# named: whether $want is a checksum as a file is named by it, and so can be part of a path.
+named() {
+  case $want in *[!0-9a-f]*) return 1 ;; esac
+  [ "${#want}" -eq 64 ] || [ "${#want}" -eq 128 ]
+}
+
+# cached: the file from $given into $out, once its checksum is right. Written like a download, and
+# not copied with its mode, so it's the same file either way.
+cached() {
+  named && [ -f "$given/$want" ] || return 1
+  rm -f "$out"
+  if cat "$given/$want" > "$out" && [ "$(checksum)" = "$want" ]; then
+    say "$(shown "$url") is from devvm's cache"
+    return 0
+  fi
+  rm -f "$out"
+  say "devvm's cached copy of $(shown "$url") can't be read whole or doesn't match its checksum; downloading it"
+  return 1
+}
+
+# give: a copy of $out for later builds, when this one takes any back. A copy and not a link, as the
+# script that asked for the file may change it where it is. A copy that fails, as on a full disk, is
+# left out, and the build goes on.
+give() {
+  named && [ -d "$back/out" ] && [ ! -e "$back/out/$want" ] || return 0
+  part=$back/out/.$want.$$
+  if ! { cp "$out" "$part" && mv -f "$part" "$back/out/$want"; }; then
+    rm -f "$part"
+    say "no copy of $(shown "$url") for devvm's cache"
+  fi
+}
+
+# use: notes that the build used $want.
+use() {
+  named && [ -d "$back/out" ] || return 0
+  printf '%s\n' "$want" >> "$back/used" || say "can't note $(shown "$url") for devvm's cache"
+}
+
 # download URL SUM OUT. A file that doesn't check out is fetched again from nothing, once: a resume
 # may have joined two files, when the server's has changed.
 download() {
   url=$1 want=$2 out=$3
   sum=sha256sum
   [ "${#want}" -ne 128 ] || sum=sha512sum
+  if cached; then
+    use
+    return
+  fi
   fetch
   got=$(checksum)
   if [ "$got" != "$want" ]; then
@@ -183,7 +233,11 @@ download() {
     fetch
     got=$(checksum)
   fi
-  [ "$got" != "$want" ] || return 0
+  if [ "$got" = "$want" ]; then
+    give
+    use
+    return
+  fi
   rm -f "$out"
   printf 'devvm-fetch: checksum mismatch for %s\n  expected %s\n  got      %s\n' "$(shown "$url")" "$want" "$got" >&2
   exit 1

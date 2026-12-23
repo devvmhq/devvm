@@ -1551,6 +1551,14 @@ other = "{{.count}} files that downloads of devvm's published base left are a we
 one = "deleted {{.count}} file that a download of devvm's published base left"
 other = "deleted {{.count}} files that downloads of devvm's published base left"
 
+[gc_pinned]
+one = "{{.count}} file or folder that no build needs any more is left in devvm's cache of build downloads ({{.size}})."
+other = "{{.count}} files and folders that no build needs any more are left in devvm's cache of build downloads ({{.size}})."
+
+[deleted_pinned]
+one = "deleted {{.count}} file or folder from devvm's cache of build downloads"
+other = "deleted {{.count}} files and folders from devvm's cache of build downloads"
+
 [gc_temp]
 one = "{{.count}} temporary file or folder that a killed devvm left is at least a day old ({{.size}})."
 other = "{{.count}} temporary files and folders that a killed devvm left are at least a day old ({{.size}})."

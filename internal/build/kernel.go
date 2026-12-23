@@ -347,7 +347,8 @@ func (b Builds) buildBundle(ctx context.Context, spec backend.ImageSpec, pin *st
 		dirs: b.Dirs, assets: b.Assets, arch: archOf(b.Arch), snapshot: pin.Time, packages: pk.set, bundleOnly: true, full: full,
 	}
 	spec.Packages, spec.Slim = pk.spec, &backend.Slim{Take: take.take}
-	_, err = b.Backend.BuildImage(ctx, spec)
+	// A bundle's recipe pins no download, so there are none to record.
+	_, err = buildImage(ctx, b.Env, spec)
 	if pk.taken != nil {
 		if err != nil {
 			pk.taken.discard()

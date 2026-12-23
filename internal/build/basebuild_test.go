@@ -46,6 +46,7 @@ func (f *fakeBuilder) Step(_ context.Context, s image.Step, env []byte) error {
 
 func (f *fakeBuilder) Script(context.Context, backend.Script, bool) error { return nil }
 func (f *fakeBuilder) In(context.Context, backend.Script, string) error   { return nil }
+func (f *fakeBuilder) MountsShares() bool                                 { return false }
 func (f *fakeBuilder) Log() io.Writer                                     { return io.Discard }
 func (f *fakeBuilder) VM() vmname.VM                                      { return "devvm-img-0123456789ab" }
 

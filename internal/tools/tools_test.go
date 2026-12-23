@@ -1026,6 +1026,44 @@ func TestBuild(t *testing.T) {
 	}
 }
 
+// A tool's build is given the downloads that build.sh and its arguments
+// pin, .NET's SDK by the lock's checksum, and its record names those of
+// them it used, and no others.
+func TestBuildPinnedDownloads(t *testing.T) {
+	e := newEnv(t)
+	e.locked(t, fixture(t))
+	f := fake()
+	files := e.files(t, "dotnet")
+	_, sum := parsed(t, fixture(t)).Download("dotnet", e.platform("gnu"))
+	sum, ok := strings.CutPrefix(sum, "sha512:")
+	if !ok {
+		t.Fatalf("the lock's checksum: %q", sum)
+	}
+	used := sum + "\n" + strings.Repeat("0", 64) + "\n"
+	var out bytes.Buffer
+	w := tar.NewWriter(&out)
+	if err := w.WriteHeader(&tar.Header{Name: "used", Mode: 0o600, Size: int64(len(used)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(used)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.DownloadsOut = out.Bytes()
+	if err := e.Build(t.Context(), backend.Review{}, f, baseKey, gnuT, files); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if spec, _ := f.Calls()[0].Args[0].(backend.ToolsSpec); spec.Downloads == nil || spec.Downloads.Dir != "" {
+		t.Errorf("with nothing cached: %+v", spec.Downloads)
+	}
+	if rec, err := state.ReadToolImage(e.Dirs, files[0]); err != nil || !slices.Equal(rec.Downloads, []string{sum}) {
+		t.Errorf("its record names %q, %v", rec.Downloads, err)
+	}
+	e.noLeftovers(t)
+}
+
 // The build sees the lock and mise.toml it was given, in its folder.
 func TestBuildFolder(t *testing.T) {
 	e := newEnv(t)

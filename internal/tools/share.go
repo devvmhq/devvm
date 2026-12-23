@@ -15,6 +15,7 @@ import (
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/pinned"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/trust"
@@ -293,18 +294,31 @@ func (t Share) buildOne(ctx context.Context, b backend.Backend, base string, tg 
 		Net: backend.NetInternet, Script: backend.Script{Name: "build.sh", Data: script}, Trust: ca,
 		Slot: at.at, Slots: at.n, Size: at.size, Hold: t.holdShare, Kernel: kernel,
 	}
+	// The downloads that build.sh and its arguments pin come from devvm's
+	// cache of them, and what the build fetched of them goes there.
+	pins := pinned.Names{}
+	pins.Add(script)
+	for _, a := range args {
+		pins.Add([]byte(a))
+	}
+	d, err := pinned.NewCache(t.Dirs, t.Reporter, backend.Space{Free: t.FreeSpace}, b).Open(ctx, pins)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	spec.Downloads = d.Downloads()
 	if err := b.BuildTools(ctx, spec); err != nil {
 		return err
 	}
-	return t.moveIn(b, out, tg, file)
+	return t.moveIn(b, out, tg, file, d.Used())
 }
 
 // moveIn moves the tool image file that a build wrote into out, its VM
 // gone, so nothing changes out now, into the share, with its record. Plain
 // files only (a link could name a host file). Only the image leaves out;
 // its hash is written in the share, never through a name the VM could
-// have planted.
-func (t Share) moveIn(b backend.Backend, out string, tg Target, file string) error {
+// have planted. downloads are the pinned files the build used.
+func (t Share) moveIn(b backend.Backend, out string, tg Target, file string, downloads []string) error {
 	src := filepath.Join(out, file)
 	if fi, err := os.Lstat(src); err != nil || !fi.Mode().IsRegular() || tg.Format == "" && cutShort(src) {
 		return msg.ToolBadOutput(file)
@@ -314,7 +328,7 @@ func (t Share) moveIn(b backend.Backend, out string, tg Target, file string) err
 		return err
 	}
 	// Its file name doesn't say what it's built for: the record does.
-	rec := state.ToolImage{SHA256: sum, Libc: tg.Libc, Base: tg.Base, Format: tg.Format, Backend: b.Name(), Built: t.Now().UTC().Truncate(time.Second), MadeBy: t.Version}
+	rec := state.ToolImage{SHA256: sum, Libc: tg.Libc, Base: tg.Base, Format: tg.Format, Backend: b.Name(), Built: t.Now().UTC().Truncate(time.Second), MadeBy: t.Version, Downloads: downloads}
 	if tg.Libc == "gnu" {
 		if rec.Glibc, err = neededGlibc(filepath.Join(out, file+".glibc")); err != nil {
 			return msg.ToolBadOutput(file + ".glibc")

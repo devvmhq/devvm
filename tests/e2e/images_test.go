@@ -751,6 +751,7 @@ func imagesPackages(s *S, kb string) {
 	})
 	_ = os.WriteFile(cfg, saved, 0o600)
 	imagesSnapshotDown(s, kb)
+	imagesDownloads(s, kb)
 }
 
 // imagesSnapshotDown checks that base's packages are recorded again at the
@@ -814,6 +815,113 @@ func imagesSnapshotDown(s *S, kb string) {
 		}
 		return nil
 	}, Builds())
+}
+
+// imagesDownloads: the files that a build's scripts pin. Base's record
+// names those it used, each in devvm's cache; base built again takes every
+// one from there, and its root has the bytes it had. So does a layer with a
+// new key, whose script's address answers nothing, and its image keeps no
+// trace of them. A failed build's VM, whose folder of them is gone, still
+// starts for a look inside.
+func imagesDownloads(s *S, kb string) {
+	rec := filepath.Join(s.Paths.Images, kb, "record.json")
+	named := func() []string {
+		_, list, _ := strings.Cut(readText(rec), `"downloads": [`)
+		list, _, _ = strings.Cut(list, "]")
+		var names []string
+		for _, m := range regexp.MustCompile(`"([0-9a-f.a-z]+)"`).FindAllStringSubmatch(list, -1) {
+			names = append(names, m[1])
+		}
+		return names
+	}
+	s.Check("base built again takes every file its scripts pin from devvm's cache, and its root has the same bytes", func() error {
+		names, before := named(), CaptureLine(readText(rec), `^  "root_sha256": "([0-9a-f]{64})",$`)
+		if kb == "" || before == "" || len(names) < 5 {
+			return fmt.Errorf("base's record names %d downloads", len(names))
+		}
+		for _, n := range names {
+			f := filepath.Join(s.Paths.Devvm, "downloads", n)
+			if got, err := fileSHA256(f); err != nil || len(n) == 64 && got != n {
+				return fmt.Errorf("devvm's cache has no %s, or it has another SHA-256", n)
+			}
+		}
+		_, _ = s.Limactl("delete", "-f", "devvm-img-"+kb)
+		_ = os.RemoveAll(filepath.Join(s.Paths.Images, kb))
+		since := time.Now()
+		if _, err := s.Devvm("", "build", "base"); err != nil {
+			return err
+		}
+		switch {
+		case s.Paths.fromCache(since) != len(names):
+			return fmt.Errorf("%d of its %d files came from devvm's cache", s.Paths.fromCache(since), len(names))
+		case !slices.Equal(named(), names):
+			return errors.New("its record names other downloads")
+		case CaptureLine(readText(rec), `^  "root_sha256": "([0-9a-f]{64})",$`) != before:
+			return errors.New("its root has other bytes")
+		}
+		return nil
+	}, Builds())
+
+	pin := ""
+	for _, n := range s.Paths.pinnedDownloads() {
+		if len(n) == 64 {
+			pin = n
+			break
+		}
+	}
+	fetch := "devvm-fetch https://127.0.0.1:9/f " + pin + " /tmp/f"
+	lf, _ := s.Layer("e2epin.sh", buildScript("ran", fetch, "sudo cp /tmp/f /etc/e2epin", "rm /tmp/f"))
+	s.Check("a layer with a new key gets the file its script pins from there, its server out of reach", func() error {
+		if pin == "" {
+			return errNo
+		}
+		_, err := s.Devvm("", "build", "e2epin")
+		return err
+	})
+	s.Own("e2epin")
+	kp := first(s.Paths.KeysOf("e2epin"))
+	s.sb.created = append(s.sb.created, "devvm-e2e-pincheck")
+	s.Check("its image has the file, and no trace of the cache's folders", func() error {
+		if err := checkVM(s, kp, "devvm-e2e-pincheck"); err != nil {
+			return err
+		}
+		_, err := s.Limactl("shell", "--workdir", "/", "devvm-e2e-pincheck", "bash", "-c",
+			"[[ $(sha256sum < /etc/e2epin) == '"+pin+"  -' && ! -e /mnt/devvm-downloads && ! -e /var/cache/devvm ]] && ! grep devvm-downloads /etc/fstab /proc/mounts")
+		return err
+	})
+	dropCheckVM(s, "devvm-e2e-pincheck")
+	_ = os.Remove(lf)
+
+	lf, _ = s.Layer("e2epinfail.sh", "#!/bin/bash\n# "+pin+"\n[[ -f /mnt/devvm-downloads/"+pin+" ]] && ! sudo touch /mnt/devvm-downloads/x && exit 3\n")
+	s.Check("the build VM can't write to them, and one that failed starts for a look inside", func() error {
+		fail, err := s.DevvmNames("", "build", "e2epinfail")
+		k := CaptureLine(fail.Out, `^==> building_image image=e2epinfail key=([0-9a-f]*)$`)
+		if k == "" || ExitStatus(err) != 1 {
+			return fmt.Errorf("the build exited %d, its key %q", ExitStatus(err), k)
+		}
+		vm := "devvm-img-" + k
+		s.sb.created = append(s.sb.created, vm)
+		b := readText(CaptureLine(fail.Out, `^ *log_details file=(.*)$`))
+		if !strings.Contains(b, "Read-only file system") {
+			return errors.New("the script didn't find the share read-only")
+		}
+		if _, err := s.Devvm("", "limactl", "shell", "--start", "--workdir", "/", vm, "true"); err != nil {
+			return err
+		}
+		_, err = s.Devvm("", "images", "rm", "--force", k)
+		return err
+	})
+	_ = os.Remove(lf)
+	s.Check("no build left its folder of them in the cache", func() error {
+		for _, n := range s.Paths.pinnedDownloads() {
+			// One that a killed run left is gc's to delete.
+			fi, err := os.Stat(filepath.Join(s.Paths.Devvm, "downloads", n))
+			if strings.HasPrefix(n, ".") && err == nil && fi.ModTime().After(s.r.started) {
+				return errors.New("the cache has " + n)
+			}
+		}
+		return nil
+	})
 }
 
 // fileSHA256 is the SHA-256 of f's bytes, in hex.

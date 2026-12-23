@@ -311,6 +311,8 @@ type converting struct {
 	log      strings.Builder
 	cleanups []func(context.Context)
 	onStatus func(msg.M)
+	// downloads are the spec's.
+	downloads *backend.Downloads
 }
 
 func newConverting(t *testing.T) *converting {
@@ -333,9 +335,9 @@ func newConverting(t *testing.T) *converting {
 
 func (v *converting) convert(ctx context.Context) (*converted, error) {
 	ref := "debian@sha256:" + strings.Repeat("a", 64)
-	return v.l.convert(ctx, &backend.From{Ref: ref, Digest: ref}, origin{yaml: []byte("cpus: 4\n"), conversion: []image.Step{
+	return v.l.convert(ctx, backend.ImageSpec{From: &backend.From{Ref: ref, Digest: ref}, Downloads: v.downloads}, origin{yaml: []byte("cpus: 4\n"), conversion: []image.Step{
 		{Name: "oci/build.sh", Data: []byte("build\n"), Args: []string{ref}},
-	}}, backend.Size{CPUs: 2, MemoryGiB: 4, DiskGiB: 20}, backend.Script{})
+	}}, backend.Size{CPUs: 2, MemoryGiB: 4, DiskGiB: 20})
 }
 
 // out is the folder the build VM writes.

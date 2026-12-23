@@ -104,8 +104,9 @@ func (g *guarded) Start(ctx context.Context, vm vmname.VM, w Want, c Confinement
 // build's (NetInternet or NetNone), a key that isn't one (image.IsKey),
 // a slim base's files or bundle for anything else, a chroot but a slim
 // base's root, a slim layer without its kernel bundle or anything else
-// with one, and a slim layer whose recipe doesn't end with its pack or
-// that takes no image, or any other image with either.
+// with one, a share that isn't one (Share), and a slim layer whose recipe
+// doesn't end with its pack or that takes no image, or any other image
+// with either.
 func (s ImageSpec) Validate() error {
 	if s.From != nil && s.Parent != "" {
 		return errors.New("only base starts from a container image")
@@ -142,6 +143,9 @@ func (s ImageSpec) Validate() error {
 	case !s.SlimLayer() && s.Kernel != (Kernel{}):
 		return errors.New("only a slim layer's build VM boots a kernel bundle of its build's")
 	}
+	if err := validateShares(s.Shares()); err != nil {
+		return err
+	}
 	return s.validatePack()
 }
 
@@ -166,8 +170,8 @@ func (s ImageSpec) validatePack() error {
 // Validate returns an error for a tools build no backend runs: a
 // network that isn't a build's, images in another format than format
 // (the backend's ToolFormat), a base key that isn't one, folders that
-// aren't absolute, a slot past the run's, or a kernel but a bundle's
-// subset.
+// aren't absolute, a share that isn't one (Share), a slot past the run's,
+// or a kernel but a bundle's subset.
 func (s ToolsSpec) Validate(format string) error {
 	if err := buildNet(s.Net); err != nil {
 		return err
@@ -187,7 +191,7 @@ func (s ToolsSpec) Validate(format string) error {
 	if s.Kernel != (Kernel{}) && (!image.IsKey(s.Kernel.Bundle) || s.Kernel.Full || s.Kernel.Rebuild) {
 		return fmt.Errorf("a tools build VM boots a kernel bundle's subset, not %+v", s.Kernel)
 	}
-	return nil
+	return validateShares(s.Shares())
 }
 
 // MaxToolSlots is how many tools builds run side by side at most.

@@ -1,0 +1,96 @@
+package build
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"time"
+
+	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/image"
+	"github.com/devvmhq/devvm/internal/pinned"
+)
+
+// pinsOf are the downloads that a recipe pins: every pin in what its steps
+// run and are given, its origin's, a --from base's conversion, among them.
+func pinsOf(r image.Recipe) pinned.Names {
+	n := pinned.Names{}
+	for _, steps := range [][]image.Step{r.Origin, r.Steps} {
+		for _, s := range steps {
+			n.Add(s.Data)
+			for _, a := range s.Args {
+				n.Add([]byte(a))
+			}
+		}
+	}
+	return n
+}
+
+// buildImage has b's backend build spec, with the downloads its recipe pins
+// from devvm's cache of them unless NoShares, and keeps there those that the
+// build fetched. It returns the pinned files the build used too.
+func buildImage(ctx context.Context, b *Env, spec backend.ImageSpec) (made, error) {
+	if b.NoShares {
+		out, err := b.Backend.BuildImage(ctx, spec)
+		return made{Built: out}, err
+	}
+	c := pinned.NewCache(b.Dirs, b.Reporter, backend.Space{Free: b.FreeSpace}, b.Backend)
+	d, err := c.Open(ctx, pinsOf(spec.Recipe))
+	if err != nil {
+		return made{}, err
+	}
+	defer d.Close()
+	spec.Downloads = d.Downloads()
+	out, err := b.Backend.BuildImage(ctx, spec)
+	return made{Built: out, downloads: d.Used()}, err
+}
+
+// made is what an image's build made, for its record: what its backend
+// reports, a slim base's files as kept, nil for any other image, and the
+// pinned files the build used.
+type made struct {
+	backend.Built
+	slim      *slimTake
+	downloads []string
+}
+
+// StalePinned finds what devvm gc deletes of the cache of pinned downloads
+// at now: the files that neither a recipe devvm builds from now pins, its
+// own scripts, your layers' and the shared tools' lock, nor an image or a
+// tool image on this machine but those in gone was built with. It finds
+// nothing while a layer of yours can't be read.
+func (b Images) StalePinned(gone pinned.Gone, now time.Time) (pinned.Stale, error) {
+	n := pinned.Names{}
+	err := fs.WalkDir(b.Assets, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(b.Assets, name)
+		n.Add(data)
+		return err
+	})
+	if err != nil {
+		return pinned.Stale{}, err
+	}
+	lock, err := os.ReadFile(b.Dirs.ToolLock())
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return pinned.Stale{}, err
+	}
+	n.Add(lock)
+	layers, err := userLayers(b.Env)
+	for _, l := range layers {
+		data, lerr := b.LayerData(l)
+		if lerr != nil && !errors.Is(lerr, fs.ErrNotExist) {
+			err = errors.Join(err, lerr)
+		}
+		n.Add(data)
+	}
+	if err != nil {
+		// What they pin isn't known, and it's no reason to fail a gc.
+		_, _ = fmt.Fprintf(b.LogWriter(), "devvm: gc keeps all of the cache of build downloads: %v\n", err)
+		return pinned.Stale{}, nil
+	}
+	return pinned.FindStale(b.Dirs, n, gone, now)
+}

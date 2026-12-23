@@ -14,6 +14,7 @@ import (
 	"github.com/devvmhq/devvm/internal/from"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/pinned"
 	"github.com/devvmhq/devvm/internal/proxy"
 	"github.com/devvmhq/devvm/internal/settings"
 	"github.com/devvmhq/devvm/internal/tools"
@@ -222,6 +223,9 @@ type GCPlan struct {
 	// Downloads are what downloads of the published base left that no
 	// run takes any more (build.Images' StaleDownloads).
 	Downloads build.StaleDownloads
+	// Pinned are the files of the cache of pinned downloads that nothing
+	// needs, once Images, Tools and Current are deleted.
+	Pinned pinned.Stale
 	// Temp is what killed runs left in devvm's own folder for temporary
 	// work.
 	Temp StaleTemp
@@ -354,6 +358,9 @@ func (h Housekeeping) PlanGC(ctx context.Context, b *build.Env, o GCOpts) (GCPla
 	if p.Downloads, err = p.cache.StaleDownloads(time.Now()); err != nil {
 		return p, err
 	}
+	if p.Pinned, err = p.cache.StalePinned(PinnedGone(p.Images, p.Tools, p.Current), time.Now()); err != nil {
+		return p, err
+	}
 	if p.Temp, err = FindStaleTemp(b.Dirs, time.Now()); err != nil {
 		return p, err
 	}
@@ -362,6 +369,19 @@ func (h Housekeeping) PlanGC(ctx context.Context, b *build.Env, o GCOpts) (GCPla
 	}
 	p.planAgentDirs(ctx)
 	return p, nil
+}
+
+// PinnedGone are the images and tool images that a gc deletes, as
+// build.Images' StalePinned takes them.
+func PinnedGone(imgs []ListedImage, ts ...[]tools.Listed) pinned.Gone {
+	g := pinned.Gone{Images: map[string]bool{}, Tools: map[string]bool{}}
+	for _, l := range imgs {
+		g.Images[l.Key] = true
+	}
+	for _, f := range ToolFiles(slices.Concat(ts...)) {
+		g.Tools[f] = true
+	}
+	return g
 }
 
 // planAgentDirs reads which of the agents' old folders can go. Failing, as
@@ -447,7 +467,7 @@ func (p *GCPlan) planNixCache(d paths.Dirs, all bool) (NixCachePlan, error) {
 func (p GCPlan) Empty() bool {
 	return len(p.Images)+len(p.Tools)+len(p.Current)+len(p.Exports)+len(p.Orphans.Orphans)+len(p.Mise) == 0 &&
 		len(p.Orphans.Links)+len(p.Orphans.Sockets)+len(p.Packages.Sets)+len(p.Packages.Files)+len(p.Unnamed)+len(p.Downloads.Paths)+len(p.Temp.Paths)+len(p.AgentDirs) == 0 &&
-		!p.Nix.Any() && !p.Slim.Kernels.Any()
+		!p.Nix.Any() && !p.Slim.Kernels.Any() && !p.Pinned.Any()
 }
 
 // GCDone is what a plan's Apply deleted, in the order it did, for its
@@ -474,6 +494,7 @@ type GCDone struct {
 	History   int // exports
 	Tools     int // unused tool images
 	ToolsNoVM int // current tool images no VM has
+	Pinned    int // what was deleted of the cache of pinned downloads
 	NixFiles  int // the shared Nix cache's files, and what they took
 	NixFreed  int64
 }
@@ -492,8 +513,8 @@ type DeletedImage struct {
 // kernel bundles and full sets of modules no VM uses, old mise versions,
 // the package cache's files, what downloads of the published base left,
 // what killed runs left of their temporary work, the agents' old settings
-// folders, the exports, the tool
-// images and the Nix cache's files. It returns what it deleted up to a
+// folders, the exports, the tool images, the cached downloads that nothing
+// needs then and the Nix cache's files. It returns what it deleted up to a
 // failure too.
 func (p GCPlan) Apply(ctx context.Context) (GCDone, error) {
 	var done GCDone
@@ -539,6 +560,11 @@ func (p GCPlan) Apply(ctx context.Context) (GCDone, error) {
 	}
 	done.History = len(p.Exports)
 	if err := p.applyTools(&done); err != nil {
+		return done, err
+	}
+	// After the images and the tool images, whose records name what they
+	// were built with.
+	if done.Pinned, err = p.Pinned.Delete(); err != nil {
 		return done, err
 	}
 	if !p.Nix.Any() {

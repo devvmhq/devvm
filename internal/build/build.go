@@ -103,6 +103,10 @@ type Env struct {
 	// Force is a rebuild's --force: it replaces the images built on the
 	// one it rebuilds without asking, the answer where it can't ask.
 	Force bool
+	// NoShares is set by devvm-basebuild alone: its builds get nothing
+	// that a build on this machine cached, no pinned download among it,
+	// so a published base is made of what upstream serves.
+	NoShares bool
 	// FreeSpace returns the free space on the volume holding a path
 	// (platform.Host's), checked before each build; nil checks none.
 	FreeSpace func(path string) (uint64, error)
@@ -150,7 +154,7 @@ func withReporter(e *Env, r msg.Reporter) *Env {
 		Dirs: e.Dirs, Assets: e.Assets, Backend: e.Backend, Review: e.Review, Tools: e.Tools, From: e.From, Layout: e.Layout,
 		Snapshots: e.Snapshots, SnapshotAt: e.SnapshotAt, SnapshotURL: e.SnapshotURL, Net: e.Net, ArchiveURL: e.ArchiveURL, BaseURL: e.BaseURL,
 		Local: e.Local, BaseKeys: e.BaseKeys, Now: e.Now, Version: e.Version, Lookup: e.Lookup, Reporter: r, Pick: e.Pick,
-		Force: e.Force, FreeSpace: e.FreeSpace, Building: e.Building, Arch: e.Arch, templateSize: e.templateSize,
+		Force: e.Force, NoShares: e.NoShares, FreeSpace: e.FreeSpace, Building: e.Building, Arch: e.Arch, templateSize: e.templateSize,
 		publishedClient: e.publishedClient, downloadStall: e.downloadStall, downloadDelay: e.downloadDelay,
 	}
 }
@@ -443,16 +447,35 @@ func (b Builds) fallBack(ctx context.Context, name image.Name, err error) error 
 // the scripts in the layers folder with names a layer can have (not a
 // shared tool's or a built-in layer's).
 func (b *Env) Layers() []string {
-	names := slices.Concat([]string{image.Base}, image.Builtins)
-	entries, _ := os.ReadDir(b.Dirs.Layers()) // no folder: no layers
-	for _, e := range entries {
-		n, ok := strings.CutSuffix(e.Name(), ".sh")
-		if ok && image.LayerName(n) && !image.IsBuiltin(n) && b.isLayer(n) {
-			names = append(names, n)
-		}
-	}
+	own, _ := userLayers(b) // one it can't look at isn't listed
+	names := slices.Concat([]string{image.Base}, image.Builtins, own)
 	slices.Sort(names[1:])
 	return names
+}
+
+// userLayers are the user's layers of Layers, and what kept it from
+// finding all of them. No folder is none.
+func userLayers(b *Env) ([]string, error) {
+	entries, err := os.ReadDir(b.Dirs.Layers())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	errs := []error{err}
+	var names []string
+	for _, e := range entries {
+		n, ok := strings.CutSuffix(e.Name(), ".sh")
+		if !ok || !image.LayerName(n) || image.IsBuiltin(n) {
+			continue
+		}
+		fi, err := os.Stat(b.userLayer(n))
+		switch {
+		case err == nil && fi.Mode().IsRegular():
+			names = append(names, n)
+		case err != nil && !errors.Is(err, fs.ErrNotExist):
+			errs = append(errs, err)
+		}
+	}
+	return names, errors.Join(errs...)
 }
 
 // LayerData is a layer's script as its build runs it: devvm's own for a
@@ -714,16 +737,17 @@ func (b Builds) buildOnce(ctx context.Context, name image.Name) error {
 		b.Info(msg.BuildingImage(name.String(), key))
 	}
 	b.LogNote()
-	out, slim, err := b.buildWith(ctx, spec, name, in.pin)
+	out, err := b.buildWith(ctx, spec, name, in.pin)
 	if err != nil {
 		return err
 	}
+	slim := out.slim
 	// The record is written last: an image without one didn't finish.
 	// Every image on a --from base records it and its digest, and every
 	// slim image its base's root's SHA-256.
 	rec := state.Image{
 		Name: name.String(), Chain: chain.String(), From: b.From, Digest: digest, Libc: libc, Glibc: glibc, Layout: spec.Layout,
-		RootSHA256: rootSHA, Stack: out.Stack, Built: time.Now().UTC().Truncate(time.Second), MadeBy: b.Version,
+		RootSHA256: rootSHA, Stack: out.Stack, Downloads: out.downloads, Built: time.Now().UTC().Truncate(time.Second), MadeBy: b.Version,
 	}
 	if name == image.Base {
 		rec.Libc, rec.Glibc = out.Libc, out.Glibc
@@ -760,25 +784,24 @@ func (b Builds) buildOnce(ctx context.Context, name image.Name) error {
 // the backend's own Ubuntu with its packages (basePackages), which a
 // recording stores once the image is built, before its record, and a slim
 // base's files (slimTake), which it returns once kept, with their kernel
-// bundle's key and the root's SHA-256; nil for any other image. A slim
-// base is checked against snapshot, the pin its key was worked out from.
-func (b Builds) buildWith(ctx context.Context, spec backend.ImageSpec, name image.Name, snapshot *state.SnapshotPin) (backend.Built, *slimTake, error) {
+// bundle's key and the root's SHA-256; and every image with its pinned
+// downloads (buildImage). A slim base is checked against snapshot, the pin
+// its key was worked out from.
+func (b Builds) buildWith(ctx context.Context, spec backend.ImageSpec, name image.Name, snapshot *state.SnapshotPin) (made, error) {
 	if spec.SlimLayer() {
-		out, err := slimLayers(b).build(ctx, spec, name)
-		return out, nil, err
+		return slimLayers(b).build(ctx, spec, name)
 	}
 	if name != image.Base || b.From != "" {
-		out, err := b.Backend.BuildImage(ctx, spec)
-		return out, nil, err
+		return buildImage(ctx, b.Env, spec)
 	}
 	if spec.Layout != state.SlimLayout {
 		snapshot = nil
 	} else if snapshot == nil {
-		return backend.Built{}, nil, errors.New("a slim base without a pinned snapshot")
+		return made{}, errors.New("a slim base without a pinned snapshot")
 	}
 	pk, err := snapshotPins{b}.basePackages(ctx, spec.Key, snapshot)
 	if err != nil {
-		return backend.Built{}, nil, err
+		return made{}, err
 	}
 	spec.Packages = pk.spec
 	var slim *slimTake
@@ -789,17 +812,18 @@ func (b Builds) buildWith(ctx context.Context, spec backend.ImageSpec, name imag
 		}
 		spec.Slim = &backend.Slim{Take: slim.take}
 	}
-	out, err := b.Backend.BuildImage(ctx, spec)
+	out, err := buildImage(ctx, b.Env, spec)
 	if err != nil {
 		if pk.taken != nil {
 			pk.taken.discard()
 		}
-		return out, nil, err
+		return out, err
 	}
+	out.slim = slim
 	if pk.taken == nil {
-		return out, slim, nil
+		return out, nil
 	}
-	return out, slim, pk.taken.commit(ctx, spec.Key, b.LogWriter(), b.Status)
+	return out, pk.taken.commit(ctx, spec.Key, b.LogWriter(), b.Status)
 }
 
 // onItsRoot checks that name, built in d with chain, is on the bytes of

@@ -288,6 +288,15 @@ func (d Dirs) PackageSet(key string) string { return filepath.Join(d.PackageSets
 // what it recorded, or devvm gc deleting what no set names.
 func (d Dirs) PackagesLock() string { return filepath.Join(d.ImageLocks(), "packages") }
 
+// PinnedDownloads is d's cache of the files that builds of images and
+// shared tools download by a pinned checksum, which later builds take
+// from here (internal/pinned). Not Downloads, a published base's files.
+func PinnedDownloads(d Dirs) string { return filepath.Join(d.Data, "downloads") }
+
+// PinnedDownload is the file in PinnedDownloads that name, its checksum or
+// a git commit's bundle's name, pins.
+func PinnedDownload(d Dirs, name string) string { return filepath.Join(PinnedDownloads(d), name) }
+
 // Cache holds what devvm makes again whenever it's needed, which may be
 // deleted at any time: devvm's own mise, the shared Nix cache and the
 // digests --from bases were last looked up at.

@@ -301,6 +301,9 @@ func showGC(u *ui.UI, p vm.GCPlan) {
 	if n := len(p.Downloads.Paths); n > 0 {
 		u.Say(msg.GCDownloads(n, humanSize(p.Downloads.Size)))
 	}
+	if p.Pinned.Any() {
+		u.Say(msg.GCPinned(len(p.Pinned.Paths), humanSize(p.Pinned.Size)))
+	}
 	if n := len(p.Temp.Paths); n > 0 {
 		u.Say(msg.GCTemp(n, humanSize(p.Temp.Size)))
 	}
@@ -372,7 +375,7 @@ func showGCDone(u *ui.UI, d vm.GCDone) {
 	for _, c := range []struct {
 		n    int
 		said func(int) msg.M
-	}{{d.Temp, msg.DeletedTemp}, {d.AgentDirs, msg.DeletedAgentDirs}, {d.History, msg.DeletedHistory}, {d.Tools, msg.DeletedTools}, {d.ToolsNoVM, msg.DeletedToolsNoVM}} {
+	}{{d.Temp, msg.DeletedTemp}, {d.AgentDirs, msg.DeletedAgentDirs}, {d.History, msg.DeletedHistory}, {d.Tools, msg.DeletedTools}, {d.ToolsNoVM, msg.DeletedToolsNoVM}, {d.Pinned, msg.DeletedPinned}} {
 		if c.n > 0 {
 			u.Info(c.said(c.n))
 		}

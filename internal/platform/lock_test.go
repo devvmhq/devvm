@@ -224,6 +224,9 @@ func TestLockDir(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if _, ok, err := TryLockDir(dir); err != nil || ok {
+			t.Errorf("tried while held: %v, %v", ok, err)
+		}
 		waits, ends := 0, 0
 		waiting := func() func() {
 			waits++

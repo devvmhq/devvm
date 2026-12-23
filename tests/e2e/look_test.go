@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // What the images, tools and clone sections read of the sandbox and its
@@ -32,6 +33,29 @@ func (p Paths) RunLogHas(line string) bool {
 		}
 	}
 	return false
+}
+
+// pinnedDownloads are the names of the files in devvm's cache of the
+// downloads that builds pin, and of anything else in its folder.
+func (p Paths) pinnedDownloads() []string {
+	var names []string
+	es, _ := os.ReadDir(filepath.Join(p.Devvm, "downloads"))
+	for _, e := range es {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// fromCache is how many lines of the run logs of devvms that ran since say
+// that a build took a file from that cache.
+func (p Paths) fromCache(since time.Time) int {
+	n := 0
+	for _, f := range p.RunLogs() {
+		if fi, err := os.Stat(f); err == nil && !fi.ModTime().Before(since) {
+			n += strings.Count(readText(f), " is from devvm's cache\n")
+		}
+	}
+	return n
 }
 
 // MountLine is the host folders the VM's Lima config mounts, each with a

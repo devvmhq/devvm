@@ -353,6 +353,8 @@ devvm rebuild docker         # the docker layer again, on base as it is now
 - **On the slim layout, `devvm rebuild base`** first looks for devvm's newest published base, and when it's from a newer state of Ubuntu's archive than base on this machine, devvm downloads it rather than building one, as on a [first run](#where-base-comes-from).
 - **Otherwise, or with `--local`,** devvm builds base, and without `--local` it says why it didn't download. On Lima it pins the newest cloud image and Ubuntu's archive as it was an hour before, so a slim base rebuilt within that hour builds nothing new, and says so.
 
+- **A file that a script downloads by its checksum,** as `devvm-fetch` does, downloads once. devvm keeps a copy of each one that a build on this machine fetched, and later builds of any image or shared tool that ask for the same file take it from there, so they don't need the server it came from ([the files that builds keep](../internals/images.md#the-files-that-builds-keep)).
+
 [Rebuilding](../internals/images.md#rebuilding) explains how devvm tells which images to build again.
 
 ## Outdated VMs
@@ -533,7 +535,7 @@ devvm gc --orphans                    # also what's left of VMs deleted outside 
 devvm gc --caches                     # also devvm's share of Lima's caches
 ```
 
-`devvm gc` deletes eight things:
+`devvm gc` deletes nine things:
 
 1. what `devvm images` lists as stale or unfinished, but a stale image on the slim layout that a VM still boots
 2. the kernels that no VM on the slim layout boots or would start on again, once they're an hour old, which keeps the current kernel and each VM's kernel before its last move
@@ -543,8 +545,9 @@ devvm gc --caches                     # also devvm's share of Lima's caches
 6. what downloads of [devvm's published base](#where-base-comes-from) left: a file or a stalled download's part that hasn't changed for a week, and the files of a download's record that a killed run left, but nothing that a devvm is downloading or reading
 7. what a killed devvm left of its [temporary work](space.md#temporary-work) in its data folder, once it's a day old
 8. the [agents' settings folders](coding-agents.md#mounts) where devvm 0.2.1 and older kept them, once devvm has copied them and no running VM uses them
+9. devvm's copies of [base's packages and of the files that builds download](space.md#devvms-data-folder), once nothing on this machine needs them
 
-devvm's mise and the shared Nix cache are both in `cache/` in [devvm's data folder](space.md#devvms-data-folder), which holds only what devvm makes again when it needs it, so you can also delete that folder yourself at any time. gc lists all eight first and, in a terminal, asks. Without a terminal, it deletes none of them unless you give `--force`, which deletes without asking, in a terminal too. Only build VMs go without asking, as the first point below says. The details, and what gc's flags add:
+devvm's mise and the shared Nix cache are both in `cache/` in [devvm's data folder](space.md#devvms-data-folder), which holds only what devvm makes again when it needs it, so you can also delete that folder yourself at any time. gc lists all nine first and, in a terminal, asks. Without a terminal, it deletes none of them unless you give `--force`, which deletes without asking, in a terminal too. Only build VMs go without asking, as the first point below says. The details, and what gc's flags add:
 
 - Before it lists anything, gc deletes two kinds of build VMs at once, with or without `--force`, and says which: those that killed or failed builds of the shared tools left, and those that killed or failed builds of a layer left, once a devvm with another [Lima home](../backends/lima.md#devvms-lima-home) has built the layer. They're devvm's own, and hold nothing of yours.
 - `devvm gc --tool-images` also deletes the current shared tools that no VM has, such as a toolchain you tried once, for every C library. `devvm gc --tool-images node claude` deletes only those tools' builds, by the names you choose them by, so `node` also covers pnpm and bun. A tool that a VM's state lists stays, including a stopped VM's, and a tool that no VM has goes however recently it was built.

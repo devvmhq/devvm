@@ -87,6 +87,18 @@ func TestParse(t *testing.T) {
 	}
 }
 
+// The published base is built from what upstream serves alone: its builds
+// get nothing that this machine has cached, and its container could mount
+// none of it.
+func TestNoShares(t *testing.T) {
+	if !(opts{arch: "arm64"}).env(paths.Dirs{}).NoShares {
+		t.Error("its builds get cached files")
+	}
+	if (&Container{}).MountsShares() {
+		t.Error("its container mounts a build's shares")
+	}
+}
+
 // devvm-basebuild key prints the root's key, which an Env of devvm's
 // own files works out alike; a usage error exits 2.
 func TestMainKey(t *testing.T) {

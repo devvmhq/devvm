@@ -53,8 +53,13 @@ type Image struct {
 	Stack *LayerStack `json:"stack,omitempty"`
 	// Source is where a slim base came from: nil for every other image.
 	Source *ImageSource `json:"source,omitempty"`
-	Built  time.Time    `json:"built"`   // when its build finished
-	MadeBy string       `json:"made_by"` // the version of the devvm that built it
+	// Downloads are the pinned files its build used, by their names in
+	// devvm's cache of them (paths.PinnedDownloads), where devvm gc keeps
+	// each while the image is here: none for an image whose build used
+	// none, that was downloaded, or that a devvm before 0.2.2 built.
+	Downloads []string  `json:"downloads,omitempty"`
+	Built     time.Time `json:"built"`   // when its build finished
+	MadeBy    string    `json:"made_by"` // the version of the devvm that built it
 }
 
 // ImageSource is where a slim base came from: a build on this machine,

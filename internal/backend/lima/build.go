@@ -33,14 +33,40 @@ func layoutBuilt(what string, layout state.ImageLayout) error {
 	return nil
 }
 
+// buildSteps is how many steps the build of spec's instance runs, more
+// among them: create or clone, configure (its new ssh port, at each start)
+// and start, each of its recipe's, stop, and its config without its shares;
+// with --from, the conversion's first, and an image only Docker has its
+// export.
+func buildSteps(spec backend.ImageSpec, more int) int {
+	steps := 4 + len(spec.Recipe.Steps) + more
+	if !spec.Trust.None() {
+		steps += 2
+	}
+	if keepsShares(spec) {
+		steps++
+	}
+	if spec.From != nil {
+		steps += ociSteps
+		if !spec.Trust.None() {
+			steps++
+		}
+		if !strings.Contains(spec.From.Digest, "@") {
+			steps++
+		}
+	}
+	return steps
+}
+
 // BuildImage builds the image's instance, devvm-img-<key>, which is then
 // the image: base is a VM made from Ubuntu's cloud image with base.yaml's
-// settings and base's size (buildSize) (with spec.From, from that image converted into a disk:
-// convert), all from its recipe's origin (Origin, checked by originOf), a
-// layer a clone of its parent's instance; a slim layer is a file instead
-// (buildSlimLayer). Neither mounts anything from the
-// host. It starts confined as spec.Net asks (no port forwards, and on
-// macOS a sandbox), runs its recipe's steps in order, and stops.
+// settings and base's size (buildSize) (with spec.From, from that image
+// converted into a disk: convert), all from its recipe's origin (Origin,
+// checked by originOf), a layer a clone of its parent's instance; a slim
+// layer is a file instead (buildSlimLayer). None mounts anything from the
+// host but spec's Shares, read-only, which the image keeps nothing of. It
+// starts confined as spec.Net asks (no port forwards, and on macOS a
+// sandbox), runs its recipe's steps in order, and stops.
 //
 // Until it's built, an interrupted run deletes the instance, in a cleanup
 // on the ui stack, and a failed create or clone does before it returns
@@ -50,7 +76,7 @@ func layoutBuilt(what string, layout state.ImageLayout) error {
 // layout is built, and a slim base (buildable, slim.go): its build VM
 // goes once its files are taken, and its instance is made again from
 // them.
-func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backend.Built, error) {
+func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (_ backend.Built, err error) {
 	if err := buildable(spec); err != nil {
 		return backend.Built{}, err
 	}
@@ -88,30 +114,17 @@ func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backen
 	var created atomic.Bool // an interrupt's cleanups may run while this goes on
 	remove, unmade := cleanUnfinished(l, spec, inst, &created, func() {})
 	defer unmade(ctx)
-	// Its steps: create or clone, configure (its new ssh port, at each
-	// start) and start, each of its recipe's, stop; with --from, the
-	// conversion's first, and an image only Docker has its export.
-	steps := 4 + len(spec.Recipe.Steps)
-	if !spec.Trust.None() {
-		steps += 2
-	}
 	// The company proxy, which the build reaches through a proxy of
 	// devvm's (buildproxy.go): checked before anything is made.
 	host, _, err := buildUpstream(ctx, l.Company, spec.Net)
 	if err != nil {
 		return backend.Built{}, err
 	}
-	steps += proxySteps(host) + slimSteps(spec, host)
-	if spec.From != nil {
-		steps += ociSteps
-		if !spec.Trust.None() {
-			steps++
-		}
-		if !strings.Contains(spec.From.Digest, "@") {
-			steps++
-		}
+	mounts, err := shareSets(spec.Shares())
+	if err != nil {
+		return backend.Built{}, err
 	}
-	ctx = l.WithSteps(ctx, steps)
+	ctx = l.WithSteps(ctx, buildSteps(spec, proxySteps(host)+slimSteps(spec, host)))
 	var built backend.Built
 	var conv *converted
 	o, size := origin{}, backend.Size{}
@@ -128,26 +141,27 @@ func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backen
 			size.MemoryGiB = spec.MemoryGiB
 		}
 		if spec.From == nil {
-			img, err := l.createFromUbuntu(ctx, inst, o.yaml, size)
+			img, err := l.createFromUbuntu(ctx, inst, o.yaml, size, mounts...)
 			if err != nil {
 				return backend.Built{}, err
 			}
 			built = backend.Built{Origin: img.String(), Libc: "gnu"}
 		} else {
-			if conv, err = l.convert(ctx, spec.From, o, size, spec.Trust.Add); err != nil {
+			if conv, err = l.convert(ctx, spec, o, size); err != nil {
 				return backend.Built{}, err
 			}
-			if err := l.create(ctx, msg.Creating(inst), inst, o.yaml, createArgs(inst, convertedImages(conv.dir, conv.cmdline, l.Arch), size)); err != nil {
+			if err := l.create(ctx, msg.Creating(inst), inst, o.yaml, createArgs(inst, convertedImages(conv.dir, conv.cmdline, l.Arch), size, mounts...)); err != nil {
 				return backend.Built{}, err
 			}
 			built = backend.Built{Origin: spec.From.Digest, Libc: conv.libc, Glibc: conv.glibc}
 		}
 		built.Fitted = backend.Fitted(want, size)
 	} else if err := (instanceLock{l.Lima, inst}).run(ctx, msg.CloningImage(image.Name(spec.Image).Parent().String()),
-		l.limactl(ctx, layerArgs(parent, inst)...), msg.VMCreateFailed(inst)); err != nil {
+		l.limactl(ctx, layerArgs(parent, inst, mounts...)...), msg.VMCreateFailed(inst)); err != nil {
 		return backend.Built{}, err
 	}
 	created.Store(true)
+	defer unshareFailed(ctx, l.Lima, inst, spec, &err)
 	// Its proxy ends with it.
 	conf, hp, proxyDone, err := buildProxy(ctx, l.Lima, inst, spec.Net)
 	if err != nil {
@@ -191,6 +205,11 @@ func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backen
 		return backend.Built{}, err
 	}
 	proxyDone(true)
+	if keepsShares(spec) {
+		if err := l.edit(ctx, inst, "--set", ".mounts = []"); err != nil {
+			return backend.Built{}, err
+		}
+	}
 	// What its runs left (its sandbox profile, the record of its start)
 	// is of no more use: an image's instance never starts again.
 	if err := os.RemoveAll(l.Dirs.VM(inst).Dir); err != nil {
@@ -204,6 +223,51 @@ func (l *images) BuildImage(ctx context.Context, spec backend.ImageSpec) (backen
 	}
 	remove()
 	return built, nil
+}
+
+// shareSets are limactl create's or clone's options that mount ss, a
+// build's shares, and nothing else, read-only; none for none, as
+// --mount-none leaves the VM without a mount.
+func shareSets(ss []backend.Share) ([]string, error) {
+	if len(ss) == 0 {
+		return nil, nil
+	}
+	set, err := mountsSet(shareMounts(ss))
+	if err != nil {
+		return nil, err
+	}
+	return []string{"--set", set}, nil
+}
+
+// shareMounts are the mounts of ss, a build's shares: read-only, which
+// Lima has the host enforce.
+func shareMounts(ss []backend.Share) []mount {
+	ms := make([]mount, 0, len(ss))
+	for _, s := range ss {
+		ms = append(ms, mount{Location: s.Dir, MountPoint: ptr(s.At), Writable: ptr(false)})
+	}
+	return ms
+}
+
+// keepsShares reports whether spec's build VM is the image, with its
+// mounts in its config, which are taken out once it's built: a slim image
+// is made apart from its build VM.
+func keepsShares(spec backend.ImageSpec) bool {
+	return len(spec.Shares()) > 0 && spec.Layout == state.LegacyLayout
+}
+
+// unshareFailed takes spec's shares out of the config of inst, the build VM
+// that a build which failed with *err keeps, stopped, for a look inside.
+// Their folders go with the build, and Lima would make each again, empty,
+// at the VM's next start. An interrupted build's VM is deleted. The build
+// has failed already, so an edit that fails too is only in the run log.
+func unshareFailed(ctx context.Context, l *Lima, inst vmname.VM, spec backend.ImageSpec, err *error) {
+	if *err == nil || ctx.Err() != nil || len(spec.Shares()) == 0 {
+		return
+	}
+	if err := l.edit(ctx, inst, "--set", ".mounts = []"); err != nil {
+		_, _ = fmt.Fprintf(l.LogWriter(), "devvm: %s still names the build's share, whose folder is gone: %v\n", inst, err)
+	}
 }
 
 // proxySteps is how many steps the build's proxy adds to the count: sudo
@@ -247,6 +311,9 @@ func (b buildVM) Exec(ctx context.Context, argv []string, o backend.ExecOpts) er
 
 func (b buildVM) Log() io.Writer { return b.l.LogWriter() }
 
+// MountsShares is true: Lima mounts them (shareSets).
+func (b buildVM) MountsShares() bool { return true }
+
 func (b buildVM) VM() vmname.VM { return b.vm }
 
 // limaImage is an entry in a Lima config's images: a disk image, or a
@@ -280,9 +347,10 @@ func convertedImages(dir, cmdline, goarch string) []limaImage {
 }
 
 // layerArgs are limactl clone's arguments for a layer's instance (inst):
-// a clone of its parent's, with nothing from the host mounted.
-func layerArgs(parent, inst vmname.VM) []string {
-	return []string{"clone", "--tty=false", "--mount-none", parent.String(), inst.String()}
+// a clone of its parent's, with nothing from the host mounted but what
+// opts' --set gives it (shareSets).
+func layerArgs(parent, inst vmname.VM, opts ...string) []string {
+	return append(append([]string{"clone", "--tty=false", "--mount-none"}, opts...), parent.String(), inst.String())
 }
 
 // createFromUbuntu creates a VM from Ubuntu's cloud image, the one pinned

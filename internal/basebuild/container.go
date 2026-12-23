@@ -184,6 +184,11 @@ func (c *Container) Exec(ctx context.Context, argv []string, o backend.ExecOpts)
 // Log is where each command's output goes.
 func (c *Container) Log() io.Writer { return c.Logs }
 
+// MountsShares is false: the container gets no folder of the host's, so
+// what's published is made of what upstream serves, never of what this
+// machine had cached.
+func (c *Container) MountsShares() bool { return false }
+
 // VM is the container's name.
 func (c *Container) VM() vmname.VM { return c.Name }
 

@@ -1853,6 +1853,11 @@ func DeletedPackages(count int) M {
 	return M{id: "deleted_packages", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
 }
 
+// DeletedPinned is [deleted_pinned]: "deleted {{.count}} files and folders from devvm's cache of build downloads"
+func DeletedPinned(count int) M {
+	return M{id: "deleted_pinned", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
+}
+
 // DeletedTemp is [deleted_temp]: "deleted {{.count}} temporary files and folders that a killed devvm left"
 func DeletedTemp(count int) M {
 	return M{id: "deleted_temp", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}}}
@@ -2441,6 +2446,11 @@ func GCOrphansUnknown(backend string) M {
 // GCPackages is [gc_packages]: "{{.count}} package files that no base needs are left in devvm's package cache ({{.size}})."
 func GCPackages(count int, size string) M {
 	return M{id: "gc_packages", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"size", size}}}
+}
+
+// GCPinned is [gc_pinned]: "{{.count}} files and folders that no build needs any more are left in devvm's cache of build downloads ({{.size}})."
+func GCPinned(count int, size string) M {
+	return M{id: "gc_pinned", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"size", size}}}
 }
 
 // GCTemp is [gc_temp]: "{{.count}} temporary files and folders that a killed devvm left are at least a day old ({{.size}})."
@@ -7324,6 +7334,7 @@ var specs = map[string]spec{
 	"deleted_nix_cache":                {plural: true, fields: []string{"count", "size"}},
 	"deleted_old_image":                {fields: []string{"image", "key"}},
 	"deleted_packages":                 {plural: true, fields: []string{"count"}},
+	"deleted_pinned":                   {plural: true, fields: []string{"count"}},
 	"deleted_temp":                     {plural: true, fields: []string{"count"}},
 	"deleted_tools":                    {plural: true, fields: []string{"count"}},
 	"deleted_tools_no_vm":              {plural: true, fields: []string{"count"}},
@@ -7442,6 +7453,7 @@ var specs = map[string]spec{
 	"gc_orphans":                       {plural: true, fields: []string{"count"}},
 	"gc_orphans_unknown":               {fields: []string{"backend"}},
 	"gc_packages":                      {plural: true, fields: []string{"count", "size"}},
+	"gc_pinned":                        {plural: true, fields: []string{"count", "size"}},
 	"gc_temp":                          {plural: true, fields: []string{"count", "size"}},
 	"gc_tools":                         {plural: true, fields: []string{"count", "size"}},
 	"gc_tools_making":                  {plural: true, fields: []string{"count", "tools"}},

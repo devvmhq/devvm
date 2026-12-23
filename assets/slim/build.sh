@@ -46,6 +46,7 @@ S=${DEVVM_SLIM_TEST:-/var/lib/devvm-build}
 V=${DEVVM_SLIM_TEST:+$DEVVM_SLIM_TEST/vm}
 F=$S/files ROOT=$S/root OUT=$S/out
 P=$V/var/cache/devvm/packages
+DOWNLOADS=/mnt/devvm-downloads
 # The snapshot's InRelease files and package lists, which devvm gives the build with its packages'
 # input, laid out as the snapshot serves them (dists/<suite>/InRelease, dists/<suite>/main/
 # binary-arm64/Packages), so apt in the build VM reads none from the snapshot service (sources).
@@ -297,6 +298,11 @@ enter() {
   bind /var/cache/apt/archives /var/cache/apt/archives
   bind /var/lib/apt/lists /var/lib/apt/lists
   bind /var/cache/devvm /var/cache/devvm
+  # devvm's cached downloads, when the build has them, for the steps in the root (devvm-fetch).
+  if mountpoint -q "$DOWNLOADS"; then
+    mkdir -p "$ROOT$DOWNLOADS"
+    mount --bind -o ro "$DOWNLOADS" "$ROOT$DOWNLOADS"
+  fi
   bind "$F" "$F"
   rm -rf "$ROOT/etc/apt/sources.list.d" "$ROOT/etc/apt/sources.list"
   cp -a /etc/apt/sources.list.d "$ROOT/etc/apt/"
@@ -441,9 +447,11 @@ finish() {
 
 leave() {
   local url=$1 m f
-  for m in "$F" /var/cache/devvm /var/lib/apt/lists /var/cache/apt/archives /dev/pts /dev /sys /proc; do
+  for m in "$F" "$DOWNLOADS" /var/cache/devvm /var/lib/apt/lists /var/cache/apt/archives /dev/pts /dev /sys /proc; do
     ! mountpoint -q "$ROOT$m" || umount "$ROOT$m"
   done
+  # Only an empty folder goes, so what's still mounted there fails the build and loses nothing.
+  [[ ! -d $ROOT$DOWNLOADS ]] || rmdir "$ROOT$DOWNLOADS"
   # An empty /dev, where the initrd moves devtmpfs at boot: mmdebstrap makes device nodes there
   # where the builder may (a VM, rootful Docker) and not where it can't (rootless podman).
   ! mountpoint -q "$ROOT/dev" || die "the root's /dev is still mounted"

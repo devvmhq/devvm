@@ -19,6 +19,7 @@ import (
 	"github.com/devvmhq/devvm/internal/kernel"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/pinned"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/proxy"
 	"github.com/devvmhq/devvm/internal/settings"
@@ -357,6 +358,25 @@ func (e spaceEnv) downloadsRow() (spaceRow, error) {
 	}, err
 }
 
+// pinnedRow is the cache of the downloads that builds pin, and what devvm
+// gc frees of it now, once it has deleted the images and the tool images
+// that it deletes.
+func (e spaceEnv) pinnedRow() (spaceRow, error) {
+	files, size, err := pinned.Usage(e.b.Dirs)
+	if err != nil {
+		return spaceRow{}, err
+	}
+	ts, err := vm.Housekeeping{Env: e.env}.ShareListing(e.b, e.inv)
+	if err != nil {
+		return spaceRow{}, err
+	}
+	gone := vm.PinnedGone(e.slim.Deleted(vm.StaleImages(*e.listed)), tools.Unused(ts))
+	stale, err := build.Images{Env: e.b}.StalePinned(gone, e.now)
+	return spaceRow{
+		What: "build downloads", Count: files, Size: size, Sized: true, Kept: keptRemade, GC: stale.Size, Rest: "-",
+	}, err
+}
+
 // slimFiles is the disk the slim bases' roots and templates and the slim
 // layers' files in their images' folders take, which their images' rows
 // count.
@@ -481,6 +501,10 @@ func (e spaceEnv) dataRows(ctx context.Context) ([]spaceRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	pinnedFiles, err := e.pinnedRow()
+	if err != nil {
+		return nil, err
+	}
 	// Ubuntu's cloud images, as a backend downloaded them for base: with
 	// what a stopped download left.
 	cloud, err := filesIn(d.UbuntuImages(), func(string) bool { return true })
@@ -517,6 +541,7 @@ func (e spaceEnv) dataRows(ctx context.Context) ([]spaceRow, error) {
 		spaceRow{What: "packages", Count: debs.count, Size: debs.size, Sized: true, Kept: keptRemade, GC: stalePackages.Size, Rest: "rebuild base"},
 		kernels,
 		downloads,
+		pinnedFiles,
 		// Not remade: a release Ubuntu removed can't be downloaded again.
 		spaceRow{What: "cloud images", Count: cloud.count, Size: cloud.size, Sized: true, Kept: keptState, Rest: "gc --caches"},
 		nix,

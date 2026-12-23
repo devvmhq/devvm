@@ -2,11 +2,14 @@ package lima
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
 	"io"
 	"os"
+	"os/exec"
+	"slices"
 	"sync"
 	"time"
 
@@ -185,6 +188,66 @@ func (s sharing) Write(p []byte) (int, error) {
 	return s.w.Write(p)
 }
 
+// drained runs cmd with run, copying its output and its error output to
+// cmd.Stdout and cmd.Stderr through pipes of its own, which it still reads
+// for drain once cmd has ended, and for cmd.WaitDelay once ctx has: os/exec
+// has one delay for both, and a child of cmd's that's silent and holds a
+// pipe would keep an interrupted caller for all of drain. Output cut short
+// is an error (exec.ErrWaitDelay).
+func drained(ctx context.Context, cmd *exec.Cmd, drain time.Duration, run func() error) error {
+	var prs, pws []*os.File
+	defer func() {
+		for _, f := range slices.Concat(prs, pws) {
+			_ = f.Close()
+		}
+	}()
+	copied := make(chan error, 2)
+	for _, out := range []*io.Writer{&cmd.Stdout, &cmd.Stderr} {
+		to := *out
+		if _, file := to.(*os.File); to == nil || file {
+			continue
+		}
+		pr, pw, err := os.Pipe()
+		if err != nil {
+			return err
+		}
+		prs, pws, *out = append(prs, pr), append(pws, pw), pw
+		go func() {
+			_, err := io.Copy(to, pr)
+			// A writer that refuses ends the command, by a broken pipe.
+			_ = pr.Close()
+			copied <- err
+		}()
+	}
+	readFor := func(d time.Duration) {
+		at := time.Now().Add(d)
+		for _, pr := range prs {
+			_ = pr.SetReadDeadline(at)
+		}
+	}
+	soon := func() { readFor(cmd.WaitDelay) }
+	defer context.AfterFunc(ctx, soon)()
+	err := run()
+	for _, pw := range pws {
+		_ = pw.Close()
+	}
+	readFor(drain)
+	if ctx.Err() != nil {
+		soon() // it may have come before the line above
+	}
+	var cut error
+	for range prs {
+		cut = cmp.Or(cut, <-copied)
+	}
+	switch {
+	case err != nil:
+		return err
+	case errors.Is(cut, os.ErrDeadlineExceeded):
+		return exec.ErrWaitDelay
+	}
+	return cut
+}
+
 // inGuest runs script with sh in the running VM, from /, with o's streams
 // and agent: how every command devvm asks the VM something with runs. Its
 // output is the script's alone, never what the VM's ~/.profile prints,
@@ -193,7 +256,8 @@ func (s sharing) Write(p []byte) (int, error) {
 // read too. One with a file for its output, such as a terminal's, runs
 // without a mark, as limactl shell must get a terminal's file as it is.
 // Its output's pipes close a second after it ends or ctx does (bounded),
-// or o.Drain after.
+// but with o.Drain, what it wrote is read for that long after it ends
+// (drained).
 func inGuest(ctx context.Context, l *machines, vm vmname.VM, script string, o backend.ExecOpts) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -217,12 +281,15 @@ func inGuest(ctx context.Context, l *machines, vm vmname.VM, script string, o ba
 		}
 	}
 	cmd := bounded(l.limactl(ctx, "shell", "--workdir", "/", vm.String(), "sh", "-c", script))
-	if o.Drain > 0 {
-		cmd.WaitDelay = o.Drain
-	}
 	withAgent(cmd, o.Agent)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = o.Stdin, stdout, stderr
-	err := l.Runner.Attach(cmd)
+	run := func() error { return l.Runner.Attach(cmd) }
+	var err error
+	if a != nil && o.Drain > 0 {
+		err = drained(ctx, cmd, o.Drain, run)
+	} else {
+		err = run()
+	}
 	if a != nil {
 		return a.ran(err)
 	}

@@ -41,6 +41,10 @@ type Steps interface {
 	Exec(ctx context.Context, argv []string, o ExecOpts) error
 	// Log is where what a step's failure left is written: the run log.
 	Log() io.Writer
+	// MountsShares reports whether the builder mounts a build's shares
+	// (ImageSpec's Shares): Lima's build VM does, and devvm-basebuild's
+	// container, whose every byte comes from upstream, never does.
+	MountsShares() bool
 	// VM is the build's VM, or the container in its place, by the name
 	// its messages give it.
 	VM() vmname.VM
@@ -57,20 +61,29 @@ type Around struct {
 
 // RunSteps runs spec's steps with r, in order: the user's CAs added and
 // sudo told to keep the build's proxy (around's On) as root, base's
-// packages sent (SendPackages), spec's recipe as it is, each step after
-// the CAs' and around's variables and a slim base's own (rootExports),
-// then the packages taken back (TakePackages) and the CAs and sudo's
-// proxy taken out again. A step in a slim base's root gets the CAs and
-// sudo's proxy in that root, added before it and taken out after it, so
-// the root keeps neither. A slim layer's pack (LayerPack), its last step,
-// is left for TakeLayer, which runs it once both are out of the build.
+// packages sent (SendPackages) and the folders of spec's downloads
+// readied (OpenDownloads), spec's recipe as it is, each step after the
+// CAs' and around's variables and a slim base's own (rootExports), then
+// the packages and the downloads taken back (TakePackages,
+// finishDownloads) and the CAs and sudo's proxy taken out again. A
+// builder that can't mount spec's shares fails before any of it. A step
+// in a slim base's root gets the CAs and sudo's proxy in that root, added
+// before it and taken out after it, so the root keeps neither. A slim
+// layer's pack (LayerPack), its last step, is left for TakeLayer, which
+// runs it once all of these are out of the build.
 func RunSteps(ctx context.Context, r Steps, spec ImageSpec, around Around) error {
+	if err := mountsAll(r, spec.Shares()); err != nil {
+		return err
+	}
 	for _, s := range []Script{spec.Trust.Add, around.On} {
 		if err := r.Script(ctx, s, true); err != nil {
 			return err
 		}
 	}
 	if err := SendPackages(ctx, r, spec.Packages); err != nil {
+		return err
+	}
+	if err := OpenDownloads(ctx, r, spec.Downloads); err != nil {
 		return err
 	}
 	env := slices.Concat(spec.Trust.Env, around.Env, rootExports(spec))
@@ -100,6 +113,9 @@ func RunSteps(ctx context.Context, r Steps, spec ImageSpec, around Around) error
 		}
 	}
 	if err := TakePackages(ctx, r, spec.Packages); err != nil {
+		return err
+	}
+	if err := finishDownloads(ctx, r, spec.Downloads); err != nil {
 		return err
 	}
 	for _, s := range []Script{around.Off, spec.Trust.Remove} {
@@ -231,23 +247,24 @@ func TakeOut(ctx context.Context, r Steps, argv []string, take func(io.Reader) e
 	return takeOut(ctx, r, argv, nil, take, failed, takeDrain)
 }
 
-// takeOut is TakeOut, with drain for takeDrain. A command with a script on
-// its standard input, a slim layer's pack, writes through a copy in this
-// process, not the pipe itself, so the backend can tell its output from
-// what the user's login shell printed first, which a layer's script can
-// change; its output is then read for drain once it has ended, too. The read end's deadline
-// only ever moves closer: drain after the command ends, drain after take
-// returns, and now once ctx ends, so an interrupted build stops reading
-// at once though a child of the command still writes. A refusal closes
-// the read end at once.
-func takeOut(ctx context.Context, r Steps, argv []string, script io.Reader, take func(io.Reader) error, failed msg.M, drain time.Duration) error {
+// takeOut is TakeOut, with drain for takeDrain. A command with a standard
+// input, in, a slim layer's pack or what a build gives back of its
+// downloads, writes through a copy in this process, not the pipe itself,
+// so the backend can tell its output from what the user's login shell
+// printed first, which a layer's script or a --from image can change; its
+// output is then read for drain once it has ended, too. The read end's
+// deadline only ever moves closer: drain after the command ends, drain
+// after take returns, and now once ctx ends, so an interrupted build stops
+// reading at once though a child of the command still writes. A refusal
+// closes the read end at once.
+func takeOut(ctx context.Context, r Steps, argv []string, in io.Reader, take func(io.Reader) error, failed msg.M, drain time.Duration) error {
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return failed.Because(err)
 	}
 	o := ExecOpts{Stdout: pw, Stderr: r.Log()}
-	if script != nil {
-		o.Stdin, o.Stdout, o.Drain = script, struct{ io.Writer }{pw}, drain
+	if in != nil {
+		o.Stdin, o.Stdout, o.Drain = in, struct{ io.Writer }{pw}, drain
 	}
 	defer func() { _ = pr.Close() }()
 	var mu sync.Mutex

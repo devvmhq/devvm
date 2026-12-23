@@ -83,8 +83,12 @@ func cloneLayer(ctx context.Context, l *Lima, spec backend.ImageSpec, in instanc
 	if sets == nil {
 		return fmt.Errorf("lima: %s isn't a slim image, so the slim layer %s can't be built on it", in.Name, spec.Image)
 	}
+	mounts, err := shareSets(spec.Shares())
+	if err != nil {
+		return err
+	}
 	if err := (instanceLock{l, inst}).run(ctx, msg.CloningImage(image.Name(spec.Image).Parent().String()),
-		l.limactl(ctx, append(layerArgs(in.Name, inst), sets...)...), msg.VMCreateFailed(inst)); err != nil {
+		l.limactl(ctx, append(layerArgs(in.Name, inst, mounts...), sets...)...), msg.VMCreateFailed(inst)); err != nil {
 		return err
 	}
 	if l.overlays() {
@@ -129,7 +133,7 @@ func layerParent(ctx context.Context, l *Lima, spec backend.ImageSpec) (instance
 // leaves has an instance or a file, and no record, and the next build, or
 // gc, deletes it. A failure once the VM runs keeps it, stopped, as any
 // image's build does, and an interrupt deletes what there is.
-func buildSlimLayer(ctx context.Context, l *images, inst vmname.VM, spec backend.ImageSpec) (backend.Built, error) {
+func buildSlimLayer(ctx context.Context, l *images, inst vmname.VM, spec backend.ImageSpec) (_ backend.Built, err error) {
 	base, stack, err := layerParent(ctx, l.Lima, spec)
 	if err != nil {
 		return backend.Built{}, err
@@ -154,6 +158,7 @@ func buildSlimLayer(ctx context.Context, l *images, inst vmname.VM, spec backend
 		return backend.Built{}, err
 	}
 	created.Store(true)
+	defer unshareFailed(ctx, l.Lima, inst, spec, &err)
 	conf, hp, proxyDone, err := buildProxy(ctx, l.Lima, inst, spec.Net)
 	if err != nil {
 		return backend.Built{}, err

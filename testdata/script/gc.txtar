@@ -115,6 +115,33 @@ exists $PKGS/.taken-new
 exec devvm gc --force
 stdout '^==> nothing_to_clean$'
 
+# The files that builds pin: one that no recipe pins from now and no image
+# was made with goes, once it hasn't changed for a day, as does what a killed
+# build left there. One that a layer of yours pins stays, and so does one
+# that a tool image a VM has was made with, but not one only an image that
+# the same gc deletes was. devvm space counts them, and says the same.
+env PINNED=$XDG_DATA_HOME/devvm/downloads
+env C=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+env D=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+env E=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+mkdir $PINNED/.share-old
+exec sh -c 'for f in $A $B $C $D $E; do echo x > "$PINNED/$f"; done; echo "# $C" >> "$XDG_CONFIG_HOME/devvm/layers/foo.sh"'
+json_set $IMAGES/333333333333/record.json name=old downloads:=["$D"]
+json_set $SHARE/go-1.20.0-0123456789ab.erofs.json downloads:=["$E"]
+exec sh -c 'cd "$PINNED" && touch -t 202001010000 $A $C $D $E .share-old'
+exec stub vm devvm-img-333333333333 Stopped
+exec devvm space
+stdout '^build downloads +5 +\S+ +remade +\S+ +- +-$'
+exec devvm gc --force
+stdout '^gc_pinned count=3 size=\S+$'
+stdout '^==> deleted_pinned count=3$'
+! exists $PINNED/$A
+! exists $PINNED/$D
+! exists $PINNED/.share-old
+exists $PINNED/$B
+exists $PINNED/$C
+exists $PINNED/$E
+
 # devvm's own folder for temporary work: what killed runs left there, a
 # folder and a file, goes once it's a day old, but nothing newer, and
 # nothing in TMPDIR, whatever its age. devvm space counts it, as what gc

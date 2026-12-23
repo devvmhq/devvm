@@ -161,6 +161,20 @@ func LockDir(ctx context.Context, dir string, waiting Waiting) (unlock func(), e
 	return func() { release(f) }, nil
 }
 
+// TryLockDir is LockDir without waiting: ok is false while another holds
+// the lock.
+func TryLockDir(dir string) (unlock func(), ok bool, err error) {
+	f, err := os.Open(dir) //nolint:gosec // a folder, locked, never read
+	if err != nil {
+		return nil, false, err
+	}
+	if got, err := flock(f, syscall.LOCK_EX); err != nil || !got {
+		_ = f.Close()
+		return nil, false, err
+	}
+	return func() { release(f) }, true, nil
+}
+
 // release lets go of the lock on f, if it holds one, and closes f. Closing
 // it alone isn't enough: a process devvm is starting has a copy of every
 // descriptor until it runs its own program, and the lock stays held while

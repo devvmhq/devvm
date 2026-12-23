@@ -964,9 +964,9 @@ func (in instance) backend() backend.Instance {
 // (the folder, then o.ColorTerm's COLORTERM when it's set (colorTerm),
 // then argv) is quoted word by word too. Its output is argv's alone, never
 // what the VM's ~/.profile prints (inGuest). Its output's pipes close a
-// second after it ends or ctx does (bounded), or o.Drain after, so a child
-// that limactl shell's ssh leaves behind, which holds them, never holds
-// the caller past ctx; output cut short then is an error
+// second after ctx ends, and a second, or o.Drain, after it ends itself,
+// so a child that limactl shell's ssh leaves behind, which holds them,
+// never holds the caller past ctx; output cut short then is an error
 // (exec.ErrWaitDelay), never a success.
 func (l *machines) Exec(ctx context.Context, vm vmname.VM, argv []string, o backend.ExecOpts) error {
 	dir := o.Dir

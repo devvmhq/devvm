@@ -27,6 +27,8 @@ type fakeSteps struct {
 	out   string
 	fail  string // a call that begins with this fails
 	log   strings.Builder
+
+	noShares bool // it mounts none
 }
 
 func (f *fakeSteps) add(s string) error {
@@ -65,7 +67,9 @@ func (f *fakeSteps) Exec(_ context.Context, argv []string, o ExecOpts) error {
 		if err != nil {
 			return err
 		}
-		return f.add("exec in " + string(b))
+		if o.Stdout == nil {
+			return f.add("exec in " + string(b))
+		}
 	}
 	if o.Stdout != nil {
 		if _, err := io.WriteString(o.Stdout, f.out); err != nil {
@@ -75,6 +79,9 @@ func (f *fakeSteps) Exec(_ context.Context, argv []string, o ExecOpts) error {
 	}
 	return f.add("exec " + strings.Join(argv, " "))
 }
+
+// MountsShares is whether it's a builder that mounts them.
+func (f *fakeSteps) MountsShares() bool { return !f.noShares }
 
 func (f *fakeSteps) Log() io.Writer { return &f.log }
 

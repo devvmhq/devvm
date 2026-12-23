@@ -62,11 +62,14 @@ type converted struct {
 // root in that VM, so everything it writes is untrusted: it gets only a
 // subfolder of devvm's temporary folder, and what comes out is checked
 // before Lima sees it. One conversion runs at a time. The build VM and
-// the folder go however the run ends. With the user's CAs (trust, a
-// build's Trust.Add), the build VM trusts them, and build.sh has the
+// the folder go however the run ends. With the user's CAs (spec's
+// Trust.Add), the build VM trusts them, and build.sh has the
 // image's chroot trust them while bootify.sh runs, with guest/ca.sh
-// written and mounted read-only too.
-func (l *images) convert(ctx context.Context, f *backend.From, o origin, size backend.Size, trust backend.Script) (*converted, error) {
+// written and mounted read-only too. crane is one of spec's pinned
+// downloads, so the VM mounts spec's Shares, and gives back what it
+// fetched (backend.TakeDownloads).
+func (l *images) convert(ctx context.Context, spec backend.ImageSpec, o origin, size backend.Size) (*converted, error) {
+	f, trust := spec.From, spec.Trust.Add
 	if f.Digest == "" {
 		return nil, msg.NoDigest(f.Ref)
 	}
@@ -140,7 +143,7 @@ func (l *images) convert(ctx context.Context, f *backend.From, o origin, size ba
 	if len(trust.Data) > 0 {
 		ms = append(ms, mount{Location: guest, Writable: ptr(false)})
 	}
-	mounts, err := mountsSet(ms)
+	mounts, err := mountsSet(append(ms, shareMounts(spec.Shares())...))
 	if err != nil {
 		return nil, err
 	}
@@ -164,6 +167,9 @@ func (l *images) convert(ctx context.Context, f *backend.From, o origin, size ba
 	if err := l.runScript(ctx, OCIVM, trust, true); err != nil {
 		return nil, err
 	}
+	if err := backend.OpenDownloads(ctx, buildVM{l.Lima, OCIVM}, spec.Downloads); err != nil {
+		return nil, err
+	}
 	// build.sh's step's arguments, as given, after the folders; the
 	// digest is "-" for Docker's export.
 	script := filepath.Join(oci, "build.sh")
@@ -181,6 +187,9 @@ func (l *images) convert(ctx context.Context, f *backend.From, o origin, size ba
 	}
 	if err := l.Runner.Run(ctx, msg.Converting(f.Ref), cmd); err != nil {
 		return nil, backend.Logged(msg.ConvertFailed(f.Ref))
+	}
+	if err := backend.TakeDownloads(ctx, buildVM{l.Lima, OCIVM}, spec.Downloads); err != nil {
+		return nil, err
 	}
 	if err := l.delete(ctx, OCIVM); err != nil {
 		return nil, err

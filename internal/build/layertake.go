@@ -175,7 +175,7 @@ type slimLayers struct{ *Env }
 
 // build has the backend build spec, a slim layer named name, whose image
 // it keeps until the backend has put it in its stack's file.
-func (b slimLayers) build(ctx context.Context, spec backend.ImageSpec, name image.Name) (backend.Built, error) {
+func (b slimLayers) build(ctx context.Context, spec backend.ImageSpec, name image.Name) (made, error) {
 	space := backend.Space{Free: b.FreeSpace}
 	t := &layerTake{
 		dirs: b.Dirs, image: name.String(), key: spec.Key,
@@ -185,7 +185,7 @@ func (b slimLayers) build(ctx context.Context, spec backend.ImageSpec, name imag
 	}
 	spec.Layer = &backend.Layer{Take: t.take}
 	defer t.discard()
-	out, err := b.Backend.BuildImage(ctx, spec)
+	out, err := buildImage(ctx, b.Env, spec)
 	if err == nil && out.Stack == nil {
 		return out, errors.New("the backend built the slim layer " + spec.Key + " and gave no stack")
 	}
