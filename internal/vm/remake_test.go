@@ -982,7 +982,8 @@ func TestRemakeClearsCutCopy(t *testing.T) {
 }
 
 // An undone devvm clone off gives the repo its remote for the clone back,
-// and devvm clone fetch its submodules, nested ones too.
+// and each of its submodules, nested ones too, and devvm clone fetch
+// still finds them.
 func TestUndoneCloneOffRemotes(t *testing.T) {
 	e, f, _ := cloneEnv(t)
 	submoduleRepos(t, t.TempDir(), e.Dir)
@@ -1016,8 +1017,8 @@ func TestUndoneCloneOffRemotes(t *testing.T) {
 			c(t.Context())
 		}
 	}
-	if after := remotes(); !slices.Equal(after, []string{before[0], "", ""}) {
-		t.Errorf("undone: remotes %q, want the repo's %q", after, before[0])
+	if after := remotes(); !slices.Equal(after, before) {
+		t.Errorf("undone: remotes %q, want %q", after, before)
 	}
 	f.Errs = nil
 	if _, err := (Clone{e}).Fetch(t.Context()); err != nil {

@@ -421,7 +421,7 @@ The VM keeps its home folder and its settings, as [a VM made again](images.md#wh
 
 - **Checks the clone first,** as `devvm rm` does ([deleting the VM](#deleting-the-vm)), every repo of a folder of repos included, because the clone is on the VM's disk and goes with it. It offers to fetch the branches this repo hasn't fetched into `saved/devvm/<branch>` branches, and it asks before the clone's uncommitted changes go. Only a terminal can answer these questions, and `--force` never does, so without a terminal, or with `--no-input`, devvm refuses and keeps the VM as it is. `devvm clone off --no-clone-check` skips the check after a warning, and the clone's unfetched commits and uncommitted changes are lost.
 - **Mounts the folder again** with `.git` protection as a new VM gets it, which is `on` on macOS and `off` on Linux hosts.
-- **Removes the remote** before the new VM first starts, and before devvm locks `.git`, and keeps each `devvm/*` branch that has commits no other branch has as a `saved/devvm/` branch, as `devvm rm` does. If the switch is then undone, devvm adds the remote back.
+- **Removes the remote** before the new VM first starts, and before devvm locks `.git`, and keeps each `devvm/*` branch that has commits no other branch has as a `saved/devvm/` branch, as `devvm rm` does. If the switch is then undone, devvm adds the remote back, in each of the repo's submodules too, after it checks each one is still a repo of its own, and it names a submodule that isn't.
 
 When a step fails, or you press Ctrl+C, before the new VM has the files it keeps, devvm puts the old VM back as it was, in its old mode, as it does for [any remake](images.md#adding-layers-to-a-vm).
 

@@ -804,10 +804,12 @@ func (e remaking) mountFolder(ctx context.Context, t *target) error {
 // unmountFolder undoes mountFolder, once putBack has deleted the new
 // machine that mounted the folder: .git's locks come off, once what that
 // machine did to .git is named as a launch names it (Check), as a clone
-// VM's .git is never checked, and the repo's remote for the clone, which
-// the old machine still has, is added again when it's gone. A submodule's
-// isn't, as the new machine could write the submodule's folder, so the
-// undo adds nothing there: devvm clone fetch does (Clone.fetchRepo).
+// VM's .git is never checked, and each repo's remote for the clone, which
+// the old machine still has, is added again when it's gone, each
+// submodule's too (allRepos). The new machine could write a submodule's
+// folder, so each repo is checked to be its own first, by devvm alone
+// (stillOwn), and devvm writes the remote itself, through no link
+// (addRemote); one that fails its check is named and left as it is.
 func (e remaking) unmountFolder(ctx context.Context, t *target) {
 	dir, vm := t.f.Dir, t.f.Name
 	defer e.Status(msg.GitProtecting(vm))()
@@ -817,7 +819,7 @@ func (e remaking) unmountFolder(ctx context.Context, t *target) {
 		_ = p.Check(ctx, t.st, false)
 		p.Unlock(ctx, t.st)
 	}
-	for _, r := range sectionOf[cloneInVM](t.st, cloneSection).repos() {
+	for _, r := range sectionOf[cloneInVM](t.st, cloneSection).allRepos() {
 		at := repoDir(dir, r.Path)
 		if r.Remote == "" {
 			continue
@@ -826,7 +828,7 @@ func (e remaking) unmountFolder(ctx context.Context, t *target) {
 			continue
 		}
 		if err := e.clones.stillOwn(ctx, t, r.Path, r.submodule); err != nil {
-			e.Warn(msg.CloneRepoChanged(r.Path).Because(err))
+			e.Warn(notOwn(r, err))
 			continue
 		}
 		if err := addRemote(ctx, at, r.Remote, cloneURL(vm, at)); err != nil {

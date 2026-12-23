@@ -319,6 +319,58 @@ func TestSetCloneUndo(t *testing.T) {
 	}
 }
 
+// An undone devvm clone off puts back the VM's remote in each of the
+// repo's submodules, nested ones too, as in the repo itself, devvm
+// writing each; a submodule that isn't its own repo any more is named and
+// left without one.
+func TestSetCloneUndoSubmodules(t *testing.T) {
+	e, f, _ := cloneEnv(t)
+	submoduleRepos(t, t.TempDir(), e.Dir)
+	var cleanups []func(context.Context)
+	fake(e).OnCleanup = func(c func(context.Context)) func() {
+		i := len(cleanups)
+		cleanups = append(cleanups, c)
+		return func() { cleanups[i] = nil }
+	}
+	var warned msg.Recorder
+	fake(e).OnWarn = warned.Add
+	st := existingVM(t, e, Options{Network: "open", Clone: true})
+	vm := st.Name()
+	repos := map[string]string{".": e.Dir, "lib": filepath.Join(e.Dir, "lib"), "lib/deep": filepath.Join(e.Dir, "lib", "deep")}
+	for rel, dir := range repos {
+		if got := gitIn(t, dir, "remote", "get-url", "devvm"); got != vm.String()+":"+dir {
+			t.Fatalf("%s's remote before: %q", rel, got)
+		}
+	}
+	f.Errs = map[string]error{"Start": errors.New("no start")}
+	if err := (Lifecycle{e}).SetClone(t.Context(), "devvm clone off", CloneOff, RemakeOptions{Force: true, CleanHome: true, NoCloneCheck: true}); err == nil {
+		t.Fatal("off: no error")
+	}
+	for rel, dir := range repos {
+		if out, err := hostGit(t.Context(), dir, "remote", "get-url", "devvm"); err == nil {
+			t.Errorf("%s's remote while the folder was mounted: %q", rel, out)
+		}
+	}
+	// lib/deep is no repo of its own when the undo runs.
+	deep := filepath.Join(e.Dir, "lib", "deep")
+	if err := os.Rename(filepath.Join(deep, ".git"), filepath.Join(deep, "git.moved")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range slices.Backward(cleanups) {
+		if c != nil {
+			c(t.Context())
+		}
+	}
+	for _, dir := range []string{e.Dir, filepath.Join(e.Dir, "lib")} {
+		if got := gitIn(t, dir, "remote", "get-url", "devvm"); got != vm.String()+":"+dir {
+			t.Errorf("%s's remote after the undo: %q", dir, got)
+		}
+	}
+	if !slices.Contains(warned.Names(), msg.CloneSubmoduleUnchecked(filepath.Join("lib", "deep")).Names()) {
+		t.Errorf("warned %q", warned.Names())
+	}
+}
+
 // devvm clone on refuses, before anything runs, a folder that isn't a
 // repo's top, and devvm --clone, on a VM that mounts the folder, names
 // devvm clone on. Bare, devvm clone shows off.
