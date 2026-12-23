@@ -66,6 +66,18 @@ vm_state $API_dir/vm.json
 stdout '^tools.made.files=go-9\.9\.9-[0-9a-f]{12}\.erofs$'
 exec tar -xOf $STUB_DIR/sync.tar tools
 stdout '^go-9\.9\.9-[0-9a-f]{12}\.erofs go 9\.9\.9$'
+# A tool that mise locks at a version that isn't one is refused, naming
+# the tool, and nothing is built.
+exec sh -c 'sed "/^\[\[tools.go\]\]/,/^version/ s/^version = .*/version = \"9 9\"/" "$MISE_STUB_LOCK" > "$WORK/bad.lock"'
+env MISE_STUB_LOCK=$WORK/bad.lock
+stub_reset
+! exec devvm tools update
+stderr '^devvm: tool_bad_version tool=go version="9 9"$'
+! stdout building_tools
+stub_calls
+! stdout '^limactl (create|clone|start)'
+env MISE_STUB_LOCK=$WORK/newer.lock
+exec sh -c 'cp "$WORK/newer.lock" "$DATA/mise.lock"'
 # A VM whose tools are older than the lock's is told on launch.
 json_set $API_dir/vm.json tools.made.files:=["go-1.0.0-0123456789ab.erofs"]
 exec devvm

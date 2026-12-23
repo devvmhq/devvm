@@ -25,10 +25,15 @@ exec devvm build --help
 stdout 'devvm build IMAGE \[flags\]'
 ! stub_calls
 
-# An unknown flag is a usage error: its message on stderr, then the line
-# naming the command's own help.
+# An unknown flag, or an on-or-off flag given another value, is a usage
+# error: its message on stderr, then the line naming the command's own
+# help.
 ! exec devvm --nope
 cmp stderr nope-flag.txt
+! stdout .
+! exec devvm stop --all=maybe
+stderr '^devvm: flag_bad_switch flag=--all value=maybe$'
+stderr '^usage_help command=devvm stop$'
 ! stdout .
 ! stub_calls
 

@@ -213,9 +213,29 @@ func (r ombRepo) install(t *testing.T, vm, from string) (home, out string, err e
 	home = t.TempDir()
 	must(t, os.WriteFile(filepath.Join(home, ".bashrc"), []byte("# devvm: settings\n"), 0o600))
 	cmd := exec.CommandContext(t.Context(), slimBash(t), "-c", s) //nolint:gosec // devvm's own script, on the test's repository
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
+	cmd.Env = []string{"PATH=" + gnuSedIn(t) + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
 	o, err := cmd.CombinedOutput()
 	return home, string(o), err
+}
+
+// gnuSedIn is a folder to put first on PATH, ending in the separator, whose
+// sed takes GNU's -i, which edits in place with no suffix, as the VM's sed
+// does: macOS's own takes the next argument as one, so an empty one goes
+// there. It's "" where sed is GNU's.
+func gnuSedIn(t *testing.T) string {
+	t.Helper()
+	if exec.CommandContext(t.Context(), "sed", "--version").Run() == nil {
+		return ""
+	}
+	dir := t.TempDir()
+	must(t, exectest.WriteFile(filepath.Join(dir, "sed"), []byte(`#!/bin/sh
+for a; do
+  shift
+  if [ "$a" = -i ]; then set -- "$@" -i ''; else set -- "$@" "$a"; fi
+done
+exec /usr/bin/sed "$@"
+`), 0o700))
+	return dir + string(os.PathListSeparator)
 }
 
 // omb.sh gives back a bundle of its pinned commit, and a later build makes

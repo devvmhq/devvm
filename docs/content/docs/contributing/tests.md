@@ -85,6 +85,7 @@ Each script runs in a sandbox under `/tmp`, never the real folders:
 | `TOOLCHAINS`, `AGENTS` | the toolchains' and the coding agents' names, in the registries' order and joined with spaces, as devvm's messages list them, so a script that checks a list names no toolchain or agent itself (`stderr 'names='$TOOLCHAINS'$'`) |
 | `AGENT_CHOICES`, `LOGIN_AGENTS`, `KEY_AGENTS` | every agent's name, those that `devvm agent login` logs in, and those with a key for each provider, in the registry's order and joined with a comma and a space, as a message of choices lists them (`stderr 'choices='$AGENT_CHOICES' command='`) |
 | `DEVVM_BIN` | the folder of the built `devvm`, alone |
+| `STUBS`, `STUB_REFUSE` | the stubs' folder, and the folder of the shims that refuse in place of a stubbed command whose stub is gone, for a script that sets its own `PATH` without the host's folders, so a program on this host, such as Homebrew's `brew`, doesn't change what devvm says |
 | `DEVVM_REPO` | the checkout, for the scripts in `scripts/`, which tests copy into a throwaway repo before running, and the scripts in `assets/`, which tests source to check their pieces |
 | `DEVVM_SSH_PORTS`, `SANDBOX_PORT_NEXT`, `SANDBOX_PORT_END`, `DEVVM_PORT_RANGE` | the sandbox's own ports, as the next paragraph says |
 

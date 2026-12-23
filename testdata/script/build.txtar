@@ -123,6 +123,17 @@ stderr '^devvm: tool_not_layer tool=claude$'
 ! exec devvm rebuild node
 stderr '^devvm: tool_not_layer tool=node$'
 ! stub_calls
+# A slim VM stacks 16 layers at most, so an image of 17 is refused before
+# anything of it is built.
+exec sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17; do echo "echo l$i" > "$XDG_CONFIG_HOME/devvm/layers/l$i.sh"; done'
+env DEVVM_LAYOUT=
+! exec devvm build l1+l2+l3+l4+l5+l6+l7+l8+l9+l10+l11+l12+l13+l14+l15+l16+l17
+stderr '^devvm: layers_too_many image=l1\+l2\+l3\+l4\+l5\+l6\+l7\+l8\+l9\+l10\+l11\+l12\+l13\+l14\+l15\+l16\+l17 layers=17 max=16$'
+stub_calls
+! stdout '^limactl (create|clone|start|shell)'
+env DEVVM_LAYOUT=legacy
+exec sh -c 'rm "$XDG_CONFIG_HOME"/devvm/layers/l*.sh'
+stub_reset
 
 # A failed script: the end of the run log, and the image's VM kept,
 # stopped and without a record, for inspection in devvm's Lima home.

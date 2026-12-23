@@ -12,8 +12,11 @@ exec devvm --network allowlist
 exec sh -c 'cat "$VMS"/*/run/proxy.pid > "$WORK/pid" && kill -0 "$(cat "$WORK/pid")"'
 
 # Lima is 2.2.1 from here on. doctor fails with it, and --json has its key
-# for the install script.
+# for the install script. PATH is the sandbox's own and the system's
+# folders, without the host's Homebrew, which would add its command.
 cp $WORK/old $STUB_DIR/limactl-version
+env ALL=$PATH
+env PATH=$DEVVM_BIN${:}$STUBS${:}$STUB_REFUSE${:}/usr/bin${:}/bin
 stub_reset
 ! exec devvm doctor
 stderr '^devvm: program_old min=2\.3 name=Lima version=2\.2\.1$'
@@ -23,11 +26,11 @@ stdout '^      "key": "lima",\n      "fix": null,\n      "message": "program_old
 
 # With Homebrew, its command too.
 chmod 0755 $WORK/brew/brew
-env ALL=$PATH
+env OWN=$PATH
 env PATH=$PATH${:}$WORK/brew
 ! exec devvm doctor
 stderr '^devvm: program_old_fix fix=brew upgrade lima min=2\.3 name=Lima version=2\.2\.1$'
-env PATH=$ALL
+env PATH=$OWN
 
 # The running VM's own commands: each stops at the check.
 ! exec devvm
@@ -64,6 +67,7 @@ stub_calls
 exec sh -c 'kill -0 "$(cat "$WORK/pid")"'
 
 # Once Lima is upgraded, the VM is devvm's again as it was.
+env PATH=$ALL
 rm $STUB_DIR/limactl-version
 cd $WORK/web
 stub_reset

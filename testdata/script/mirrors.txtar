@@ -88,13 +88,36 @@ env DEVVM_LAYOUT=
 # devvm upgrade included, and nothing is asked of GitHub instead.
 cp login.toml $CFG/config.toml
 ! exec devvm build base
-stderr 'config\.toml:3: mirror_host_login host=api\.openai\.com'
+stderr 'config\.toml:3: mirror_host_login host=api\.openai\.com$'
 ! exec devvm upgrade --check
-stderr 'config\.toml:3: mirror_host_login host=api\.openai\.com'
+stderr 'config\.toml:3: mirror_host_login host=api\.openai\.com$'
 mirror_log
 stdout -count=1 '^refused '
 # A command that downloads nothing still runs.
 exec devvm ls
+# A table is refused the same way for a host that isn't one, a host
+# twice, an address that isn't a server's, plain http for a host whose
+# downloads Ubuntu didn't sign, or a mirror on a host the table mirrors,
+# where a redirect would go round.
+cp host.toml $CFG/config.toml
+! exec devvm build base
+stderr 'config\.toml:2: mirror_host_invalid host=github\.com:443$'
+cp twice.toml $CFG/config.toml
+! exec devvm build base
+stderr 'config\.toml:2: mirror_host_twice host=github\.com$'
+cp address.toml $CFG/config.toml
+! exec devvm build base
+stderr 'config\.toml:2: mirror_address_invalid host=github\.com$'
+cp http.toml $CFG/config.toml
+! exec devvm build base
+stderr 'config\.toml:2: mirror_needs_https host=github\.com$'
+cp loops.toml $CFG/config.toml
+! exec devvm build base
+stderr 'config\.toml:3: mirror_loops at=a\.example host=github\.com$'
+# So is an Ubuntu mirror that isn't a server's address.
+cp ubuntu.toml $CFG/config.toml
+! exec devvm build base
+stderr 'config\.toml:1: ubuntu_mirror_invalid setting=ubuntu-mirror$'
 
 # Without mirrors, devvm upgrade goes through config.toml's company proxy,
 # as devvm's other downloads do, when the environment sets none.
@@ -110,3 +133,22 @@ stdout -count=2 '^refused CONNECT github\.com:443$'
 [mirrors]
 "github.com" = "https://mirror.example/github"
 "api.openai.com" = "https://mirror.example/openai"
+-- host.toml --
+[mirrors]
+"github.com:443" = "https://mirror.example/github"
+-- twice.toml --
+[mirrors]
+"github.com" = "https://mirror.example/github"
+"GITHUB.com." = "https://mirror.example/other"
+-- address.toml --
+[mirrors]
+"github.com" = "ftp://mirror.example/github"
+-- http.toml --
+[mirrors]
+"github.com" = "http://mirror.example/github"
+-- loops.toml --
+[mirrors]
+"a.example" = "https://mirror.example/a"
+"github.com" = "https://A.example:8443/github"
+-- ubuntu.toml --
+ubuntu-mirror = "ftp://mirror.example/ubuntu"

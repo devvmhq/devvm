@@ -379,6 +379,7 @@ func stubbedEnv(env *testscript.Env, root, bin, stubs string) error {
 	// (macOS's /usr/bin/osascript), so no script reaches the real clipboard.
 	env.Setenv("DEVVM_CLIP_TOOLS", stubs)
 	env.Setenv("DEVVM_BIN", bin) // for scripts that set their own PATH
+	env.Setenv("STUBS", stubs)   // for scripts that set their own PATH
 	refuse := filepath.Join(root, "refuse")
 	if err := stubtest.Refusers(stubs, refuse); err != nil {
 		return err
