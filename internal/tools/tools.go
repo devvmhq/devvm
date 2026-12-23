@@ -67,6 +67,9 @@ type Env struct {
 	// OS and Arch are the host's, as Go names them.
 	OS, Arch string
 	Getenv   func(string) string
+	// Environ is the environment the host's mise runs in, before what
+	// devvm sets for it: devvm's own (os.Environ).
+	Environ func() []string
 	// Client downloads the host's mise, through Proxy (its Route).
 	Client *fetch.Client
 	// Proxy is the company proxy the host's mise is downloaded through
@@ -149,7 +152,7 @@ func New(d paths.Dirs, assets fs.FS, version string, r msg.Reporter, host platfo
 	}
 	t := &Env{
 		Dirs: d, Assets: assets, Self: self, Version: version, OS: runtime.GOOS, Arch: runtime.GOARCH,
-		Getenv: os.Getenv, Client: newClient(), RetryDelay: time.Second, Now: time.Now, Detach: daemon.Detach,
+		Getenv: os.Getenv, Environ: os.Environ, Client: newClient(), RetryDelay: time.Second, Now: time.Now, Detach: daemon.Detach,
 		miseURL: miseURL, miseSums: miseSHA256, dotnetURL: dotnetReleases,
 		Reporter: r, FreeSpace: host.FreeSpace, Memory: host.Memory, CPUs: host.CPUs,
 	}

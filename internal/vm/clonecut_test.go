@@ -159,7 +159,7 @@ func initOne(t *testing.T, script, vm string) (string, error) {
 // whatever way the VM's clock moved since its boot, and so does every lock
 // when the VM can't say when it booted, or that no git runs in it.
 func TestSeedStaleLocks(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	now := time.Now()
 	ago := func(s int) time.Time { return now.Add(-time.Duration(s) * time.Second) }
 	locks := map[string]time.Time{
@@ -264,7 +264,7 @@ func TestNoGitSeesOne(t *testing.T) {
 // set forward since, so both times say that the VM booted after it: it
 // noted this boot's ID, as each try does.
 func TestSeedOfThisBootKept(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	_, tarball, _ := stagedSeed(t, host, vm)
@@ -296,7 +296,7 @@ func TestSeedOfThisBootKept(t *testing.T) {
 // A copy that a lock fails names it, for a lock in the repo that devvm
 // leaves, and deleting the lock is enough for the next try.
 func TestSeedNamesLock(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	_, tarball, pack := stagedSeed(t, host, vm)
@@ -345,7 +345,7 @@ func TestInitReposNamesLock(t *testing.T) {
 // and a ref's left behind, and a ref emptied by the crash, goes in whole
 // at the next launch, where it failed at each.
 func TestSeedAgainAfterKill(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	_, tarball, pack := stagedSeed(t, host, vm)
@@ -380,7 +380,7 @@ func TestSeedAgainAfterKill(t *testing.T) {
 // stays as it is and is named, a link, a mode, a hook and a file where the
 // copy has a folder too, whenever the VM booted.
 func TestSeedNeverReplaces(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	long := strings.Repeat("a line of text\n", 4000)
 	crlf := strings.ReplaceAll(long, "\n", "\r\n")
 	copied := map[string]string{"a": "changed here\n", "b": "two\n", "crlf": crlf, "skip": "skipped\n", "1:stage": "staged\n", "sp ace/new\nline": "odd\n", "dir/f": "f\n", "dir/g": "g\n", "over": "over\n", "mode": "mode\n", "link": "linked\n"}
@@ -535,7 +535,7 @@ if [ "$(grep -c x '`+count+`')" = `+strconv.Itoa(n)+` ]; then kill -9 $PPID; fi`
 // An LFS object that a killed VM has empty gives way to the seed's, as
 // its name is its content's.
 func TestSeedRewritesLFS(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	data, _, pack := stagedSeed(t, host, vm)
@@ -561,7 +561,7 @@ func TestSeedRewritesLFS(t *testing.T) {
 // A seed that finishes just as another devvm's launch clears what's left
 // of it is finished for that launch too, which then never copies over it.
 func TestInitReposSeesOtherFinish(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	if _, err := seedInto(t, host, vm); err != nil {
@@ -584,7 +584,7 @@ func TestInitReposSeesOtherFinish(t *testing.T) {
 // since the try that was killed, a file that try didn't write is written
 // from the VM's index, and an index a kill left empty is made again.
 func TestSeedKeptHeadAfterKill(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	for name, index := range map[string]string{"its index whole": "", "its index empty": "empty", "its index unreadable": "bad"} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -629,7 +629,7 @@ func TestSeedKeptHeadAfterKill(t *testing.T) {
 // The VM's own stash entry stays in the stash when a kill emptied the
 // stash's log, whose ref still names it, with the host's.
 func TestSeedKeepsOwnStash(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	writeIn(t, host, "a", "the host's\n")
@@ -708,7 +708,7 @@ func TestPutFiles(t *testing.T) {
 // A clone that another devvm's seed finished since this one's init takes
 // no stage, so this one never runs over it.
 func TestSeedStageRefusesFinished(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	_, tarball, _ := stagedSeed(t, host, vm)
@@ -724,7 +724,7 @@ func TestSeedStageRefusesFinished(t *testing.T) {
 // every entry again, and one whose record didn't get written gets none
 // twice.
 func TestSeedStashAfterKill(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	for name, cut := range map[string]func(g string) []string{
 		"the ref and its log emptied": func(string) []string { return []string{"refs/stash", "logs/refs/stash"} },
 		"its log emptied":             func(string) []string { return []string{"logs/refs/stash"} },
@@ -762,7 +762,7 @@ func TestSeedStashAfterKill(t *testing.T) {
 // A branch that a killed VM has empty gets its last commit back, so one
 // the VM made there is kept, and named, not replaced by the host's.
 func TestSeedEmptyRefKeepsCommit(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	if _, err := seedInto(t, host, vm); err != nil {
@@ -789,7 +789,7 @@ func TestSeedEmptyRefKeepsCommit(t *testing.T) {
 // A finished clone whose marker still says pending, as devvm 0.2.1 killed
 // in its last step leaves it, isn't copied over: what's staged stays.
 func TestSeedPendingMarkerDone(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	if _, err := seedInto(t, host, vm); err != nil {
@@ -810,7 +810,7 @@ func TestSeedPendingMarkerDone(t *testing.T) {
 // of that boot, and goes at the first one after the next, as the time the
 // first try began is kept.
 func TestSeedLockOutlivesATry(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	_, tarball, _ := stagedSeed(t, host, vm)
@@ -844,7 +844,7 @@ func TestSeedLockOutlivesATry(t *testing.T) {
 // it's older than the boot, and a newer one, or one of a repo that holds
 // something, stays.
 func TestInitReposConfigLocked(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		boot    time.Duration
 		hold    string
@@ -895,7 +895,7 @@ func TestInitReposKilledBetweenRenames(t *testing.T) {
 // A marker that a crash emptied never makes a copy cut short count as a
 // whole one: the next launch copies it again, and the VM has every file.
 func TestSeedEmptyMarkerPending(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	if _, err := seedInto(t, host, vm); err != nil {
@@ -928,7 +928,7 @@ func TestSeedEmptyMarkerPending(t *testing.T) {
 // copy runs over it, so what the VM has staged and changed stays, and its
 // marker says done again.
 func TestSeedEmptyMarkerDone(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	if _, err := seedInto(t, host, vm); err != nil {
@@ -1142,6 +1142,7 @@ func TestCutRepos(t *testing.T) {
 // running, but for one that another devvm is copying now, which holds the
 // seed's lock.
 func TestStartClearsCutSeed(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		running, held bool
 		want          int
@@ -1190,6 +1191,7 @@ func TestStartClearsCutSeed(t *testing.T) {
 // A launch that another devvm's copy finished during, as one that waited
 // for it finds, copies nothing over the finished clone.
 func TestUpSeesOtherSeed(t *testing.T) {
+	t.Parallel()
 	e, f, _ := cloneEnv(t)
 	vm := existingVM(t, e, Options{Clone: true, Network: "open"}).Name()
 	seeded := func(v bool) {
@@ -1235,6 +1237,7 @@ func TestUpSeesOtherSeed(t *testing.T) {
 // that one left: a repo it added meanwhile is there already, and a VM it
 // made again with its folder mounted takes none.
 func TestCloneAddSeesOther(t *testing.T) {
+	t.Parallel()
 	for want, change := range map[string]func(*cloneInVM){
 		"clone_add_already": func(c *cloneInVM) {
 			addRepo(c, "sub")
@@ -1349,7 +1352,7 @@ has() { if [ -s "$1" ]; then printf '%s ' "$2"; fi; }
 // A repo with no index on the host is checked out whole again too, with
 // the files that the last try didn't write.
 func TestSeedAgainNoIndex(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	if _, err := seedInto(t, host, vm); err != nil {
@@ -1382,7 +1385,7 @@ func TestSeedAgainNoIndex(t *testing.T) {
 // A try that can't write a file, or whose checkout fails or dies, fails,
 // and never marks the repo done.
 func TestSeedFailsUnsure(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	for name, status := range map[string]string{"a file it can't write": "", "a checkout that dies": "137", "a checkout that fails": "1"} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -1424,7 +1427,7 @@ func TestSeedFailsUnsure(t *testing.T) {
 // A try again goes in with a git before 2.30, whose checkout-index -a exits
 // 128 for a file that's there already, as for a fatal error.
 func TestSeedAgainOldGit(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	if _, err := seedInto(t, host, vm); err != nil {
@@ -1460,6 +1463,7 @@ func TestSeedAgainOldGit(t *testing.T) {
 // The script that makes a clone's repos is told that this command started
 // the VM, as only then may it delete a lock.
 func TestInitReposToldOfStart(t *testing.T) {
+	t.Parallel()
 	for _, stopped := range []bool{true, false} {
 		e, f, _ := cloneEnv(t)
 		if err := (Launch{e}).Up(t.Context(), Options{Clone: true, Network: "open"}); err != nil {
@@ -1498,7 +1502,7 @@ func TestInitReposToldOfStart(t *testing.T) {
 // with nothing changed, and goes in once they've committed or finished.
 // What an earlier try put there gives way, and so does a refreshed index.
 func TestSeedKeepsOwnChanges(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		vm, host func(t *testing.T, dir string)
 		own      bool
@@ -1607,7 +1611,7 @@ func TestSeedRefMovedMeanwhile(t *testing.T) {
 // one it finished since, and with one that the VM's user went on with, the
 // next try fails.
 func TestSeedOperationAgain(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	for name, goesOn := range map[string]bool{"finished on the host": false, "gone on with in the VM": true} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -1648,7 +1652,7 @@ func TestSeedOperationAgain(t *testing.T) {
 // A setting that the VM's user gave its own value stays, named, with its
 // lines whole, and the rest of the host's go in.
 func TestSeedKeepsOwnSettings(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	gitIn(t, host, "config", "user.email", "host@example.com")
@@ -1687,7 +1691,7 @@ func TestSeedKeepsOwnSettings(t *testing.T) {
 // was cut short stays in reach at the next try, and one whose shallow file
 // a kill left empty gets it back.
 func TestSeedKeepsDeepened(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	full, host, vm := hostRepo(t, root), filepath.Join(root, "shallow"), filepath.Join(root, "vm")
 	gitIn(t, full, "commit", "-q", "--allow-empty", "-m", "two")
@@ -1713,7 +1717,7 @@ func TestSeedKeepsDeepened(t *testing.T) {
 // .lock, where git makes no lock, stays, and so does a lock that took the
 // place of the one that was listed.
 func TestClearCutKeepsOthers(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	stagedSeed(t, host, vm)
@@ -1914,7 +1918,7 @@ func TestSeedScriptStatus(t *testing.T) {
 // A copy that another devvm finishes just as this one takes its stage away
 // is seen: this one takes no stage.
 func TestSeedStageSeesOtherFinish(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := hostRepo(t, root), filepath.Join(root, "vm")
 	if _, err := seedInto(t, host, vm); err != nil {
@@ -1959,6 +1963,7 @@ func TestSeedEmptyRefOlderCommit(t *testing.T) {
 // the setup, which a disk that the copy filled fails; a finished clone,
 // and one whose copy never began, isn't asked.
 func TestUpClearsCutSeed(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		made  cloneMade
 		clear bool

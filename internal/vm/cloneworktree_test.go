@@ -66,7 +66,6 @@ func seedMirror(t *testing.T, dir string) *mirrored {
 // it, and an embedded repo staged with a token in its config.
 func treeRepo(t *testing.T) string {
 	t.Helper()
-	gitEnv(t)
 	dir := filepath.Join(t.TempDir(), "host")
 	gitIn(t, filepath.Dir(dir), "init", "-q", "-b", "main", dir)
 	write := func(name, body string) {
@@ -180,7 +179,7 @@ func TestReadTree(t *testing.T) {
 // copy with its markers; a conflict that a filter changes isn't checked
 // out, which git checkout-index would fail on.
 func TestSeedTreeConflict(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "host")
 	gitIn(t, filepath.Dir(dir), "init", "-q", "-b", "main", dir)
 	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("g filter=rot\n"), 0o600); err != nil {
@@ -204,7 +203,7 @@ func TestSeedTreeConflict(t *testing.T) {
 	gitIn(t, dir, "checkout", "-q", "main")
 	both("main\n")
 	// Plain git, which runs the filter, so g isn't taken for changed.
-	cmd := stubtest.Git(t.Context(), "-C", dir, "merge", "other")
+	cmd := testGit(t.Context(), "-C", dir, "merge", "other")
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "CONFLICT") {
 		t.Fatalf("no conflict: %s", out)
 	}
@@ -224,7 +223,7 @@ func TestSeedTreeConflict(t *testing.T) {
 // which git checkout-index would fail on, and stay out of the VM's
 // working tree, as git leaves them out of the host's.
 func TestSeedTreeSparse(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "host")
 	gitIn(t, filepath.Dir(dir), "init", "-q", "-b", "main", dir)
 	for _, name := range []string{"a/f", "b/f"} {
@@ -258,6 +257,7 @@ func TestSeedTreeSparse(t *testing.T) {
 // its edits are hidden, and is named; it stays skip-worktree in the VM.
 // So does an assume-unchanged file, whose edits git doesn't look at.
 func TestSeedTreeSkipWorktree(t *testing.T) {
+	t.Parallel()
 	dir := safetyRepo(t, map[string]string{"local.yml": "committed\n", "au": "committed\n", "a": "a\n"})
 	gitIn(t, dir, "update-index", "--skip-worktree", "local.yml")
 	gitIn(t, dir, "update-index", "--assume-unchanged", "au")
@@ -308,6 +308,7 @@ func vmChanges(t *testing.T, vm string) string {
 // makes to one counts, and so does a new mode, a deletion, or a change of
 // what's staged.
 func TestSeededChanges(t *testing.T) {
+	t.Parallel()
 	dir := treeRepo(t)
 	vm := filepath.Join(t.TempDir(), "vm")
 	if _, _, err := seedTreeInto(t, dir, vm); err != nil {
@@ -388,6 +389,7 @@ func sortedLines(s string) string {
 // gone there, and crypt, as git stores it; none of the untracked files,
 // nor anything below foo or in emb.
 func TestSeedTree(t *testing.T) {
+	t.Parallel()
 	dir := treeRepo(t)
 	vm := filepath.Join(t.TempDir(), "vm")
 	out, tr, err := seedTreeInto(t, dir, vm)

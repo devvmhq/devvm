@@ -725,6 +725,7 @@ func TestKeyFilesChosenFolder(t *testing.T) {
 // What's read of an agent's files in the store is bounded, each agent's
 // apart, so one that a VM filled keeps no other's copies in.
 func TestStoreKeyFilesBound(t *testing.T) {
+	t.Parallel()
 	e, _, _ := storeCopy(t, nil)
 	half := `{"k_token": "` + testKey + `", "x": "` + strings.Repeat("x", heldMax/2) + `"}`
 	write(t, agentStore(e.Dirs, "cursor"), map[string]string{".cursor/cli-config.json": half, ".cursor/mcp.json": half})
@@ -794,6 +795,7 @@ func TestCleanStoreKeepsTheOnlyCopy(t *testing.T) {
 // A folder with more links of its own than keyLinksMax fails the import, and
 // an interrupt ends it.
 func TestReadKeyFilesBound(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	write(t, home, map[string]string{".cursor/a": ""})
 	for i := range keyLinksMax + 1 {

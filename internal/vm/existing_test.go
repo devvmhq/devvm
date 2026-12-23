@@ -186,6 +186,7 @@ func TestIgnoredFlags(t *testing.T) {
 // list; a new agent's config folders mounted at once on a stopped VM,
 // after asking on a running one; those it has said and left.
 func TestToolsAdd(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	tl := Tools{e}
 	st := existingVM(t, e, Options{Toolchains: &[]string{"go"}, Network: "open"})
@@ -242,6 +243,7 @@ func TestToolsAdd(t *testing.T) {
 // Adding tools to a VM on a container image: gnu tools build in a clone of devvm's
 // own Ubuntu base, musl ones in the VM's base, keyed by its digest.
 func TestToolsAddFrom(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ libc, from string }{
 		{"gnu", "debian:12@sha256:" + strings.Repeat("d", 64)},
 		{"musl", "alpine:3@sha256:" + strings.Repeat("a", 64)},
@@ -274,6 +276,7 @@ func TestToolsAddFrom(t *testing.T) {
 // unchecked becomes devvm tools add and rm, then the VM opens. Nothing
 // changed opens nothing.
 func TestToolsPick(t *testing.T) {
+	t.Parallel()
 	e, f, execs := upEnv(t, allNative())
 	tl := Tools{e}
 	st := existingVM(t, e, Options{Toolchains: &[]string{"go"}, Agents: &[]string{"claude"}, Layers: &[]string{"nix"}, Network: "open"})
@@ -461,6 +464,7 @@ func TestLayersChoice(t *testing.T) {
 // tools rm and update open the VM after changing its tools; restart stops
 // it first.
 func TestRemoveUpdateRestart(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	l := Launch{e}
 	tl := Tools{e}
@@ -516,6 +520,7 @@ func TestRemoveUpdateRestart(t *testing.T) {
 // shell opened), and the setting applies; no, and a question refused (no
 // terminal, --no-input), each say when it applies.
 func TestRestartToApply(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		cmd     string
 		set     func(e *Env) error

@@ -96,6 +96,7 @@ func recordStart(t *testing.T, e *Env, f *backendtest.Fake, path func(context.Co
 // forwarding changed while it runs is said, and refused where the backend
 // can't change it.
 func TestStartPaths(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		caps func(backend.Caps)
@@ -287,6 +288,7 @@ func TestRequirements(t *testing.T) {
 // a terminal, warn of each and open the shell. A running VM without such
 // changes asks nothing.
 func TestOpenAsksToRestart(t *testing.T) {
+	t.Parallel()
 	all := []string{"size", "agent", "mounts", "net"}
 	for _, tc := range []struct {
 		name        string
@@ -382,6 +384,7 @@ func TestOpenAsksToRestart(t *testing.T) {
 // Opening an existing VM asks its backend for its instance once in the
 // finder and once as it starts it.
 func TestOpenInspectsOnce(t *testing.T) {
+	t.Parallel()
 	for _, stopped := range []bool{false, true} {
 		e, f := startEnv(t, allNative())
 		st := existingVM(t, e, Options{Network: "allowlist"})

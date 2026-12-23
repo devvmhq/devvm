@@ -27,6 +27,7 @@ import (
 // its own snapshot; a test build's DEVVM_SNAPSHOT when it isn't the
 // current bundle's. Otherwise nothing.
 func TestKernelUpdatePlan(t *testing.T) {
+	t.Parallel()
 	e, _, _, _, first := slimLaunched(t)
 	pin, err := state.ReadKernelPin(e.Dirs)
 	if err != nil {
@@ -127,6 +128,7 @@ func TestKernelUpdatePlan(t *testing.T) {
 // kernel built for a pin that has changed since (its own snapshot's,
 // again) leaves the new one as it is.
 func TestKernelMakeCurrent(t *testing.T) {
+	t.Parallel()
 	e, f, _, _, first := slimLaunched(t)
 	read, err := state.ReadKernelPin(e.Dirs)
 	if err != nil {
@@ -186,6 +188,7 @@ func TestKernelMakeCurrent(t *testing.T) {
 // move too. A layer of the VM's image that declares an option only the
 // full set builds asks for it the same way.
 func TestKernelFullSet(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	e.Layout = state.SlimLayout
 	s := slimArchive(t, e, f)
@@ -262,6 +265,7 @@ func TestKernelFullSet(t *testing.T) {
 // devvm update builds a newer kernel on a machine with a slim VM and
 // makes it current, saying so; one with no current bundle builds none.
 func TestKernelUpdateRun(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	if err := (kernelUpdate{e}).run(t.Context()); err != nil {
 		t.Fatal(err)
@@ -403,6 +407,7 @@ func TestKernelUpdateRun(t *testing.T) {
 // the current kernel's when it lacks it, and a newer kernel's with it.
 // Nothing uses it: none.
 func TestKernelUpdateFullSet(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	e.Layout = state.SlimLayout
 	s := slimArchive(t, e, f)

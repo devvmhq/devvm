@@ -69,6 +69,7 @@ func relayed(t *testing.T, e *Env, vm vmname.VM) string {
 // the relay. Without, they carry none. devvm's own environment stays as
 // it was.
 func TestUpSSHAgent(t *testing.T) {
+	userAgent(t)
 	for _, on := range []bool{true, false} {
 		e, f, _ := upEnv(t, allNative())
 		var adds []string
@@ -108,6 +109,7 @@ func TestUpSSHAgent(t *testing.T) {
 // own VM's agent, whichever was found last, and devvm's environment, which
 // its later commands and background processes inherit, never changes.
 func TestAgentPerVM(t *testing.T) {
+	userAgent(t)
 	e, f, _ := upEnv(t, allNative())
 	ctx := t.Context()
 	web := e.Dir
@@ -218,6 +220,7 @@ func TestOpenAgentNetworkPolicy(t *testing.T) {
 // forwarding is made to match its mode, a running one's waits for its
 // next start. --ssh-agent on an existing VM is ignored.
 func TestOpenAgent(t *testing.T) {
+	userAgent(t)
 	e, f, _ := upEnv(t, allNative())
 	agent := &agentCalls{}
 	e.Agent.Run = agent.run
@@ -306,6 +309,7 @@ func TestOpenAgent(t *testing.T) {
 // one an older devvm started, forwarding the agent itself, goes on with
 // that agent until its next start. Its proxy doesn't take one up.
 func TestAgentUnrelayed(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	e.Agent.Run = (&agentCalls{}).run
 	st := existingVM(t, e, Options{Network: "open"})
@@ -380,6 +384,7 @@ func olderStart(t *testing.T, st *state.VM) {
 // never gets your agent's own socket: not devvm's connections, which get
 // the relay's socket, where nothing listens, and not its ssh entry.
 func TestAgentOnWithoutSocket(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	st := existingVM(t, e, Options{Network: "open"})
 	vm := st.Name()
@@ -522,6 +527,7 @@ func TestSetSSHAgentRisk(t *testing.T) {
 // unreviewed), and its state says so; each start says whether the VM gets
 // no agent; once it isn't let through, that VM no longer starts.
 func TestAgentToggleEmulated(t *testing.T) {
+	t.Parallel()
 	caps := allNative()
 	caps[backend.FeatureAgentToggle] = backend.Emulated(false)
 	e, f, _ := upEnv(t, caps)

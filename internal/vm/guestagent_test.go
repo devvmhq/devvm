@@ -201,6 +201,7 @@ func TestSyncLogsStdout(t *testing.T) {
 // A setup's stdout past the log's cap is cut in the log, which says so,
 // and then holds no report.
 func TestSyncStdoutCut(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	st := existingVM(t, e, Options{Network: "open"})
 	var log strings.Builder
@@ -318,6 +319,7 @@ func TestLaunchWarnsGuestAgent(t *testing.T) {
 // takes too long leaves the setup a success. The folder it unpacked is
 // gone each time.
 func TestSyncCmdReport(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		sync, report string
 		code         int
@@ -379,6 +381,7 @@ func writeProgram(t *testing.T, path, script string) {
 // it asked and the VM's time on one line, with nothing of theirs: devvm
 // reads what it prints.
 func TestGuestAgentScript(t *testing.T) {
+	t.Parallel()
 	src, err := fs.ReadFile(assets.FS, "guest/"+guestAgentScript)
 	if err != nil {
 		t.Fatal(err)

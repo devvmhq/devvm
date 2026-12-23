@@ -65,12 +65,13 @@ func upEnv(t *testing.T, caps backend.Caps) (*Env, *backendtest.Fake, *[]backend
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The shared tools' versions come from the stub mise: the fixture lock.
-	t.Setenv("MISE_STUB_LOCK", filepath.Join(repo, "testdata", "mise.lock"))
 	d := paths.Dirs{Data: filepath.Join(root, "data"), Config: filepath.Join(root, "config"), Lima: filepath.Join(root, "lima"), Temp: filepath.Join(root, "temp")}
 	tl := tools.New(d, assets.FS, testVersion, testUI(t), platform.Host{})
 	tl.FreeSpace = func(string) (uint64, error) { return 1 << 40, nil }
 	tl.Mise = stubtest.Command(t, "mise")
+	// The shared tools' versions come from the stub mise: the fixture lock.
+	lock := filepath.Join(repo, "testdata", "mise.lock")
+	tl.Environ = func() []string { return append(os.Environ(), "MISE_STUB_LOCK="+lock) }
 	dir := filepath.Join(root, "web")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -104,9 +105,9 @@ func upEnv(t *testing.T, caps backend.Caps) (*Env, *backendtest.Fake, *[]backend
 		PickFeatures: func(fs []build.Feature) []build.Feature { return fs },
 		PortInUse:    func(context.Context, int) bool { return false },
 	}
-	// The user's agent, as devvm started with it, which tests check stays
-	// as it is: each VM's agent travels with its own commands.
-	t.Setenv("SSH_AUTH_SOCK", "/user/agent")
+	// The user's agent, as devvm started with it: each VM's agent travels
+	// with its own commands. A test that checks devvm's own environment
+	// keeps it sets it there too (userAgent).
 	e.Environ = []string{"SSH_AUTH_SOCK=/user/agent"}
 	// The proxy prints and shows its status lines through the run's UI,
 	// as devvm's does.
@@ -116,6 +117,13 @@ func upEnv(t *testing.T, caps backend.Caps) (*Env, *backendtest.Fake, *[]backend
 	wire(e)
 	testForwarders(t, e, f)
 	return e, f, &execs
+}
+
+// userAgent sets the user's agent of upEnv's Environ in the test's own
+// environment, as devvm's process has it, for a test that checks it stays
+// as it is. Like t.Setenv, it's not for a parallel test.
+func userAgent(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "/user/agent")
 }
 
 // unasked fails the test on a question it doesn't answer itself

@@ -106,6 +106,7 @@ func savedFiles(t *testing.T, e *Env, vm vmname.VM) []string {
 // in the old VM and after it in the new one, and records that the VM has
 // some. A VM with none has nothing saved or restored.
 func TestRemakeCarried(t *testing.T) {
+	t.Parallel()
 	const stream = "a tar stream\x00\xff"
 	g := &carriedGuest{count: strconv.Itoa(len(stream)) + "\n", stream: strings.NewReader(stream)}
 	e, f, st := carriedEnv(t, g)
@@ -158,6 +159,7 @@ func (endless) Read(p []byte) (int, error) { clear(p); return len(p), nil }
 // copy that isn't what the VM counted for a whole one: each refuses the
 // remake before anything of the VM changes, with nothing left of the copy.
 func TestRemakeCarriedRefused(t *testing.T) {
+	t.Parallel()
 	const failed = "remake_carried_failed command=devvm layer add docker dir=" + carriedDir
 	changed := func(n string) string {
 		return "remake_carried_changed command=devvm layer add docker dir=" + carriedDir + " size=" + n
@@ -201,6 +203,7 @@ func TestRemakeCarriedRefused(t *testing.T) {
 // An interrupt while the carried files are saved ends the remake with it,
 // not with a message of its own, and leaves nothing.
 func TestRemakeCarriedInterrupted(t *testing.T) {
+	t.Parallel()
 	g := &carriedGuest{count: "10\n", stream: strings.NewReader("ten"), err: errors.New("killed")}
 	e, f, st := carriedEnv(t, g)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -217,6 +220,7 @@ func TestRemakeCarriedInterrupted(t *testing.T) {
 // or of another length fails, and the remake is undone, or once the old
 // machine is gone, goes on without one that's gone, after a warning.
 func TestRemakeCarriedLost(t *testing.T) {
+	t.Parallel()
 	g := &carriedGuest{count: "10\n", stream: strings.NewReader("ten bytes.")}
 	e, f, st := carriedEnv(t, g)
 	vm := st.Name()
@@ -281,6 +285,7 @@ func TestRemakeCarriedLost(t *testing.T) {
 // made again all the same. With it, one that can't boot is kept, after a
 // warning that says what it would lose, and one that boots keeps them.
 func TestRemakeCarriedCleanHome(t *testing.T) {
+	t.Parallel()
 	g := &carriedGuest{count: "10\n", stream: strings.NewReader("ten bytes.")}
 	e, f, st := carriedEnv(t, g)
 	vm := st.Name()

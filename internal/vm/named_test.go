@@ -60,6 +60,7 @@ func unreadable(t *testing.T, dir string, check func()) {
 // a near miss included, and one that matches more than one VM, whatever
 // forms matched them, naming each with its folder.
 func TestResolveVM(t *testing.T) {
+	t.Parallel()
 	e, _, _ := upEnv(t, allNative())
 	web := existingVM(t, e, Options{Network: "open"})
 	webDir := e.Dir
@@ -183,6 +184,7 @@ func TestStopNamed(t *testing.T) {
 // them; devvm stop --all stops each VM that runs, and says when none
 // does.
 func TestStopMany(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	web := existingVM(t, e, Options{Network: "open"}).Name()
 	_, api := secondVM(t, e, "open")
@@ -320,6 +322,7 @@ func TestRmVMFolderThere(t *testing.T) {
 // isn't there, or whose state names another VM's folder, is refused,
 // and e is left as it was.
 func TestUseVM(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	web := existingVM(t, e, Options{Network: "open"}).Name()
 	webDir := e.Dir

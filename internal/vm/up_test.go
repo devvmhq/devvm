@@ -127,6 +127,7 @@ func noDirect(_ vmname.VM, argv []string, _ backend.ExecOpts) error {
 // machine's spec and its state then record. A --from base's VM stays
 // legacy.
 func TestUpLayout(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		layout state.ImageLayout
 		from   string
@@ -354,6 +355,7 @@ func TestUpTools(t *testing.T) {
 // base, built first and said so, never in the --from image, as any VM
 // mounts them; a musl VM's build in its own base, keyed by its digest.
 func TestUpFromTools(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		libc, from string
 		own        bool // they build in devvm's own base
@@ -419,6 +421,7 @@ func TestUpFromTools(t *testing.T) {
 // a terminal the summary says what the VM gets of each and why, then the
 // flags that choose others.
 func TestUpParts(t *testing.T) {
+	t.Parallel()
 	const (
 		nodeGo   = "new_vm_toolchain_for file=package.json tool=node,new_vm_toolchain_for file=go.mod tool=go,"
 		noAgents = "new_vm_agents_none,"
@@ -548,6 +551,7 @@ func TestUpSetupLayerLacks(t *testing.T) {
 // VM gets. On the first run it asks for setup's agents and base's
 // features first, under the first run's line, before the summary.
 func TestUpPicker(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	for _, file := range []string{"package.json", "flake.nix"} {
 		if err := os.WriteFile(filepath.Join(e.Dir, file), nil, 0o600); err != nil {
@@ -654,6 +658,7 @@ func TestUpPicker(t *testing.T) {
 // Without the picker, or with nothing left, there's no question, and
 // only the first ends with the flags that choose others.
 func TestUpCustomize(t *testing.T) {
+	t.Parallel()
 	none := &[]string{}
 	for _, tc := range []struct {
 		name      string

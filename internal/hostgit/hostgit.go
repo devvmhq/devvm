@@ -165,10 +165,12 @@ func withRepoOff(ctx context.Context, args []string) [][2]string {
 // them, so what it walks, packs or looks up is the repo's real history.
 // Its HOME is os.DevNull, which holds nothing and takes no file, with no
 // global config (GIT_CONFIG_GLOBAL) and no system one
-// (GIT_CONFIG_NOSYSTEM). ctx carries its time limit (limits.go).
+// (GIT_CONFIG_NOSYSTEM). ctx carries its time limit (limits.go), and the
+// environment it starts from when its caller holds devvm's
+// (WithEnviron).
 func command(ctx context.Context, kv [][2]string, args []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // devvm's own arguments
-	env := append(environ(os.Environ()), "HOME="+os.DevNull, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+	env := append(environ(environOf(ctx)), "HOME="+os.DevNull, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=ssh",
 		"GIT_SSH_COMMAND=false", "GIT_SSH_VARIANT=ssh", "GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE="+os.DevNull,
 		"GIT_CONFIG_COUNT="+strconv.Itoa(len(kv)))
@@ -262,6 +264,28 @@ func Settings(out []byte) map[string]string {
 		values[key] = value
 	}
 	return values
+}
+
+// environKey is the key of the environment a context gives host git
+// (WithEnviron).
+type environKey struct{}
+
+// WithEnviron is ctx with env, devvm's environment as its caller holds
+// it (os.Environ but in a test), the one that the git commands made with
+// it run in, as environ leaves it, in place of this process's own: so the
+// ssh of a fetch from a VM (GIT_SSH_COMMAND) is the one the caller's PATH
+// finds, in its environment. A nil env is none given.
+func WithEnviron(ctx context.Context, env []string) context.Context {
+	return context.WithValue(ctx, environKey{}, env)
+}
+
+// environOf is the environment ctx gives host git (WithEnviron), else
+// this process's own.
+func environOf(ctx context.Context) []string {
+	if env, _ := ctx.Value(environKey{}).([]string); env != nil {
+		return env
+	}
+	return os.Environ()
 }
 
 // environ is env without git's own variables (GIT_*), which would point

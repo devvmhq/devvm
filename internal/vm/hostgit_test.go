@@ -12,7 +12,7 @@ import (
 // devvm's git on the host never runs a repo's fsmonitor, which a repo's
 // config can point at any program.
 func TestHostGitNoFsmonitor(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	dir := t.TempDir()
 	gitIn(t, dir, "init", "-q")
 	ran := filepath.Join(t.TempDir(), "ran")
@@ -41,6 +41,7 @@ func TestHostGitNoFsmonitor(t *testing.T) {
 // reference-transaction as the clone is seeded, nor reference-transaction
 // as rm fetches the clone's commits, saves them and removes the remote.
 func TestCloneRunsNoHooks(t *testing.T) {
+	t.Parallel()
 	e, _, vmfs := cloneEnv(t)
 	ran := filepath.Join(t.TempDir(), "ran")
 	hook := filepath.Join(t.TempDir(), "hook")

@@ -26,15 +26,33 @@ import (
 // Stubs is one test's stubs: Dir is their folder, STUB_DIR.
 type Stubs struct {
 	Dir string
+	// bin is the folder of the stubs that New or Apart put first on PATH,
+	// and refuse the folder of their refusers (Refusers).
+	bin, refuse string
 }
 
 // New puts every stub first on PATH for t, or only the ones named, with
 // a new folder under /tmp (short, for the sockets some stubs make in it)
-// that t's end removes. The stubs that run git, on their stand-in VM's
-// files, run it without git's variables that pick a repo (NoGitRepo).
+// that t's end removes: it sets Vars in t's environment. The stubs that
+// run git, on their stand-in VM's files, run it without git's variables
+// that pick a repo (NoGitRepo). Like t.Setenv, it's not for a parallel
+// test.
 func New(t testing.TB, only ...string) *Stubs {
 	t.Helper()
 	NoGitRepo(t)
+	s := Apart(t, only...)
+	for _, kv := range s.Vars() {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	return s
+}
+
+// Apart is New for a parallel test: it changes no environment, and the
+// test gives each command that's to reach its stubs Vars, after the rest
+// of its environment, without GitEnv's variables for what runs git.
+func Apart(t testing.TB, only ...string) *Stubs {
+	t.Helper()
 	all := Bin(t)
 	dir, err := os.MkdirTemp("/tmp", "stub.")
 	if err != nil {
@@ -60,11 +78,14 @@ func New(t testing.TB, only ...string) *Stubs {
 	if err := Refusers(bin, refuse); err != nil {
 		t.Fatal(err)
 	}
-	s := &Stubs{Dir: dir}
-	t.Setenv("STUB_DIR", dir)
-	t.Setenv("STUB_LOG", s.Log())
-	t.Setenv("PATH", strings.Join([]string{bin, refuse, os.Getenv("PATH")}, string(os.PathListSeparator)))
-	return s
+	return &Stubs{Dir: dir, bin: bin, refuse: refuse}
+}
+
+// Vars are what has a command run the stubs: STUB_DIR, STUB_LOG, and
+// PATH with the stubs first, then their refusers, then the test's own
+// PATH as it is now.
+func (s *Stubs) Vars() []string {
+	return []string{"STUB_DIR=" + s.Dir, "STUB_LOG=" + s.Log(), "PATH=" + strings.Join([]string{s.bin, s.refuse, os.Getenv("PATH")}, string(os.PathListSeparator))}
 }
 
 // Bin returns the folder of the stubs: the stub binary, built once (see

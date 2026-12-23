@@ -157,6 +157,7 @@ func TestUpLinksNoPolicy(t *testing.T) {
 // Every VM's setup is the same for its secrets, open or confined: the
 // VM's own CA and its next, which its proxy puts the secrets in with.
 func TestStageSecretsEveryTier(t *testing.T) {
+	t.Parallel()
 	for _, o := range []Options{{Network: "open"}, {Network: "internet"}, {Network: "allowlist"}, {Network: "none"}} {
 		e, f, _ := upEnv(t, allNative())
 		f.LifelineFile = filepath.Join(e.Dirs.Lima, "vm", "ha.pid")

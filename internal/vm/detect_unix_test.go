@@ -13,6 +13,7 @@ import (
 // A FIFO swapped in for default.nix as nixShell reads it never holds it: the VM can make one at
 // any moment, and nothing writes to it. (A read that waits stays waiting once the test fails.)
 func TestNixShellFIFOSwap(t *testing.T) {
+	t.Parallel()
 	dir, spare := t.TempDir(), t.TempDir()
 	file, fifo := filepath.Join(spare, "file"), filepath.Join(spare, "fifo")
 	target := filepath.Join(dir, "default.nix")

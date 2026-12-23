@@ -72,6 +72,7 @@ func lastFlags(calls []string, dir string) string {
 // clone off --no-clone-check then makes it mount the folder again
 // unchecked, after a warning: .git locked as a new VM's, the remote gone.
 func TestSetCloneOn(t *testing.T) {
+	t.Parallel()
 	e, f, vmfs := cloneEnv(t)
 	flags := chflagsCalls(t, e)
 	gitIn(t, e.Dir, "branch", "other")
@@ -161,6 +162,7 @@ func TestSetCloneOn(t *testing.T) {
 // it is. A yes fetches the work into saved/devvm/*, then the VM is made
 // again mounting the folder, .git locked, and the remote removed.
 func TestSetCloneOff(t *testing.T) {
+	t.Parallel()
 	e, f, vmfs := cloneEnv(t)
 	flags := chflagsCalls(t, e)
 	st := existingVM(t, e, Options{Network: "open", Clone: true})
@@ -184,7 +186,7 @@ func TestSetCloneOff(t *testing.T) {
 		t.Errorf("unfetched, no terminal: %v", msg.NamesOf(err))
 	}
 	kept("unfetched")
-	gitIn(t, e.Dir, "fetch", "-q", "devvm")
+	gitWith(t, e.Environ, e.Dir, "fetch", "-q", "devvm")
 	if err := os.WriteFile(filepath.Join(clone, "new"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -244,6 +246,7 @@ func TestSetCloneOff(t *testing.T) {
 // as they were; devvm clone off's has its clone again, its remote kept,
 // and the locks the new machine got taken off.
 func TestSetCloneUndo(t *testing.T) {
+	t.Parallel()
 	e, f, _ := cloneEnv(t)
 	flags := chflagsCalls(t, e)
 	var cleanups []func(context.Context)
@@ -324,6 +327,7 @@ func TestSetCloneUndo(t *testing.T) {
 // writing each; a submodule that isn't its own repo any more is named and
 // left without one.
 func TestSetCloneUndoSubmodules(t *testing.T) {
+	t.Parallel()
 	e, f, _ := cloneEnv(t)
 	submoduleRepos(t, t.TempDir(), e.Dir)
 	var cleanups []func(context.Context)

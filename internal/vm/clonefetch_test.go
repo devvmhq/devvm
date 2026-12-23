@@ -30,6 +30,7 @@ func fetchedHere(t *testing.T, e *Env, dir, branch, want string) {
 // one whose config is the user's own link to a file in the repo's folder,
 // which devvm reads and writes through, as git does.
 func TestFetchRealProjects(t *testing.T) {
+	t.Parallel()
 	t.Run("packed refs", func(t *testing.T) {
 		e, _, vmfs := cloneEnv(t)
 		existingVM(t, e, Options{Network: "open", Clone: true})

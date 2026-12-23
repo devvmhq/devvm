@@ -57,6 +57,7 @@ func TestTargetAfterStartAndStop(t *testing.T) {
 // for any other value or none, which a shell in the VM would take as it
 // is.
 func TestColorTerm(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	existingVM(t, e, Options{Network: "open"})
 	for host, want := range map[string]string{

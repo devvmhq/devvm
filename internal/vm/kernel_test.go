@@ -124,6 +124,7 @@ func dkmsGuest(f *backendtest.Fake, has bool, failures string) {
 // so, with no question when it has no DKMS modules, and the one it had is
 // its previous. A running VM moves nothing.
 func TestKernelMove(t *testing.T) {
+	t.Parallel()
 	e, f, said, vm, first := slimLaunched(t)
 	if k := lastKernel(f); k != (backend.Kernel{Bundle: first}) {
 		t.Errorf("a new VM's start: %+v, want %s", k, first)
@@ -169,6 +170,7 @@ func TestKernelMove(t *testing.T) {
 // says so; a no keeps it too; a yes moves it, its modules built as it
 // boots, and names the ones devvm-kmod didn't build.
 func TestKernelMoveDKMS(t *testing.T) {
+	t.Parallel()
 	e, f, said, vm, first := slimLaunched(t)
 	dkmsGuest(f, true, "")
 	if err := (Launch{e}).Up(t.Context(), slimOpts()); err != nil {
@@ -245,6 +247,7 @@ func TestKernelMoveDKMS(t *testing.T) {
 // network; when its own is damaged too, it moves, and its start says
 // what's wrong with the bundle it boots.
 func TestKernelMoveDamaged(t *testing.T) {
+	t.Parallel()
 	e, f, said, vm, first := slimLaunched(t)
 	const next = "cccccccccccc"
 	newBundle(t, e, next, "7.0.0-45.45")
@@ -337,6 +340,7 @@ func TestKernelMoveDamaged(t *testing.T) {
 // can't build the full set of, starts with the subset, with a warning that
 // names devvm update.
 func TestKernelFullSetUnbuildable(t *testing.T) {
+	t.Parallel()
 	e, f, said, vm, _ := slimLaunched(t)
 	// A bundle whose key isn't the one this devvm's recipe gives it.
 	const next = "cccccccccccc"
@@ -387,6 +391,7 @@ func TestKernelFullSetUnbuildable(t *testing.T) {
 // VM that should boot the full set of a current bundle whose folder is
 // gone stays on its own kernel, naming the folder, as a subset VM does.
 func TestKernelFullSetGone(t *testing.T) {
+	t.Parallel()
 	e, f, said, vm, first := slimLaunched(t)
 	const next = "cccccccccccc" // a key this devvm's recipe doesn't give
 	newBundle(t, e, next, "7.0.0-45.45")
@@ -486,6 +491,7 @@ func TestKernelFullSetGone(t *testing.T) {
 // what devvm-kmod wrote all the same and names the module that didn't
 // build, and records that it has them.
 func TestKernelMoveDKMSLate(t *testing.T) {
+	t.Parallel()
 	e, f, said, vm, _ := slimLaunched(t)
 	if kernelOf(t, e, vm).DKMS {
 		t.Fatal("DKMS recorded")
@@ -548,6 +554,7 @@ func TestKernelMoveDKMSLate(t *testing.T) {
 // without a terminal. A VM that doesn't boot on the kernel it has, or a
 // start that fails another way, isn't started again.
 func TestKernelFallBack(t *testing.T) {
+	t.Parallel()
 	e, f, said, vm, first := slimLaunched(t)
 	const next = "cccccccccccc"
 	newBundle(t, e, next, "7.0.0-45.45")
@@ -632,6 +639,7 @@ func TestKernelFallBack(t *testing.T) {
 // falls back to the one it had as any other does, but blames no kernel:
 // its next start moves again, without asking.
 func TestKernelFallBackDiskFull(t *testing.T) {
+	t.Parallel()
 	e, f, said, vm, first := slimLaunched(t)
 	const next = "cccccccccccc"
 	newBundle(t, e, next, "7.0.0-45.45")
@@ -708,6 +716,7 @@ func TestKernelFallBackDiskFull(t *testing.T) {
 // its project folder again (backend.RemountError) still blames the
 // kernel that didn't boot, and starts once more.
 func TestKernelFallBackRemount(t *testing.T) {
+	t.Parallel()
 	e, f, _, vm, first := slimLaunched(t)
 	const next = "cccccccccccc"
 	newBundle(t, e, next, "7.0.0-45.45")
@@ -777,6 +786,7 @@ func withFullSet(t *testing.T, e *Env, f *backendtest.Fake, vm vmname.VM, bundle
 // VM whose own full set is gone boots that kernel's subset, its DKMS
 // modules built again as for a move. Each says why.
 func TestKernelFullSetBuildFails(t *testing.T) {
+	t.Parallel()
 	e, f, said, vm, first := slimLaunched(t)
 	offline := errors.New("offline")
 	f.BuildErr = func(backend.ImageSpec) error { return offline }
@@ -836,6 +846,7 @@ func TestKernelFullSetBuildFails(t *testing.T) {
 // when that fails, falls back to that kernel's subset, rather than ask the
 // backend for an image that isn't there.
 func TestKernelFallBackFullSetGone(t *testing.T) {
+	t.Parallel()
 	e, f, said, vm, first := slimLaunched(t)
 	withFullSet(t, e, f, vm, first)
 	if err := os.Remove(e.Dirs.ConfigFile()); err != nil {
@@ -876,6 +887,7 @@ func TestKernelFallBackFullSetGone(t *testing.T) {
 // folder is treated as one that didn't boot: the start falls back to the
 // kernel it had, saying why, and records the new one as failed.
 func TestKernelFallBackUnmounted(t *testing.T) {
+	t.Parallel()
 	e, f, said, vm, first := slimLaunched(t)
 	const next = "cccccccccccc"
 	newBundle(t, e, next, "7.0.0-45.45")
@@ -918,6 +930,7 @@ func TestKernelFallBackUnmounted(t *testing.T) {
 // stops the VM as ever, and its next start boots the kernel it had, its
 // recorded previous, asking before it tries the new one again.
 func TestKernelSelfCheckFails(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	e.Layout = state.SlimLayout
 	slimArchive(t, e, f)
@@ -978,6 +991,7 @@ func TestKernelSelfCheckFails(t *testing.T) {
 // A VM with DKMS whose own bundle is gone has nothing to keep: it moves to
 // the current one with no question, a terminal or not, saying so.
 func TestKernelOwnGone(t *testing.T) {
+	t.Parallel()
 	for _, terminal := range []bool{false, true} {
 		e, f, said, vm, first := slimLaunched(t)
 		dkmsGuest(f, true, "")

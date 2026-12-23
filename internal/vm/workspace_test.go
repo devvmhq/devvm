@@ -124,7 +124,7 @@ func TestPickRepos(t *testing.T) {
 // with why --clone can't copy it; and whether --clone takes the folder
 // as a workspace, its own repo alone, or neither.
 func TestFindRepos(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	e, _, _ := upEnv(t, allNative())
 	ws := e.Dir
 	for _, r := range []string{"a", "deep/er/b", "empty", "node_modules/x", "line\nbreak"} {
@@ -195,7 +195,7 @@ func TestFindRepos(t *testing.T) {
 // A repo's excludes in the VM: the clone's other repos, then the host
 // repo's own info/exclude; none without the folder's own repo.
 func TestRepoExcludes(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	ws := t.TempDir()
 	gitIn(t, ws, "init", "-q", "-b", "main")
 	if err := os.WriteFile(filepath.Join(ws, ".git", "info", "exclude"), []byte(".worktrees/\n"), 0o600); err != nil {
@@ -387,6 +387,7 @@ func TestCloneRepos(t *testing.T) {
 // A release's clones of their folder's own repo (its fixture's clones)
 // read today as one repo at "." each.
 func TestFixtureClonesReadAsOneRepo(t *testing.T) {
+	t.Parallel()
 	for _, c := range fixtureCopies(t) {
 		t.Run(c.name(), func(t *testing.T) {
 			vms := fixtureVMs(t, c)

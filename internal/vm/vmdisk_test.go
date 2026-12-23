@@ -314,6 +314,7 @@ func TestBootDiskFull(t *testing.T) {
 // A launch whose VM a full disk stopped from booting names the disk, not
 // the console log.
 func TestLaunchBootDiskFull(t *testing.T) {
+	t.Parallel()
 	e, f, _, vm, _ := slimLaunched(t)
 	stopVM(t, f, stateOf(t, e, vm))
 	f.StartErr = func(vmname.VM, backend.Want) error {
@@ -382,7 +383,7 @@ func TestWarnDiskLow(t *testing.T) {
 // worktree too, and nothing else in its repo's git folder, such as
 // objects no ref reaches.
 func TestSeedRoomWorktree(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	top := t.TempDir()
 	repo, wt := filepath.Join(top, "repo"), filepath.Join(top, "wt")
 	gitIn(t, top, "init", "-q", "-b", "main", repo)
@@ -509,7 +510,7 @@ func TestSeedRoomWorktree(t *testing.T) {
 // as one and its changes, count once, and a commit whose file is packed
 // here as a change to one that isn't sent counts the whole file.
 func TestSeedRoomPack(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	repo := t.TempDir()
 	gitIn(t, repo, "init", "-q", "-b", "main")
 	gitIn(t, repo, "config", "gc.auto", "0")
@@ -562,7 +563,7 @@ func TestMoveDiskFullMsg(t *testing.T) {
 // failed on a disk then full says the disk is full (vm_disk_full), and a
 // copy that fails on a disk with room keeps its own error.
 func TestSeedDiskFull(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	repo := filepath.Join(t.TempDir(), "repo")
 	gitIn(t, filepath.Dir(repo), "init", "-q", "-b", "main", repo)
 	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "one")

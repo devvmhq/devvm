@@ -155,6 +155,7 @@ func TestRmConfirms(t *testing.T) {
 // One made for an earlier folder at this path is deleted only after
 // asking, without an export.
 func TestRm(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	lc := Lifecycle{e}
 	st := existingVM(t, e, Options{Agents: &[]string{"claude"}, Network: "open"})
@@ -254,6 +255,7 @@ func streamForever(argv []string, o backend.ExecOpts) error {
 // history export fails, and rm and a remake warn and go on, though the
 // VM keeps writing. What its stderr adds to the run log is capped too.
 func TestExportTooLarge(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	var log bytes.Buffer
 	fake(e).Log = &log
@@ -290,6 +292,7 @@ func TestExportTooLarge(t *testing.T) {
 // exports folder records, and as open for one without, or elsewhere,
 // where the file beside it isn't devvm's. An open VM gets no warning.
 func TestImportWarnsOfTier(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	f.ExecFunc = noDirect
 	vm := existingVM(t, e, Options{Agents: &[]string{"claude"}, Network: "allowlist"}).Name().String()
@@ -499,8 +502,8 @@ func TestExport(t *testing.T) {
 // and a VM whose state has both network policy and the docker layer
 // refused.
 func TestExportStartsAsLaunch(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
-	gitEnv(t)
 	gitIn(t, e.Dir, "init", "-q")
 	var locks []string
 	e.Protector = func(dir string) *gitprotect.Protector {

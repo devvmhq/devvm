@@ -24,7 +24,6 @@ import (
 // folder alone, so its index names blobs it never fetched.
 func partialRepo(t *testing.T, filter string, sparse bool) (dir, missing string) {
 	t.Helper()
-	gitEnv(t)
 	root := t.TempDir()
 	src := filepath.Join(root, "src")
 	gitIn(t, root, "init", "-q", "-b", "main", src)
@@ -216,6 +215,7 @@ func TestReadConfigPromisorBool(t *testing.T) {
 // kind that stays, names it; one that's a VM's remote too. A promisor
 // that isn't origin goes by its own name.
 func TestSeedPartialPromisors(t *testing.T) {
+	t.Parallel()
 	dir, _ := partialRepo(t, "blob:none", false)
 	s, err := planSeed(t.Context(), ".", dir)
 	if err != nil {
@@ -243,6 +243,7 @@ func TestSeedPartialPromisors(t *testing.T) {
 // A ref whose object a partial clone lacks is left out of the seed, and
 // named, and the rest goes.
 func TestSeedPartialMissingRef(t *testing.T) {
+	t.Parallel()
 	dir, missing := partialRepo(t, "blob:none", false)
 	writeIn(t, dir, ".git/refs/tags/blob", missing+"\n")
 	s, err := planSeed(t.Context(), ".", dir)
@@ -351,6 +352,7 @@ func TestPackPartialListFails(t *testing.T) {
 // A partial clone that's shallow too, and a linked worktree of a partial
 // clone, are copied.
 func TestSeedPartialShallowWorktree(t *testing.T) {
+	t.Parallel()
 	dir, _ := partialRepo(t, "blob:none", false)
 	bare := gitIn(t, dir, "remote", "get-url", "origin")
 	shallow := filepath.Join(t.TempDir(), "shallow")
@@ -383,6 +385,7 @@ func fileExists(p string) bool {
 // pack holds what the repo has, the VM's is a promisor pack, and its git
 // fetches what it lacks from the repo's origin when it needs it.
 func TestSeedPartial(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		filter string
 		sparse bool

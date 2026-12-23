@@ -31,7 +31,6 @@ func seedCut(t *testing.T, host, vm string) {
 // cutRepo is a host repo, and the folder of its clone in a VM.
 func cutRepo(t *testing.T) (host, vm string) {
 	t.Helper()
-	gitEnv(t)
 	root := t.TempDir()
 	return hostRepo(t, root), filepath.Join(root, "vm")
 }
@@ -80,6 +79,7 @@ func TestSeedHeadSwitchedMeanwhile(t *testing.T) {
 // it, or is rebasing in one, stays where it is when it moved on the host,
 // and is named, so what they have there still matches it.
 func TestSeedCheckedOutBranchStays(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{"clone", "worktree", "rebase", "clone's rebase"} {
 		t.Run(how, func(t *testing.T) {
 			host, vm := cutRepo(t)
@@ -120,6 +120,7 @@ func TestSeedCheckedOutBranchStays(t *testing.T) {
 // index too, one with a host branch's name as well; one that git init, or
 // an older devvm's, put it on is the seed's.
 func TestSeedOrphan(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"fresh", "dev"} {
 		host, vm := cutRepo(t)
 		seedCut(t, host, vm)
@@ -160,6 +161,7 @@ func TestSeedOrphan(t *testing.T) {
 // An orphan branch whose index a kill lost gets an empty one, not a
 // commit's.
 func TestSeedOrphanNoIndex(t *testing.T) {
+	t.Parallel()
 	host, vm := cutRepo(t)
 	seedCut(t, host, vm)
 	gitIn(t, vm, "checkout", "-q", "--orphan", "fresh")
@@ -174,6 +176,7 @@ func TestSeedOrphanNoIndex(t *testing.T) {
 // With HEAD still git init's, and a branch of the user's own where the
 // host's HEAD is, HEAD stays, as the host's index isn't that branch's.
 func TestSeedHeadsBranchTheirs(t *testing.T) {
+	t.Parallel()
 	host, vm := cutRepo(t)
 	seedCut(t, host, vm)
 	mine := gitIn(t, vm, "commit-tree", "-p", "main", "-m", "mine", "main^{tree}")
@@ -190,8 +193,8 @@ func TestSeedHeadsBranchTheirs(t *testing.T) {
 // History that the user fetched, shallow or whole, before any try got its
 // pack in stays whole.
 func TestSeedShallowBeforeFirst(t *testing.T) {
+	t.Parallel()
 	for _, depth := range []string{"1", "9"} {
-		gitEnv(t)
 		root := t.TempDir()
 		full, host, vm := hostRepo(t, root), filepath.Join(root, "shallow"), filepath.Join(root, "vm")
 		gitIn(t, full, "commit", "-q", "--allow-empty", "-m", "two")
@@ -214,6 +217,7 @@ func TestSeedShallowBeforeFirst(t *testing.T) {
 // A submodule's commit that the user staged is theirs, though git is told
 // to ignore the submodule.
 func TestSeedStagedSubmoduleIgnored(t *testing.T) {
+	t.Parallel()
 	host, vm := cutRepo(t)
 	one := gitIn(t, host, "rev-parse", "HEAD")
 	gitIn(t, host, "update-index", "--add", "--cacheinfo", "160000,"+one+",sub")
@@ -233,6 +237,7 @@ func TestSeedStagedSubmoduleIgnored(t *testing.T) {
 // unstaged or ended comes back with the next try, which says so; a killed
 // try's says nothing.
 func TestSeedNamesPutBack(t *testing.T) {
+	t.Parallel()
 	for how, undone := range map[string]bool{"unstaged": true, "aborted": true, "quit": true, "bisect": true, "killed": false} {
 		t.Run(how, func(t *testing.T) {
 			host, vm := cutRepo(t)
@@ -288,6 +293,7 @@ func TestSeedLockDeletedByHand(t *testing.T) {
 // A branch of the VM's that git can't have beside one of the host's fails
 // the try, naming both, with nothing changed, and renaming it is enough.
 func TestSeedRefClash(t *testing.T) {
+	t.Parallel()
 	for theirs, ours := range map[string]string{"dev/x": "dev", "dev": "dev/x"} {
 		host, vm := cutRepo(t)
 		seedCut(t, host, vm)
@@ -326,6 +332,7 @@ func seedCutAt(t *testing.T, host, vm, at string) {
 // with the name of git init's, and has switched branches since. So does one
 // that an older devvm cut with the refs in and HEAD still git init's.
 func TestSeedCutAroundHead(t *testing.T) {
+	t.Parallel()
 	refsIn := `if [ -f "$s/symrefs" ]; then`
 	for how, at := range map[string]string{
 		"noted":                       "sync || exit 1\nat_head",
@@ -377,6 +384,7 @@ func TestSeedCutAroundHead(t *testing.T) {
 // theirs where the host's HEAD is, git init's branch gets no commit of the
 // host's under what's staged.
 func TestSeedUnbornStaysUnborn(t *testing.T) {
+	t.Parallel()
 	host, vm := cutRepo(t)
 	other := filepath.Join(t.TempDir(), "other")
 	gitIn(t, host, "clone", "-q", host, other)
@@ -409,6 +417,7 @@ func TestSeedCommitMeanwhile(t *testing.T) {
 // nothing; what the user did take back is said by the try that finishes,
 // though the one that put it back was cut.
 func TestSeedPutBackSaidOnce(t *testing.T) {
+	t.Parallel()
 	host, vm := cutRepo(t)
 	gitIn(t, host, "checkout", "-q", "-b", "side")
 	writeIn(t, host, "a", "side\n")
@@ -447,6 +456,7 @@ func TestSeedPutBackSaidOnce(t *testing.T) {
 // A try says nothing of what the user unstaged when the host committed it
 // since, as nothing is put back.
 func TestSeedNothingPutBack(t *testing.T) {
+	t.Parallel()
 	for _, again := range []bool{false, true} {
 		host, vm := cutRepo(t)
 		writeIn(t, host, "a", "staged\n")
@@ -472,6 +482,7 @@ func TestSeedNothingPutBack(t *testing.T) {
 // Every file's removal, staged, is the user's too, though it leaves an
 // index with no entries.
 func TestSeedKeepsRemovedAll(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{{"rm", "-q", "-r", "."}, {"rm", "-q", "-r", "--cached", "."}} {
 		host, vm := cutRepo(t)
 		seedCut(t, host, vm)
@@ -487,6 +498,7 @@ func TestSeedKeepsRemovedAll(t *testing.T) {
 // What the user staged is theirs, though a try before the last had the same
 // staged.
 func TestSeedStagedAsBefore(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{{"add", "a"}, {"rm", "-q", "-r", "--cached", "."}} {
 		host, vm := cutRepo(t)
 		writeIn(t, host, "a", "staged\n")
@@ -508,6 +520,7 @@ func TestSeedStagedAsBefore(t *testing.T) {
 // last had copied one just like it. One that the host starts again is only
 // put there, never back.
 func TestSeedOperationAsBefore(t *testing.T) {
+	t.Parallel()
 	merge := []string{"merge", "-q", "-s", "ours", "--no-ff", "--no-commit", "side"}
 	for _, op := range []struct {
 		start, end []string
@@ -562,6 +575,7 @@ func TestSeedNoteUnwritten(t *testing.T) {
 // The index in the VM stays devvm's though the next try, which noted its
 // own, was cut before that went in.
 func TestSeedIndexNotedNotIn(t *testing.T) {
+	t.Parallel()
 	host, vm := cutRepo(t)
 	stage := func(body string) {
 		writeIn(t, host, "a", body)
@@ -580,6 +594,7 @@ func TestSeedIndexNotedNotIn(t *testing.T) {
 // HEAD that the user detached stays, with no index yet, as git switch
 // writes none, at a commit where an earlier try had it detached.
 func TestSeedDetachedByUser(t *testing.T) {
+	t.Parallel()
 	refsIn := `if [ -f "$s/symrefs" ]; then`
 	host, vm := cutRepo(t)
 	gitIn(t, host, "checkout", "-q", "--detach")
@@ -599,6 +614,7 @@ func TestSeedDetachedByUser(t *testing.T) {
 // HEAD never goes on a branch that a worktree of the user's has checked
 // out.
 func TestSeedHeadsBranchInWorktree(t *testing.T) {
+	t.Parallel()
 	host, vm := cutRepo(t)
 	gitIn(t, host, "branch", "dev")
 	seedCutAt(t, host, vm, `if [ -f "$s/symrefs" ]; then`)
@@ -613,6 +629,7 @@ func TestSeedHeadsBranchInWorktree(t *testing.T) {
 // The user's flags on files in the index fail the try with a message of
 // their own, and what it says to run is enough.
 func TestSeedKeepsFlags(t *testing.T) {
+	t.Parallel()
 	for _, how := range [][2][]string{
 		{{"update-index", "--assume-unchanged", "a"}, {"update-index", "--no-assume-unchanged", "a"}},
 		{{"update-index", "--skip-worktree", "a"}, {"update-index", "--no-skip-worktree", "a"}},
@@ -673,6 +690,7 @@ func TestSeedUpdateRefsStay(t *testing.T) {
 
 // The user's own word on what pushes the repo takes stays.
 func TestInitReposKeepsReceive(t *testing.T) {
+	t.Parallel()
 	host, vm := cutRepo(t)
 	seedCut(t, host, vm)
 	gitIn(t, vm, "config", "receive.denyCurrentBranch", "refuse")

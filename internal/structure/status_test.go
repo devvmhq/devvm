@@ -40,7 +40,8 @@ func slowCall(f srcFile, n ast.Node) string {
 				return p.what
 			}
 		default:
-			if ast.IsExported(fn) {
+			// hostgit.WithEnviron makes a context, and runs no git.
+			if ast.IsExported(fn) && fn != "WithEnviron" {
 				return p.what
 			}
 		}

@@ -326,6 +326,7 @@ func TestAgentImportProjectFolderLinks(t *testing.T) {
 // linkMaxBytes in all, or more than linkMaxEntries files and folders.
 // The links within the bounds are still copied.
 func TestAgentImportLinkBounds(t *testing.T) {
+	t.Parallel()
 	sized := func(t *testing.T, p string, n int64) {
 		t.Helper()
 		write(t, filepath.Dir(p), map[string]string{filepath.Base(p): ""})
@@ -385,6 +386,7 @@ func TestAgentImportLinkBounds(t *testing.T) {
 // counts what it read, and once the walks have read that much, a link
 // is left out unread, with the same warning; before, it's copied.
 func TestAgentImportLinkWalked(t *testing.T) {
+	t.Parallel()
 	im := newImporter(t)
 	dir := paths.Physical(t.TempDir())
 	write(t, dir, map[string]string{"a.md": "a"})

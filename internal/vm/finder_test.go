@@ -30,6 +30,7 @@ func finderNeeds() map[string]need {
 // an earlier folder at its path, one whose creation didn't finish, and
 // one whose remake didn't, with its machine and without.
 func TestFinder(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		setup func(t *testing.T, e *Env, st *state.VM) // st: web's VM, nil for none

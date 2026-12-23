@@ -173,6 +173,7 @@ func TestAgentSaveScriptRuns(t *testing.T) {
 // duplicate, a file too big or too many entries saves nothing. Links and
 // other kinds of file are kept for the plan to judge.
 func TestReadSent(t *testing.T) {
+	t.Parallel()
 	claude := []string{"claude"}
 	ok := saveTar(t, true,
 		te{name: ".claude/settings.json", data: "{}"},

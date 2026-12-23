@@ -256,7 +256,7 @@ func (t Versions) miseCmd(ctx context.Context, mise, dir string, args ...string)
 	}
 	cmd := exec.CommandContext(ctx, mise, args...) //nolint:gosec // devvm's own mise
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(t.Environ(),
 		"TMPDIR="+tmp,
 		"MISE_DATA_DIR="+filepath.Join(dir, "data"),
 		"MISE_CACHE_DIR="+filepath.Join(dir, "cache"),

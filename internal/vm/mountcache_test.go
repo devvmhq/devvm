@@ -184,6 +184,7 @@ func TestSwitchCache(t *testing.T) {
 // and a stopped one's start makes it; a mode as it has is said so; any
 // other mode is refused; a backend without the choice refuses.
 func TestSetMountCache(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	s := Settings{e}
 	said, warned := &msg.Recorder{}, &msg.Recorder{}
@@ -284,6 +285,7 @@ func TestSetMountCache(t *testing.T) {
 // and gets a proxy of its own: the launch goes on when that start does,
 // and fails with its error when it fails too, with no third start.
 func TestRemountRestart(t *testing.T) {
+	t.Parallel()
 	e, f, execs := upEnv(t, allNative())
 	st := existingVM(t, e, Options{Network: "open"})
 	vm := st.Name()
@@ -341,6 +343,7 @@ func TestRemountRestart(t *testing.T) {
 // left, for the run's cleanups. A start again whose proxy fails to start
 // fails the launch with the VM stopped and no proxy.
 func TestRemountRestartConfined(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	f.LifelineFile = filepath.Join(e.Dirs.Lima, "vm", "ha.pid")
 	f.ExecFunc = noDirect
@@ -489,6 +492,7 @@ func TestCheckStateCache(t *testing.T) {
 // once it runs, as its own init boots on without a mount that failed; a
 // legacy VM's start leaves that to its backend's.
 func TestSlimStartChecksMount(t *testing.T) {
+	t.Parallel()
 	for _, slim := range []bool{true, false} {
 		e, f, _ := upEnv(t, allNative())
 		st := existingVM(t, e, Options{Network: "open"})
@@ -529,6 +533,7 @@ func TestSlimStartChecksMount(t *testing.T) {
 // checks the folder is mounted, refusing one that isn't; a legacy VM
 // without a mode, or a --clone VM, isn't checked.
 func TestCheckMounted(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		cache   string // the instance's

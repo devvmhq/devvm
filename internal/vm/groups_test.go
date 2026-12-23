@@ -239,6 +239,7 @@ func TestGroupJoinLearning(t *testing.T) {
 // without: the groups lock checks one join after the other, so only one
 // gets in, every time.
 func TestGroupJoinsAtOnce(t *testing.T) {
+	t.Parallel()
 	e, _, _ := upEnv(t, allNative())
 	off := existingVM(t, e, Options{Network: "open"})
 	e2, _ := secondVM(t, e, netpolicy.TierOpen)

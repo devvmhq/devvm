@@ -28,6 +28,7 @@ func secretThenReset(t *testing.T, dir string) string {
 // stopped rebase, and with a sequencer folder left from a cherry-pick of
 // several commits.
 func TestSeedNoOrigHeadInProgress(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		start func(t *testing.T, dir string)
@@ -96,7 +97,7 @@ func TestStashAllIgnoreEdit(t *testing.T) {
 // finishes it and brings the autostash back; the stash is the repo's but
 // for the --all entry.
 func TestSeedE2ERebase(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "host")
 	gitIn(t, filepath.Dir(dir), "init", "-q", "-b", "main", dir)
 	writeIn(t, dir, "f", "base\n")
@@ -151,6 +152,7 @@ func TestPseudoRefNotBranch(t *testing.T) {
 // A copied change to a file that info/attributes converts (eol=crlf)
 // isn't the VM's work while the VM leaves it.
 func TestSeededChangesEOL(t *testing.T) {
+	t.Parallel()
 	dir := safetyRepo(t, map[string]string{"a": "a\n", "b": "b\n"})
 	writeIn(t, dir, ".git/info/attributes", "* text eol=crlf\n")
 	writeIn(t, dir, "a", "staged\r\n")
@@ -201,6 +203,7 @@ func TestOwnLines(t *testing.T) {
 // Stash entries past stashMax are named, and one stored twice is stored
 // twice.
 func TestStashEntriesMax(t *testing.T) {
+	t.Parallel()
 	dir := conflictRepo(t)
 	for i := range 3 {
 		writeIn(t, dir, "f", strings.Repeat("x", i+1)+"\n")

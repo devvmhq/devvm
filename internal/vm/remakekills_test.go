@@ -204,42 +204,50 @@ func (c killCase) String() string {
 // VM's home folder and its carried files whole, or once the new one is the
 // VM and its home is the image's, the carried files. What's left at the end
 // is one machine that has them, made as asked, and nothing saved.
+//
+// devvm clone off of a VM whose clone's copy was cut short, killed around
+// any of the backend's steps (killable) or failing at one, also has, until
+// the new machine is the VM, what the next launch needs to finish the copy
+// (killRun.at), and wherever the VM is the old machine again, the next
+// launch finishes it (killRun.resume).
+//
+// They're the package's longest tests, so this one isn't parallel: its
+// cases run side by side while no other test runs, each with the cases
+// that fail after it, as those resume only the states no case before them
+// left.
 func TestRemakeKilledAnywhere(t *testing.T) {
 	const stream = "the tar stream of the carried folder"
+	all := []string{"carried save", "home save", "Stop", "Rename", "CreateVM", "Start", "home restore", "carried restore", "Delete"}
 	for _, clone := range []string{"", CloneOn, CloneOff} {
 		for _, clean := range []bool{false, true} {
 			for _, carried := range []string{"", stream} {
-				c := killCase{clone: clone, cleanHome: clean, carried: carried}
-				seen := map[string]bool{}
-				t.Run(c.String(), func(t *testing.T) {
-					if n := killEverywhere(t, c, seen); n < 10 {
-						t.Errorf("resumed %d states only", n)
-					}
-				})
-				if clone != "" || clean || carried == "" {
-					continue
+				var fails []string
+				if clone == "" && !clean && carried != "" {
+					// A remake that fails is undone, which can be killed too.
+					fails = all
 				}
-				// A remake that fails is undone, which can be killed too.
-				// Only the states no other case left are resumed.
-				for _, c.fails = range []string{"carried save", "home save", "Stop", "Rename", "CreateVM", "Start", "home restore", "carried restore", "Delete"} {
-					t.Run(c.String(), func(t *testing.T) { killEverywhere(t, c, seen) })
-				}
+				killFamily(t, killCase{clone: clone, cleanHome: clean, carried: carried}, 10, fails)
 			}
 		}
 	}
+	cut := slices.DeleteFunc(slices.Clone(all), func(s string) bool { return strings.HasPrefix(s, "carried ") })
+	killFamily(t, killCase{clone: CloneOff, cut: true}, 0, cut)
 }
 
-// devvm clone off of a VM whose clone's copy was cut short, killed around
-// any of the backend's steps (killable) or failing at one: until the new
-// machine is the VM, the state has what the next launch needs to finish
-// the copy (killRun.at), and wherever the VM is the old machine again, the
-// next launch finishes it (killRun.resume).
-func TestRemakeKeepsCutCopy(t *testing.T) {
-	seen := map[string]bool{}
-	for _, fails := range []string{"", "home save", "Stop", "Rename", "CreateVM", "Start", "home restore", "Delete"} {
-		c := killCase{clone: CloneOff, cut: true, fails: fails}
-		t.Run(c.String(), func(t *testing.T) { killEverywhere(t, c, seen) })
-	}
+// killFamily runs c, in parallel, then c failing at each of fails in
+// turn, each after the one before it, with what it saw: it resumes only
+// the states none of them left. c resumes least states at the least.
+func killFamily(t *testing.T, c killCase, least int, fails []string) {
+	t.Run(c.String(), func(t *testing.T) {
+		t.Parallel()
+		seen := map[string]bool{}
+		if n := killEverywhere(t, c, seen); n < least {
+			t.Errorf("resumed %d states only", n)
+		}
+		for _, c.fails = range fails {
+			t.Run("fails-"+strings.ReplaceAll(c.fails, " ", "-"), func(t *testing.T) { killEverywhere(t, c, seen) })
+		}
+	})
 }
 
 // cutCopy leaves the copy of st's VM's clone at dir in the VM as a VM

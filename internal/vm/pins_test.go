@@ -26,7 +26,7 @@ func starts(t *testing.T, f *backendtest.Fake) []backend.Confinement {
 // pinned by its backend; a backend that can't pin refuses its start,
 // which never goes on unlocked. Off, it starts with no pins.
 func TestStartPins(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	e.OS = "linux"
 	e.Protector = func(dir string) *gitprotect.Protector {

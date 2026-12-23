@@ -222,13 +222,14 @@ func resolved(p string) string {
 // gitSSH is host git (hostgit's Transfer) run in h's mirror, for the
 // repo of t's clone at h's path (t's project folder, or a workspace
 // clone's repo), with its ssh (gitSSHCommand) reaching t's running VM
-// alone (target.ownSSH), and the repo at the same path there.
+// alone (target.ownSSH), and the repo at the same path there. It runs in
+// devvm's environment (Environ), so that ssh is the one its PATH finds.
 func (e clones) gitSSH(ctx context.Context, t *target, h *mirrored, args ...string) (*exec.Cmd, *hostgit.Progress, error) {
 	s, err := t.ownSSH(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	cmd, p := h.transfer(ctx, args...)
+	cmd, p := h.transfer(hostgit.WithEnviron(ctx, e.Environ), args...)
 	cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND="+gitSSHCommand(s, h.dir))
 	return cmd, p, nil
 }

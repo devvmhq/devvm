@@ -249,6 +249,7 @@ func remakeEnv(t *testing.T) (*Env, *backendtest.Fake, *state.VM, *[]byte) {
 // the old machine deleted, then a shell. Every setting is kept, its
 // ID too, and its per-VM files.
 func TestAddLayers(t *testing.T) {
+	t.Parallel()
 	e, f, st, restored := remakeEnv(t)
 	vm := st.Name()
 	aside, _ := vm.Aside()
@@ -344,6 +345,7 @@ func strs(args []any) []string {
 // (Env.Layout), and its state records that layout once the new machine
 // is the VM: a legacy VM remade with the slim layout is slim.
 func TestRemakeLayout(t *testing.T) {
+	t.Parallel()
 	e, f, st, _ := remakeEnv(t)
 	if st.Layout != state.LegacyLayout {
 		t.Fatalf("made %q", st.Layout)
@@ -376,6 +378,7 @@ func TestRemakeLayout(t *testing.T) {
 // made, so its first start makes it as its layout asks, and a remake
 // undone after that gives the old machine its own back.
 func TestRemakeLayoutUndone(t *testing.T) {
+	t.Parallel()
 	e, f, st, _ := remakeEnv(t)
 	vm := st.Name()
 	e.Layout = state.SlimLayout
@@ -423,6 +426,7 @@ func TestRemakeLayoutUndone(t *testing.T) {
 // the VM. Layers the VM has are said, and with all of them nothing runs.
 // --clean-home keeps no home, and --no-export exports nothing.
 func TestAddLayersAsks(t *testing.T) {
+	t.Parallel()
 	e, f, st := func() (*Env, *backendtest.Fake, *state.VM) {
 		e, f, st, _ := remakeEnv(t)
 		return e, f, st
@@ -520,6 +524,7 @@ func TestAddLayersRefuses(t *testing.T) {
 // A remake whose export is over the most devvm keeps warns, keeps no
 // export and goes on, though the VM keeps writing.
 func TestRemakeHistoryTooLarge(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	e.HistoryMax = 1 << 20
 	vm := existingVM(t, e, Options{Agents: &[]string{"claude"}, Network: "open"}).Name()
@@ -585,6 +590,7 @@ func TestCheckLayerNames(t *testing.T) {
 // lacks are said, and with none of them nothing runs; a name that isn't
 // a layer is refused before anything runs.
 func TestRemoveLayers(t *testing.T) {
+	t.Parallel()
 	e, f, st, _ := remakeEnv(t)
 	vm := st.Name()
 	lc := Lifecycle{e}
@@ -692,6 +698,7 @@ func TestRemakeUndo(t *testing.T) {
 // folder saved for it. Meanwhile other commands refuse, devvm gc
 // --orphans keeps it, and devvm rm deletes it and its old machine.
 func TestRemakePending(t *testing.T) {
+	t.Parallel()
 	e, f, st, restored := remakeEnv(t)
 	vm := st.Name()
 	aside, _ := vm.Aside()
@@ -774,6 +781,7 @@ func TestRemakePending(t *testing.T) {
 // could leave the old machine split between the two names, on its way
 // there or back. The next devvm deletes neither before they're one again.
 func TestRemakePendingHalves(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ partial, made bool }{
 		"aside and hardly begun": {false, false},
 		"aside and halfway":      {true, false},
@@ -900,6 +908,7 @@ func TestRemakeUndoHeld(t *testing.T) {
 // A --clone VM that another devvm is copying repos into is made again only
 // once that copy ends, and no copy starts until the new machine is the VM.
 func TestRemakeWaitsForCopy(t *testing.T) {
+	t.Parallel()
 	e, f, _ := cloneEnv(t)
 	vm := existingVM(t, e, Options{Clone: true, Network: "open"}).Name()
 	lock := paths.SeedLock(e.Dirs.VM(vm))
@@ -954,6 +963,7 @@ func TestRemakeWaitsForCopy(t *testing.T) {
 // the next launch, which finds the VM running, couldn't tell git's locks
 // there from ones made since.
 func TestRemakeClearsCutCopy(t *testing.T) {
+	t.Parallel()
 	e, f, _ := cloneEnv(t)
 	st := existingVM(t, e, Options{Clone: true, Network: "open"})
 	change(t, st, func(st *state.VM) error {
@@ -985,6 +995,7 @@ func TestRemakeClearsCutCopy(t *testing.T) {
 // and each of its submodules, nested ones too, and devvm clone fetch
 // still finds them.
 func TestUndoneCloneOffRemotes(t *testing.T) {
+	t.Parallel()
 	e, f, _ := cloneEnv(t)
 	submoduleRepos(t, t.TempDir(), e.Dir)
 	existingVM(t, e, Options{Clone: true, Network: "open"})
@@ -1031,6 +1042,7 @@ func TestUndoneCloneOffRemotes(t *testing.T) {
 
 // The copy lock's holder knows that it holds it, only until it lets go.
 func TestSeedHeld(t *testing.T) {
+	t.Parallel()
 	e, _, _ := cloneEnv(t)
 	existingVM(t, e, Options{Clone: true, Network: "open"})
 	tg, err := (finder{e}).target(t.Context(), need{})
@@ -1050,6 +1062,7 @@ func TestSeedHeld(t *testing.T) {
 // deleting the old machine fails, the cleanup leaves the new one as it
 // is, and the next devvm only deletes the old one and ends the remake.
 func TestRemakeDone(t *testing.T) {
+	t.Parallel()
 	e, f, st, _ := remakeEnv(t)
 	vm := st.Name()
 	aside, _ := vm.Aside()
@@ -1125,6 +1138,7 @@ func TestRemakePendingChecked(t *testing.T) {
 // image name, its new build: built, home saved and put back, its settings
 // kept, then a shell.
 func TestUpdate(t *testing.T) {
+	t.Parallel()
 	e, f, st, restored := remakeEnv(t)
 	vm := st.Name()
 	lc := Lifecycle{e}
@@ -1217,6 +1231,7 @@ func staleTools(t *testing.T, st *state.VM) string {
 // opens a shell, and yes makes it again with them. Without a terminal or
 // --force, an outdated VM is refused before its tools change.
 func TestUpdateTools(t *testing.T) {
+	t.Parallel()
 	e, f, st, _ := remakeEnv(t)
 	vm := st.Name()
 	lc := Lifecycle{e}

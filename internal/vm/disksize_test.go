@@ -22,6 +22,7 @@ import (
 // made. The image's disk is its layout's before it's built, then the
 // backend's (ImageDisk), such as a layer's.
 func TestNewVMDisk(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		o      Options
@@ -112,6 +113,7 @@ func TestNewVMDisk(t *testing.T) {
 // the smaller default; and it grows, saying so and storing it, to a new
 // image's larger disk, as growing is always safe.
 func TestRemakeKeepsDisk(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		stored string  // the VM's state's disk
@@ -184,6 +186,7 @@ func TestRefuseGivenDisk(t *testing.T) {
 // made again grown, each said and stored; a disk as large, or one left to
 // the image's, is left.
 func TestFitImageDisk(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		want  float64
@@ -292,6 +295,7 @@ func TestLayerDiskBeforeBuild(t *testing.T) {
 // killed devvm left grown, which the next devvm makes again and undoes,
 // and a VM that kept its image's disk then asks for the disk it has.
 func TestUndoneRemakeKeepsDisk(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, stored string
 		machine      float64

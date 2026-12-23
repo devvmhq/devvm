@@ -109,6 +109,7 @@ func TestSizeBackend(t *testing.T) {
 // sets nothing else, and the VM doesn't start; devvm size --cpus sets it
 // again.
 func TestStoredSizeInvalid(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	st := existingVM(t, e, Options{Network: "open"})
 	vm := st.Name()

@@ -58,6 +58,7 @@ func commandsRun(f *backendtest.Fake) (cmds []string, dirs []string) {
 }
 
 func TestUpDevcontainer(t *testing.T) {
+	t.Parallel()
 	e, f, warned := devcontainerTestEnv(t, `{
 		"image": "node:24",
 		"forwardPorts": [3000],

@@ -17,6 +17,7 @@ import (
 // VM and its proxy and says so. Not interrupted, it does nothing; a VM
 // without network policy gets none.
 func TestStartInterrupted(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name             string
 		net, interrupted bool

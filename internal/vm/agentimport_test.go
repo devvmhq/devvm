@@ -678,6 +678,7 @@ func TestAgentImportStatus(t *testing.T) {
 // folder's settings.json and skills folder are two of its entries and 2
 // of its bytes.
 func TestAgentImportTooMuch(t *testing.T) {
+	t.Parallel()
 	// many fills skills with n entries: a link that leads nowhere, a FIFO,
 	// and files.
 	many := func(n int) func(*testing.T, string) {

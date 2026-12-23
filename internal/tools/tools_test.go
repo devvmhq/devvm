@@ -431,7 +431,8 @@ func TestEntryCanonical(t *testing.T) {
 }
 
 // mise reads no config above its folder: MISE_CEILING_PATHS stops it,
-// with the physical path, and its state stays in the folder.
+// with the physical path, and its state stays in the folder. It runs in
+// the Env's environment (Environ), not the process's.
 func TestMiseCmdCeiling(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "shared", "t"), 0o700); err != nil {
@@ -440,8 +441,10 @@ func TestMiseCmdCeiling(t *testing.T) {
 	if err := os.Symlink(filepath.Join(dir, "shared"), filepath.Join(dir, "link")); err != nil {
 		t.Fatal(err)
 	}
-	cmd, err := (Versions{&Env{}}).miseCmd(t.Context(), "/bin/sh", filepath.Join(dir, "link", "t"), "-c",
-		`echo "ceiling=$MISE_CEILING_PATHS trusted=$MISE_TRUSTED_CONFIG_PATHS data=$MISE_DATA_DIR pwd=$(pwd -P)"`)
+	t.Setenv("DEVVM_TOOLS_TEST", "the process's")
+	e := &Env{Environ: func() []string { return []string{"DEVVM_TOOLS_TEST=its own"} }}
+	cmd, err := (Versions{e}).miseCmd(t.Context(), "/bin/sh", filepath.Join(dir, "link", "t"), "-c",
+		`echo "ceiling=$MISE_CEILING_PATHS trusted=$MISE_TRUSTED_CONFIG_PATHS data=$MISE_DATA_DIR pwd=$(pwd -P) env=$DEVVM_TOOLS_TEST"`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +456,7 @@ func TestMiseCmdCeiling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := fmt.Sprintf("ceiling=%[1]s trusted=%[1]s/t data=%[1]s/t/data pwd=%[1]s/t\n", p); string(out) != want {
+	if want := fmt.Sprintf("ceiling=%[1]s trusted=%[1]s/t data=%[1]s/t/data pwd=%[1]s/t env=its own\n", p); string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
 }

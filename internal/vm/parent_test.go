@@ -157,6 +157,7 @@ func TestResolveFolder(t *testing.T) {
 // A folder without a VM finds the nearest parent folder's that was made
 // for it, stopping before the home folder.
 func TestLookupParents(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	web := e.Dir
 	existingVM(t, e, Options{Network: "open"})
@@ -237,6 +238,7 @@ func TestLookupParents(t *testing.T) {
 // subfolder or not, for a new --clone VM, or when the parent's VM is a
 // --clone VM, which mounts nothing.
 func TestWarnMounted(t *testing.T) {
+	t.Parallel()
 	e, _, _ := upEnv(t, allNative())
 	web := e.Dir
 	webSt := existingVM(t, e, Options{Network: "open"})
@@ -290,6 +292,7 @@ func TestWarnMounted(t *testing.T) {
 // a volume that ignores case, a name in another case too. A folder
 // elsewhere and a new --clone VM, which mounts nothing, get no warning.
 func TestWarnAgentFolders(t *testing.T) {
+	t.Parallel()
 	e, _, _ := upEnv(t, allNative())
 	home := e.Dirs.Home
 	var warns msg.Recorder
@@ -421,6 +424,7 @@ func vmNames(t *testing.T, e *Env) []vmname.VM {
 // with or without a terminal, asking nothing; --here and --clone make a
 // new VM, and --parent opens the parent's past the subfolder's own.
 func TestUpInSubfolder(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	web := e.Dir
 	existingVM(t, e, Options{Network: "open"})
@@ -575,6 +579,7 @@ func TestCommandsInSubfolder(t *testing.T) {
 // changing nothing. The same commands in the parent folder, or ones that
 // take access away, ask nothing.
 func TestWidenParentVM(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	f.ExecFunc = noDirect
 	web := e.Dir
@@ -701,6 +706,7 @@ func policyHas(t *testing.T, e *Env, vm vmname.VM, rule string) bool {
 // folder between): the other commands find no VM and up makes a new one,
 // asking nothing, unless --parent, which takes the parent's.
 func TestSubfolderRepo(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	web := e.Dir
 	existingVM(t, e, Options{Network: "open"})

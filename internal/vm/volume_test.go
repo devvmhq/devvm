@@ -37,6 +37,7 @@ func (v *volumes) look(context.Context, platform.FolderStat) (string, error) {
 // nothing and asks again at the next; a launch after a renumbering whose lookup fails keeps the
 // volume recorded, as the inode and birth time it's bound to are the folder's still.
 func TestRecordFolder(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	v := &volumes{answer: "uuid:A"}
 	e.Volumes, e.VolumesOnly, e.volumes = v.look, true, new(volumeCache)
@@ -215,6 +216,7 @@ func TestRecordFolderUnderLock(t *testing.T) {
 // state records: on another, devvm takes it for another folder, launches nothing and records
 // nothing; when its volume can't be told, the device's rule alone decides, as before.
 func TestRenumberedOnAnotherVolume(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	v := &volumes{answer: "uuid:A"}
 	e.Volumes, e.VolumesOnly, e.volumes = v.look, true, new(volumeCache)

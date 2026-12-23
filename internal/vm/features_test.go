@@ -126,6 +126,7 @@ func TestFeatureDropins(t *testing.T) {
 // choice, none when none are chosen, and every feature of devvm's until
 // they're chosen, whichever base the VM has.
 func TestStageFeatures(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ settings, want string }{
 		{"", strings.Join((&build.Env{Assets: assets.FS}).Features(), " ") + "\n"},
 		{`{"features": ["omb", "fzf"]}`, "omb fzf\n"},

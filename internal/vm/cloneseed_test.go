@@ -37,7 +37,7 @@ func runSeedScript(t *testing.T, script string, stdin io.Reader, args ...string)
 	if global == "" {
 		global = os.DevNull
 	}
-	cmd.Env = append(stubtest.GitEnv(os.Environ()), "GIT_CONFIG_GLOBAL="+global, "GIT_CONFIG_NOSYSTEM=1")
+	cmd.Env = append(append(testGitVars(), stubtest.GitEnv(os.Environ())...), "GIT_CONFIG_GLOBAL="+global, "GIT_CONFIG_NOSYSTEM=1")
 	var out, errb bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, &out, &errb
 	err := cmd.Run()
@@ -133,7 +133,7 @@ func seedMark(t *testing.T, vm string) string {
 // branch checked out and marked done; a VM commit then fetches back into
 // the shallow host repo with its shallow file as it was.
 func TestSeedShapes(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	src := filepath.Join(root, "src")
 	gitIn(t, root, "init", "-q", "-b", "main", src)
@@ -205,7 +205,7 @@ func TestSeedShapes(t *testing.T) {
 // of the seed set, keeps the VM's own files, naming those that differ,
 // and marks the repo done.
 func TestSeedAgain(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := filepath.Join(root, "host"), filepath.Join(root, "vm")
 	gitIn(t, root, "init", "-q", "-b", "main", host)
@@ -268,7 +268,7 @@ func TestSeedAgain(t *testing.T) {
 // A seed that runs again leaves HEAD alone when the VM checked out a
 // branch of its own, so git status there shows nothing the seed did.
 func TestSeedAgainOwnBranch(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := filepath.Join(root, "host"), filepath.Join(root, "vm")
 	gitIn(t, root, "init", "-q", "-b", "main", host)
@@ -315,7 +315,7 @@ func TestSeedAgainOwnBranch(t *testing.T) {
 // runs again after the VM moved its detached HEAD keeps it and says so,
 // and one after the VM checked out a branch leaves that alone.
 func TestSeedDetached(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	up, host, vm := filepath.Join(root, "up"), filepath.Join(root, "host"), filepath.Join(root, "vm")
 	gitIn(t, root, "init", "-q", "-b", "main", up)
@@ -378,7 +378,7 @@ func TestSeedDetached(t *testing.T) {
 // the branch is written but those the VM has, which are kept and named,
 // and the VM's own new file stays, untracked.
 func TestSeedOldIndex(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := filepath.Join(root, "host"), filepath.Join(root, "vm")
 	gitIn(t, root, "init", "-q", "-b", "main", host)
@@ -492,7 +492,7 @@ func stagedSeed(t *testing.T, dir, vm string) (data seedData, tarball, pack []by
 // stage, which the next launch's init deletes, before devvm asks what the
 // VM has free, and the next try succeeds.
 func TestSeedCutInPack(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := filepath.Join(root, "host"), filepath.Join(root, "vm")
 	gitIn(t, root, "init", "-q", "-b", "main", host)
@@ -552,7 +552,7 @@ func (f *firstRead) Read(p []byte) (int, error) {
 // interrupt, never applies the next one's stage, of which only a part may
 // be there, and never marks the repo done: it fails.
 func TestSeedOverlap(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	host, vm := filepath.Join(root, "host"), filepath.Join(root, "vm")
 	gitIn(t, root, "init", "-q", "-b", "main", host)
@@ -937,7 +937,7 @@ func TestReadSeed(t *testing.T) {
 // (partialClone), but can't copy a repo with a grafts file, which is
 // refused before a VM is made.
 func TestCheckShape(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	for _, c := range []struct {
 		name    string
 		set     func(dir string)

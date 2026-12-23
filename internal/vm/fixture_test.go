@@ -264,6 +264,7 @@ func TestFixtureVMStatesWrittenBack(t *testing.T) {
 // Every image record a release wrote reads today in its layout, legacy
 // when it names none, and is written back as it was, field for field.
 func TestFixtureImageRecords(t *testing.T) {
+	t.Parallel()
 	for _, c := range fixtureCopies(t) {
 		t.Run(c.name(), func(t *testing.T) {
 			recs, err := state.Images(c.dirs)

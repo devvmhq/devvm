@@ -62,6 +62,7 @@ func filesIn(t *testing.T, dir string) []string {
 // outside the repo, isn't followed: the seed reads nothing through it, so
 // the object it leads to never reaches the VM.
 func TestSeedLFSLinks(t *testing.T) {
+	t.Parallel()
 	const content = "outside the repo\n"
 	for i := range 4 {
 		dir := safetyRepo(t, map[string]string{".gitattributes": "*.bin filter=lfs diff=lfs merge=lfs -text\n"})
@@ -83,6 +84,7 @@ func TestSeedLFSLinks(t *testing.T) {
 // to a folder outside the repo, isn't followed: nothing from the VM is
 // written there, and the object is named as one that didn't come back.
 func TestFetchLFSLinks(t *testing.T) {
+	t.Parallel()
 	for i := range 5 {
 		e, _, vmfs := cloneEnv(t)
 		writeIn(t, e.Dir, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
@@ -132,6 +134,7 @@ func lfsWork(t *testing.T, e *Env, vmfs, content string) (oid, clone string) {
 // git fetch devvm, which brings no LFS objects, come back with devvm
 // clone fetch.
 func TestFetchLFSFetchedBefore(t *testing.T) {
+	t.Parallel()
 	e, _, vmfs := cloneEnv(t)
 	oid, clone := lfsWork(t, e, vmfs, "what the pointer names\n")
 	gitIn(t, e.Dir, "fetch", "-q", clone, "vm-lfs:refs/remotes/devvm/vm-lfs")
@@ -146,6 +149,7 @@ func TestFetchLFSFetchedBefore(t *testing.T) {
 // devvm rm names the LFS objects that only the VM's clone has, of
 // commits this repo has, and without a terminal keeps the VM.
 func TestRmLFSUnfetched(t *testing.T) {
+	t.Parallel()
 	e, f, vmfs := cloneEnv(t)
 	_, clone := lfsWork(t, e, vmfs, "what the pointer names\n")
 	gitIn(t, e.Dir, "fetch", "-q", clone, "vm-lfs:refs/remotes/devvm/vm-lfs")
@@ -164,6 +168,7 @@ func TestRmLFSUnfetched(t *testing.T) {
 // Past lfsAskOver, devvm asks before it brings the objects back, and
 // without a terminal it refuses, naming the size, and brings none.
 func TestFetchLFSLarge(t *testing.T) {
+	t.Parallel()
 	e, _, vmfs := cloneEnv(t)
 	writeIn(t, e.Dir, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
 	gitIn(t, e.Dir, "add", "-A")
@@ -193,6 +198,7 @@ func TestFetchLFSLarge(t *testing.T) {
 // One LFS object that isn't what its pointer names stays on this
 // machine, named, and the rest of the copy goes on.
 func TestUpCloneLFSBad(t *testing.T) {
+	t.Parallel()
 	e, _, vmfs := cloneEnv(t)
 	writeIn(t, e.Dir, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
 	good := lfsFile(t, e.Dir, "good.bin", "fine\n", true)
@@ -219,6 +225,7 @@ func TestUpCloneLFSBad(t *testing.T) {
 // the VM's clone has, didn't come back, here because of a link in
 // .git/lfs; an object the VM's clone has nothing valid of doesn't keep it.
 func TestRmLFSNotBack(t *testing.T) {
+	t.Parallel()
 	e, f, vmfs := cloneEnv(t)
 	lfsWork(t, e, vmfs, "what the pointer names\n")
 	plantLink(t, e.Dir, "lfs/tmp", "")
@@ -244,6 +251,7 @@ func TestRmLFSNotBack(t *testing.T) {
 // Pointers whose sizes add up past what an int64 holds still ask first,
 // as objects past 2 GiB in all.
 func TestFetchLFSOverflow(t *testing.T) {
+	t.Parallel()
 	e, _, vmfs := cloneEnv(t)
 	writeIn(t, e.Dir, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
 	gitIn(t, e.Dir, "add", "-A")
@@ -267,6 +275,7 @@ func TestFetchLFSOverflow(t *testing.T) {
 // only the VM's clone has, and keeps the VM without a terminal; devvm
 // clone fetch brings them.
 func TestRmLFSMerged(t *testing.T) {
+	t.Parallel()
 	e, f, vmfs := cloneEnv(t)
 	oid, clone := lfsWork(t, e, vmfs, "what the pointer names\n")
 	gitIn(t, e.Dir, "fetch", "-q", clone, "vm-lfs:refs/remotes/devvm/vm-lfs")
@@ -292,6 +301,7 @@ func TestRmLFSMerged(t *testing.T) {
 // A VM that writes without end to rm's check of its LFS objects is
 // stopped, and the check fails rather than wait.
 func TestLFSInVMBounded(t *testing.T) {
+	t.Parallel()
 	e, f, _ := cloneEnv(t)
 	st := existingVM(t, e, Options{Network: "open", Clone: true})
 	f.ExecFunc = func(_ vmname.VM, _ []string, o backend.ExecOpts) error {
@@ -338,6 +348,7 @@ func TestSeedLFSSetupFails(t *testing.T) {
 // rm doesn't name it, as the walk for the VM's own objects stops at what
 // the copy sent (the clone's devvm-seed-tips), not the whole history.
 func TestRmLFSBeforeCopy(t *testing.T) {
+	t.Parallel()
 	e, f, vmfs := cloneEnv(t)
 	writeIn(t, e.Dir, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
 	oid := lfsFile(t, e.Dir, "old.bin", "pulled in the VM\n", false)

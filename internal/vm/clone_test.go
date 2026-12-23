@@ -24,22 +24,49 @@ import (
 	"github.com/devvmhq/devvm/internal/vmssh"
 )
 
-// gitEnv gives git in the test a config and identity of its own.
+// testGitVars give git in the test a config and identity of its own.
+func testGitVars() []string {
+	return []string{
+		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t",
+	}
+}
+
+// gitEnv sets testGitVars in the test's environment, for the git that
+// what it runs runs. Like t.Setenv, it's not for a parallel test, whose
+// commands take them themselves (gitIn, cloneEnv's VM).
 func gitEnv(t *testing.T) {
 	t.Helper()
-	for k, v := range map[string]string{
-		"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1",
-		"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
-	} {
+	for _, kv := range testGitVars() {
+		k, v, _ := strings.Cut(kv, "=")
 		t.Setenv(k, v)
 	}
 }
 
-// gitIn runs git in dir, failing the test if it fails, and returns its
-// output, trimmed.
+// testGit is stubtest.Git with testGitVars before the test's environment,
+// which a serial test may change: every git of a test's own in this
+// package that commits or merges runs through it, so none needs them in
+// the test's environment (gitEnv).
+func testGit(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := stubtest.Git(ctx, args...)
+	cmd.Env = append(testGitVars(), cmd.Env...)
+	return cmd
+}
+
+// gitIn runs git in dir (testGit), failing the test if it fails, and
+// returns its output, trimmed.
 func gitIn(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	out, err := stubtest.Git(t.Context(), append([]string{"-C", dir}, args...)...).CombinedOutput()
+	return gitWith(t, nil, dir, args...)
+}
+
+// gitWith is gitIn with env after the test's environment: e's Environ, for
+// a git whose ssh is cloneEnv's stub.
+func gitWith(t *testing.T, env []string, dir string, args ...string) string {
+	t.Helper()
+	cmd := testGit(t.Context(), append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(cmd.Env, env...)
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
@@ -48,14 +75,16 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 
 // cloneEnv is upEnv with the folder a repo with a commit on main, and a
 // VM whose files are vmfs: the fake backend runs a clone's git there, and
-// ssh is the ssh stub, which fetches from there too.
+// ssh is the ssh stub, which fetches from there too. It changes nothing of
+// the test's environment: devvm's (Environ) has the stub first, and the
+// VM's commands run with it and testGitVars, so a parallel test can use
+// it.
 func cloneEnv(t *testing.T) (e *Env, f *backendtest.Fake, vmfs string) {
 	t.Helper()
 	e, f, _ = upEnv(t, allNative())
-	// The stubs first, as they take git's variables that pick a repo out
-	// of the test's environment, then the test's own.
-	vmfs = stubtest.New(t, "ssh").Path("vmfs")
-	gitEnv(t)
+	stubs := stubtest.Apart(t, "ssh")
+	vmfs = stubs.Path("vmfs")
+	e.Environ = append(e.Environ, stubs.Vars()...)
 	gitIn(t, e.Dir, "init", "-q", "-b", "main")
 	gitIn(t, e.Dir, "commit", "-q", "--allow-empty", "-m", "one")
 	f.Target = backend.SSHTarget{Host: "127.0.0.1", Port: 60022, User: "u", Key: "/k"}
@@ -70,11 +99,15 @@ func cloneEnv(t *testing.T) (e *Env, f *backendtest.Fake, vmfs string) {
 			// folder in /tmp, as on Linux: vmfs is never a mount.
 			return nil
 		case len(argv) > 3 && argv[0] == "git" && argv[1] == "-C":
-			cmd = stubtest.Git(t.Context(), append([]string{"-C", vmfs + argv[2]}, argv[3:]...)...)
+			cmd = testGit(t.Context(), append([]string{"-C", vmfs + argv[2]}, argv[3:]...)...)
+			cmd.Env = append(cmd.Env, stubs.Vars()...)
 		case len(argv) >= 5 && argv[0] == "sh" && argv[1] == "-c":
 			// A clone's script: its first argument the project folder, in
 			// vmfs, the rest relative to it.
 			cmd = exec.CommandContext(t.Context(), "bash", append([]string{"-c", `sudo() { "$@"; }; ` + argv[2], argv[3], vmfs + argv[4]}, argv[5:]...)...) //nolint:gosec // the test's own
+			// testGitVars, then the test's environment, which a test may
+			// change after, then the stubs.
+			cmd.Env = append(append(testGitVars(), stubtest.GitEnv(os.Environ())...), stubs.Vars()...)
 		default:
 			return nil
 		}
@@ -90,6 +123,7 @@ func cloneEnv(t *testing.T) (e *Env, f *backendtest.Fake, vmfs string) {
 // backend's Exec alone, never git's ssh, so no url.*.insteadOf in the
 // repo can send it anywhere. Opened again, it isn't copied again.
 func TestUpClone(t *testing.T) {
+	t.Parallel()
 	e, f, vmfs := cloneEnv(t)
 	gitIn(t, e.Dir, "branch", "other")
 	gitIn(t, e.Dir, "config", "url.elsewhere.example:/x.insteadOf", "devvm-web-")
@@ -139,6 +173,7 @@ func TestUpClone(t *testing.T) {
 // no forwarder to pin them, and a fetch that starts it, or finds it
 // running, reaches it all the same.
 func TestFetchPinsHostKeys(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, ports    string
 		taken, running bool
@@ -209,6 +244,7 @@ func TestGitSSHCommand(t *testing.T) {
 // A --clone VM of a linked worktree: its clone has only the worktree's
 // branch and that branch's upstream, not the repo's other branches.
 func TestUpCloneWorktree(t *testing.T) {
+	t.Parallel()
 	e, _, vmfs := cloneEnv(t)
 	repo := filepath.Join(filepath.Dir(e.Dir), "repo")
 	if err := os.Rename(e.Dir, repo); err != nil {
@@ -232,6 +268,7 @@ func TestUpCloneWorktree(t *testing.T) {
 // the remote goes with the VM. A VM's answer that isn't an object name
 // is never looked up.
 func TestCloneRm(t *testing.T) {
+	t.Parallel()
 	e, f, vmfs := cloneEnv(t)
 	st := existingVM(t, e, Options{Network: "open", Clone: true})
 	vm, clone := st.Name(), vmfs+e.Dir
@@ -312,6 +349,7 @@ func TestCloneRm(t *testing.T) {
 // policy's self-check stops one that gets out directly, and the VM is
 // kept.
 func TestCloneRmStartsAsLaunch(t *testing.T) {
+	t.Parallel()
 	e, f, _ := cloneEnv(t)
 	inner, direct := f.ExecFunc, false
 	f.ExecFunc = func(vm vmname.VM, argv []string, o backend.ExecOpts) error {
@@ -361,6 +399,7 @@ func TestCloneRmStartsAsLaunch(t *testing.T) {
 // whose folder is gone is skipped, and the changes shown stop at
 // cloneShown in all.
 func TestCloneRmWorktrees(t *testing.T) {
+	t.Parallel()
 	e, f, vmfs := cloneEnv(t)
 	st := existingVM(t, e, Options{Network: "open", Clone: true})
 	vm, clone := st.Name(), vmfs+e.Dir
@@ -584,6 +623,7 @@ func TestCloneStateScript(t *testing.T) {
 // A clone with more worktrees than rm checks is asked about, even when
 // none it checked has changes.
 func TestCloneRmTooManyWorktrees(t *testing.T) {
+	t.Parallel()
 	e, f, _ := cloneEnv(t)
 	st := existingVM(t, e, Options{Network: "open", Clone: true})
 	vm := st.Name()
@@ -643,7 +683,7 @@ func TestFetchUnfetchedInvalid(t *testing.T) {
 // A deleted VM's branches go under saved/<remote>, else saved/<remote>-N,
 // the first no branch is, is in or holds.
 func TestSavedPrefix(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	dir := t.TempDir()
 	gitIn(t, dir, "init", "-q", "-b", "main")
 	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "one")
@@ -671,7 +711,7 @@ func TestSavedPrefix(t *testing.T) {
 
 // --clone needs the top of a repo, a commit and a branch.
 func TestCheckCloneRepo(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -707,7 +747,7 @@ func TestCheckCloneRepo(t *testing.T) {
 // another repo: a gitdir file to it, a worktree's gitdir file whose
 // entry doesn't name this folder back, or alternates.
 func TestCheckCloneRepoPointers(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -757,7 +797,7 @@ func TestCheckCloneRepoPointers(t *testing.T) {
 // not its own nor a pattern), the default branch, the remote-tracking
 // branches and the tags, not the repo's other branches or notes.
 func TestSeedTips(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -832,7 +872,7 @@ func TestSeedTips(t *testing.T) {
 // The repo's remote for the VM: devvm, devvm-<folder>, the VM's name, the
 // first that's free or already the VM's.
 func TestFreeRemote(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	dir := t.TempDir()
 	gitIn(t, dir, "init", "-q")
 	f := project.Folder{Dir: dir, Name: "devvm-web-0123456789abcd"}
@@ -865,7 +905,7 @@ func TestFreeRemote(t *testing.T) {
 // settings and remote-tracking branches; those with commits no other ref
 // has are kept as new local branches first, never over existing ones.
 func TestRemoveRemote(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	e := &Env{Dirs: paths.Dirs{Data: t.TempDir()}}
 	got := printed(t, e, false)
 	dir := t.TempDir()

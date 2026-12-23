@@ -54,6 +54,7 @@ func only(args []string) string {
 // host program has, warned; every port; none for none. Its backend's
 // start never has them.
 func TestStartPorts(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		ports, warned, only string
 		starts              int
@@ -103,6 +104,7 @@ func TestStartPorts(t *testing.T) {
 // ports warned about), and devvm ports shows them. A stopped VM's state
 // changes alone, and its backend isn't asked to change.
 func TestSetPortsRunning(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	starts := testForwarders(t, e, f)
 	var infos, warned msg.Recorder

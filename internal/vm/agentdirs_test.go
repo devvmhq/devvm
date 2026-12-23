@@ -402,6 +402,7 @@ func TestRetireKeepsWhenItCantTell(t *testing.T) {
 // to say. At every step, what VMs mount holds no settings file, and each
 // folder is whole in the old place, the new one or both.
 func TestMoveSurvivesAKillAtEveryStep(t *testing.T) {
+	t.Parallel()
 	d := moverDirs(t)
 	oldStore(t, d)
 	// Opencode has its folder already, so its next run adds one.
@@ -482,6 +483,7 @@ func TestMoveSurvivesAKillAtEveryStep(t *testing.T) {
 // an older devvm's import took dirs/ out while its record stayed. Those
 // dirs/ lacks are copied into it, and one it has in part stays, named.
 func TestMoveIntoAHandMadeDirs(t *testing.T) {
+	t.Parallel()
 	check := func(when string, d paths.Dirs) {
 		t.Helper()
 		write(t, agentShare(d, "claude"), map[string]string{".claude/skills/my-skill/SKILL.md": "by hand"})

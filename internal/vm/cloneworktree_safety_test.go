@@ -16,14 +16,12 @@ import (
 	"github.com/devvmhq/devvm/internal/gitrepo"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/safefile"
-	"github.com/devvmhq/devvm/internal/stubtest"
 )
 
 // safetyRepo is a repo at a folder of its own, its files written and
 // committed, with plain git, which runs the repo's filters.
 func safetyRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
-	gitEnv(t)
 	dir := filepath.Join(t.TempDir(), "host")
 	gitIn(t, filepath.Dir(dir), "init", "-q", "-b", "main", dir)
 	for name, body := range files {
@@ -49,7 +47,7 @@ func writeIn(t *testing.T, dir, name, body string) {
 // plainGit runs plain git in dir, which may fail, and returns its output.
 func plainGit(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
-	out, err := stubtest.Git(t.Context(), append([]string{"-C", dir}, args...)...).CombinedOutput()
+	out, err := testGit(t.Context(), append([]string{"-C", dir}, args...)...).CombinedOutput()
 	return string(out), err
 }
 
@@ -149,6 +147,7 @@ func TestReadTreeSharedIndexNotFile(t *testing.T) {
 // leads to: an ignored file's contents, or .git's config. Nor does a path
 // of the index with a .git part, in any case, or a .. part.
 func TestReadTreeLinkedParent(t *testing.T) {
+	t.Parallel()
 	dir := safetyRepo(t, map[string]string{"config/app.yml": "tracked\n", "x/config": "tracked\n", ".gitignore": "config.local/\n"})
 	writeIn(t, dir, "config.local/app.yml", "SECRET=ignored\n")
 	for _, d := range []string{"config", "x"} {
@@ -203,6 +202,7 @@ func TestSafeIndexPath(t *testing.T) {
 // written all the same, with a real hash, and its resolve-undo goes, as
 // the pack carries none of its blobs: the VM's repo passes git fsck.
 func TestNormaliseRewrites(t *testing.T) {
+	t.Parallel()
 	dir := safetyRepo(t, map[string]string{"f": "base\n"})
 	// A conflict with a commit no ref reaches, resolved: resolve-undo
 	// keeps its blob, which the seed's pack doesn't carry.
@@ -281,7 +281,7 @@ func TestReadTreeKinds(t *testing.T) {
 // In a SHA-256 repo, the record names each copy sent by its SHA-256 blob,
 // as git does.
 func TestRecordSHA256(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "host")
 	gitIn(t, filepath.Dir(dir), "init", "-q", "--object-format=sha256", "-b", "main", dir)
 	writeIn(t, dir, "a", "a\n")

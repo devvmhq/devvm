@@ -33,6 +33,7 @@ func setNetwork(ctx context.Context, n Net, on bool) error {
 // launch offers the restart; one made open stays on its proxy until it
 // starts again.
 func TestNetwork(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	f.LifelineFile = filepath.Join(e.Dirs.Lima, "vm", "ha.pid")
 	f.ExecFunc = noDirect

@@ -31,6 +31,7 @@ func startCalls(f *backendtest.Fake, n int) int {
 // ahead; one whose clone isn't made yet would copy from the folder, so its
 // launch and its remake are refused, before anything starts.
 func TestTempFolderClone(t *testing.T) {
+	t.Parallel()
 	e, f, _ := cloneEnv(t)
 	st := existingVM(t, e, Options{Clone: true, Network: "open"})
 	tempInProject(e)
@@ -130,6 +131,7 @@ func TestSaveStartLeavesRunning(t *testing.T) {
 // folder, warns, and its done stops the VM again; a start that fails once
 // the VM booted stops it at once.
 func TestSaveStartStopsAgain(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	vm := existingVM(t, e, Options{Network: "open"}).Name()
 	tg, err := e.finder.target(t.Context(), need{has: hasMade})

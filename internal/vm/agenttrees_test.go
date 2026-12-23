@@ -32,7 +32,7 @@ func opencodeTrees() []treePattern {
 // home folder, with its status and a detached HEAD's commit that nothing
 // else has, skips a folder that isn't one, and past the most says more.
 func TestAgentTreesState(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	home, repo := t.TempDir(), t.TempDir()
 	gitIn(t, repo, "init", "-q", "-b", "main")
 	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "one")
@@ -60,7 +60,7 @@ func TestAgentTreesState(t *testing.T) {
 		// sh, as the VM runs it: dash on Debian, BusyBox's on Alpine.
 		globs, of := treeGlobs(opencodeTrees())
 		cmd := exec.CommandContext(t.Context(), "sh", append([]string{"-c", agentTreesState, "sh", fmt.Sprint(lim)}, globs...)...) //nolint:gosec // the test's own
-		cmd.Env = append(os.Environ(), "HOME="+home)
+		cmd.Env = append(append(testGitVars(), os.Environ()...), "HOME="+home)
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatal(err)
@@ -157,6 +157,7 @@ func TestParseAgentTrees(t *testing.T) {
 // doesn't look. A VM whose worktrees are clean, or without opencode, is
 // deleted without the question.
 func TestRmAgentTrees(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	lc := Lifecycle{e}
 	st := existingVM(t, e, Options{Agents: &[]string{"opencode"}, Network: "open"})
@@ -362,6 +363,7 @@ func TestRmVMAgentTrees(t *testing.T) {
 // after its question and before anything changes; without --clean-home it
 // doesn't look.
 func TestUpdateAgentTrees(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	home := homeFiles(t, ".bash_history", "ls\n")
 	looked := 0
@@ -399,6 +401,7 @@ func TestUpdateAgentTrees(t *testing.T) {
 // together: both shown, one question (remake_anyway), and without a
 // terminal the clone's refusal, which asks for one.
 func TestSetCloneAgentTrees(t *testing.T) {
+	t.Parallel()
 	e, f, vmfs := cloneEnv(t)
 	inner := f.ExecFunc
 	looked := 0
@@ -447,6 +450,7 @@ func TestSetCloneAgentTrees(t *testing.T) {
 // and before anything changes; one that keeps the home folder doesn't
 // look, and --no-worktree-check warns instead.
 func TestRemakeAgentTrees(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	home := homeFiles(t, ".bash_history", "ls\n")
 	w := ".local/share/opencode/worktree/abc/x"

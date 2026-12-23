@@ -18,7 +18,6 @@ import (
 // from base, and g, tracked besides.
 func conflictRepo(t *testing.T) string {
 	t.Helper()
-	gitEnv(t)
 	dir := filepath.Join(t.TempDir(), "host")
 	gitIn(t, filepath.Dir(dir), "init", "-q", "-b", "main", dir)
 	writeIn(t, dir, "f", "base\n")
@@ -56,6 +55,7 @@ func seedOK(t *testing.T, dir string) string {
 // clone is in the same rebase, git rebase --continue there finishes it,
 // and the autostashed change comes back.
 func TestSeedRebaseAutostash(t *testing.T) {
+	t.Parallel()
 	dir := conflictRepo(t)
 	gitIn(t, dir, "checkout", "-q", "topic")
 	writeIn(t, dir, "g", "wip\n")
@@ -80,6 +80,7 @@ func TestSeedRebaseAutostash(t *testing.T) {
 // A merge stopped on a conflict: the VM's clone has MERGE_HEAD, and git
 // commit there makes the merge, of both parents.
 func TestSeedMergeConflict(t *testing.T) {
+	t.Parallel()
 	dir := conflictRepo(t)
 	stopped(t, dir, "merge", "topic")
 	vm := seedOK(t, dir)
@@ -96,6 +97,7 @@ func TestSeedMergeConflict(t *testing.T) {
 
 // Bisect: the VM's clone is bisecting as the repo is, and goes on.
 func TestSeedBisect(t *testing.T) {
+	t.Parallel()
 	dir := conflictRepo(t)
 	for i := range 4 {
 		writeIn(t, dir, "n", strings.Repeat("x", i)+"\n")
@@ -119,6 +121,7 @@ func TestSeedBisect(t *testing.T) {
 // done, and a commit only a merge message names, which no file that
 // holds object ids does.
 func TestSeedNoStaleState(t *testing.T) {
+	t.Parallel()
 	dir := conflictRepo(t)
 	writeIn(t, dir, ".env", "SECRET=1\n")
 	gitIn(t, dir, "add", ".env")
@@ -155,6 +158,7 @@ func TestSeedNoStaleState(t *testing.T) {
 // untracked files too, but a git stash --all entry, which holds ignored
 // files, which is named.
 func TestSeedStash(t *testing.T) {
+	t.Parallel()
 	dir := conflictRepo(t)
 	writeIn(t, dir, ".gitignore", "*.log\n")
 	gitIn(t, dir, "add", ".gitignore")
@@ -213,6 +217,7 @@ func TestSeedStashWorktree(t *testing.T) {
 // The clone check reports the VM's own stash entries, as stash@{N}, never
 // those its seed stored, and they come back as stash-N, by their commit.
 func TestCloneStateStash(t *testing.T) {
+	t.Parallel()
 	dir := conflictRepo(t)
 	writeIn(t, dir, "f", "host\n")
 	gitIn(t, dir, "stash", "push", "-q", "-m", "host")
@@ -238,6 +243,7 @@ func TestCloneStateStash(t *testing.T) {
 // saves it as saved/devvm/stash-N without its untracked files, which go
 // to saved/devvm/stash-N-untracked, named, so git stash apply plants none.
 func TestRmFetchesStash(t *testing.T) {
+	t.Parallel()
 	e, f, vmfs := cloneEnv(t)
 	st := existingVM(t, e, Options{Network: "open", Clone: true})
 	clone := vmfs + e.Dir

@@ -228,6 +228,7 @@ func moveFolder(t *testing.T, e *Env, name string) (was, now string) {
 // asking. A new folder at the old path gets a VM of its own, by its next
 // name.
 func TestMoveHere(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	st := existingVM(t, e, Options{Network: "open"})
 	vm := st.Name()
@@ -412,6 +413,7 @@ func TestMoveHereSeveral(t *testing.T) {
 // again; it refuses a VM whose folder is there, a --clone VM, and a
 // folder with a VM of its own.
 func TestAdoptVM(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	st := existingVM(t, e, Options{Network: "open"})
 	vm, web := st.Name(), e.Dir

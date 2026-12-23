@@ -81,6 +81,7 @@ func outsideFolder(t *testing.T, e *Env, vm vmname.VM) []string {
 // A VM with network policy, its proxy running, has no file named for it
 // outside its folder.
 func TestTeardownLeavesNothing(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	f.LifelineFile = filepath.Join(e.Dirs.Lima, "vm", "ha.pid")
 	f.ExecFunc = noDirect
@@ -131,6 +132,7 @@ func TestTeardownLeavesNothing(t *testing.T) {
 // A new VM made where an earlier one's folder was left (its backend lost
 // it) gets a clean folder: none of the earlier VM's files.
 func TestCreateClearsFolder(t *testing.T) {
+	t.Parallel()
 	e, f, _ := upEnv(t, allNative())
 	st := existingVM(t, e, Options{Network: "open"})
 	everyFile(t, e, st.Name())

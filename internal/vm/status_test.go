@@ -67,6 +67,7 @@ func TestGitLockWaits(t *testing.T) {
 // line, as it may ask for a key's passphrase on the terminal: in a
 // stopped VM's launch and a running VM's, with either agent.
 func TestSSHAddOffStatusLine(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{sshagent.On, sshagent.Devvm} {
 		t.Run(mode, func(t *testing.T) {
 			e, f, _ := upEnv(t, allNative())
@@ -114,6 +115,7 @@ func TestSSHAddOffStatusLine(t *testing.T) {
 // api, which runs, then stops, then goes; a link session starts under a
 // status line too.
 func TestCommandStatusLines(t *testing.T) {
+	t.Parallel()
 	for _, running := range []bool{true, false} {
 		e, f, _ := upEnv(t, allNative())
 		f.LifelineFile = filepath.Join(e.Dirs.Lima, "vm", "ha.pid")
@@ -267,6 +269,7 @@ func TestCommandStatusLines(t *testing.T) {
 // confined tier and on the open one, so the user sees what devvm waits
 // for. Only the shell, which takes the terminal, runs without one.
 func TestLaunchStatusLines(t *testing.T) {
+	t.Parallel()
 	for _, network := range []netpolicy.Tier{netpolicy.TierAllowlist, netpolicy.TierOpen} {
 		t.Run(string(network), func(t *testing.T) {
 			e, f, _ := upEnv(t, allNative())

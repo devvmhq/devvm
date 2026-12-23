@@ -97,6 +97,7 @@ func within(t *testing.T, f func() error) error {
 // outside the repo changes; once the link is gone, the same repo fetches
 // as ever.
 func TestFetchHostileRepo(t *testing.T) {
+	t.Parallel()
 	e, _, vmfs := cloneEnv(t)
 	existingVM(t, e, Options{Network: "open", Clone: true})
 	clone := vmfs + e.Dir
@@ -196,7 +197,7 @@ func TestSeedTreeInMirror(t *testing.T) {
 // the main repo's, so devvm reads neither its config.worktree nor the
 // repo's config for it.
 func TestIdentityRepos(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	src := filepath.Join(root, "src")
 	gitIn(t, root, "init", "-q", "-b", "main", src)
@@ -230,6 +231,7 @@ func TestIdentityRepos(t *testing.T) {
 // repo: nothing it names runs, nothing waits, and the VM's work is kept
 // as saved branches, written by devvm.
 func TestRmHostileRepo(t *testing.T) {
+	t.Parallel()
 	e, _, vmfs := cloneEnv(t)
 	existingVM(t, e, Options{Network: "open", Clone: true})
 	clone := vmfs + e.Dir

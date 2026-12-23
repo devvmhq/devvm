@@ -227,6 +227,7 @@ func TestReadConfigUnread(t *testing.T) {
 // In the VM: the settings set, the pre-commit hook, which runs; a try
 // again changes nothing the VM set since.
 func TestSeedConfig(t *testing.T) {
+	t.Parallel()
 	dir := settingsRepo(t)
 	vm := seedOK(t, dir)
 	if got := gitIn(t, vm, "remote", "get-url", "origin"); got != "https://github.com/x/y.git" {
@@ -345,6 +346,7 @@ func TestReadConfigHooksPathWorktree(t *testing.T) {
 // the VM changed since, and one without it too, but gives one the VM lacks
 // the host's value again.
 func TestSeedConfigRetry(t *testing.T) {
+	t.Parallel()
 	dir := settingsRepo(t)
 	vm := seedOK(t, dir)
 	if _, err := os.Stat(filepath.Join(vm, ".git", seedConfigMarker)); err != nil {
@@ -434,6 +436,7 @@ func TestReadConfigHooksFolder(t *testing.T) {
 // setting, the tracked files, and neither the ignored folder nor the git
 // dir's hooks, which git here doesn't run.
 func TestSeedConfigHusky(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, hooksPath, ignored string }{
 		{"v8", ".husky", ".husky/_/husky.sh"},
 		{"v9", ".husky/_", ".husky/_/pre-commit"},
@@ -464,6 +467,7 @@ func TestSeedConfigHusky(t *testing.T) {
 // worktree's config.worktree, is one in the VM too, in the main worktree
 // and in a linked one.
 func TestSeedConfigSparse(t *testing.T) {
+	t.Parallel()
 	for _, linked := range []bool{false, true} {
 		t.Run(map[bool]string{false: "main", true: "linked"}[linked], func(t *testing.T) {
 			dir := safetyRepo(t, map[string]string{"a/f": "a\n", "b/f": "b\n"})

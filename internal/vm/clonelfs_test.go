@@ -70,6 +70,7 @@ func TestParseLFSPointer(t *testing.T) {
 // the repo lacks isn't sent, and one that isn't what its pointer names
 // fails the seed rather than go.
 func TestSeedLFS(t *testing.T) {
+	t.Parallel()
 	dir := safetyRepo(t, map[string]string{".gitattributes": "*.bin filter=lfs diff=lfs merge=lfs -text\n"})
 	have := lfsFile(t, dir, "a.bin", "the content\n", true)
 	lacks := lfsFile(t, dir, "b.bin", "not here\n", false)
@@ -141,6 +142,7 @@ func TestLFSHeader(t *testing.T) {
 // pointer names goes into .git/lfs/objects; one that isn't, or that the
 // VM lacks too, stays out, named.
 func TestFetchLFS(t *testing.T) {
+	t.Parallel()
 	e, _, vmfs := cloneEnv(t)
 	writeIn(t, e.Dir, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
 	gitIn(t, e.Dir, "add", "-A")

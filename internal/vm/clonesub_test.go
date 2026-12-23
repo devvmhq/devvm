@@ -22,6 +22,7 @@ import (
 // a record from an earlier launch that then fails its checks keeps the
 // record too.
 func TestUpCloneSubmoduleFailedKeepsRecord(t *testing.T) {
+	t.Parallel()
 	e, f, vmfs := cloneEnv(t)
 	submoduleRepos(t, t.TempDir(), e.Dir)
 	exec := f.ExecFunc
@@ -101,6 +102,7 @@ func submoduleRepos(t *testing.T, root, dir string) {
 // it into a saved branch there once told to, and removes each one's
 // remote with the VM.
 func TestUpCloneSubmodules(t *testing.T) {
+	t.Parallel()
 	e, f, vmfs := cloneEnv(t)
 	submoduleRepos(t, t.TempDir(), e.Dir)
 	st := existingVM(t, e, Options{Network: "open", Clone: true})
@@ -212,7 +214,7 @@ func keptPaths(kept []keptSubmodule) []string {
 // are kept, each named. A folder of repos' walk passes over a submodule
 // of a repo in the folder, but not one whose repo is outside it.
 func TestHostSubmodules(t *testing.T) {
-	gitEnv(t)
+	t.Parallel()
 	root := t.TempDir()
 	for _, n := range []string{"deep", "lib", "other"} {
 		gitIn(t, root, "init", "-q", "-b", "main", n)
@@ -272,6 +274,7 @@ func TestHostSubmodules(t *testing.T) {
 // about, never refused; and devvm clone add of it says it's the clone's
 // already.
 func TestUpCloneSubmoduleKept(t *testing.T) {
+	t.Parallel()
 	e, f, vmfs := cloneEnv(t)
 	root := t.TempDir()
 	submoduleRepos(t, root, e.Dir)
@@ -320,11 +323,11 @@ func TestUpCloneSubmoduleKept(t *testing.T) {
 // (clone_git_elsewhere), its parent a linked worktree's too. As a
 // submodule of a --clone repo, it's still copied.
 func TestCloneSubmoduleFolderRefused(t *testing.T) {
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	gitEnv(t)
 	dir := filepath.Join(root, "app")
 	gitIn(t, root, "init", "-q", "-b", "main", dir)
 	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "one")

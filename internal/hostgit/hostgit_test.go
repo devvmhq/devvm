@@ -363,6 +363,26 @@ func TestCommandIgnoresGitEnv(t *testing.T) {
 	}
 }
 
+// A context's environment (WithEnviron) is what host git starts from, in
+// place of devvm's process's, and environ leaves out the same variables
+// of it; one made without runs in the process's own.
+func TestCommandWithEnviron(t *testing.T) {
+	t.Setenv("DEVVM_HOSTGIT_TEST", "the process's")
+	given := []string{"PATH=/given:rel", "DEVVM_HOSTGIT_GIVEN=its own", "GIT_DIR=/elsewhere", "HOME=/h"}
+	got := Command(WithEnviron(t.Context(), given), "version").Env
+	if !slices.Contains(got, "PATH=/given") || !slices.Contains(got, "DEVVM_HOSTGIT_GIVEN=its own") ||
+		slices.Contains(got, "DEVVM_HOSTGIT_TEST=the process's") || slices.Contains(got, "GIT_DIR=/elsewhere") || slices.Contains(got, "HOME=/h") {
+		t.Errorf("with an environment, git's is %q", got)
+	}
+	cmd, _ := Transfer(WithEnviron(t.Context(), given), "version")
+	if !slices.Contains(cmd.Env, "DEVVM_HOSTGIT_GIVEN=its own") || slices.Contains(cmd.Env, "DEVVM_HOSTGIT_TEST=the process's") {
+		t.Errorf("a transfer's is %q", cmd.Env)
+	}
+	if got := Command(t.Context(), "version").Env; !slices.Contains(got, "DEVVM_HOSTGIT_TEST=the process's") {
+		t.Errorf("without one, git's is %q", got)
+	}
+}
+
 // UserConfigsIn reads your config as git does at a repo: the system's
 // file, then your global one over it, your includes followed where they
 // are, ~/ as your home, relative to the file they're in, an includeIf met

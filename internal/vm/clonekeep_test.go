@@ -48,6 +48,7 @@ func TestEmptiedDir(t *testing.T) {
 // when its clone isn't made yet. One in a folder that lasts, or a VM
 // that mounts its folder, runs nothing.
 func TestKeepCloneRuns(t *testing.T) {
+	t.Parallel()
 	e, f, _ := cloneEnv(t)
 	st := existingVM(t, e, Options{Network: "open", Clone: true})
 	for _, tc := range []struct {
@@ -189,6 +190,7 @@ func TestKeepScript(t *testing.T) {
 // and the user is warned that it can be lost (clone_in_emptied); a
 // mount that fails fails the start (clone_keep_failed).
 func TestKeepCloneAnswers(t *testing.T) {
+	t.Parallel()
 	e, f, _ := cloneEnv(t)
 	st := existingVM(t, e, Options{Network: "open", Clone: true})
 	tg := &target{f: project.Folder{Dir: "/tmp/web", Name: st.Name()}, st: st, b: f}

@@ -290,6 +290,7 @@ func TestTarLines(t *testing.T) {
 // without end. An attribute the new VM can't set is said, and the remake
 // goes on.
 func TestRemakeHomeRoom(t *testing.T) {
+	t.Parallel()
 	e, f, st, _ := remakeEnv(t)
 	vm := st.Name()
 	rest := f.ExecFunc
