@@ -36,10 +36,14 @@ func GitEnv(env []string) []string {
 
 // Git is plain git, as a test runs it on a repo of its own: in the test's environment without
 // GitEnv's variables, whatever git ran the tests, and with no config but the repo's own (no
-// global or system file). Every test's git runs through it, which the structure test checks.
+// global or system file, and no XDG_CONFIG_HOME, whose attributes and ignores git reads too).
+// It starts no maintenance of its own (maintenance.auto, gc.auto), which git runs detached after
+// a commit, a merge or a rebase, so none writes in a test's repo once the test is done with it.
+// Every test's git runs through it, which the structure test checks.
 func Git(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // a test's own git, on its own repo
-	cmd.Env = append(GitEnv(os.Environ()), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+	cmd.Env = append(GitEnv(os.Environ()), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "XDG_CONFIG_HOME="+os.DevNull,
+		"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=maintenance.auto", "GIT_CONFIG_VALUE_0=false", "GIT_CONFIG_KEY_1=gc.auto", "GIT_CONFIG_VALUE_1=0")
 	return cmd
 }
 

@@ -274,8 +274,10 @@ func sandbox(env *testscript.Env, bin, stubs string) error {
 	if err := os.WriteFile(filepath.Join(root, "data", "devvm", "settings.json"), []byte(`{"features": []}`+"\n"), 0o600); err != nil {
 		return err
 	}
-	// git takes a bare repo only when it's named, as devvm doctor asks.
-	if err := os.WriteFile(filepath.Join(root, "home", ".gitconfig"), []byte("[safe]\n\tbareRepository = explicit\n"), 0o600); err != nil {
+	// git takes a bare repo only when it's named, as devvm doctor asks, and starts no maintenance,
+	// which it runs detached after a commit, writing in the script's folder once it's done.
+	gitconfig := "[safe]\n\tbareRepository = explicit\n[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n"
+	if err := os.WriteFile(filepath.Join(root, "home", ".gitconfig"), []byte(gitconfig), 0o600); err != nil {
 		return err
 	}
 	// Ubuntu's cloud images: a dated release in a folder, as Ubuntu
