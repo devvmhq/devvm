@@ -161,6 +161,10 @@ func (e finder) moveHere(ctx context.Context, dir string, mv moves, rec *recorde
 	}
 	st := found[0]
 	vm, was := st.Name(), st.Dir
+	// Refused before it's asked about, as move would refuse it.
+	if err := refuseTemp(e.Dirs, dir); err != nil {
+		return project.Folder{}, nil, err
+	}
 	if mv == moveAsk {
 		yes, err := e.Ask(msg.MoveVM(vm, was).RefusedWith(msg.VMMovedHere(vm, was)))
 		if err != nil {
@@ -215,6 +219,10 @@ func (e finder) adoptVM(ctx context.Context, name string, force bool) error {
 		return err
 	} else if own != "" {
 		return msg.AdoptHasVM(own)
+	}
+	// Refused before it's asked about, as move would refuse it.
+	if err := refuseTemp(e.Dirs, dir); err != nil {
+		return err
 	}
 	id, err := platform.FolderID(dir)
 	if err != nil {

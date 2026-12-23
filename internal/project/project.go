@@ -188,9 +188,28 @@ func Slug(base string, n int) string {
 
 // Unsafe is what a project folder mustn't be, hold or be inside: the user's
 // home, devvm's config and data folders and its Lima home. A VM gets its
-// folder read-write.
+// folder read-write. Nor may it be or hold one of Temps, the system's
+// temporary folders (platform.TempFolders), which other programs share.
 type Unsafe struct {
 	Home, Config, Data, Lima string
+	Temps                    []string
+}
+
+// Temp returns the physical path (paths.Physical) of the first of Temps
+// that dir, a physical path, is or holds, compared by name and by identity
+// as Holds compares (paths.In), or "". A VM there could read what other
+// programs keep in it, such as a copy of a key. A folder inside one, such
+// as /tmp/proj, is a project folder like any other.
+func (u Unsafe) Temp(dir string) string {
+	for _, t := range u.Temps {
+		if t == "" {
+			continue
+		}
+		if p := paths.Physical(t); paths.In(p, dir) {
+			return p
+		}
+	}
+	return ""
 }
 
 // Holds returns the first of these folders that dir, a physical path, is

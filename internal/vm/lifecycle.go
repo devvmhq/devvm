@@ -162,6 +162,11 @@ func (e Lifecycle) rmTarget(ctx context.Context, t *target, command string, o Rm
 			return nil
 		}
 	}
+	// A VM started only to save its work, its folder being or holding a
+	// temporary folder, stays up from its check to its export, so it
+	// boots once, and is stopped again unless it's deleted (stopSaved).
+	t.saveHeld = true
+	defer t.stopSaved(ctx)
 	check := workCheck{clones: e.clones, command: "devvm rm", clone: checkClone, trees: checkTrees}
 	if keep, err := check.run(ctx, t); err != nil || keep {
 		return err
@@ -370,9 +375,11 @@ func (e Lifecycle) export(ctx context.Context, t *target, file string, failed er
 	if own {
 		file = x.newFile(vm, time.Now())
 	}
-	if err := t.ensureRunning(ctx); err != nil {
+	stopAgain, err := t.ensureRunningToSave(ctx)
+	if err != nil {
 		return err
 	}
+	defer stopAgain()
 	defer e.Status(msg.HistoryExporting(vm))()
 	// devvm's exports folder is the user's alone; a folder the user named
 	// keeps its mode.

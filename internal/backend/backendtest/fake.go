@@ -65,9 +65,11 @@ type Fake struct {
 	// anything, after recording the call.
 	BuildErr func(backend.ImageSpec) error
 	// StartErr, when set, is what each Start of a stopped VM fails with,
-	// if anything, after recording the call, the VM left stopped: a
-	// backend that stopped it again (a RemountError). It's called with
-	// the fake locked.
+	// if anything, after recording the call, the VM left as StartErr
+	// leaves it: stopped, as a backend that stopped it again (a
+	// RemountError) leaves it, unless StartErr marks it running in
+	// Instances, as a start that failed after the boot does. It's called
+	// with the fake locked, so it reads and writes Instances directly.
 	StartErr func(vm vmname.VM, w backend.Want) error
 	// PackagesOut is the tar stream a build's packages give back, read by
 	// its Take (none: empty); PackagesSent is what the last build's Send

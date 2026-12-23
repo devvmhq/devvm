@@ -606,6 +606,10 @@ func (e Lifecycle) SetClone(ctx context.Context, command, mode string, o RemakeO
 // lost.
 func (e Lifecycle) canSwitch(ctx context.Context, t *target, p *remakeInVM, o RemakeOptions) error {
 	vm := t.f.Name
+	// Refused before its repos are asked about, as remaking.check would.
+	if err := e.remaking.refuseTemp(t, *p); err != nil {
+		return err
+	}
 	if p.Clone == CloneOn {
 		to, err := e.clones.planClone(ctx, t.f.Dir, o.Repos, t.f.Name)
 		if err != nil {

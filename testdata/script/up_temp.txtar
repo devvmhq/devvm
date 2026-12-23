@@ -1,0 +1,130 @@
+# A project folder that is or holds a temporary folder, which other
+# programs share, is refused, with --unsafe-folder or --clone too, and
+# devvm adopt won't move a VM there. A folder inside one is a project
+# folder like any other. A VM made for such a folder before devvm refused
+# it is never deleted, and never started but to save its work: devvm rm
+# exports its agents' history, then deletes it.
+
+# The temporary folder, a folder that holds it and the root are refused,
+# and so are /tmp and $TMPDIR given through a link.
+env TMPDIR=$WORK/tmp/t
+mkdir $TMPDIR
+cd $WORK/tmp/t
+! exec devvm --network open
+stderr '^devvm: temp_folder dir=/\S*/tmp/t temp=/\S*/tmp/t$'
+cd $WORK/tmp
+! exec devvm --network open --unsafe-folder
+stderr '^devvm: temp_folder dir=/\S*/tmp temp=/\S*/tmp/t$'
+! stderr unsafe_folder_used
+! exec devvm --network open --clone
+stderr '^devvm: temp_folder dir=/\S*/tmp temp=/\S*/tmp/t$'
+cd /
+! exec devvm --network open
+stderr '^devvm: temp_folder dir=/ temp=/\S*/tmp/t$'
+env TMPDIR=
+cd /tmp
+! exec devvm --network open
+stderr '^devvm: temp_folder dir=(/private)?/tmp temp=(/private)?/tmp$'
+symlink $WORK/link -> $WORK/tmp/t
+env TMPDIR=$WORK/link/
+cd $WORK/tmp
+! exec devvm --network open
+stderr '^devvm: temp_folder dir=/\S*/tmp temp=/\S*/tmp/t$'
+stub_calls
+! stdout 'create|clone'
+
+# A folder inside it is fine.
+mkdir $WORK/tmp/t/proj
+cd $WORK/tmp/t/proj
+exec devvm --network open --no-git-protect
+! stderr temp_folder
+stdout '^==> creating_from image=base vm=devvm-proj-[0-9a-f]{14}$'
+
+# devvm adopt refuses to move a VM into such a folder.
+project app
+exec devvm --network open --no-git-protect
+vm_name APP app
+rm $WORK/app
+cd $WORK/tmp
+! exec devvm adopt $APP --force
+stderr '^devvm: temp_folder dir=/\S*/tmp temp=/\S*/tmp/t$'
+vm_state $APP_dir/vm.json
+stdout '^dir=/\S*/app$'
+
+# A VM made for a folder that now holds the temporary folder. While it
+# runs, a launch and devvm restart, before it stops it, refuse it, naming
+# devvm stop, and a remake, as devvm clone on makes, refuses it before it
+# asks anything. devvm stops, starts and deletes nothing.
+env TMPDIR=
+project old
+exec devvm --network open --no-git-protect --agents claude
+vm_name OLD old
+env TMPDIR=$WORK/old/t
+stub_reset
+! exec devvm
+stderr '^devvm: temp_folder_vm_running dir=/\S*/old temp=/\S*/old/t vm=devvm-old-[0-9a-f]{14}$'
+! stderr project_agent_folder
+! exec devvm restart
+stderr '^devvm: temp_folder_vm_running dir=/\S*/old temp=/\S*/old/t vm=devvm-old-[0-9a-f]{14}$'
+! exec devvm clone on --force
+stderr '^devvm: temp_folder_vm dir=/\S*/old temp=/\S*/old/t vm=devvm-old-[0-9a-f]{14}$'
+stub_calls
+! stdout 'limactl (start|stop|delete|clone|create)'
+exists $OLD_dir/vm.json
+# Stopped, a launch refuses it too.
+exec limactl stop $OLD
+stub_reset
+! exec devvm
+stderr '^devvm: temp_folder_vm dir=/\S*/old temp=/\S*/old/t vm=devvm-old-[0-9a-f]{14}$'
+stub_calls
+! stdout 'limactl start'
+# devvm history export starts it only to export its agents' history,
+# with a warning, then stops it again.
+exec devvm history export
+stderr '^devvm: temp_folder_vm_save dir=/\S*/old temp=/\S*/old/t vm=devvm-old-[0-9a-f]{14}$'
+stdout '^==> exported file=\S*/data/devvm/exports/devvm-old-[0-9a-f]{14}-[0-9]{8}-[0-9]{6}\.tar\.gz vm=devvm-old-[0-9a-f]{14}$'
+stub_calls
+stdout 'limactl start .*devvm-old-[0-9a-f]{14}'
+stdout 'limactl stop .*devvm-old-[0-9a-f]{14}'
+# In a folder inside it, its VM isn't a parent's to use: devvm names it,
+# and the folder gets a VM of its own.
+mkdir $WORK/old/sub
+cd $WORK/old/sub
+exec devvm --network open --no-git-protect
+stdout '^==> temp_parent_vm dir=/\S*/old vm=devvm-old-[0-9a-f]{14}$'
+! stdout using_parent_vm
+stdout '^==> creating_from image=base vm=devvm-sub-[0-9a-f]{14}$'
+# devvm rm starts it once, only to check its work and export its agents'
+# history, with one warning, then deletes it; one whose export fails is
+# kept, and stopped again.
+cd $WORK/old
+stub_reset
+exec sh -c 'echo "tar -czf" > "$STUB_DIR/shell-fails-on"'
+! exec devvm rm --force
+stderr '^devvm: export_failed_kept command=devvm rm vm=devvm-old-[0-9a-f]{14}$'
+stderr -count=1 temp_folder_vm_save
+stub_calls
+stdout -count=1 '^limactl start '
+stdout -count=1 '^limactl stop '
+rm $STUB_DIR/shell-fails-on
+exists $OLD_dir/vm.json
+stub_reset
+exec devvm rm --force
+stderr '^devvm: temp_folder_vm_save dir=/\S*/old temp=/\S*/old/t vm=devvm-old-[0-9a-f]{14}$'
+stdout '^==> exported file=\S*/data/devvm/exports/devvm-old-[0-9a-f]{14}-[0-9]{8}-[0-9]{6}\.tar\.gz vm=devvm-old-[0-9a-f]{14}$'
+stdout '^==> deleted vm=devvm-old-[0-9a-f]{14}$'
+stub_calls
+stdout -count=1 '^limactl start '
+! stdout '^limactl stop '
+! exists $OLD_dir/vm.json
+
+# A --clone VM whose clone is made mounts nothing of its folder: it opens.
+env TMPDIR=
+env GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+project cl git
+exec git commit -q --allow-empty -m one
+exec devvm --clone --network open
+vm_name CL cl
+env TMPDIR=$WORK/cl/t
+exec devvm
+! stderr temp_folder

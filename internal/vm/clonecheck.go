@@ -53,13 +53,14 @@ func (e workCheck) run(ctx context.Context, t *target) (bool, error) {
 	if len(repos) == 0 && len(pats) == 0 {
 		return false, nil
 	}
-	if err := t.ensureRunning(ctx); err != nil {
+	stopAgain, err := t.ensureRunningToSave(ctx)
+	if err != nil {
 		return false, e.notStarted(ctx, vm, len(repos) == 0, err)
 	}
+	defer stopAgain()
 	defer e.Status(msg.CloneChecking(vm))()
 	cloneLost := false
 	if len(repos) > 0 {
-		var err error
 		if cloneLost, err = e.cloneLost(ctx, t, c, repos); err != nil {
 			return false, err
 		}

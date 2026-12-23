@@ -70,6 +70,15 @@ type target struct {
 	// undoing: a remake of it isn't done, so its undo runs as this command
 	// ends, and its remake lock is held until then (remaking.hold).
 	undoing bool
+	// saveHeld: the command keeps the VM up across its starts to save
+	// (ensureRunningToSave) and stops it itself (stopSaved), as devvm rm
+	// does for its check and its export.
+	saveHeld bool
+	// savedBoot: a start to save (ensureRunningToSave) booted the VM, or
+	// tried to, having found it stopped (starter.bringUp), so stopSaved
+	// stops it again;
+	// saveWarned: that start's warning (temp_folder_vm_save) was given.
+	savedBoot, saveWarned bool
 }
 
 // need is what a command needs of the VM it acts on. The zero need is
@@ -389,7 +398,8 @@ func (e finder) newName(dir string) (project.Folder, *state.VM, error) {
 }
 
 // parentVM finds the VM of the nearest parent folder with state of its own
-// (project.Parents, stopping before home and the root) for
+// (project.Parents, stopping before home and the root, and at a folder
+// that is or holds a temporary folder, whose VM no start opens) for
 // resolveFolder, else nil, with the nearest folder below it with a .git of
 // its own (repo), the folder devvm runs in included, but none when that's
 // one of a workspace clone's repos (coversRepo). Only folders without
@@ -408,7 +418,18 @@ func (e finder) parentVM(ctx context.Context) (*target, error) {
 	}
 	var found *project.Folder
 	var fst *state.VM
+	u := unsafeOf(e.Dirs)
 	err = e.parents(here, func(pf project.Folder, pst *state.VM) (bool, error) {
+		// A folder that is or holds a temporary folder is no project
+		// folder, and so are those above it, which hold it too. Its VM
+		// isn't started (starter.refuseTempVM), so it's passed over, and
+		// said so, unless it's a --clone VM whose clone is made.
+		if tempOf(u, pf.Dir, pst) != "" {
+			if pst.Exists() {
+				e.Info(msg.TempParentVM(pf.Dir, pf.Name))
+			}
+			return false, nil
+		}
 		if !pst.Exists() {
 			if repo == "" && hasGit(pf.Dir) {
 				repo = pf.Dir

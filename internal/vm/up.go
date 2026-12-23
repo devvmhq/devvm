@@ -16,6 +16,7 @@ import (
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/netpolicy"
+	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/ports"
 	"github.com/devvmhq/devvm/internal/project"
@@ -70,6 +71,9 @@ func (e Launch) Up(ctx context.Context, o Options) error {
 	// has a VM (or a remake of it pending) has one made for this folder.
 	t, err := e.finder.target(ctx, need{own: o.Clone, folder: true})
 	if err != nil {
+		return err
+	}
+	if err := e.refuseTempAt(t); err != nil {
 		return err
 	}
 	e.finder.warnMounted(t, o.Clone)
@@ -610,6 +614,11 @@ func (e creation) plan(ctx context.Context, o Options, f project.Folder, b backe
 	}
 	n := newVM{agent: sshagent.Off}
 	if o.Clone {
+		// Refused before its repos are asked about, as checkUnsafe,
+		// below, checks only a workspace clone.
+		if err := refuseTemp(e.Dirs, f.Dir); err != nil {
+			return newVM{}, err
+		}
 		if n.clone, err = e.clones.planClone(ctx, f.Dir, o.Repos, f.Name); err != nil {
 			return newVM{}, err
 		}
@@ -955,11 +964,15 @@ func (e seeder) seedOnce(ctx context.Context, t *target) error {
 	return e.seedClone(ctx, t)
 }
 
-// checkUnsafe refuses a folder that is or holds the home folder or
-// devvm's state, or is inside devvm's own folders, unless the user means
-// it (unsafe).
+// checkUnsafe refuses a folder that is or holds a temporary folder, which
+// other programs share (temp_folder), whatever the user says, and one
+// that is or holds the home folder or devvm's state, or is inside devvm's
+// own folders, unless the user means it (unsafe).
 func (e Launch) checkUnsafe(dir string, unsafe bool) error {
-	u := project.Unsafe{Home: e.Dirs.Home, Config: e.Dirs.Config, Data: e.Dirs.Data, Lima: e.Dirs.Lima}
+	if err := refuseTemp(e.Dirs, dir); err != nil {
+		return err
+	}
+	u := unsafeOf(e.Dirs)
 	if holds := u.Holds(dir); holds != "" {
 		if !unsafe {
 			return msg.UnsafeFolder(dir, holds)
@@ -971,6 +984,38 @@ func (e Launch) checkUnsafe(dir string, unsafe bool) error {
 			return msg.UnsafeFolderInside(dir, inside)
 		}
 		e.Warn(msg.UnsafeFolderUsed(dir, inside))
+	}
+	return nil
+}
+
+// unsafeOf is what no project folder may be, hold or be inside, for the
+// folders d names (project.Unsafe), with the system's temporary folders
+// (platform.TempFolders).
+func unsafeOf(d paths.Dirs) project.Unsafe {
+	return project.Unsafe{
+		Home: d.Home, Config: d.Config, Data: d.Data, Lima: d.Lima,
+		Temps: platform.TempFolders(d.SystemTemp()),
+	}
+}
+
+// refuseTempAt refuses t, the VM a launch found, before anything is
+// said, asked or deleted, when its folder is or holds a temporary folder:
+// a finished VM as its start would (starter.refuseTempVM), else as a new
+// VM's folder (refuseTemp), which one whose creation didn't finish gets,
+// before it's asked about and deleted (remakeUnfinished).
+func (e Launch) refuseTempAt(t *target) error {
+	if (t.exists || remakePending(t.st)) && t.st.Finished() {
+		return e.starter.refuseTempVM(t, false)
+	}
+	return refuseTemp(e.Dirs, t.f.Dir)
+}
+
+// refuseTemp refuses dir as a new VM's project folder when it is or holds
+// a temporary folder, which other programs share (temp_folder), for a
+// --clone VM too, and whatever --unsafe-folder says.
+func refuseTemp(d paths.Dirs, dir string) error {
+	if temp := unsafeOf(d).Temp(dir); temp != "" {
+		return msg.TempFolder(dir, temp)
 	}
 	return nil
 }

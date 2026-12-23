@@ -372,14 +372,23 @@ A VM mounts its project folder read-write, so devvm refuses to make a VM for a f
 
 - **Your home folder and devvm's folders,** and any folder that holds one: your home folder, `~/.config/devvm`, `~/.local/share/devvm` or devvm's Lima home.
 - **A folder inside one of devvm's own folders,** because a VM there could rewrite the scripts that every image build runs, or the files that devvm runs on this machine.
+- **A temporary folder,** and any folder that holds one, such as `/`: `/tmp`, `/var/tmp`, the folder `TMPDIR` names, and on a Mac the folders that `/tmp` and `/var/tmp` lead to and each user's own temporary folder in `/var/folders`. Other programs keep their files there, so a VM there could read them. A folder inside one, such as `/tmp/myproject`, is a project folder like any other, but the system deletes old files in temporary folders, so keep a project you work on in your home folder.
 - **Another name for one of these folders.** devvm compares the folders themselves, not only their names, so on a Mac, where a name's case doesn't count, `~/.Config/devvm` is refused as `~/.config/devvm` is.
 
-When devvm refuses a folder, make the VM in a project folder inside it, or keep the project somewhere else. A [`--clone`](clone.md) VM mounts nothing from the folder, so devvm doesn't refuse its folder.
+When devvm refuses a folder, make the VM in a project folder inside it, or keep the project somewhere else, such as a folder of its own in your home folder when the folder is or holds a temporary folder. A [`--clone`](clone.md) VM mounts nothing from the folder, so devvm doesn't refuse its folder, unless the folder is or holds a temporary folder.
 
 > [!WARNING]
-> If you mean to give the VM the whole folder, pass `--unsafe-folder` when you make the VM, and devvm warns you that the VM gets read-write access to it ([only the project folder](../internals/security.md#only-the-project-folder)).
+> If you mean to give the VM the whole folder, pass `--unsafe-folder` when you make the VM, and devvm warns you that the VM gets read-write access to it ([only the project folder](../internals/security.md#only-the-project-folder)). `--unsafe-folder` never makes a VM for a folder that is or holds a temporary folder.
 
 A folder inside a coding agent's folder on this machine, such as a skill you work on in `~/.claude/skills`, or one that holds an agent's folder, such as `~/.pi`, isn't refused, but devvm warns at each launch, because code in the VM can change that agent's settings on this machine. Keep such a project somewhere else unless you trust what runs in its VM.
+
+A VM that exists for a folder that is or holds a temporary folder stays, but devvm doesn't open or start it. Move the project to a folder of its own in your home folder, make its VM there, and delete the old VM:
+
+```sh
+devvm rm VM   # exports its agents' history first, then deletes it, running or not
+```
+
+devvm never deletes such a VM itself, and one that runs keeps running until you run `devvm stop VM` or `devvm rm VM`. devvm starts a stopped one only to save its work, which is to export its agents' history, save its settings with `devvm agent save` or check its work before `devvm rm`, then stops it again or deletes it, and it warns once for each command. A [`--clone`](clone.md) VM whose clone is made mounts nothing from the folder, so it opens as any other VM does.
 
 ## Colors
 

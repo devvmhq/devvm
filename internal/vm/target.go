@@ -81,12 +81,61 @@ func (t *target) started(w backend.Want) {
 }
 
 // ensureRunning makes sure the VM runs, for a command that runs in it
-// without a shell (an export, rm's check of a --clone VM, a remake's home
-// folder): it goes through what every start does (starter.bringUp), .git
+// without a shell (an import of agents' history, a remake's home folder;
+// one that only saves what the VM holds is ensureRunningToSave's): it
+// goes through what every start does (starter.bringUp), .git
 // checked, the network tier's self-check and the refusals included.
 func (t *target) ensureRunning(ctx context.Context) error {
 	_, err := t.e.starter.bringUp(ctx, t, upOpts{})
 	return err
+}
+
+// ensureRunningToSave is ensureRunning for a command that only saves what
+// the VM holds or checks its work before it's deleted (upOpts.save): its
+// agents' history exported, its settings saved, devvm rm's check. done,
+// which the caller runs once that's over, stops the VM again (stopSaved),
+// unless the command holds it up itself (saveHeld); a start that fails,
+// which may have booted it, stops it at once. Only a VM that a start to
+// save tried to boot is stopped (savedBoot, which bringUp sets when it
+// finds the VM stopped), never one that ran when its start read it.
+func (t *target) ensureRunningToSave(ctx context.Context) (done func(), err error) {
+	done = func() {
+		if !t.saveHeld {
+			t.stopSaved(ctx)
+		}
+	}
+	if _, err := t.e.starter.bringUp(ctx, t, upOpts{save: true}); err != nil {
+		done()
+		return nil, err
+	}
+	return done, nil
+}
+
+// stopSaved stops the VM again when a start to save booted it (savedBoot)
+// and it runs only so devvm could save its work, its folder being or
+// holding a temporary folder (tempOf), which no VM may keep mounted. It
+// asks the backend first, as a start that failed partway may have booted
+// it, and a VM that's gone, such as one devvm rm deleted, needs nothing.
+// A stop that fails, or a check that does, is warned of
+// (temp_folder_vm_up), as the VM may then run with the folder mounted. It
+// runs on a fresh context, so an interrupt still stops the VM.
+func (t *target) stopSaved(ctx context.Context) {
+	booted := t.savedBoot
+	t.savedBoot = false
+	if !booted || tempOf(unsafeOf(t.e.Dirs), t.f.Dir, t.st) == "" {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	err := t.refresh(ctx)
+	if err == nil && (!t.exists || t.in.Status != backend.StatusRunning) {
+		return
+	}
+	if err == nil {
+		err = t.stop(ctx)
+	}
+	if err != nil {
+		t.e.Warn(msg.TempFolderVMUp(t.f.Dir, t.f.Name).Because(err))
+	}
 }
 
 // exec runs argv in the running VM, its connection carrying the VM's

@@ -1962,6 +1962,30 @@ other = "{{.dir}} is inside {{.inside}}, one of devvm's own folders, so the VM w
 [unsafe_folder_used]
 other = "You passed --unsafe-folder, so the VM gets read-write access to {{.dir}}, which overlaps {{.holds}}."
 
+[temp_folder]
+description = "dir is the folder a new VM would mount, or devvm adopt would move a VM to; temp is the temporary folder it is or holds"
+other = "{{.dir}} is or holds {{.temp}}, a temporary folder that other programs share, so a VM there could read their files. Keep the project in a folder of its own in your home folder, where the system doesn't clear old files, and make its VM there."
+
+[temp_folder_vm]
+description = "dir is vm's project folder, which its start would mount; temp is the temporary folder it is or holds"
+other = "{{.vm}}'s project folder, {{.dir}}, is or holds {{.temp}}, a temporary folder that other programs share, so devvm won't start the VM. Move the project into a folder of its own in your home folder and run devvm there, then run devvm rm {{.vm}} once the VM's work is saved."
+
+[temp_folder_vm_running]
+description = "dir is vm's project folder, which the running vm mounts; temp is the temporary folder it is or holds"
+other = "{{.vm}}'s project folder, {{.dir}}, is or holds {{.temp}}, a temporary folder that other programs share, so devvm won't open the VM, which still runs with it mounted. Run devvm stop {{.vm}}, and once the project is in a folder of its own in your home folder, run devvm rm {{.vm}}."
+
+[temp_folder_vm_up]
+description = "vm was started only to save its work, as its project folder dir is or holds a temporary folder, and stopping it again failed or couldn't be checked"
+other = "{{.vm}} may still run with {{.dir}} mounted, which is or holds a temporary folder, because stopping it again failed, or devvm couldn't tell whether it runs. Run devvm stop {{.vm}}."
+
+[temp_parent_vm]
+description = "dir is a folder that the folder devvm runs in is inside, which is or holds a temporary folder; vm is dir's VM, which isn't used here"
+other = "{{.vm}}, the VM of {{.dir}}, isn't used in this folder, because {{.dir}} is or holds a temporary folder that other programs share."
+
+[temp_folder_vm_save]
+description = "dir is vm's project folder, which this start mounts; temp is the temporary folder it is or holds; devvm starts the VM only to export its agents' history, save its settings or check its work before devvm rm, and stops it again after, unless it was running"
+other = "{{.vm}}'s project folder, {{.dir}}, is or holds {{.temp}}, a temporary folder that other programs share, so devvm starts the VM, when it's stopped, only to save its work, and then stops it again, unless devvm rm deletes it."
+
 [cpus_not_number]
 description = "flag is --cpus, or config.toml's cpus; value is quoted, as given"
 other = "{{.flag}} takes a whole number of CPUs, not {{.value}}."

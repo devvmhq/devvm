@@ -490,11 +490,15 @@ func (e Lifecycle) remakeNow(ctx context.Context, t *target, p remakeInVM) error
 type remaking struct{ *Env }
 
 // check refuses, before anything runs, to make t's VM again as p says
-// when one of its image's layers is gone, or its backend can't run what
+// when either machine would mount a folder that is or holds a temporary
+// folder, one of its image's layers is gone, or its backend can't run what
 // the VM needs with it (requirements: its ports, and a --clone VM's ssh
 // too), or the disk lacks room for a VM.
 func (e remaking) check(t *target, p remakeInVM) error {
 	vm, b, img := t.f.Name, t.b, image.Name(p.Image)
+	if err := e.refuseTemp(t, p); err != nil {
+		return err
+	}
 	if err := (build.Names{Env: e.Builder(b, fromOf(t, p))}).Check(img); err != nil {
 		return err
 	}
@@ -519,6 +523,23 @@ func (e remaking) check(t *target, p remakeInVM) error {
 		return err
 	}
 	return (backend.Space{Free: e.FreeSpace}).Check(b, vm.String(), func(f backend.Floors) uint64 { return f.VM })
+}
+
+// refuseTemp refuses to make t's VM again as p says when its folder is or
+// holds a temporary folder (temp_folder_vm, as starter.refuseTempVM),
+// unless it's a clone VM that stays one and whose clone is made (tempOf),
+// so neither its old machine nor its new one mounts the folder or copies
+// from it.
+func (e remaking) refuseTemp(t *target, p remakeInVM) error {
+	u := unsafeOf(e.Dirs)
+	temp := u.Temp(t.f.Dir)
+	if isClone(t.st) && wantsClone(t.st, p) {
+		temp = tempOf(u, t.f.Dir, t.st)
+	}
+	if temp != "" {
+		return msg.TempFolderVM(t.f.Dir, temp, t.f.Name)
+	}
+	return nil
 }
 
 // spec is the new machine of t's VM as its state asks for it

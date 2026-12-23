@@ -16,6 +16,7 @@ import (
 	"github.com/devvmhq/devvm/internal/netpolicy"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/ports"
+	"github.com/devvmhq/devvm/internal/project"
 	"github.com/devvmhq/devvm/internal/sshagent"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/tools"
@@ -23,6 +24,47 @@ import (
 	"github.com/devvmhq/devvm/internal/vmname"
 	"github.com/devvmhq/devvm/internal/vmssh"
 )
+
+// refuseTempVM refuses to start t's VM, or go on with it running, when
+// its project folder is or holds a temporary folder, which other programs
+// share (tempOf): one made before devvm refused such a folder
+// (refuseTemp). A stopped one is refused with temp_folder_vm, and one that
+// runs with temp_folder_vm_running, which names devvm stop: devvm never
+// stops or deletes it itself, as it may hold unsaved work. A start only
+// to save that work (save: its agents' history exported, its settings
+// saved, its work checked before devvm rm) goes ahead with a warning
+// (temp_folder_vm_save), so devvm rm can save it first, and the VM is
+// stopped again once that's done (target.ensureRunningToSave).
+func (s starter) refuseTempVM(t *target, save bool) error {
+	temp := tempOf(unsafeOf(s.Dirs), t.f.Dir, t.st)
+	switch {
+	case temp == "":
+		return nil
+	case save:
+		// Once for the command, which may start it to save more than once.
+		if !t.saveWarned {
+			s.Warn(msg.TempFolderVMSave(t.f.Dir, temp, t.f.Name))
+			t.saveWarned = true
+		}
+		return nil
+	case t.in.Status == backend.StatusRunning:
+		return msg.TempFolderVMRunning(t.f.Dir, temp, t.f.Name)
+	}
+	return msg.TempFolderVM(t.f.Dir, temp, t.f.Name)
+}
+
+// tempOf is the temporary folder (u.Temp) that dir, the project folder of
+// the VM whose state is st, is or holds, which a start of the VM would
+// mount, or "". A --clone VM whose clone is made mounts none of its
+// folder and copies no more of it, and its work is on its own disk, so
+// for it there's none; one whose clone isn't made yet would copy from the
+// folder at its next launch (seeder.seedOnce), so it counts.
+func tempOf(u project.Unsafe, dir string, st *state.VM) string {
+	if c := sectionOf[cloneInVM](st, cloneSection); c.On && c.Made.Seeded && (!c.Workspace || c.Made.Files) {
+		return ""
+	}
+	return u.Temp(dir)
+}
 
 // starter is the one way devvm starts a project VM or goes on with one
 // that runs (bringUp), whichever command it's for: a launch, ssh's, a
@@ -44,6 +86,11 @@ type upOpts struct {
 	// which its state's chain and root section don't name yet, so it isn't
 	// checked against them (onItsRoot).
 	remade bool
+	// save: it starts only for devvm to save what the VM holds, its
+	// agents' history or settings, or to check its work before devvm rm,
+	// so one whose folder is or holds a temporary folder starts, with a
+	// warning (refuseTempVM).
+	save bool
 }
 
 // bringUp takes t's VM, made and finished, to running, confined as its
@@ -59,6 +106,9 @@ type upOpts struct {
 func (s starter) bringUp(ctx context.Context, t *target, o upOpts) (backend.Confinement, error) {
 	vm, st, b := t.f.Name, t.st, t.b
 	if err := refuseUnfinished(vm, st); err != nil {
+		return backend.Confinement{}, err
+	}
+	if err := s.refuseTempVM(t, o.save); err != nil {
 		return backend.Confinement{}, err
 	}
 	// A size its state can't hold, refused before anything runs (startOnce reads it again).
@@ -88,6 +138,12 @@ func (s starter) bringUp(ctx context.Context, t *target, o upOpts) (backend.Conf
 	}
 	conf := confinementFor(st)
 	start := func(ctx context.Context) error {
+		// A boot a start to save tries, as this start found the VM
+		// stopped: stopped again once that's saved (target.stopSaved),
+		// even when it fails partway.
+		if o.save && !running {
+			t.savedBoot = true
+		}
 		var err error
 		conf, err = s.start(ctx, t, confinementFor(st))
 		t.fresh = err == nil

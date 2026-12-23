@@ -6128,9 +6128,39 @@ func TakingSlim(vm vmname.VM) M {
 	return M{id: "taking_slim", vals: []val{{"vm", string(vm)}}}
 }
 
+// TempFolder is [temp_folder]: "{{.dir}} is or holds {{.temp}}, a temporary folder that other programs share, so a VM there could read their files. Keep the project in a folder of its own in your home folder, where the system doesn't clear old files, and make its VM there."
+func TempFolder(dir string, temp string) M {
+	return M{id: "temp_folder", vals: []val{{"dir", dir}, {"temp", temp}}}
+}
+
+// TempFolderVM is [temp_folder_vm]: "{{.vm}}'s project folder, {{.dir}}, is or holds {{.temp}}, a temporary folder that other programs share, so devvm won't start the VM. Move the project into a folder of its own in your home folder and run devvm there, then run devvm rm {{.vm}} once the VM's work is saved."
+func TempFolderVM(dir string, temp string, vm vmname.VM) M {
+	return M{id: "temp_folder_vm", vals: []val{{"dir", dir}, {"temp", temp}, {"vm", string(vm)}}}
+}
+
+// TempFolderVMRunning is [temp_folder_vm_running]: "{{.vm}}'s project folder, {{.dir}}, is or holds {{.temp}}, a temporary folder that other programs share, so devvm won't open the VM, which still runs with it mounted. Run devvm stop {{.vm}}, and once the project is in a folder of its own in your home folder, run devvm rm {{.vm}}."
+func TempFolderVMRunning(dir string, temp string, vm vmname.VM) M {
+	return M{id: "temp_folder_vm_running", vals: []val{{"dir", dir}, {"temp", temp}, {"vm", string(vm)}}}
+}
+
+// TempFolderVMSave is [temp_folder_vm_save]: "{{.vm}}'s project folder, {{.dir}}, is or holds {{.temp}}, a temporary folder that other programs share, so devvm starts the VM, when it's stopped, only to save its work, and then stops it again, unless devvm rm deletes it."
+func TempFolderVMSave(dir string, temp string, vm vmname.VM) M {
+	return M{id: "temp_folder_vm_save", vals: []val{{"dir", dir}, {"temp", temp}, {"vm", string(vm)}}}
+}
+
+// TempFolderVMUp is [temp_folder_vm_up]: "{{.vm}} may still run with {{.dir}} mounted, which is or holds a temporary folder, because stopping it again failed, or devvm couldn't tell whether it runs. Run devvm stop {{.vm}}."
+func TempFolderVMUp(dir string, vm vmname.VM) M {
+	return M{id: "temp_folder_vm_up", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
+}
+
 // TempKept is [temp_kept]: "Deleting {{.path}}, which devvm no longer needs, failed: {{.reason}}. Delete it yourself."
 func TempKept(path string, reason string) M {
 	return M{id: "temp_kept", vals: []val{{"path", path}, {"reason", reason}}}
+}
+
+// TempParentVM is [temp_parent_vm]: "{{.vm}}, the VM of {{.dir}}, isn't used in this folder, because {{.dir}} is or holds a temporary folder that other programs share."
+func TempParentVM(dir string, vm vmname.VM) M {
+	return M{id: "temp_parent_vm", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
 }
 
 // TierLinkedClients is [tier_linked_clients]: "{{.vms}} link to {{.vm}} from a stricter tier than {{.tier}}, so it keeps its tier. Remove those links with devvm link rm in their folders first."
@@ -8189,7 +8219,13 @@ var specs = map[string]spec{
 	"stopping":                         {fields: []string{"vm"}},
 	"sync_failed":                      {fields: []string{"vm"}},
 	"taking_slim":                      {fields: []string{"vm"}},
+	"temp_folder":                      {fields: []string{"dir", "temp"}},
+	"temp_folder_vm":                   {fields: []string{"dir", "temp", "vm"}},
+	"temp_folder_vm_running":           {fields: []string{"dir", "temp", "vm"}},
+	"temp_folder_vm_save":              {fields: []string{"dir", "temp", "vm"}},
+	"temp_folder_vm_up":                {fields: []string{"dir", "vm"}},
 	"temp_kept":                        {fields: []string{"path", "reason"}},
+	"temp_parent_vm":                   {fields: []string{"dir", "vm"}},
 	"tier_linked_clients":              {fields: []string{"tier", "vm", "vms"}},
 	"tier_linked_targets":              {fields: []string{"targets", "tier", "vm"}},
 	"token_is_placeholder":             {},

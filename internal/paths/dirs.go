@@ -441,6 +441,16 @@ func (d Dirs) DefaultLima() string { return filepath.Join(d.Data, "lima") }
 // devvm's own, so devvm gc deletes whatever a killed run left there.
 func (d Dirs) DefaultTemp() string { return filepath.Join(d.Data, "tmp") }
 
+// SystemTemp is the system's temporary folder, as os.TempDir gives it:
+// $TMPDIR (Temp, when it isn't DefaultTemp), else /tmp. Other programs
+// share it, so no VM may mount it (project.Unsafe).
+func (d Dirs) SystemTemp() string {
+	if d.Temp != "" && d.Temp != d.DefaultTemp() {
+		return d.Temp
+	}
+	return "/tmp"
+}
+
 // LimaVM is a VM's folder in devvm's Lima home.
 func (d Dirs) LimaVM(vm vmname.VM) string { return filepath.Join(d.Lima, vm.String()) }
 

@@ -26,6 +26,10 @@ func (e Launch) Restart(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
+	// Refused before it's stopped, as its start would refuse it.
+	if err := e.starter.refuseTempVM(t, false); err != nil {
+		return err
+	}
 	if err := t.stopToStart(ctx); err != nil {
 		return err
 	}

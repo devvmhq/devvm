@@ -335,6 +335,76 @@ func TestUnsafeIgnoresCase(t *testing.T) {
 	}
 }
 
+// A folder that is or holds a temporary folder is unsafe, compared by
+// physical path, whatever links, .. or a trailing slash name the temporary
+// folder with, and by identity; a folder inside one, or beside it, isn't.
+func TestUnsafeTemp(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sys := filepath.Join(root, "sys")
+	userT, tmp := filepath.Join(sys, "u", "T"), filepath.Join(sys, "tmp")
+	mkdirs(t, userT, tmp, filepath.Join(sys, "other"))
+	// $TMPDIR is a link to the user's folder, with a trailing slash, as
+	// macOS sets it; /tmp is named through .. .
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(userT, link); err != nil {
+		t.Fatal(err)
+	}
+	u := Unsafe{Temps: []string{"", link + "/", filepath.Join(sys, "other") + "/../tmp"}}
+	for _, tc := range []struct{ dir, temp string }{
+		{userT, userT},
+		{filepath.Join(sys, "u"), userT},
+		{sys, userT},
+		{root, userT},
+		{"/", userT},
+		{tmp, tmp},
+		{tmp + "/", tmp},
+		{filepath.Join(userT, "proj"), ""},
+		{filepath.Join(tmp, "proj"), ""},
+		{filepath.Join(sys, "other"), ""},
+		{tmp + "-sibling", ""},
+		{filepath.Join(root, "home"), ""},
+	} {
+		if got := u.Temp(tc.dir); got != tc.temp {
+			t.Errorf("Temp(%s) = %q, want %q", tc.dir, got, tc.temp)
+		}
+	}
+	// The temporary folders alone: the home folder and devvm's are Holds'.
+	if got := (Unsafe{Home: root}).Temp(root); got != "" {
+		t.Errorf("Temp with no temporary folders = %q", got)
+	}
+}
+
+// On a volume that ignores case, such as macOS's, a folder named in
+// another case that holds a temporary folder is unsafe too.
+func TestUnsafeTempIgnoresCase(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	userT := filepath.Join(root, "folders", "u", "T")
+	mkdirs(t, userT)
+	if _, err := os.Stat(filepath.Join(root, "FOLDERS")); err != nil {
+		t.Skip("this volume tells names apart by case")
+	}
+	u := Unsafe{Temps: []string{userT}}
+	for _, tc := range []struct{ dir, temp string }{
+		{filepath.Join(root, "FOLDERS"), userT},
+		{filepath.Join(root, "Folders", "U"), userT},
+		{filepath.Join(root, "folders", "u", "t"), userT},
+		{filepath.Join(root, "folders", "u", "t", "proj"), ""},
+	} {
+		if err := os.MkdirAll(tc.dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if got := u.Temp(tc.dir); got != tc.temp {
+			t.Errorf("Temp(%s) = %q, want %q", tc.dir, got, tc.temp)
+		}
+	}
+}
+
 // Parents lists the folders a folder is inside, nearest first, stopping
 // before the home folder (given through a symlink too) and the root.
 func TestParents(t *testing.T) {

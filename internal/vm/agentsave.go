@@ -50,9 +50,11 @@ func (e AgentSave) Run(ctx context.Context, agents []string) error {
 	if agents = e.agentsOf(t.st.Name(), tools.Names(t.st), agents); len(agents) == 0 {
 		return nil
 	}
-	if err := t.ensureRunning(ctx); err != nil {
+	stopAgain, err := t.ensureRunningToSave(ctx)
+	if err != nil {
 		return err
 	}
+	defer stopAgain()
 	s, err := e.read(ctx, t, agents)
 	if err != nil {
 		return err
