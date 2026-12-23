@@ -96,6 +96,7 @@ func devvmTempSites() map[string]string {
 		"internal/backend/lima/slimvm.go: slimDisks.importDisk":     "a qcow2 overlay's header, which holds none of the disk's data",
 		"internal/vm/clonestate.go: ignoredThen":                    "the .gitignore files of one stash entry",
 		"internal/sshagent/keycopies.go: NewKeyCopies":              "makes nothing there: it's where devvm 0.2.1 and older left copies of SSH keys, which it finds to delete",
+		"internal/gitrepo/repo.go: EditConfigIn":                    "a copy of one repo's config, which git config edits and devvm renames over it, then deletes",
 	}
 }
 

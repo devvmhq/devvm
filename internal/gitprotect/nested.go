@@ -10,6 +10,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/hostsafety"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -37,7 +38,7 @@ func (p *Protector) nested(ctx context.Context, vm *state.VM, snaps []snapshot, 
 		return nil
 	}
 	n := p.Nested
-	inside, outside := uncovered(p.Dir, snaps, n.Dirs)
+	inside, outside := p.uncovered(snaps, n.Dirs)
 	un := slices.Clone(inside)
 	for _, o := range outside {
 		un = append(un, o[0])
@@ -88,14 +89,16 @@ func (t tree) bare(snaps []snapshot, n *hostsafety.Repos) []string {
 	for _, s := range snaps {
 		known = append(known, s.covered...)
 		for _, d := range s.emb.inside {
-			known = append(known, resolved(d))
+			known = append(known, s.emb.at[d])
 		}
 	}
+	f := t.fence()
+	defer func() { _ = f.Close() }()
 	for _, rel := range n.Dirs {
-		known = append(known, resolved(repoGitDir(filepath.Join(t.Dir, rel))))
+		known = append(known, gitDirIn(f, filepath.Join(t.Dir, rel)))
 	}
 	return slices.DeleteFunc(slices.Clone(n.Bare), func(rel string) bool {
-		r := resolved(filepath.Join(t.Dir, rel))
+		r := resolvedIn(f, filepath.Join(t.Dir, rel))
 		return r != "" && slices.Contains(known, r)
 	})
 }
@@ -159,13 +162,15 @@ func (p *Protector) warnNested(rel []string, m func(l string, n int) msg.M) {
 func programs(ctx context.Context, s snapshot) []string {
 	var out []string
 	g, common := s.git, s.git
-	if d := repoGitDir(s.tree.Root); d != "" {
+	f := s.tree.fence()
+	defer func() { _ = f.Close() }()
+	if d := gitDirIn(f, s.tree.Root); d != "" {
 		g, common = d, d // where a .git file or symlink leads
 	}
-	if c, ok := commonOf(g); ok {
+	if c, ok := commonIn(f, g); ok {
 		common = c // where git reads the config, through a commondir
 	}
-	list := git(ctx, "config", "--file", filepath.Join(common, "config"), "--list", "-z")
+	list := configOf(ctx, filepath.Join(common, "config"), "--list", "-z")
 	for rec := range bytes.SplitSeq(list, []byte{0}) {
 		k, v, _ := bytes.Cut(rec, []byte{'\n'})
 		if key := string(k); runsProgram(key, string(v)) && !slices.Contains(out, key) {
@@ -216,23 +221,32 @@ func runsProgram(key, v string) bool {
 	}, key) || section == "credential" && last == "helper"
 }
 
-// repoGitDir returns the git dir of the repo whose top folder is dir,
-// resolved: its .git folder, the git dir its .git file names (gitdirOf),
-// or where its .git symlink leads; "" when there's none.
-func repoGitDir(dir string) string {
+// repoGitDir returns the git dir of the repo whose top folder is dir, in
+// the project folder: its .git folder, the git dir its .git file names
+// (gitdirIn), or where its .git symlink leads, resolved within the folder
+// (folderIn); or, with outside, the path that the .git file or link names,
+// which leads out of the folder and isn't looked up; "" when there's none.
+// f is the project folder's fence.
+func repoGitDir(f *safefile.Fenced, dir string) (gitDir string, outside bool) {
 	g := filepath.Join(dir, ".git")
 	fi, err := os.Lstat(g)
 	switch {
 	case err != nil:
-		return ""
+		return "", false
 	case fi.IsDir():
-		return g
+		return g, false
 	case fi.Mode().IsRegular():
-		return gitdirOf(g, dir)
+		return gitdirIn(f, g, dir)
 	}
-	r, err := filepath.EvalSymlinks(g)
-	if err != nil || !isDir(r) {
+	return folderIn(f, g)
+}
+
+// gitDirIn is repoGitDir's git dir resolved within the project folder by
+// f, "" for none and for one that leads out of it.
+func gitDirIn(f *safefile.Fenced, dir string) string {
+	d, outside := repoGitDir(f, dir)
+	if outside || d == "" {
 		return ""
 	}
-	return r
+	return resolvedIn(f, d)
 }

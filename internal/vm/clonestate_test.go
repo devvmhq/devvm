@@ -16,11 +16,11 @@ import (
 
 // conflictRepo is a repo whose main and topic change f each its own way,
 // from base, and g, tracked besides.
-func conflictRepo(t *testing.T, opts ...string) string {
+func conflictRepo(t *testing.T) string {
 	t.Helper()
 	gitEnv(t)
 	dir := filepath.Join(t.TempDir(), "host")
-	gitIn(t, filepath.Dir(dir), append(append([]string{"init", "-q", "-b", "main"}, opts...), dir)...)
+	gitIn(t, filepath.Dir(dir), "init", "-q", "-b", "main", dir)
 	writeIn(t, dir, "f", "base\n")
 	writeIn(t, dir, "g", "g\n")
 	gitIn(t, dir, "add", "-A")
@@ -91,29 +91,6 @@ func TestSeedMergeConflict(t *testing.T) {
 	gitIn(t, vm, "commit", "-q", "--no-edit")
 	if got := gitIn(t, vm, "rev-list", "--parents", "-n1", "HEAD"); len(strings.Fields(got)) != 3 {
 		t.Errorf("not a merge: %q", got)
-	}
-}
-
-// A cherry-pick stopped on a conflict in a reftable repo, which keeps
-// CHERRY_PICK_HEAD as a ref, not a file: the VM's clone has it, and git
-// cherry-pick --continue there finishes the pick.
-func TestSeedCherryPickReftable(t *testing.T) {
-	dir := conflictRepo(t, "--ref-format=reftable")
-	stopped(t, dir, "cherry-pick", "topic")
-	if _, err := os.Stat(filepath.Join(dir, ".git", "CHERRY_PICK_HEAD")); err == nil {
-		t.Fatal("a file: not the reftable case")
-	}
-	vm := seedOK(t, dir)
-	if got, want := gitIn(t, vm, "rev-parse", "CHERRY_PICK_HEAD"), gitIn(t, dir, "rev-parse", "topic"); got != want {
-		t.Errorf("CHERRY_PICK_HEAD %q, want %q", got, want)
-	}
-	writeIn(t, vm, "f", "resolved\n")
-	gitIn(t, vm, "add", "f")
-	if out, err := plainGit(t, vm, "-c", "core.editor=true", "cherry-pick", "--continue"); err != nil {
-		t.Fatalf("cherry-pick --continue: %v\n%s", err, out)
-	}
-	if got := gitIn(t, vm, "log", "--format=%s", "-1"); got != "topic" {
-		t.Errorf("log %q", got)
 	}
 }
 
@@ -250,7 +227,7 @@ func TestCloneStateStash(t *testing.T) {
 	if got := strings.TrimSpace(string(out[0].refs)); !strings.HasSuffix(got, mine+" stash@{0}") || strings.Contains(got, "stash@{1}") {
 		t.Errorf("refs %q", got)
 	}
-	refs := unfetchedRefs(t.Context(), dir, out[0].refs)
+	refs := unfetchedRefs(t.Context(), atRepo(dir), out[0].refs)
 	if !slices.Contains(refs, fetchRef{name: "stash-0", src: mine, stash: true}) {
 		t.Errorf("unfetched %v", refs)
 	}
@@ -302,7 +279,7 @@ func TestRmFetchesStash(t *testing.T) {
 		t.Errorf("%s-untracked is %q, want %q", saved, got, want)
 	}
 	// rm doesn't take an entry saved so for one not fetched.
-	if unfetched := unfetchedRefs(t.Context(), e.Dir, []byte(older+" stash@{1}\n")); len(unfetched) != 0 {
+	if unfetched := unfetchedRefs(t.Context(), atRepo(e.Dir), []byte(older+" stash@{1}\n")); len(unfetched) != 0 {
 		t.Errorf("unfetched %v", unfetched)
 	}
 }

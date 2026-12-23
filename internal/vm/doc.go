@@ -67,7 +67,11 @@
 //     clonepartial.go's, each initialised submodule's own clone, recorded
 //     before its copy, clonesub.go's, Git LFS objects both ways, each
 //     checked against its oid, clonelfs.go's, saving a VM's stash entry
-//     clonesave.go's), rm's and a remake's check of the work lost with
+//     clonesave.go's, and the repo on this machine that its work comes
+//     back into, which git reads and adds to only through its mirror,
+//     devvm writing what came and the repo's remote itself, hostrepo.go's
+//     openFetch, mirrored, remoteURL and addRemote), rm's and a remake's
+//     check of the work lost with
 //     the VM's disk (clonecheck.go's workCheck: every repo read in one
 //     command, the seed's record read back, the VM's own stash entries
 //     fetched by commit; agenttrees.go: the agents' worktrees, which an

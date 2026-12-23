@@ -150,12 +150,12 @@ func parseLFSPointer(b []byte) (lfsObject, bool) {
 var errLFSTooMany = errors.New("too many blobs to read as Git LFS pointers")
 
 // lfsPointers are the LFS objects that the blobs among ids (object names,
-// one a line) of the repo at dir name, each once, sorted by oid: those of
+// one a line) of the repo g reads name, each once, sorted by oid: those of
 // at most lfsPointerMax bytes (git cat-file --batch-check) that are a
 // pointer (git cat-file --batch, parseLFSPointer). Both outputs are read
 // as they come, never held whole.
-func lfsPointers(ctx context.Context, dir string, ids io.Reader) ([]lfsObject, error) {
-	check := hostgit.Command(ctx, "-C", dir, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)")
+func lfsPointers(ctx context.Context, g repoGit, ids io.Reader) ([]lfsObject, error) {
+	check := g.command(ctx, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)")
 	check.Stdin = ids
 	var small []string
 	err := streamOut(check, func(r *bufio.Reader) error {
@@ -177,7 +177,7 @@ func lfsPointers(ctx context.Context, dir string, ids io.Reader) ([]lfsObject, e
 	if err != nil || len(small) == 0 {
 		return nil, err
 	}
-	cat := hostgit.Command(ctx, "-C", dir, "cat-file", "--batch")
+	cat := g.command(ctx, "cat-file", "--batch")
 	cat.Stdin = strings.NewReader(strings.Join(small, "\n") + "\n")
 	found := map[string]lfsObject{}
 	err = streamOut(cat, func(r *bufio.Reader) error {
@@ -246,9 +246,15 @@ func streamOut(cmd *exec.Cmd, read func(*bufio.Reader) error) error {
 }
 
 // lfsStorage is the repo at dir's lfs.storage, the folder git-lfs keeps
-// its objects in instead of .git/lfs: "" when it isn't set.
+// its objects in instead of .git/lfs: its own config's, read by devvm
+// (repoConfig), else yours (hostgit.UserConfig); "" when it isn't set.
 func lfsStorage(ctx context.Context, dir string) string {
-	v, _ := hostGit(ctx, dir, "config", "--get", "lfs.storage")
+	if cfg, err := repoConfig(ctx, dir); err == nil {
+		if out, err := hostgit.ConfigOf(ctx, cfg, "--get", "lfs.storage"); err == nil {
+			return strings.TrimSpace(string(out))
+		}
+	}
+	v, _ := hostgit.UserConfig(ctx, "lfs.storage")
 	return v
 }
 
@@ -270,7 +276,7 @@ type lfsSeed struct {
 // or that a link on the way would reach, isn't sent; one whose content
 // isn't its oid's is named (bad).
 func readLFS(ctx context.Context, dir string, ids []string) (lfsSeed, error) {
-	objs, err := lfsPointers(ctx, dir, strings.NewReader(strings.Join(ids, "\n")+"\n"))
+	objs, err := lfsPointers(ctx, seedGit(ctx, dir), strings.NewReader(strings.Join(ids, "\n")+"\n"))
 	if err != nil || len(objs) == 0 {
 		return lfsSeed{}, err
 	}
@@ -351,14 +357,10 @@ func writeLFS(tw *tar.Writer, s lfsSeed) error {
 	return nil
 }
 
-// fetchHead is what the last fetch into the repo at dir brought, as its
+// fetchHead is what the last fetch into h's mirror brought, as its
 // FETCH_HEAD names it: each object, once.
-func fetchHead(ctx context.Context, dir string) []string {
-	p, err := hostGit(ctx, dir, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD")
-	if err != nil {
-		return nil
-	}
-	b, err := safefile.Read(p, 16<<20, safefile.Opts{})
+func fetchHead(h *mirrored) []string {
+	b, err := safefile.Read(filepath.Join(h.mirror.Dir, "FETCH_HEAD"), 16<<20, safefile.Opts{})
 	if err != nil {
 		return nil
 	}
@@ -371,14 +373,14 @@ func fetchHead(ctx context.Context, dir string) []string {
 	return ids
 }
 
-// lfsBase are the objects of the repo at dir's own refs, which bound the
+// lfsBase are the objects of the repo g reads' own refs, which bound the
 // history whose LFS objects come back: every ref but the saved branches
 // (refs/heads/saved/) and a devvm VM's remote-tracking branches
 // (vmRemotes), which hold a VM's work, which git fetch devvm fetches
 // without its LFS objects.
-func lfsBase(ctx context.Context, dir string) []string {
-	out, _ := hostGit(ctx, dir, "for-each-ref", "--format=%(objectname) %(refname)")
-	vms := vmRemotes(ctx, dir)
+func lfsBase(ctx context.Context, g repoGit) []string {
+	out, _ := gitOut(ctx, g, "for-each-ref", "--format=%(objectname) %(refname)")
+	vms := vmRemotes(ctx, g.at())
 	var base []string
 	for line := range strings.Lines(out) {
 		id, ref, _ := strings.Cut(strings.TrimSpace(line), " ")
@@ -392,22 +394,22 @@ func lfsBase(ctx context.Context, dir string) []string {
 	return base
 }
 
-// hasObject reports whether the repo at dir has the object id.
-func hasObject(ctx context.Context, dir, id string) bool {
-	_, err := hostGit(ctx, dir, "cat-file", "-e", id)
+// hasObject reports whether the repo g reads has the object id.
+func hasObject(ctx context.Context, g repoGit, id string) bool {
+	_, err := gitOut(ctx, g, "cat-file", "-e", id)
 	return err == nil
 }
 
 // lfsWanted are the LFS objects that the history of tips, past the
-// repo at dir's own refs (lfsBase), names and the repo lacks (lfsHas),
+// repo g reads' own refs (lfsBase), names and the repo lacks (lfsHas),
 // and its common dir. tips the repo hasn't got are left out, and an
 // object a partial clone lacks is passed over (--missing=allow-promisor).
-func lfsWanted(ctx context.Context, dir string, tips []string) ([]lfsObject, string, error) {
-	objs, err := lfsHistory(ctx, dir, tips, lfsBase(ctx, dir))
+func lfsWanted(ctx context.Context, g repoGit, tips []string) ([]lfsObject, string, error) {
+	objs, err := lfsHistory(ctx, g, tips, lfsBase(ctx, g))
 	if err != nil || len(objs) == 0 {
 		return nil, "", err
 	}
-	return lfsLacks(dir, objs)
+	return lfsLacks(g.at(), objs)
 }
 
 // lfsLacks are those of objs that the repo at dir lacks (lfsHas), and its
@@ -426,13 +428,13 @@ func lfsLacks(dir string, objs []lfsObject) ([]lfsObject, string, error) {
 }
 
 // lfsHistory are the LFS objects that the history of tips names in the
-// repo at dir, past the objects not (lfsPointers of git rev-list
+// repo g reads, past the objects not (lfsPointers of git rev-list
 // --objects): tips the repo hasn't got are left out, and an object a
 // partial clone lacks is passed over (--missing=allow-promisor).
-func lfsHistory(ctx context.Context, dir string, tips, not []string) ([]lfsObject, error) {
+func lfsHistory(ctx context.Context, g repoGit, tips, not []string) ([]lfsObject, error) {
 	var in strings.Builder
 	for _, id := range tips {
-		if objectName.MatchString(id) && hasObject(ctx, dir, id) {
+		if objectName.MatchString(id) && hasObject(ctx, g, id) {
 			in.WriteString(id + "\n")
 		}
 	}
@@ -442,23 +444,25 @@ func lfsHistory(ctx context.Context, dir string, tips, not []string) ([]lfsObjec
 	for _, id := range not {
 		in.WriteString("^" + id + "\n")
 	}
-	list := hostgit.Command(ctx, "-C", dir, "rev-list", "--objects", "--no-object-names", "--missing=allow-promisor", "--stdin")
+	list := g.command(ctx, "rev-list", "--objects", "--no-object-names", "--missing=allow-promisor", "--stdin")
 	list.Stdin = strings.NewReader(in.String())
 	var objs []lfsObject
 	err := streamOut(list, func(r *bufio.Reader) error {
 		var err error
-		objs, err = lfsPointers(ctx, dir, r)
+		objs, err = lfsPointers(ctx, g, r)
 		return err
 	})
 	return objs, err
 }
 
 // vmLFS is the LFS objects of the clone at dir in t's VM, which devvm
-// asks the VM for (lfsSend), and of the repo at dir here.
+// asks the VM for (lfsSend), and of the repo at dir here, which git reads
+// through g, its mirror.
 type vmLFS struct {
 	e   clones
 	t   *target
 	dir string
+	g   repoGit
 }
 
 // only are the LFS objects that the VM's clone has (list), that the repo
@@ -480,11 +484,11 @@ func (v vmLFS) only(ctx context.Context, tips []string) ([]lfsObject, error) {
 	if err != nil || len(missing) == 0 {
 		return nil, err
 	}
-	not := slices.DeleteFunc(seeded, func(id string) bool { return !hasObject(ctx, v.dir, id) })
+	not := slices.DeleteFunc(seeded, func(id string) bool { return !hasObject(ctx, v.g, id) })
 	if len(not) == 0 {
-		not = lfsBase(ctx, v.dir)
+		not = lfsBase(ctx, v.g)
 	}
-	named, err := lfsHistory(ctx, v.dir, tips, not)
+	named, err := lfsHistory(ctx, v.g, tips, not)
 	if err != nil {
 		return nil, err
 	}
@@ -550,9 +554,10 @@ func (e clones) logLFS(dir string, err error) {
 // failure, and lost reports whether the VM's clone may have any of them,
 // so a VM about to go is kept. It fails only when ctx ends, after a
 // warning, or when the question is refused.
-func (e clones) fetchLFS(ctx context.Context, t *target, dir string, tips []string) (lost bool, err error) {
-	rel, v := repoRel(t, dir), vmLFS{e, t, dir}
-	wanted, common, err := lfsWanted(ctx, dir, tips)
+func (e clones) fetchLFS(ctx context.Context, t *target, h *mirrored, tips []string) (lost bool, err error) {
+	dir := h.dir
+	rel, v := repoRel(t, dir), vmLFS{e, t, dir, h}
+	wanted, common, err := lfsWanted(ctx, h, tips)
 	if err == nil {
 		var only []lfsObject
 		only, err = v.only(ctx, tips)
@@ -618,14 +623,15 @@ func (e clones) askLarge(rel string, objs []lfsObject) (bool, error) {
 // their commits, never them.
 // It reports whether there are any, or whether it couldn't tell, which is
 // named too, so the VM isn't deleted without a question.
-func (e clones) lfsUnfetched(ctx context.Context, t *target, dir, path string, refs []byte) bool {
+func (e clones) lfsUnfetched(ctx context.Context, t *target, h *mirrored, path string, refs []byte) bool {
+	dir := h.dir
 	var tips []string
 	for line := range strings.Lines(string(refs)) {
 		sha, _, _ := strings.Cut(strings.TrimSpace(line), " ")
 		tips = append(tips, sha)
 	}
-	v := vmLFS{e, t, dir}
-	wanted, _, err := lfsWanted(ctx, dir, tips)
+	v := vmLFS{e, t, dir, h}
+	wanted, _, err := lfsWanted(ctx, h, tips)
 	var only []lfsObject
 	if err == nil {
 		only, err = v.only(ctx, tips)

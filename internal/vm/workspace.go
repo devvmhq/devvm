@@ -265,7 +265,7 @@ func defaultBranchOf(ctx context.Context, dir string) (def, from string) {
 	head, _ := hostGit(ctx, dir, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
 	list, _ := hostGit(ctx, dir, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin")
 	def, from = defaultBranch(head, strings.Fields(list))
-	if def != "" && !validBranch(ctx, dir, def) {
+	if def != "" && !validBranch(def) {
 		def, from = "", ""
 	}
 	return def, from
@@ -361,17 +361,28 @@ func sayHow(info func(msg.M), s repoSeed, workspace bool) {
 	}
 }
 
-// stillRepo checks, before host git reads or writes the repo at rel in
-// t's workspace clone's folder, that it's still the top of a repo of its
-// own (checkRepoTop: its error), and that no other VM mounts it, which
-// could swap it (finder.mountsRepo: clone_repo_mounted); sub, a
-// submodule of a --clone repo (checkRepoTopOf).
+// stillRepo checks, before host git reads the repo at rel in t's
+// workspace clone's folder for a seed, that it's still the top of a repo
+// of its own with a commit (checkRepoTopOf: its error), and that no other
+// VM mounts it, which could swap it (finder.mountsRepo:
+// clone_repo_mounted); sub, a submodule of a --clone repo.
 func (e clones) stillRepo(ctx context.Context, t *target, rel string, sub bool) error {
-	dir := repoDir(t.f.Dir, rel)
-	if err := checkRepoTopOf(ctx, dir, sub); err != nil {
-		return err
+	return e.stillTop(ctx, t, rel, checkRepoTopOf(ctx, repoDir(t.f.Dir, rel), sub))
+}
+
+// stillOwn is stillRepo before devvm fetches into the repo or writes its
+// remote, which host git reads only through its mirror: its checks are
+// devvm's own (ownTop).
+func (e clones) stillOwn(ctx context.Context, t *target, rel string, sub bool) error {
+	return e.stillTop(ctx, t, rel, ownTop(ctx, repoDir(t.f.Dir, rel), sub))
+}
+
+// stillTop is stillRepo's and stillOwn's, top the check of the repo's top.
+func (e clones) stillTop(_ context.Context, t *target, rel string, top error) error {
+	if top != nil {
+		return top
 	}
-	if vm := e.mountingVM(dir, t.f.Name); vm != "" {
+	if vm := e.mountingVM(repoDir(t.f.Dir, rel), t.f.Name); vm != "" {
 		return msg.CloneRepoMounted(rel, vm)
 	}
 	return nil
@@ -539,8 +550,8 @@ func (e seeder) seedRepo(ctx context.Context, t *target, s repoSeed) (string, er
 		}
 	}
 	if _, ok := remoteURL(ctx, s.dir, remote); !ok {
-		if _, err := hostGit(ctx, s.dir, "remote", "add", remote, cloneURL(vm, s.dir)); err != nil {
-			return "", msg.RemoteAddFailed(remote)
+		if err := addRemote(ctx, s.dir, remote, cloneURL(vm, s.dir)); err != nil {
+			return "", msg.RemoteAddFailed(remote).Because(err)
 		}
 	}
 	// Before the repo is recorded as copied, so a try again copies those
@@ -747,35 +758,47 @@ func (e Clone) Fetch(ctx context.Context) (Fetched, error) {
 	return out, nil
 }
 
+// notOwn is the warning for r, a recorded repo that failed its check
+// (stillOwn) with err, named by its cause: another VM mounting it, a
+// submodule that isn't checked out as one now, or a repo that changed.
+func notOwn(r cloneRepo, err error) msg.M {
+	switch m, ok := errors.AsType[msg.M](err); {
+	case ok && m.ID() == msg.CloneRepoMounted("", "").ID():
+		return m
+	case r.submodule:
+		return msg.CloneSubmoduleUnchecked(r.Path)
+	default:
+		return msg.CloneRepoChanged(r.Path)
+	}
+}
+
 // fetchRepo is Fetch's of the repo r.
 func (e Clone) fetchRepo(ctx context.Context, t *target, r cloneRepo) (FetchedRepo, error) {
 	vm, dir := t.f.Name, repoDir(t.f.Dir, r.Path)
 	url := cloneURL(vm, dir)
 	// Fetched into only while it's still that repo, not one above it or
 	// put in its place, and no other VM can swap it.
-	if err := e.clones.stillRepo(ctx, t, r.Path, r.submodule); err != nil {
-		switch m, ok := errors.AsType[msg.M](err); {
-		case ok && m.ID() == msg.CloneRepoMounted("", "").ID():
-			e.Warn(m)
-		case r.submodule:
-			e.Warn(msg.CloneSubmoduleUnchecked(r.Path))
-		default:
-			e.Warn(msg.CloneRepoChanged(r.Path))
-		}
+	if err := e.clones.stillOwn(ctx, t, r.Path, r.submodule); err != nil {
+		e.Warn(notOwn(r, err))
 		return FetchedRepo{}, nil
 	}
 	switch got, ok := remoteURL(ctx, dir, r.Remote); {
 	case !ok:
-		if _, err := hostGit(ctx, dir, "remote", "add", r.Remote, url); err != nil {
-			return FetchedRepo{}, msg.RemoteAddFailed(r.Remote)
+		if err := addRemote(ctx, dir, r.Remote, url); err != nil {
+			return FetchedRepo{}, msg.RemoteAddFailed(r.Remote).Because(err)
 		}
 	case got != url:
 		e.Warn(msg.CloneRemoteElsewhere(r.Path, r.Remote))
 		return FetchedRepo{}, nil
 	}
-	before := trackingRefs(ctx, dir, r.Remote)
 	fail := msg.CloneFetchFailed(r.Path, vm)
-	if err := e.clones.fetchInto(ctx, t, dir, false, msg.FetchingRepo(r.Path), fail, "+refs/heads/*:refs/remotes/"+r.Remote+"/*"); err != nil {
+	h, err := e.clones.openFetch(ctx, dir)
+	if err != nil {
+		return FetchedRepo{}, fail.Because(err)
+	}
+	defer h.close()
+	before := trackingRefs(ctx, dir, r.Remote)
+	if err := e.clones.fetchInto(ctx, t, h, false, msg.FetchingRepo(r.Path), fail, "+refs/heads/*:refs/remotes/"+r.Remote+"/*"); err != nil {
 		return FetchedRepo{}, err
 	}
 	out := FetchedRepo{Path: r.Path, Remote: r.Remote}
@@ -785,7 +808,7 @@ func (e Clone) fetchRepo(ctx context.Context, t *target, r cloneRepo) (FetchedRe
 		}
 	}
 	slices.Sort(out.Branches)
-	saved, err := e.fetchOwn(ctx, t, dir, r.Remote, fail)
+	saved, err := e.fetchOwn(ctx, t, h, r.Remote, fail)
 	out.Saved = saved
 	return out, err
 }
@@ -814,7 +837,8 @@ fi`
 // saved/<remote>/stash-N (savedPrefix, savedNames), never over one that
 // exists, as rm does. It returns those branches, none when there was
 // nothing to bring.
-func (e Clone) fetchOwn(ctx context.Context, t *target, dir, remote string, fail msg.M) ([]string, error) {
+func (e Clone) fetchOwn(ctx context.Context, t *target, h *mirrored, remote string, fail msg.M) ([]string, error) {
+	dir := h.dir
 	out := &bounded{max: cloneOutMax}
 	if err := t.exec(ctx, []string{"sh", "-c", ownWork, "sh", dir}, backend.ExecOpts{Stdout: out, Stderr: e.vmLog()}); err != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -822,7 +846,7 @@ func (e Clone) fetchOwn(ctx context.Context, t *target, dir, remote string, fail
 	if out.over {
 		return nil, fail
 	}
-	own, _ := savedNames(ctx, dir, unfetchedRefs(ctx, dir, ownLines(out.Bytes())))
+	own, _ := savedNames(unfetchedRefs(ctx, h, ownLines(out.Bytes())))
 	if len(own) == 0 {
 		return nil, nil
 	}
@@ -830,7 +854,7 @@ func (e Clone) fetchOwn(ctx context.Context, t *target, dir, remote string, fail
 	if !ok {
 		return nil, msg.SavedNamesTakenFetch(remote)
 	}
-	saved, err := e.clones.fetchSaved(ctx, t, dir, prefix, own, false, msg.Fetching(prefix), fail)
+	saved, err := e.clones.fetchSaved(ctx, t, h, prefix, own, false, msg.Fetching(prefix), fail)
 	if len(saved) > 0 {
 		e.Info(msg.SavedBranches(quoted(saved)))
 	}
@@ -852,13 +876,12 @@ func ownLines(out []byte) []byte {
 }
 
 // trackingRefs are remote's remote-tracking branches in the repo at dir,
-// by branch name, each with its commit.
+// by branch name, each with its commit, as devvm reads them (repoRefs).
 func trackingRefs(ctx context.Context, dir, remote string) map[string]string {
 	prefix := "refs/remotes/" + remote + "/"
-	out, _ := hostGit(ctx, dir, "for-each-ref", "--format=%(objectname) %(refname)", prefix)
+	all, _ := repoRefs(ctx, dir)
 	refs := map[string]string{}
-	for line := range strings.Lines(out) {
-		sha, ref, _ := strings.Cut(strings.TrimSpace(line), " ")
+	for ref, sha := range all.Direct {
 		if name, ok := strings.CutPrefix(ref, prefix); ok && name != "HEAD" {
 			refs[name] = sha
 		}

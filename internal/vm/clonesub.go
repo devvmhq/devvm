@@ -13,6 +13,7 @@ import (
 	"github.com/devvmhq/devvm/internal/hostgit"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/safefile"
 )
 
 // A clone's repo's initialised submodules, nested ones too, each get a
@@ -103,8 +104,14 @@ func hostSubmodules(ctx context.Context, dir string) (subs []string, kept []kept
 // top), whose submodule's git dir is mod: its core.worktree, a folder
 // below the repo where the index has a gitlink (links), which is its own
 // repo there, mod; else errNotSubmodule.
-func submodulePath(ctx context.Context, dir, top, mod string, links map[string]bool) (string, error) {
-	wt, err := hostGit(ctx, dir, "config", "--file", filepath.Join(mod, "config"), "--get", "core.worktree")
+func submodulePath(ctx context.Context, _, top, mod string, links map[string]bool) (string, error) {
+	// Read by devvm, as git would wait on a FIFO there (hostgit.ConfigOf).
+	cfg, err := safefile.Read(filepath.Join(mod, "config"), configFileMax, safefile.Opts{})
+	if err != nil {
+		return "", errNotSubmodule
+	}
+	out, err := hostgit.ConfigOf(ctx, cfg, "--get", "core.worktree")
+	wt := strings.TrimSpace(string(out))
 	if err != nil || wt == "" {
 		return "", errNotSubmodule
 	}
@@ -263,8 +270,8 @@ func (e seeder) seedSubmodule(ctx context.Context, t *target, rel, sub string) (
 		}
 	}
 	if _, ok := remoteURL(ctx, dir, remote); !ok {
-		if _, err := hostGit(ctx, dir, "remote", "add", remote, cloneURL(vm, dir)); err != nil {
-			return kept(msg.RemoteAddFailed(remote))
+		if err := addRemote(ctx, dir, remote, cloneURL(vm, dir)); err != nil {
+			return kept(msg.RemoteAddFailed(remote).Because(err))
 		}
 	}
 	return true, update(ctx, t.st, cloneSection, func(c *cloneInVM) error {

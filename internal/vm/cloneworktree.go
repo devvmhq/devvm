@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/devvmhq/devvm/internal/gitprotect"
+	"github.com/devvmhq/devvm/internal/gitrepo"
 	"github.com/devvmhq/devvm/internal/hostgit"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/safefile"
@@ -58,6 +60,8 @@ type treeFile struct {
 // a link here, such as one that's a folder now, which the VM doesn't
 // get.
 type seedTree struct {
+	// g is where its git runs, the repo's mirror (load).
+	g                     inTree
 	root                  *safefile.Root
 	index                 string
 	checkout              []byte
@@ -105,11 +109,19 @@ func newSeedTree(d paths.Dirs) (*seedTree, error) {
 // it was written as git would with the repo's own (racy git), then
 // refreshed and normalised (normalise), and the working tree read
 // through a root at dir (read). It's false when the repo has no index.
-func (t *seedTree) load(ctx context.Context, dir string) (bool, error) {
-	gitIndex, err := hostGit(ctx, dir, "rev-parse", "--path-format=absolute", "--git-path", "index")
+// Its git runs in h, the repo's mirror, with dir as its working tree
+// (inTree), so none of it reads the repo's config, and no filter or hook
+// a VM writes there runs; a split index's shared index goes into the
+// mirror with the index's copy (gitrepo.Mirror.CopySharedIndex).
+func (t *seedTree) load(ctx context.Context, h *mirrored) (bool, error) {
+	dir := h.dir
+	t.g = inTree{h}
+	// Found by devvm (gitPathOf), so git reads none of the repo's files.
+	gitDir, common, err := gitprotect.OwnRepo(dir)
 	if err != nil {
 		return false, err
 	}
+	gitIndex := gitPathOf(gitDir, common, "index")
 	src, err := safefile.Open(gitIndex, safefile.Opts{})
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -117,26 +129,28 @@ func (t *seedTree) load(ctx context.Context, dir string) (bool, error) {
 		return false, err
 	}
 	defer func() { _ = src.Close() }()
-	// newSeedTree made it empty, and only load writes it.
-	dst, err := os.OpenFile(t.index, os.O_WRONLY, 0o600)
-	if err != nil {
+	data, err := src.ReadAll(gitrepo.IndexMax)
+	if errors.Is(err, safefile.ErrTooLong) {
+		return false, &gitrepo.FileError{Path: gitIndex, Err: safefile.ErrTooLong}
+	} else if err != nil {
 		return false, err
 	}
-	_, err = io.Copy(dst, src)
-	if cerr := dst.Close(); err == nil {
-		err = cerr
+	// newSeedTree made it empty, and only load writes it.
+	err = os.WriteFile(t.index, data, 0o600) //nolint:forbidigo // devvm's own temp file, which newSeedTree made
+	if err == nil {
+		err = shared(data, h)
 	}
 	if err == nil {
 		err = os.Chtimes(t.index, src.Info.ModTime(), src.Info.ModTime())
 	}
 	if err == nil {
-		err = t.normalise(ctx, dir)
+		err = t.normalise(ctx)
 	}
 	if err == nil {
 		t.root, err = safefile.OpenRoot(dir)
 	}
 	if err == nil {
-		err = t.read(ctx, dir)
+		err = t.read(ctx)
 	}
 	return err == nil, err
 }
@@ -151,9 +165,23 @@ func (t *seedTree) close() {
 	_ = os.Remove(t.index)
 }
 
-// git is host git in the repo at dir, reading t's index.
-func (t *seedTree) git(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
-	return t.run(hostgit.Command(ctx, append([]string{"-C", dir}, args...)...), stdin)
+// shared copies the shared index that index, the repo's split index as
+// the seed read it, names into h, the mirror git reads it in
+// (gitrepo.Mirror.CopySharedIndex); an index that isn't split needs none.
+// One that's a link or a FIFO is named as any such file of .git is
+// (repoErr); one that's gone or too big, by its error.
+func shared(index []byte, h *mirrored) error {
+	err := h.mirror.CopySharedIndex(index)
+	if err == nil || errors.Is(err, fs.ErrNotExist) || errors.Is(err, safefile.ErrTooLong) {
+		return err
+	}
+	return repoErr(err)
+}
+
+// git is host git for the repo whose index t copied, in its mirror with
+// the repo's folder its working tree (t.g), reading t's index.
+func (t *seedTree) git(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+	return t.run(t.g.command(ctx, args...), stdin)
 }
 
 // run runs c, a host git command, with t's index and stdin.
@@ -172,15 +200,15 @@ func (t *seedTree) run(c *exec.Cmd, stdin []byte) ([]byte, error) {
 // directories, no untracked cache (which names untracked files and this
 // machine's path), no fsmonitor data, no resolve-undo, whose blobs no ref
 // may reach, and a real trailing hash.
-func (t *seedTree) normalise(ctx context.Context, dir string) error {
-	return t.update(ctx, dir, nil, "-q", "--unmerged", "--ignore-missing", "--ignore-submodules", "--refresh",
+func (t *seedTree) normalise(ctx context.Context) error {
+	return t.update(ctx, nil, "-q", "--unmerged", "--ignore-missing", "--ignore-submodules", "--refresh",
 		"--index-version", "3", "--no-split-index", "--no-untracked-cache", "--clear-resolve-undo", "--force-write-index")
 }
 
 // update runs git update-index with args and stdin on t's index, with no
 // setting that would write it as normalise mustn't.
-func (t *seedTree) update(ctx context.Context, dir string, stdin []byte, args ...string) error {
-	_, err := t.git(ctx, dir, stdin, append([]string{
+func (t *seedTree) update(ctx context.Context, stdin []byte, args ...string) error {
+	_, err := t.git(ctx, stdin, append([]string{
 		"-c", "index.sparse=false", "-c", "core.splitIndex=false", "-c", "core.untrackedCache=false",
 		"-c", "core.fsmonitor=false", "-c", "index.skipHash=false", "-c", "feature.manyFiles=false", "update-index",
 	}, args...)...)
@@ -202,8 +230,8 @@ const (
 // as it is, as git doesn't look at those files, and so does an empty blob's,
 // which has no size to forget and may be there only to be added (git add
 // -N).
-func (t *seedTree) forget(ctx context.Context, dir string) error {
-	out, err := t.git(ctx, dir, nil, "ls-files", "-v", "-z")
+func (t *seedTree) forget(ctx context.Context) error {
+	out, err := t.git(ctx, nil, "ls-files", "-v", "-z")
 	if err != nil {
 		return err
 	}
@@ -222,16 +250,16 @@ func (t *seedTree) forget(ctx context.Context, dir string) error {
 	if info.Len() == 0 {
 		return nil
 	}
-	return t.update(ctx, dir, info.Bytes(), "-z", "--index-info")
+	return t.update(ctx, info.Bytes(), "-z", "--index-info")
 }
 
 // read reads, with t's index, what of the working tree t sends and names.
-func (t *seedTree) read(ctx context.Context, dir string) error {
-	entries, paths, err := t.entries(ctx, dir)
+func (t *seedTree) read(ctx context.Context) error {
+	entries, paths, err := t.entries(ctx)
 	if err != nil {
 		return err
 	}
-	diff, err := t.run(hostgit.DiffFiles(ctx, dir, "--name-only", "-z"), nil)
+	diff, err := t.run(t.g.command(ctx, hostgit.DiffFilesArgs("--name-only", "-z")...), nil)
 	if err != nil {
 		return err
 	}
@@ -242,7 +270,7 @@ func (t *seedTree) read(ctx context.Context, dir string) error {
 			dirty = append(dirty, p)
 		}
 	}
-	filtered, err := t.filteredPaths(ctx, dir, dirty)
+	filtered, err := t.filteredPaths(ctx, dirty)
 	if err != nil {
 		return err
 	}
@@ -271,7 +299,7 @@ func (t *seedTree) read(ctx context.Context, dir string) error {
 	// sparse checkout, is checked out as the index has it, never sent as
 	// it is, as its edits, which git hides, are often local settings or
 	// secrets, and named.
-	skip, err := t.skipWorktree(ctx, dir)
+	skip, err := t.skipWorktree(ctx)
 	if err != nil {
 		return err
 	}
@@ -289,18 +317,18 @@ func (t *seedTree) read(ctx context.Context, dir string) error {
 		}
 	}
 	t.checkout = checkout.Bytes()
-	if err := t.cover(ctx, dir, dirty); err != nil {
+	if err := t.cover(ctx, dirty); err != nil {
 		return err
 	}
-	return t.forget(ctx, dir)
+	return t.forget(ctx)
 }
 
 // entries reads t's index (git ls-files -s): each path's entry, a
 // conflict's last stage, theirs, which says what the path is, its paths
 // in order, each once, and into t, each path's stages and its blobs. A
 // path git never checks out (safeIndexPath) fails it.
-func (t *seedTree) entries(ctx context.Context, dir string) (map[string]indexEntry, []string, error) {
-	out, err := t.git(ctx, dir, nil, "ls-files", "-s", "-z")
+func (t *seedTree) entries(ctx context.Context) (map[string]indexEntry, []string, error) {
+	out, err := t.git(ctx, nil, "ls-files", "-s", "-z")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -334,14 +362,14 @@ func (t *seedTree) entries(ctx context.Context, dir string) (map[string]indexEnt
 // and those whose working copies go as they are (changed) twice, staged
 // and then put in place. A blob a partial clone lacks, or a file that's
 // gone since, counts nothing.
-func (t *seedTree) size(ctx context.Context, dir string) (uint64, error) {
+func (t *seedTree) size(ctx context.Context) (uint64, error) {
 	var ids strings.Builder
 	for p := range strings.SplitSeq(string(t.checkout), "\x00") {
 		if s := t.stages[p]; len(s) > 0 && s[0].mode != "160000" {
 			ids.WriteString(s[0].sha + "\n")
 		}
 	}
-	cmd := hostgit.Command(ctx, "-C", dir, "cat-file", "--batch-check=%(objectsize)")
+	cmd := t.g.command(ctx, "cat-file", "--batch-check=%(objectsize)")
 	cmd.Stdin = strings.NewReader(ids.String())
 	out, err := cmd.Output()
 	if err != nil {
@@ -363,8 +391,8 @@ func (t *seedTree) size(ctx context.Context, dir string) (uint64, error) {
 
 // skipWorktree are the paths of t's index that have the skip-worktree bit
 // (ls-files -t's S), which a sparse checkout leaves out.
-func (t *seedTree) skipWorktree(ctx context.Context, dir string) (map[string]bool, error) {
-	out, err := t.git(ctx, dir, nil, "ls-files", "-t", "-z")
+func (t *seedTree) skipWorktree(ctx context.Context) (map[string]bool, error) {
+	out, err := t.git(ctx, nil, "ls-files", "-t", "-z")
 	if err != nil {
 		return nil, err
 	}
@@ -471,14 +499,14 @@ func (t *seedTree) overlay(p string, e indexEntry) {
 // filteredPaths are those of paths that a filter attribute names a filter
 // for (check-attr), by path, in the working tree's attributes or the
 // index's.
-func (t *seedTree) filteredPaths(ctx context.Context, dir string, paths []string) (map[string]bool, error) {
+func (t *seedTree) filteredPaths(ctx context.Context, paths []string) (map[string]bool, error) {
 	filtered := map[string]bool{}
 	if len(paths) == 0 {
 		return filtered, nil
 	}
 	in := strings.Join(paths, "\x00") + "\x00"
 	for _, cached := range [][]string{nil, {"--cached"}} {
-		out, err := t.git(ctx, dir, []byte(in), append([]string{"check-attr", "--stdin", "-z"}, append(cached, "filter")...)...)
+		out, err := t.git(ctx, []byte(in), append([]string{"check-attr", "--stdin", "-z"}, append(cached, "filter")...)...)
 		if err != nil {
 			return nil, err
 		}
@@ -496,20 +524,20 @@ func (t *seedTree) filteredPaths(ctx context.Context, dir string, paths []string
 // clone would list as changed once the seed is in, each once, which are
 // those whose staged entry isn't HEAD's (every path, when HEAD is
 // unborn) and dirty, those whose working copy isn't the index's.
-func (t *seedTree) cover(ctx context.Context, dir string, dirty []string) error {
-	format, err := objectFormat(ctx, dir)
+func (t *seedTree) cover(ctx context.Context, dirty []string) error {
+	format, err := formatIn(ctx, t.g)
 	if err != nil {
 		return err
 	}
 	t.format = format
 	var staged []byte
-	if _, err := hostGit(ctx, dir, "rev-parse", "-q", "--verify", "HEAD^{commit}"); err == nil {
-		staged, err = t.git(ctx, dir, nil, "diff-index", "--cached", "--no-renames", "--name-only", "-z", "HEAD")
+	if _, err := gitOut(ctx, t.g, "rev-parse", "-q", "--verify", "HEAD^{commit}"); err == nil {
+		staged, err = t.git(ctx, nil, "diff-index", "--cached", "--no-renames", "--name-only", "-z", "HEAD")
 		if err != nil {
 			return err
 		}
 	} else {
-		staged, err = t.git(ctx, dir, nil, "ls-files", "-z")
+		staged, err = t.git(ctx, nil, "ls-files", "-z")
 		if err != nil {
 			return err
 		}

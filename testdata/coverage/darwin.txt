@@ -22,6 +22,7 @@ internal/fetch 97.2
 internal/fetch/fetchtest 100.0
 internal/from 91.5
 internal/gitprotect 94.8
+internal/gitrepo 85.9
 internal/hostgit 100.0
 internal/hostsafety 95.9
 internal/image 99.4

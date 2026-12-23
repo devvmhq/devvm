@@ -170,17 +170,22 @@ func promisors(config seedConfig) map[string]string {
 	return out
 }
 
-// hostPromisors are the promisor remotes of the repo at dir as git here
-// reads them, includes followed: those whose remote.<name>.promisor's
+// hostPromisors are the promisor remotes of the repo at dir as its own
+// config has them, read by devvm (repoConfig), never an include's, as git
+// partial clones set them there: those whose remote.<name>.promisor's
 // last value is true as git reads it (gitBool, a key with no value
 // true), each read alone, so a value git can't read drops only its own,
 // and extensions.partialClone's; sorted, each once.
 func hostPromisors(ctx context.Context, dir string) []string {
-	var names []string
-	if v, err := hostGit(ctx, dir, "config", "--get", "extensions.partialClone"); err == nil && v != "" {
-		names = append(names, v)
+	cfg, err := repoConfig(ctx, dir)
+	if err != nil {
+		return nil
 	}
-	out, _ := hostgit.Output(ctx, "-C", dir, "config", "--null", "--get-regexp", `^remote\..*\.promisor$`)
+	var names []string
+	if v, err := hostgit.ConfigOf(ctx, cfg, "--get", "extensions.partialClone"); err == nil && strings.TrimSpace(string(v)) != "" {
+		names = append(names, strings.TrimSpace(string(v)))
+	}
+	out, _ := hostgit.ConfigOf(ctx, cfg, "--null", "--get-regexp", `^remote\..*\.promisor$`)
 	on := map[string]bool{}
 	for rec := range strings.SplitSeq(string(out), "\x00") {
 		key, value, hasValue := strings.Cut(rec, "\n")

@@ -13,7 +13,7 @@ Each package's concerns and identifiers: [The packages](docs/content/docs/contri
 | `internal/cli/` | the command line: one file per Cobra command, the run's services (`app.go`), argument checks, help, `--json`, the CLI tests, `docgen/`; `doc.go` maps it |
 | `internal/vm/` | what each command does to a folder's VM, below the command line; `doc.go` maps the package and its owners |
 | `internal/shell/`, `internal/vmname/` | quoting for a POSIX shell; every VM's name (`vmname.VM`, parsed where it's read) and a project VM's name grammar |
-| `internal/project/`, `internal/gitprotect/`, `internal/hostsafety/`, `internal/hostgit/` | a project folder; `.git` protection; the folder's other host checks; every host git command devvm runs |
+| `internal/project/`, `internal/gitprotect/`, `internal/hostsafety/`, `internal/hostgit/`, `internal/gitrepo/` | a project folder; `.git` protection; the folder's other host checks; every host git command devvm runs; devvm's own reads and writes of a repo a VM can write, and the mirror git works in for it |
 | `internal/sshconfig/`, `internal/sshagent/` | the ssh config for running VMs by name; each VM's SSH agent and devvm's own |
 | `internal/build/`, `internal/image/` | building images and their records, `buildtest/` (tests only); image keys and names, and the shared tools' registry (`SharedTools`) |
 | `cmd/devvm-basebuild/`, `internal/basebuild/` | the published base's builder, a program of its own that CI and the co-signer run: devvm's slim recipe in a pinned container, and `base.yml`'s plan, compare, index and signature; stdlib and devvm's packages only, imported by nothing of devvm's |

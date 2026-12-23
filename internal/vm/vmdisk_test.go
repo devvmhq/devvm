@@ -404,7 +404,7 @@ func TestSeedRoomWorktree(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(tree.close)
-		if ok, err := tree.load(t.Context(), wt); err != nil || !ok {
+		if ok, err := tree.load(t.Context(), seedMirror(t, wt)); err != nil || !ok {
 			t.Fatalf("its index: %v, %v", ok, err)
 		}
 		data.tree = tree
@@ -591,7 +591,7 @@ func TestSeedDiskFull(t *testing.T) {
 			df = tc.after
 			return errors.New("no space left on device")
 		}
-		e := seeder{clones{&Env{Dirs: paths.Dirs{Temp: t.TempDir()}, Reporter: &msg.Fake{}}}}
+		e := seeder{clones{&Env{Dirs: paths.Dirs{Temp: t.TempDir(), Data: t.TempDir()}, Reporter: &msg.Fake{}}}}
 		tg := &target{b: f, f: project.Folder{Dir: repo, Name: vm}}
 		err := e.seed(t.Context(), tg, s, msg.CopyingBranches())
 		if got := msg.NamesOf(err); got != tc.want || sends != 1 {

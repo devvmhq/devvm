@@ -17,6 +17,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend/backendtest"
 	"github.com/devvmhq/devvm/internal/gitprotect"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/project"
 	"github.com/devvmhq/devvm/internal/stubtest"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -292,7 +293,7 @@ func TestCloneRm(t *testing.T) {
 		gitIn(t, e.Dir, "rev-parse", "HEAD") + " refs/heads/main\n" + dangling + " refs/heads/dangling\n" +
 		// A stash entry goes by its commit, so only an object name's.
 		unknown + " stash@{0}\n$(x) stash@{1}\n" + unknown + " stash@{-1}\n" + dangling + " HEAD\n")
-	got := unfetchedRefs(t.Context(), e.Dir, refs)
+	got := unfetchedRefs(t.Context(), atRepo(e.Dir), refs)
 	wantRefs := []fetchRef{
 		{"known", "refs/heads/known", false},
 		{"evil", "refs/heads/evil", false},
@@ -551,7 +552,7 @@ func TestCloneStateScript(t *testing.T) {
 	if err != nil || !strings.HasSuffix(string(got[0].refs), gitIn(t, api, "rev-parse", "HEAD")+" HEAD\n") {
 		t.Errorf("detached: %+v, %v", got, err)
 	}
-	if refs := unfetchedRefs(t.Context(), api, got[0].refs); len(refs) != 0 {
+	if refs := unfetchedRefs(t.Context(), atRepo(api), got[0].refs); len(refs) != 0 {
 		t.Errorf("the host has it: %v", refs)
 	}
 	state := func() repoInVM {
@@ -865,7 +866,7 @@ func TestFreeRemote(t *testing.T) {
 // has are kept as new local branches first, never over existing ones.
 func TestRemoveRemote(t *testing.T) {
 	gitEnv(t)
-	e := &Env{}
+	e := &Env{Dirs: paths.Dirs{Data: t.TempDir()}}
 	got := printed(t, e, false)
 	dir := t.TempDir()
 	vm := vmname.VM("devvm-web-0123456789abcd")

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devvmhq/devvm/internal/gitrepo"
 	"github.com/devvmhq/devvm/internal/hostgit"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
@@ -182,7 +183,7 @@ func (p converter) dropIgnore(ctx context.Context, vm vmname.VM, repos []strictR
 		if relock && !p.flag(ctx, false, cfg) {
 			continue // moved meanwhile: flag named it
 		}
-		err := hostgit.Command(ctx, "config", "--file", cfg, "--unset-all", ignoreKey, "^"+ignoreAll+"$").Run()
+		err := unsetAll(ctx, cfg)
 		sum, ok := sumNow(cfg), p.sameRepo(r, cfg)
 		if relock && ok {
 			// Locked again even when the run was interrupted.
@@ -201,6 +202,21 @@ func (p converter) dropIgnore(ctx context.Context, vm vmname.VM, repos []strictR
 	return d
 }
 
+// unsetAll takes diff.ignoreSubmodules = all out of the config file cfg,
+// devvm writing it (gitrepo.EditConfigIn): its folder opened through no
+// link (gitrepo.Dir), a copy edited by git config in devvm's own temp
+// folder, then renamed over it, so git writes no file of the .git.
+func unsetAll(ctx context.Context, cfg string) error {
+	dir, err := gitrepo.Dir(filepath.Dir(cfg))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	return gitrepo.EditConfigIn(ctx, dir, filepath.Base(cfg), func(ctx context.Context, file string) error {
+		return hostgit.Command(ctx, "config", "--file", file, "--unset-all", ignoreKey, "^"+ignoreAll+"$").Run()
+	})
+}
+
 // setsAll reports whether cfg, the config of r, sets
 // diff.ignoreSubmodules to all: r's .git is a folder, itself, and cfg a
 // regular file in the project folder, read without following a symlink or
@@ -213,7 +229,7 @@ func (p converter) setsAll(ctx context.Context, r strictRepo, cfg string) bool {
 	if _, err := safefile.Read(cfg, maxWatchBytes, safefile.Opts{}); err != nil {
 		return false
 	}
-	out := git(ctx, "config", "--file", cfg, "--get-all", ignoreKey)
+	out := configOf(ctx, cfg, "--get-all", ignoreKey)
 	return slices.Contains(strings.Split(strings.TrimSpace(string(out)), "\n"), ignoreAll)
 }
 

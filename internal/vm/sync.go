@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/devvmhq/devvm/internal/agentlogin"
 	"github.com/devvmhq/devvm/internal/agents"
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/gitrepo"
 	"github.com/devvmhq/devvm/internal/hostgit"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
@@ -333,12 +335,13 @@ func (e syncer) stage(ctx context.Context, st *state.VM, in setupInputs) (*stage
 	if err != nil {
 		return nil, err
 	}
+	gitName, gitEmail := e.gitUser(ctx, st)
 	vars := [][2]string{
 		{"DEVVM_HOSTNAME", slug},
 		{"DEVVM_TZ", tz},
 		{"DEVVM_LANG", lang},
-		{"DEVVM_GIT_NAME", e.GitConfig(ctx, st.Dir, "user.name")},
-		{"DEVVM_GIT_EMAIL", e.GitConfig(ctx, st.Dir, "user.email")},
+		{"DEVVM_GIT_NAME", gitName},
+		{"DEVVM_GIT_EMAIL", gitEmail},
 		{"DEVVM_PROXY", proxyURL},
 		{"DEVVM_NO_PROXY", netpolicy.NoProxy},
 		{"DEVVM_LOCAL_PROXY", localProxy(proxyURL)},
@@ -675,25 +678,108 @@ func hostTZ() string {
 	return strings.TrimSpace(string(b))
 }
 
-// gitConfig is git's setting for key in dir, or "". When devvm's
-// environment names the user's own config files (GIT_CONFIG_GLOBAL and
-// the rest), which host git ignores, it's the repo's own setting, else
-// theirs, read by name (hostgit.UserConfig).
-func gitConfig(ctx context.Context, dir, key string) string {
-	if f := hostgit.UserFilesOf(os.Getenv); f != (hostgit.UserFiles{}) {
-		if out, err := hostgit.Output(ctx, "-C", dir, "config", "--local", "--get", key); err == nil {
-			return strings.TrimRight(string(out), "\n")
+// gitUser is the user.name and user.email the VM st's git gets for its
+// project folder (GitIdentity), with a warning when devvm didn't read a
+// config file of yours as it leads into the folder (git_config_in_folder),
+// and one when an include devvm didn't follow would have set one
+// (GitUser.warning), naming how many more there are past those it names
+// (git_identity_undecided_more).
+func (e syncer) gitUser(ctx context.Context, st *state.VM) (name, email string) {
+	g := e.GitIdentity(ctx, st.Dir)
+	if len(g.Unread) > 0 {
+		files := make([]string, 0, len(g.Unread))
+		for _, f := range g.Unread {
+			files = append(files, strconv.Quote(f))
 		}
-		v, _ := hostgit.UserConfig(ctx, key)
-		return v
+		e.Warn(msg.GitConfigInFolder(len(files), strings.Join(files, " "), st.Name()))
 	}
-	cmd := hostgit.Command(ctx, "config", "--get", key)
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if err != nil {
-		return ""
+	if len(g.Undecided) > 0 {
+		e.Warn(g.warning(st.Name()))
 	}
-	return strings.TrimRight(string(out), "\n")
+	if g.More > 0 {
+		e.Warn(msg.GitIdentityUndecidedMore(g.More, strings.Join(g.Keys, " ")))
+	}
+	return g.Name, g.Email
+}
+
+// GitUser is the user.name and user.email a VM's git gets for a project
+// folder (gitIdentity), each "" when unset; the conditions of your
+// includes that devvm didn't decide, and so didn't follow, whose files
+// would have set Keys, which came from your other settings instead, the
+// first few of them, and how many more (More); your config files that
+// devvm didn't read, as they lead into the folder (Unread); whether devvm
+// read the repo's own config, where a value set wins; and the repo's
+// folder, the one its .git is in, the project folder or one above it, ""
+// for no repo, and RepoGitdir that folder as a config file's includeIf
+// "gitdir:" takes it (hostgit.GitdirQuoted).
+type GitUser struct {
+	Name, Email         string
+	Undecided, Keys     []string
+	More                int
+	Unread              []string
+	RepoRead            bool
+	RepoDir, RepoGitdir string
+}
+
+// warning is the warning for the VM vm that g's Keys came from your other
+// settings, as devvm didn't follow the includes of Undecided: set them in
+// the repo when devvm reads its config, else in an include of yours whose
+// gitdir: the repo's .git matches, as devvm always knows that path.
+func (g GitUser) warning(vm vmname.VM) msg.M {
+	values := make([]string, 0, len(g.Keys))
+	for _, k := range g.Keys {
+		v := g.Name
+		if k == "user.email" {
+			v = g.Email
+		}
+		values = append(values, k+"="+strconv.Quote(v))
+	}
+	conds := make([]string, 0, len(g.Undecided))
+	for _, c := range g.Undecided {
+		conds = append(conds, strconv.Quote(c))
+	}
+	c, keys, v := strings.Join(conds, " "), strings.Join(g.Keys, " "), strings.Join(values, " ")
+	if !g.RepoRead {
+		return msg.GitIdentityUndecidedUnread(c, len(g.Keys), g.RepoGitdir, keys, v, vm)
+	}
+	return msg.GitIdentityUndecided(c, len(g.Keys), keys, v, vm)
+}
+
+// gitIdentity is the user.name and user.email a VM's git gets for the
+// project folder dir, and git runs in no folder a VM can write for them:
+// the repo's own, its config read by devvm with no link followed
+// (gitrepo.Identity); else yours (hostgit.UserConfigsIn), with your
+// includes followed by devvm and only the includeIf conditions it decides
+// from paths it knows followed. devvm looks up no path a VM wrote that
+// leads out of dir (safefile.Fenced), and names the includes it didn't
+// follow whose files would have set a key (GitUser.Undecided).
+func gitIdentity(ctx context.Context, dir string) GitUser {
+	fence := safefile.OpenFenced(dir)
+	defer func() { _ = fence.Close() }()
+	return identityIn(ctx, fence, dir)
+}
+
+// identityIn is gitIdentity with fence, which fences dir.
+func identityIn(ctx context.Context, fence *safefile.Fenced, dir string) GitUser {
+	keys := []string{"user.name", "user.email"}
+	got, read, where := gitrepo.Identity(ctx, fence, dir, keys...)
+	var mine []string
+	for _, k := range keys {
+		if _, ok := got[k]; !ok {
+			mine = append(mine, k)
+		}
+	}
+	g := GitUser{RepoRead: read}
+	if where != nil {
+		g.RepoDir, g.RepoGitdir = where.Top, hostgit.GitdirQuoted(where.Top)
+	}
+	if len(mine) > 0 {
+		l := hostgit.UserConfigsIn(ctx, fence, where, mine...)
+		maps.Copy(got, l.Values)
+		g.Undecided, g.Keys, g.More, g.Unread = l.Undecided, l.Keys, l.More, l.Unread
+	}
+	g.Name, g.Email = got["user.name"], got["user.email"]
+	return g
 }
 
 // stageFile is one file sync sends; from is the host file a copy is of.

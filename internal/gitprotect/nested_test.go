@@ -641,11 +641,13 @@ func TestRepoGitDir(t *testing.T) {
 	mkdirs(t, f.path("a/.git"), f.path("b"), f.path("c"), f.path("store/x"), f.path("none"))
 	write(t, f.path("b/.git"), "gitdir: ../store/x\n")
 	symlink(t, f.path("store/x"), f.path("c/.git"))
+	fence := tree{Dir: f.dir, Root: f.dir}.fence()
+	defer func() { _ = fence.Close() }()
 	for dir, want := range map[string]string{
 		"a": f.path("a/.git"), "b": f.path("store/x"), "c": f.path("store/x"), "none": "",
 	} {
-		if got := repoGitDir(f.path(dir)); got != want {
-			t.Errorf("%s: %q, want %q", dir, got, want)
+		if got, out := repoGitDir(fence, f.path(dir)); got != want || out {
+			t.Errorf("%s: %q, outside %v, want %q", dir, got, out, want)
 		}
 	}
 }

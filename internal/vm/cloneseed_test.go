@@ -16,6 +16,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
 
@@ -70,7 +71,7 @@ func seedTreeInto(t *testing.T, dir, vm string) (string, *seedTree, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if data.tree, err = readTree(t.Context(), dir); err != nil {
+	if data.tree, err = readTree(t, dir); err != nil {
 		t.Fatal(err)
 	}
 	if data.tree != nil {
@@ -149,13 +150,15 @@ func TestSeedShapes(t *testing.T) {
 	gitIn(t, root, "init", "-q", "-b", "main", "--object-format=sha256", sha256)
 	gitIn(t, sha256, "commit", "-q", "--allow-empty", "-m", "one")
 	shapes := []struct{ name, dir, format string }{{"shallow", shallow, "sha1"}, {"sha256", sha256, "sha256"}}
-	// A reftable host repo, where this git makes one: its refs are read
-	// with for-each-ref, so the VM's files-format repo takes them.
+	// A reftable host repo, where this git makes one, gets no copy: devvm
+	// writes a repo's refs only as files, so it makes no mirror of it.
 	reftable := filepath.Join(root, "reftable")
 	if stubtest.Git(t.Context(), "init", "-q", "-b", "main", "--ref-format=reftable", reftable).Run() == nil {
 		gitIn(t, reftable, "commit", "-q", "--allow-empty", "-m", "one")
-		gitIn(t, reftable, "branch", "other")
-		shapes = append(shapes, struct{ name, dir, format string }{"reftable", reftable, "sha1"})
+		e := seeder{clones{&Env{Dirs: paths.Dirs{Temp: t.TempDir(), Data: t.TempDir()}, Reporter: &msg.Fake{}}}}
+		if _, _, err := e.openSeed(t.Context(), reftable); !strings.HasPrefix(msg.NamesOf(err), "clone_reftable ") {
+			t.Errorf("a reftable repo's mirror: %s", msg.NamesOf(err))
+		}
 	}
 	for _, c := range shapes {
 		vm := filepath.Join(root, "vm-"+c.name)
@@ -471,7 +474,7 @@ func stagedSeed(t *testing.T, dir, vm string) (data seedData, tarball, pack []by
 	if data, err = readSeedState(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}
-	if data.tree, err = readTree(t.Context(), dir); err != nil {
+	if data.tree, err = readTree(t, dir); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(data.tree.close)

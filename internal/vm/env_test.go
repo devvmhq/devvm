@@ -94,12 +94,10 @@ func upEnv(t *testing.T, caps backend.Caps) (*Env, *backendtest.Fake, *[]backend
 			// As macOS, the Env's OS.
 			return gitprotect.New(dir, d.Home, gitprotect.Flags{Chflags: func(context.Context, string, string) error { return nil }}, &msg.Fake{})
 		},
-		Exec:   func(c backend.Command) error { execs = append(execs, c); return nil },
-		Getenv: func(string) string { return "" },
-		HostTZ: func() string { return "Europe/Paris" },
-		GitConfig: func(_ context.Context, _, key string) string {
-			return map[string]string{"user.name": "A User", "user.email": "a@example.com"}[key]
-		},
+		Exec:        func(c backend.Command) error { execs = append(execs, c); return nil },
+		Getenv:      func(string) string { return "" },
+		HostTZ:      func() string { return "Europe/Paris" },
+		GitIdentity: func(context.Context, string) GitUser { return GitUser{Name: "A User", Email: "a@example.com"} },
 		// The user's own agent: one that holds keys.
 		SSHAdd:       func(context.Context, ...string) int { return 0 },
 		Reporter:     testUI(t),

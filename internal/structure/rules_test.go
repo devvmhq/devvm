@@ -347,6 +347,13 @@ func layerCases() []ruleCase {
 			files: map[string]string{"internal/proxy/a.go": imports("proxy", "internal/msg")},
 			want:  &want{ruleLayers, "standard library only"},
 		},
+	}
+}
+
+// leafCases break the layers of the packages that import only a few of
+// devvm's.
+func leafCases() []ruleCase {
+	return []ruleCase{
 		{
 			name:  "a leaf importing devvm",
 			files: map[string]string{"internal/platform/a.go": imports("platform", "internal/msg")},
@@ -361,6 +368,11 @@ func layerCases() []ruleCase {
 			name:  "a package above hostgit's",
 			files: map[string]string{"internal/hostgit/a.go": imports("hostgit", "internal/msg")},
 			want:  &want{ruleLayers, "internal/hostgit imports only"},
+		},
+		{
+			name:  "a package above gitrepo's",
+			files: map[string]string{"internal/gitrepo/a.go": imports("gitrepo", "internal/gitprotect")},
+			want:  &want{ruleLayers, "internal/gitrepo imports only"},
 		},
 		{
 			name:  "paths importing more",
@@ -1241,7 +1253,7 @@ func hostCases() []ruleCase {
 // what it allows.
 func TestRulesFail(t *testing.T) {
 	var broken []string // the layer violations' texts
-	for _, tc := range slices.Concat(methodCases(), varCases(), layerCases(), programCases(), ownerCases(), commandCases(), envCases(), agentCases(), switchCases(), separatorCases(), runnerCases(), pathCases(), callerCases(), vmNameCases(), hostCases(), goroutineCases(), secretCases(), errorCases(), readCases(), folderIDCases(), folderIDMapCases(), statusCases(), signatureCases(), tempCases(), mirrorCases(), programWriteCases()) {
+	for _, tc := range slices.Concat(methodCases(), varCases(), layerCases(), leafCases(), programCases(), ownerCases(), commandCases(), envCases(), agentCases(), switchCases(), separatorCases(), runnerCases(), pathCases(), callerCases(), vmNameCases(), hostCases(), goroutineCases(), secretCases(), errorCases(), readCases(), folderIDCases(), folderIDMapCases(), statusCases(), signatureCases(), tempCases(), mirrorCases(), programWriteCases()) {
 		t.Run(tc.name, func(t *testing.T) {
 			fsys := fstest.MapFS{"go.mod": {Data: []byte("module example.com/m\n\ngo 1.27\n")}}
 			for name, src := range tc.files {

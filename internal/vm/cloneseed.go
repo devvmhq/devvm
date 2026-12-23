@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
@@ -573,7 +574,12 @@ func seedNamespaces() []string {
 // objectFormat is the object format of the repo at dir: sha1 or sha256,
 // the two git has.
 func objectFormat(ctx context.Context, dir string) (string, error) {
-	f, err := hostGit(ctx, dir, "rev-parse", "--show-object-format")
+	return formatIn(ctx, seedGit(ctx, dir))
+}
+
+// formatIn is objectFormat of the repo g runs git in.
+func formatIn(ctx context.Context, g repoGit) (string, error) {
+	f, err := gitOut(ctx, g, "rev-parse", "--show-object-format")
 	if err != nil || f != "sha1" && f != "sha256" {
 		return "", errors.New("unknown object format " + f)
 	}
@@ -601,7 +607,7 @@ func headOf(ctx context.Context, dir string) string {
 // are other worktrees' work. Neither sends a devvm VM's remote-tracking
 // branches (vmRemotes).
 func seedTips(ctx context.Context, dir, head string, worktree bool) ([]refPair, error) {
-	out, err := hostGit(ctx, dir, append([]string{"for-each-ref", "--format=%(refname)"}, seedNamespaces()...)...)
+	out, err := gitOut(ctx, seedGit(ctx, dir), append([]string{"for-each-ref", "--format=%(refname)"}, seedNamespaces()...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -620,7 +626,7 @@ func seedTips(ctx context.Context, dir, head string, worktree bool) ([]refPair, 
 	}
 	if worktree && head != "" {
 		add(head, head)
-		if up, err := hostGit(ctx, dir, "for-each-ref", "--format=%(upstream)", head); err == nil && strings.HasPrefix(up, "refs/") && up != head && validRef(ctx, dir, up) {
+		if up, err := hostGit(ctx, dir, "for-each-ref", "--format=%(upstream)", head); err == nil && strings.HasPrefix(up, "refs/") && up != head && validRef(up) {
 			add(up, up)
 		}
 	}
@@ -638,19 +644,47 @@ func seedTips(ctx context.Context, dir, head string, worktree bool) ([]refPair, 
 
 // vmRemotes are the remote-tracking namespaces ("refs/remotes/NAME/") of
 // the repo at dir's remotes any of whose URLs, as git resolves them
-// (remote get-url --all, insteadOf applied), reaches a devvm VM (vmHost):
-// another VM's work, which no seed sends.
+// (hostgit.ResolvedURLs, insteadOf applied), reaches a devvm VM (vmHost): another
+// VM's work, which no seed sends. devvm reads the repo's config itself
+// (repoConfig), so git opens none of its files.
 func vmRemotes(ctx context.Context, dir string) []string {
-	out, _ := hostGit(ctx, dir, "remote")
+	r, err := openRepo(ctx, dir)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = r.Close() }()
+	cfg, err := r.Config()
+	if err != nil {
+		return nil
+	}
+	all, _ := r.AllRemoteURLs(ctx)
+	// Every URL resolved in one call (hostgit.ResolvedURLs, a git each),
+	// at most remoteURLsMax of them: a remote
+	// past those counts as a VM's, so its branches stay out, as a VM can
+	// write a config that names any number.
+	var urls []string
+	var owner []string
 	var vms []string
-	for _, name := range strings.Fields(out) {
-		urls, _ := hostGit(ctx, dir, "remote", "get-url", "--all", name)
-		if slices.ContainsFunc(strings.Fields(urls), func(u string) bool { return vmHost(urlHost(u)) }) {
+	for _, name := range slices.Sorted(maps.Keys(all)) {
+		if len(urls)+len(all[name]) > remoteURLsMax {
 			vms = append(vms, "refs/remotes/"+name+"/")
+			continue
+		}
+		for _, u := range all[name] {
+			urls, owner = append(urls, u), append(owner, name)
+		}
+	}
+	for i, u := range hostgit.ResolvedURLs(ctx, cfg, urls) {
+		if vmHost(urlHost(u)) && !slices.Contains(vms, "refs/remotes/"+owner[i]+"/") {
+			vms = append(vms, "refs/remotes/"+owner[i]+"/")
 		}
 	}
 	return vms
 }
+
+// remoteURLsMax is the most remote URLs vmRemotes resolves, each one git
+// command.
+const remoteURLsMax = 1000
 
 // urlHost is the host a git URL names, lower case: an ssh://,
 // git+ssh:// or ssh+git:// URL's, or a scp-like [user@]host:path's; ""
@@ -689,7 +723,7 @@ type hostRef struct{ sha, kind, symref string }
 // the repo lacks, such as a partial clone's tag of a blob it never
 // fetched, which git for-each-ref's %(objecttype) would fail on.
 func hostRefs(ctx context.Context, dir string) (map[string]hostRef, error) {
-	out, err := hostGit(ctx, dir, append([]string{"for-each-ref", "--format=%(objectname) %(refname) %(symref)"}, seedNamespaces()...)...)
+	out, err := gitOut(ctx, seedGit(ctx, dir), append([]string{"for-each-ref", "--format=%(objectname) %(refname) %(symref)"}, seedNamespaces()...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -707,7 +741,7 @@ func hostRefs(ctx context.Context, dir string) (map[string]hostRef, error) {
 		refs[f[1]] = r
 		ids.WriteString(f[0] + "\n")
 	}
-	cmd := hostgit.Command(ctx, "-C", dir, "cat-file", "--batch-check=%(objectname) %(objecttype)")
+	cmd := seedGit(ctx, dir).command(ctx, "cat-file", "--batch-check=%(objectname) %(objecttype)")
 	cmd.Stdin = strings.NewReader(ids.String())
 	types, err := cmd.Output()
 	if err != nil {
@@ -763,7 +797,7 @@ func readSeed(ctx context.Context, dir, head string, refs []refPair) (seedData, 
 		}
 	}
 	if head == "" {
-		sha, err := hostGit(ctx, dir, "rev-parse", "-q", "--verify", "HEAD^{commit}")
+		sha, err := gitOut(ctx, seedGit(ctx, dir), "rev-parse", "-q", "--verify", "HEAD^{commit}")
 		if err != nil || !objectName.MatchString(sha) {
 			return seedData{}, errors.New("HEAD is no commit")
 		}
@@ -1056,8 +1090,15 @@ func shown(names []string) string {
 // seed copies the repo of s into its clone in t's running VM, which
 // initRepos made: it reads what to send (readSeed), then sends the tar
 // (seedStage) and the pack (seedApply), showing step meanwhile, and names
-// what the VM's own it kept.
+// what the VM's own it kept. Its git that reads the repo's index or
+// working tree runs in the repo's mirror (seedTree.load), and so does
+// what reads the objects it sends (openSeed, seedGit).
 func (e seeder) seed(ctx context.Context, t *target, s repoSeed, step msg.M) error {
+	ctx, h, err := e.openSeed(ctx, s.dir)
+	if err != nil {
+		return msg.CloneSeedFailed(t.f.Name).Because(err)
+	}
+	defer h.close()
 	data, err := readSeedState(ctx, s)
 	if err != nil {
 		return msg.CloneSeedFailed(t.f.Name).Because(err)
@@ -1069,7 +1110,7 @@ func (e seeder) seed(ctx context.Context, t *target, s repoSeed, step msg.M) err
 	// Its index's copy goes, however the seed ends.
 	done := e.AddCleanup(func(context.Context) { tree.close() })
 	defer func() { tree.close(); done() }()
-	if ok, err := tree.load(ctx, s.dir); err != nil {
+	if ok, err := tree.load(ctx, h); err != nil {
 		return msg.CloneSeedFailed(t.f.Name).Because(err)
 	} else if ok {
 		data.tree = tree
@@ -1203,14 +1244,19 @@ const packErrMax = 64 << 10
 func packCmd(ctx context.Context, dir string, data seedData, stderr, log io.Writer) (cmd *exec.Cmd, list *packList, err error) {
 	// Both commands' errors, written at once.
 	stderr = &lockedWriter{w: stderr}
+	// Each a transfer, whose progress on its standard error (--progress)
+	// keeps it going past its stall limit, those lines left out of stderr.
+	// In the repo's mirror (seedGit), which reads no link or config of the
+	// repo's.
+	g := seedGit(ctx, dir)
 	logged := func(ctx context.Context, args ...string) *exec.Cmd {
-		_, _ = io.WriteString(log, redact.String("+ git "+strings.Join(args, " "))+"\n")
-		c := hostgit.Command(ctx, args...)
-		c.Stderr = stderr
+		c, p := g.transfer(ctx, args...)
+		_, _ = io.WriteString(log, redact.String("+ "+strings.Join(c.Args, " "))+"\n")
+		c.Stderr = p.Quiet(stderr)
 		return c
 	}
 	if !data.partial {
-		cmd = logged(ctx, "-C", dir, "pack-objects", "--revs", "--stdout", "-q")
+		cmd = logged(ctx, "pack-objects", "--revs", "--stdout", "--progress")
 		cmd.Stdin = strings.NewReader(data.tips())
 		return cmd, nil, nil
 	}
@@ -1219,9 +1265,9 @@ func packCmd(ctx context.Context, dir string, data seedData, stderr, log io.Writ
 		return nil, nil, err
 	}
 	listCtx, cancel := context.WithCancel(ctx)
-	rl := logged(listCtx, "-C", dir, "rev-list", "--objects", "--missing=allow-promisor", "--stdin")
+	rl := logged(listCtx, "rev-list", "--objects", "--missing=allow-promisor", "--progress=Listing objects", "--stdin")
 	rl.Stdin = strings.NewReader(strings.Join(have, "\n") + "\n")
-	cmd = logged(ctx, "-C", dir, "pack-objects", "--stdout", "-q")
+	cmd = logged(ctx, "pack-objects", "--stdout", "--progress")
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		cancel()

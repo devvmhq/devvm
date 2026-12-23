@@ -2,7 +2,6 @@ package vm
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
@@ -31,19 +31,32 @@ func TestSeedTreeFolder(t *testing.T) {
 	}
 }
 
-// readTree is newSeedTree, then load, as seed does: the repo at dir's
-// working tree, or nil when it has no index.
-func readTree(ctx context.Context, dir string) (*seedTree, error) {
-	t, err := newSeedTree(paths.Dirs{Temp: os.TempDir()})
+// readTree is newSeedTree, then load in the repo's mirror (seedMirror), as
+// seed does: the repo at dir's working tree, or nil when it has no index.
+func readTree(t *testing.T, dir string) (*seedTree, error) {
+	tr, err := newSeedTree(paths.Dirs{Temp: os.TempDir()})
 	if err != nil {
 		return nil, err
 	}
-	ok, err := t.load(ctx, dir)
+	ok, err := tr.load(t.Context(), seedMirror(t, dir))
 	if err != nil || !ok {
-		t.close()
+		tr.close()
 		return nil, err
 	}
-	return t, nil
+	return tr, nil
+}
+
+// seedMirror is the repo at dir's mirror, open for its seed (openSeed)
+// until the test ends.
+func seedMirror(t *testing.T, dir string) *mirrored {
+	t.Helper()
+	e := seeder{clones{&Env{Dirs: paths.Dirs{Temp: t.TempDir(), Data: t.TempDir()}, Reporter: &msg.Fake{}}}}
+	_, h, err := e.openSeed(t.Context(), dir)
+	if err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	t.Cleanup(h.close)
+	return h
 }
 
 // treeRepo is a repo with every kind of uncommitted change the seed sends
@@ -114,7 +127,7 @@ func treeRepo(t *testing.T) string {
 // blobs, no gitlink's.
 func TestReadTree(t *testing.T) {
 	dir := treeRepo(t)
-	tr, err := readTree(t.Context(), dir)
+	tr, err := readTree(t, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

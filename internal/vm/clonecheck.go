@@ -150,7 +150,11 @@ func (e workCheck) unfetched(ctx context.Context, t *target, workspace bool, got
 			unchecked = true
 			continue
 		}
-		if unfetched := unfetchedRefs(ctx, dir, g.refs); len(unfetched) > 0 {
+		h, err := e.openFetch(ctx, dir)
+		if err != nil {
+			return nil, false, msg.CloneCheckRepoChanged(e.command, r.Path, t.f.Name).Because(err)
+		}
+		if unfetched := unfetchedRefs(ctx, h, g.refs); len(unfetched) > 0 {
 			if workspace {
 				e.Say(msg.UnfetchedCommitsIn(quoted(names(unfetched)), r.Path))
 			} else {
@@ -158,21 +162,22 @@ func (e workCheck) unfetched(ctx context.Context, t *target, workspace bool, got
 			}
 			work = append(work, unfetchedIn{repo: r, dir: dir, branches: unfetched})
 		}
-		if e.lfsUnfetched(ctx, t, dir, r.Path, g.refs) {
+		if e.lfsUnfetched(ctx, t, h, r.Path, g.refs) {
 			unchecked = true
 		}
+		h.close()
 	}
 	return work, unchecked, nil
 }
 
 // stillOurs refuses the check of the clone's repo r when the host's isn't
-// that repo any more (checkRepoTopOf, a submodule as one:
-// clone_check_repo_changed), which host git reads and fetches into, and
-// returns the VM other than this one that mounts it, or its common dir
-// (mountingVM), "" for none.
+// that repo any more (ownTop, a submodule as one:
+// clone_check_repo_changed), which devvm fetches into, and returns the
+// VM other than this one that mounts it, or its common dir (mountingVM),
+// "" for none.
 func (e workCheck) stillOurs(ctx context.Context, t *target, r cloneRepo) (mounted vmname.VM, err error) {
 	dir := repoDir(t.f.Dir, r.Path)
-	if err := checkRepoTopOf(ctx, dir, r.submodule); err != nil {
+	if err := ownTop(ctx, dir, r.submodule); err != nil {
 		return "", msg.CloneCheckRepoChanged(e.command, r.Path, t.f.Name).Because(err)
 	}
 	return e.mountingVM(dir, t.f.Name), nil
@@ -640,7 +645,7 @@ func (e workCheck) fetchUnfetched(ctx context.Context, t *target, workspace bool
 	for _, w := range work {
 		// A repo whose copy didn't finish may have no remote recorded.
 		w.repo.Remote = cmp.Or(w.repo.Remote, "devvm")
-		good, bad := savedNames(ctx, w.dir, w.branches)
+		good, bad := savedNames(w.branches)
 		if len(bad) > 0 {
 			e.Warn(msg.BranchNamesInvalid(quoted(bad)))
 		}
@@ -676,7 +681,13 @@ func (e workCheck) fetchUnfetched(ctx context.Context, t *target, workspace bool
 			return msg.CloneRepoMounted(f.repo.Path, mounted)
 		}
 		// The VM is about to go: a stash entry not saved keeps it.
-		saved, err := e.fetchSaved(ctx, t, f.dir, f.prefix, f.branches, true, msg.Fetching(f.prefix), msg.FetchFailed(e.command, vm))
+		fail := msg.FetchFailed(e.command, vm)
+		h, err := e.openFetch(ctx, f.dir)
+		if err != nil {
+			return fail.Because(err)
+		}
+		saved, err := e.fetchSaved(ctx, t, h, f.prefix, f.branches, true, msg.Fetching(f.prefix), fail)
+		h.close()
 		if err != nil {
 			return err
 		}
@@ -692,7 +703,7 @@ func (e workCheck) fetchUnfetched(ctx context.Context, t *target, workspace bool
 // NAME-untracked too (saveStash), so a stash entry's stash-N that a VM
 // branch has too gets -2 and on; those git takes as a branch's (good) and
 // the names of those it refuses (bad).
-func savedNames(ctx context.Context, dir string, refs []fetchRef) (good []fetchRef, bad []string) {
+func savedNames(refs []fetchRef) (good []fetchRef, bad []string) {
 	taken := map[string]bool{}
 	for _, r := range refs {
 		if !r.stash {
@@ -701,7 +712,7 @@ func savedNames(ctx context.Context, dir string, refs []fetchRef) (good []fetchR
 	}
 	for _, r := range refs {
 		if !r.stash {
-			if validBranch(ctx, dir, r.name) {
+			if validBranch(r.name) {
 				good = append(good, r)
 			} else {
 				bad = append(bad, r.name)
@@ -713,7 +724,7 @@ func savedNames(ctx context.Context, dir string, refs []fetchRef) (good []fetchR
 			r.name = base + "-" + strconv.Itoa(n)
 		}
 		taken[r.name], taken[r.name+"-untracked"] = true, true
-		if validBranch(ctx, dir, r.name) {
+		if validBranch(r.name) {
 			good = append(good, r)
 		} else {
 			bad = append(bad, r.name)

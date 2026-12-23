@@ -5,7 +5,7 @@ internal/agentlogin 95.6
 internal/agents 100.0
 internal/backend 97.1
 internal/backend/backendtest 77.7
-internal/backend/lima 91.1
+internal/backend/lima 91.4
 internal/backend/registry 100.0
 internal/basebuild 86.3
 internal/baseindex 99.4
@@ -22,8 +22,9 @@ internal/fetch 97.2
 internal/fetch/fetchtest 100.0
 internal/from 91.5
 internal/gitprotect 95.0
+internal/gitrepo 84.9
 internal/hostgit 100.0
-internal/hostsafety 95.9
+internal/hostsafety 96.1
 internal/image 99.3
 internal/jsonc 97.1
 internal/kernel 95.9
@@ -37,7 +38,7 @@ internal/msg/gen 93.9
 internal/netpolicy 92.5
 internal/paths 98.4
 internal/pinned 92.3
-internal/platform 86.1
+internal/platform 89.0
 internal/ports 92.6
 internal/project 98.6
 internal/proxy 93.2

@@ -39,7 +39,7 @@ type repoSet struct {
 // repoAt is the tree of the repo nested at rel, relative to the folder t
 // is the own repo of.
 func (t tree) repoAt(rel string) tree {
-	return tree{Dir: t.Dir, Root: filepath.Join(t.Dir, rel), Home: t.Home}
+	return tree{Dir: t.Dir, Root: filepath.Join(t.Dir, rel), Home: t.Home, trace: t.trace}
 }
 
 // recorded is the folder's own repo t and the nested repos made records.
@@ -113,8 +113,13 @@ func scanAll(ctx context.Context, trees []tree) []snapshot {
 	}
 	wg.Wait()
 	out := snaps[:min(1, len(snaps))]
+	if len(snaps) < 2 {
+		return out
+	}
+	f := snaps[0].tree.fence() // every tree's is the same project folder's
+	defer func() { _ = f.Close() }()
 	for i := 1; i < len(snaps); i++ {
-		d := repoGitDir(snaps[i].tree.Root)
+		d := gitDirIn(f, snaps[i].tree.Root)
 		other := slices.ContainsFunc(snaps, func(s snapshot) bool { return s.tree.Root != snaps[i].tree.Root && covers(s, d) })
 		if !other {
 			out = append(out, snaps[i])
@@ -124,37 +129,46 @@ func scanAll(ctx context.Context, trees []tree) []snapshot {
 }
 
 // covers reports whether the scan s's protection covers the git dir d,
-// which is one the scan locks whole (snapshot.covered): s's .git, a git
+// resolved within the project folder, "" for none, which is one the scan
+// locks whole (snapshot.covered): s's .git, a git
 // dir under its .git/modules that reads its own config, or one of its
 // linked worktrees whose commondir leads back. Anything else below .git,
 // such as a .git/evil the VM made, isn't, and neither is a submodule's
 // git dir in the working tree: the index that names it is the VM's to
 // write, so a nested repo it names is scanned as a repo of its own.
 func covers(s snapshot, d string) bool {
-	r := resolved(d)
-	return r != "" && s.exists && slices.Contains(s.covered, r)
+	return d != "" && s.exists && slices.Contains(s.covered, d)
 }
 
-// uncovered is the nested repos rel, relative to the folder dir, whose git
+// uncovered is the nested repos rel, relative to the project folder, whose git
 // dir no scan in snaps covers (covers), or locks as a submodule's (one
 // that reads its own config): a repo the protection doesn't protect, or
 // whose .git file or symlink leads to a git dir in the folder that
 // nothing locks, in inside; and in outside, each whose .git leads out of
 // the folder, by its folder and the git dir, which devvm can't lock and
 // another VM may write, as a submodule's (git_gitdir_outside).
-func uncovered(dir string, snaps []snapshot, rel []string) (inside []string, outside [][2]string) {
+func (t tree) uncovered(snaps []snapshot, rel []string) (inside []string, outside [][2]string) {
+	f := t.fence()
+	defer func() { _ = f.Close() }()
 	for _, r := range rel {
-		d := repoGitDir(filepath.Join(dir, r))
+		d, out := repoGitDir(f, filepath.Join(t.Dir, r))
+		at := ""
+		if !out && d != "" {
+			at = resolvedIn(f, d)
+		}
 		ok := slices.ContainsFunc(snaps, func(s snapshot) bool {
-			if covers(s, d) {
+			if covers(s, at) {
 				return true
 			}
-			c, own := commonOf(d)
-			return d != "" && own && c == resolved(d) && slices.Contains(s.emb.inside, d)
+			if at == "" {
+				return false
+			}
+			c, own := commonIn(f, d)
+			return own && c == at && slices.Contains(s.emb.inside, d)
 		})
 		switch {
 		case ok:
-		case d != "" && !paths.Below(d, dir):
+		case d != "" && (out || !paths.Below(d, t.Dir)):
 			outside = append(outside, [2]string{r, d})
 		default:
 			inside = append(inside, r)

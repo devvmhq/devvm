@@ -342,12 +342,19 @@ func TestOpenDir(t *testing.T) {
 	if _, err := OpenRoot(filepath.Join(dir, "gone")); err == nil {
 		t.Error("OpenRoot(gone) opened")
 	}
-	for _, name := range []string{"in", "out", "file", "gone"} {
-		if s, err := root.OpenDir(name); err == nil {
-			_ = s.Close()
-			t.Errorf("OpenDir(%s) opened", name)
+	must(t, syscall.Mkfifo(filepath.Join(dir, "fifo"), 0o600))
+	_ = within(t, "OpenDir and OpenRoot on a FIFO", func() error {
+		for _, name := range []string{"in", "out", "file", "gone", "fifo"} {
+			if s, err := root.OpenDir(name); err == nil {
+				_ = s.Close()
+				t.Errorf("OpenDir(%s) opened", name)
+			}
 		}
-	}
+		if _, err := OpenRoot(filepath.Join(dir, "fifo")); err == nil {
+			t.Error("OpenRoot(fifo) opened")
+		}
+		return nil
+	})
 	stop, swapped := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(swapped)
@@ -472,5 +479,68 @@ func TestRootFS(t *testing.T) {
 	}))
 	if want := []string{".", "big", "fifo", "file", "link", "out", "outdir", "sub", "sub/file", "sublink", "zero"}; !slices.Equal(names, want) {
 		t.Errorf("WalkDir = %v, want %v", names, want)
+	}
+}
+
+// A Root's writes act beneath it, by name, through no link: MakeDir makes
+// a folder, or opens the one there, and refuses a file there, or a link,
+// even one to a folder outside;
+// Create makes a new file and refuses anything there, a link included;
+// Rename replaces what's at the new name; Remove takes a link itself
+// away, never what it leads to; Chmod sets the root's own mode; and Dir
+// is the root's own folder.
+func TestRootWrites(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(t.TempDir(), "out")
+	must(t, os.WriteFile(out, []byte("out"), 0o600))
+	r, err := OpenRoot(dir)
+	must(t, err)
+	defer func() { _ = r.Close() }()
+	sub, err := r.MakeDir("sub", 0o700)
+	must(t, err)
+	must(t, sub.Close())
+	again, err := r.MakeDir("sub", 0o700)
+	must(t, err)
+	must(t, again.Close())
+	must(t, os.Symlink(out, filepath.Join(dir, "link")))
+	if sub, err := r.MakeDir("link", 0o700); err == nil {
+		_ = sub.Close()
+		t.Error("MakeDir on a link")
+	}
+	f, err := r.Create("new", 0o600)
+	must(t, err)
+	_, err = f.WriteString("new")
+	must(t, errors.Join(err, f.Close()))
+	for _, name := range []string{"new", "link"} {
+		if f, err := r.Create(name, 0o600); err == nil {
+			_ = f.Close()
+			t.Errorf("Create over %s", name)
+		}
+	}
+	if sub, err := r.MakeDir("new", 0o700); err == nil {
+		_ = sub.Close()
+		t.Error("MakeDir on a file")
+	}
+	must(t, r.Rename("new", "link"))
+	if b, err := os.ReadFile(filepath.Join(dir, "link")); err != nil || string(b) != "new" { //nolint:gosec // the test's own
+		t.Errorf("after Rename: %q, %v", b, err)
+	}
+	if b, err := os.ReadFile(out); err != nil || string(b) != "out" { //nolint:gosec // the test's own
+		t.Errorf("what the link led to: %q, %v", b, err)
+	}
+	must(t, os.Symlink(out, filepath.Join(dir, "link2")))
+	must(t, r.Remove("link2"))
+	if _, err := os.Stat(out); err != nil {
+		t.Errorf("Remove of a link: %v", err)
+	}
+	must(t, r.Chmod(0o750))
+	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o750 {
+		t.Errorf("Chmod: %v, %v", fi, err)
+	}
+	d, err := r.Dir()
+	must(t, err)
+	defer func() { _ = d.Close() }()
+	if fi, err := d.Stat(); err != nil || !fi.IsDir() {
+		t.Errorf("Dir: %v, %v", fi, err)
 	}
 }

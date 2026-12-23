@@ -1,6 +1,7 @@
 package hostgit
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -350,9 +351,209 @@ func TestCommandIgnoresGitEnv(t *testing.T) {
 	if got := strings.TrimSpace(string(out)); err != nil || resolved(got) != resolved(filepath.Join(dir, ".git")) {
 		t.Errorf("rev-parse %q, %v", got, err)
 	}
-	// And relative PATH folders, which git would look in from the repo.
-	if env := environ([]string{"GIT_DIR=x", "GIT_CONFIG_COUNT=1", "HOME=/h", "PATH=/p:.:node_modules/.bin::/q"}); !slices.Equal(env, []string{"HOME=/h", "PATH=/p:/q"}) {
+	// And relative PATH folders, which git would look in from the repo,
+	// your HOME and XDG_CONFIG_HOME, whose config git would read, and
+	// SSH_ASKPASS's, which would have ssh run a program.
+	env := environ([]string{
+		"GIT_DIR=x", "GIT_CONFIG_COUNT=1", "HOME=/h", "XDG_CONFIG_HOME=/x", "SSH_ASKPASS=/a",
+		"SSH_ASKPASS_REQUIRE=force", "LANG=C", "PATH=/p:.:node_modules/.bin::/q",
+	})
+	if !slices.Equal(env, []string{"LANG=C", "PATH=/p:/q"}) {
 		t.Errorf("environ = %q", env)
+	}
+}
+
+// UserConfigsIn reads your config as git does at a repo: the system's
+// file, then your global one over it, your includes followed where they
+// are, ~/ as your home, relative to the file they're in, an includeIf met
+// only when devvm decides its condition is, from the repo's facts it's
+// given (Where), never reading the repo; with no repo, only your includes
+// whose conditions need none. A value after an include beats the include's.
+func TestUserConfigsIn(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	unsetenv(t, "GIT_CONFIG_GLOBAL")
+	system := filepath.Join(home, "system")
+	t.Setenv("GIT_CONFIG_SYSTEM", system)
+	unsetenv(t, "GIT_CONFIG_NOSYSTEM")
+	global := "[user]\n\tname = me\n[includeIf \"gitdir:/r/\"]\n\tpath = ~/work\n" +
+		"[includeIf \"onbranch:main\"]\n\tpath = inc/branch\n[include]\n\tpath = ~/always\n" +
+		"[includeIf \"hasconfig:remote.*.url:https://w.example/**\"]\n\tpath = ~/remote\n[user]\n\tsigningKey = after\n"
+	for f, data := range map[string]string{
+		".gitconfig": global, "work": "[user]\n\temail = me@work\n", "inc/branch": "[user]\n\tsigningKey = mine\n[include]\n\tpath = more\n",
+		"inc/more": "[user]\n\tlocation = more\n", "always": "[user]\n\tuseConfigOnly = true\n", "remote": "[user]\n\tremote = yes\n",
+		"system": "[user]\n\temail = sys@x\n\tname = sys\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(home, f)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, f), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys := []string{"user.name", "user.email", "user.signingKey", "user.useConfigOnly", "user.location", "user.remote"}
+	in := &Where{GitDirs: []string{"/r/.git"}}
+	want := map[string]string{
+		"user.name": "me", "user.email": "me@work", "user.signingKey": "after", "user.useConfigOnly": "true",
+	}
+	got := UserConfigsIn(t.Context(), nil, in, keys...)
+	if !maps.Equal(got.Values, want) {
+		t.Errorf("in the repo: %v", got.Values)
+	}
+	// onbranch: and hasconfig: are never met in a repo: their files would
+	// have set user.location and user.remote, and user.signingKey, which
+	// a value after them sets.
+	if !slices.Equal(got.Undecided, []string{"onbranch:main", "hasconfig:remote.*.url:https://w.example/**"}) ||
+		!slices.Equal(got.Keys, []string{"user.location", "user.remote"}) {
+		t.Errorf("in the repo: undecided %q, keys %q", got.Undecided, got.Keys)
+	}
+	none := UserConfigsIn(t.Context(), nil, nil, keys...)
+	if !maps.Equal(none.Values, map[string]string{
+		"user.name": "me", "user.email": "sys@x", "user.signingKey": "after", "user.useConfigOnly": "true",
+	}) || none.Undecided != nil {
+		t.Errorf("with no repo: %v, undecided %q", none.Values, none.Undecided)
+	}
+	if got, _ := UserConfig(t.Context(), "user.name"); got != "me" {
+		t.Errorf("UserConfig user.name: %q", got)
+	}
+}
+
+// An include of yours that a VM made a FIFO, or a link to one, is read
+// without waiting, and gives nothing, as one that isn't there; git parses
+// only what devvm read, so it waits on none either.
+func TestUserConfigsInFIFO(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	unsetenv(t, "GIT_CONFIG_GLOBAL")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	fifo := filepath.Join(home, "fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(fifo, filepath.Join(home, "link")); err != nil {
+		t.Fatal(err)
+	}
+	mine := "[user]\n\tname = me\n[include]\n\tpath = ~/fifo\n[include]\n\tpath = ~/link\n[include]\n\tpath = ~/none\n"
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(mine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan map[string]string, 1)
+	go func() { done <- UserConfigsIn(t.Context(), nil, nil, "user.name", "user.email").Values }()
+	select {
+	case got := <-done:
+		if !maps.Equal(got, map[string]string{"user.name": "me"}) {
+			t.Errorf("got %v", got)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("it waited")
+	}
+}
+
+// UserSettings reads the keys a pattern matches from your files, your
+// global value over the system's, a key with no value as true, and no
+// included file.
+func TestUserSettings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	unsetenv(t, "GIT_CONFIG_GLOBAL")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "")
+	write := func(name, data string) string {
+		p := filepath.Join(home, name)
+		if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	write(".gitconfig", "[e2e]\n\ta = global\n\tb\n\tother = x\n[include]\n\tpath = ~/inc\n")
+	write("inc", "[e2e]\n\tc = included\n")
+	t.Setenv("GIT_CONFIG_SYSTEM", write("system", "[e2e]\n\ta = system\n\td = system\n"))
+	got := UserSettings(t.Context(), `^e2e\.[abcd]$`)
+	want := map[string]string{"e2e.a": "global", "e2e.b": "true", "e2e.d": "system"}
+	if !maps.Equal(got, want) {
+		t.Errorf("settings %v, want %v", got, want)
+	}
+	// GIT_CONFIG_GLOBAL or GIT_CONFIG_SYSTEM that names no file leaves its
+	// scope with none, as for git, rather than the default file.
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	if got := UserSettings(t.Context(), `^e2e\.[abcd]$`); !maps.Equal(got, map[string]string{"e2e.a": "system", "e2e.d": "system"}) {
+		t.Errorf("with no global config: %v", got)
+	}
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	if got := UserSettings(t.Context(), `^e2e\.[abcd]$`); len(got) != 0 {
+		t.Errorf("with neither: %v", got)
+	}
+}
+
+// ResolvedURLs resolves a remote's URL with the repo's url.*.insteadOf
+// and yours, as git remote get-url does.
+func TestResolvedURLs(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	unsetenv(t, "GIT_CONFIG_GLOBAL")
+	mine := "[url \"ssh://mine/\"]\n\tinsteadOf = me:\n[url \"ssh://h/?a=b&\"]\n\tinsteadOf = eq:\n[url \"ssh://global/\"]\n\tinsteadOf = both:\n"
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(mine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The system's rewrite of a prefix your global file rewrites too is
+	// git's, as git reads the system's first.
+	system := filepath.Join(home, "system")
+	if err := os.WriteFile(system, []byte("[url \"ssh://system/\"]\n\tinsteadOf = both:\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_SYSTEM", system)
+	unsetenv(t, "GIT_CONFIG_NOSYSTEM")
+	cfg := []byte("[url \"ssh://elsewhere/\"]\n\tinsteadOf = vm:\n")
+	// A URL in a key can hold "=", which -c KEY=VALUE would split there.
+	got := ResolvedURLs(t.Context(), cfg, []string{"vm:/p", "me:/q", "other:/r", "eq:x", "both:z"})
+	if want := []string{"ssh://elsewhere//p", "ssh://mine//q", "other:/r", "ssh://h/?a=b&x", "ssh://system/z"}; !slices.Equal(got, want) {
+		t.Errorf("resolved %q, want %q", got, want)
+	}
+}
+
+// Command's git reads none of your config, global or system, and its
+// HOME holds nothing, so a repo's ~/ path reaches none of your files.
+func TestCommandNoUserConfig(t *testing.T) {
+	dir := repo(t)
+	home := t.TempDir()
+	prog, ran := marker(t)
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[core]\n\tfsmonitor = "+prog+"\n[e2e]\n\tk = home\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "inc"), []byte("[e2e]\n\tinc = yes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
+	git(t, dir, "config", "include.path", "~/inc")
+	if got := git(t, dir, "config", "e2e.inc"); got != "yes" {
+		t.Fatalf("plain git with HOME: %q", got)
+	}
+	if out, err := Output(t.Context(), "-C", dir, "config", "e2e.k"); err == nil {
+		t.Errorf("read your global config: %q", out)
+	}
+	if out, err := Output(t.Context(), "-C", dir, "config", "e2e.inc"); err == nil {
+		t.Errorf("read a ~/ include from your home: %q", out)
+	}
+	if _, err := Output(t.Context(), "-C", dir, "status"); err != nil {
+		t.Fatal(err)
+	}
+	if ranOnce(ran) {
+		t.Error("ran your global config's fsmonitor")
+	}
+	cmd := Command(t.Context(), "config", "--list")
+	for _, want := range []string{"HOME=" + os.DevNull, "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1"} {
+		if !slices.Contains(cmd.Env, want) {
+			t.Errorf("env lacks %s", want)
+		}
+	}
+	if cmd.Dir != "/" {
+		t.Errorf("runs in %q, want /", cmd.Dir)
 	}
 }
 
@@ -401,8 +602,8 @@ func TestNoFilters(t *testing.T) {
 	}
 }
 
-// DiffFiles doesn't enter a submodule, whose own config names filters of
-// its own.
+// git diff-files with DiffFilesArgs doesn't enter a submodule, whose own
+// config names filters of its own.
 func TestDiffFilesNoSubmodules(t *testing.T) {
 	dir, sub := repo(t), repo(t)
 	prog, ran := marker(t)
@@ -430,7 +631,7 @@ func TestDiffFilesNoSubmodules(t *testing.T) {
 		t.Fatal("plain git status didn't run the submodule's filter")
 	}
 	touch()
-	if out, err := DiffFiles(t.Context(), dir, "--name-only").Output(); err != nil || len(out) != 0 {
+	if out, err := Command(t.Context(), append([]string{"-C", dir}, DiffFilesArgs("--name-only")...)...).Output(); err != nil || len(out) != 0 {
 		t.Errorf("diff-files %q, %v", out, err)
 	}
 	if ranOnce(ran) {
@@ -453,32 +654,66 @@ func TestBool(t *testing.T) {
 	}
 }
 
-// The user's config files the environment names: only an absolute path to
-// a file that's there, else unset; GIT_CONFIG_NOSYSTEM as git reads it.
-func TestUserFilesOf(t *testing.T) {
-	d := t.TempDir()
-	f := filepath.Join(d, "gitconfig")
-	if err := os.WriteFile(f, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for env, want := range map[[3]string]UserFiles{
-		{f, f, "1"}:                        {Global: f, System: f, NoSystem: true},
-		{"gitconfig", d, "no"}:             {},
-		{filepath.Join(d, "none"), "", ""}: {},
-		// git's booleans, which strconv.ParseBool reads otherwise.
-		{"", "", "yes"}:   {NoSystem: true},
-		{"", "", "On"}:    {NoSystem: true},
-		{"", "", "2"}:     {NoSystem: true},
-		{"", "", "off"}:   {},
-		{"", "", "0"}:     {},
-		{"", "", "maybe"}: {NoSystem: true}, // git refuses to run with it
-	} {
-		got := UserFilesOf(func(k string) string {
-			return map[string]string{"GIT_CONFIG_GLOBAL": env[0], "GIT_CONFIG_SYSTEM": env[1], "GIT_CONFIG_NOSYSTEM": env[2]}[k]
-		})
-		if got != want {
-			t.Errorf("%q: %+v, want %+v", env, got, want)
+// Your config files are those git reads for you, in its order, the
+// system's first, however your environment picks them: both global files,
+// ~/.gitconfig last; GIT_CONFIG_GLOBAL's or GIT_CONFIG_SYSTEM's file, or
+// none for one set to nothing, /dev/null or a missing file; no system
+// config with GIT_CONFIG_NOSYSTEM, and none at all with a value of it git
+// refuses.
+func TestUserFiles(t *testing.T) {
+	home := t.TempDir()
+	write := func(name string) string {
+		p := filepath.Join(home, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
 		}
+		if err := os.WriteFile(p, []byte("[e2e]\n\tk = "+name+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	dot, xdg, mine, sys := write(".gitconfig"), write(".config/git/config"), write("mine"), write("sys")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	unset := func(k string) { unsetenv(t, k) }
+	missing := filepath.Join(home, "none")
+	for _, c := range []struct {
+		global, system, nosystem *string
+		want                     []string
+	}{
+		{nil, &sys, nil, []string{sys, xdg, dot}},
+		{&mine, &sys, nil, []string{sys, mine}},
+		{new(""), &sys, nil, []string{sys}},
+		{new(os.DevNull), &sys, nil, []string{sys}},
+		{&missing, &sys, nil, []string{sys}},
+		{&mine, new(""), nil, []string{mine}},
+		{&mine, new(os.DevNull), nil, []string{mine}},
+		{&mine, &sys, new("1"), []string{mine}},
+		{&mine, &sys, new("maybe"), nil},
+	} {
+		for k, v := range map[string]*string{"GIT_CONFIG_GLOBAL": c.global, "GIT_CONFIG_SYSTEM": c.system, "GIT_CONFIG_NOSYSTEM": c.nosystem} {
+			if v == nil {
+				unset(k)
+			} else {
+				t.Setenv(k, *v)
+			}
+		}
+		if got := userFiles(t.Context(), nil); !slices.Equal(got, c.want) {
+			show := func(p *string) string {
+				if p == nil {
+					return "unset"
+				}
+				return strconv.Quote(*p)
+			}
+			t.Errorf("GIT_CONFIG_GLOBAL %s, GIT_CONFIG_SYSTEM %s, GIT_CONFIG_NOSYSTEM %s: files %q, want %q",
+				show(c.global), show(c.system), show(c.nosystem), got, c.want)
+		}
+	}
+	// A value comes from the first that has it: ~/.gitconfig's here.
+	unset("GIT_CONFIG_GLOBAL")
+	unset("GIT_CONFIG_NOSYSTEM")
+	if v, _ := UserConfig(t.Context(), "e2e.k"); v != ".gitconfig" {
+		t.Errorf("e2e.k %q", v)
 	}
 }
 

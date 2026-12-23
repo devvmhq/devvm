@@ -335,6 +335,13 @@ func (d Dirs) ClaimsLock() string { return filepath.Join(d.Run(), "claims.lock")
 // (VM.Lock), never after.
 func (d Dirs) GitLock() string { return filepath.Join(d.Run(), "git.lock") }
 
+// GitMirrors holds the mirrors host git fetches through (gitrepo.Mirror),
+// one folder each, made for one command and deleted after it: in the
+// data folder, which is on the file system your projects are on far more
+// often than the temp folder is, so a mirror hard-links a repo's objects
+// rather than copying them.
+func (d Dirs) GitMirrors() string { return filepath.Join(d.Run(), "git-mirrors") }
+
 // CreateLock is the creation lock of the project folder whose hash is
 // hash (project.Hash): held while a devvm makes the folder's VM, from
 // when it finds the folder has none until the VM's creation is recorded.

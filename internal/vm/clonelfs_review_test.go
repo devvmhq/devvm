@@ -305,7 +305,7 @@ func TestLFSInVMBounded(t *testing.T) {
 	tg := &target{f: project.Folder{Dir: e.Dir, Name: st.Name()}, b: f}
 	done := make(chan error, 1)
 	go func() {
-		_, err := vmLFS{clones{e}, tg, e.Dir}.have(t.Context(), []lfsObject{{oid: strings.Repeat("a", 64), size: 1}})
+		_, err := vmLFS{clones{e}, tg, e.Dir, atRepo(e.Dir)}.have(t.Context(), []lfsObject{{oid: strings.Repeat("a", 64), size: 1}})
 		done <- err
 	}()
 	select {

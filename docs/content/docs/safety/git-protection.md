@@ -9,6 +9,7 @@ The project folder is read-write in the VM, so without protection anything in th
 - **On macOS,** devvm locks the git hooks and config with a flag that even root in the VM can't clear, so nothing the VM does runs through them on this machine.
 - **On Linux,** devvm makes them read-only in the VM's own view of the folder, which root in the VM can't change either ([Linux hosts](#linux-hosts)).
 - **Nested repos:** it does the same for each git repo nested in the folder that it has found, such as the repos of a folder that holds several, but a repo or a submodule that the VM adds while it runs is git's to use before devvm finds it ([nested repos](#nested-repos), [not covered](#not-covered)).
+- **devvm's own checks:** at each launch and stop, devvm reads `.git`'s index and config itself, never through git, so what the VM leaves there, such as a FIFO or a config that names a program, can't hold devvm or run anything. Each git command devvm runs on this machine reads none of your git config, runs no program that a repo's config names and stops at a time limit ([what a lock can't stop](../internals/git-protection.md#what-a-lock-cant-stop)).
 
 Only [`--clone`](../using/clone.md) keeps the VM's code away from git on this machine.
 

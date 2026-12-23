@@ -1228,6 +1228,11 @@ func CloneGitElsewhere(path string) M {
 	return M{id: "clone_git_elsewhere", vals: []val{{"path", path}}}
 }
 
+// CloneGitNotFile is [clone_git_not_file]: "devvm reads and writes the repo's .git itself for a --clone VM, and {{.path}} isn't a regular file in the repo: a FIFO, a folder, or a link that leads out of it. Make it a regular file, then try again."
+func CloneGitNotFile(path string) M {
+	return M{id: "clone_git_not_file", vals: []val{{"path", path}}}
+}
+
 // CloneGrafts is [clone_grafts]: "--clone copies a repo's commits with their own parents, and {{.path}} gives some of them others. Run git replace --convert-graft-file, then run devvm --clone again."
 func CloneGrafts(path string) M {
 	return M{id: "clone_grafts", vals: []val{{"path", path}}}
@@ -1421,6 +1426,11 @@ func CloneRefClash(ref string, vm vmname.VM, vmRef string) M {
 // CloneRefNoObject is [clone_ref_no_object]: "{{.ref}} points to an object the repo doesn't have, and it isn't a partial clone, so the repo is broken. Run git fsck there to see what's missing."
 func CloneRefNoObject(ref string) M {
 	return M{id: "clone_ref_no_object", vals: []val{{"ref", ref}}}
+}
+
+// CloneReftable is [clone_reftable]: "devvm writes a --clone VM's branches into a repo's refs itself, and {{.path}} keeps its refs in a reftable, which devvm doesn't write. Run git refs migrate --ref-format=files in the repo, then try again."
+func CloneReftable(path string) M {
+	return M{id: "clone_reftable", vals: []val{{"path", path}}}
 }
 
 // CloneRemoteElsewhere is [clone_remote_elsewhere]: "The remote {{.remote}} of {{.path}} doesn't point at the VM now, so devvm clone fetch didn't fetch into it. Run git remote remove {{.remote}} in that repo, and devvm clone fetch adds it again."
@@ -2503,6 +2513,11 @@ func GitCommondir(git string, target string) M {
 	return M{id: "git_commondir", vals: []val{{"git", git}, {"target", target}}}
 }
 
+// GitConfigInFolder is [git_config_in_folder]: "devvm doesn't read {{.files}} for {{.vm}}'s git name and email, because those git config files of yours lead into the project folder, where the VM can write them. Move them out of the folder, or set user.name and user.email in the repo."
+func GitConfigInFolder(count int, files string, vm vmname.VM) M {
+	return M{id: "git_config_in_folder", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"files", files}, {"vm", string(vm)}}}
+}
+
 // GitEmbeddedNew is [git_embedded_new]: "WARNING: A submodule appeared with its git folder at {{.git}}, inside the project, and git on this machine may already have run what its config says. If you didn't add it, check its hooks and config before you run git here."
 func GitEmbeddedNew(git string) M {
 	return M{id: "git_embedded_new", vals: []val{{"git", git}}}
@@ -2531,6 +2546,21 @@ func GitHooksPath(path string) M {
 // GitHooksUnlocked is [git_hooks_unlocked]: "WARNING: Hooks appeared in {{.hooks}}, a folder devvm hadn't locked, since devvm last ran. If you didn't add them, check them before you run git here."
 func GitHooksUnlocked(hooks string) M {
 	return M{id: "git_hooks_unlocked", vals: []val{{"hooks", hooks}}}
+}
+
+// GitIdentityUndecided is [git_identity_undecided]: "{{.vm}}'s git uses {{.values}}, because devvm doesn't follow your git config's includeIf {{.conditions}}, which would set {{.keys}}. To use others, run git config user.name NAME and git config user.email ADDRESS in the repo, and the repo's own values win."
+func GitIdentityUndecided(conditions string, count int, keys string, values string, vm vmname.VM) M {
+	return M{id: "git_identity_undecided", plural: true, count: count, vals: []val{{"conditions", conditions}, {"count", strconv.Itoa(count)}, {"keys", keys}, {"values", values}, {"vm", string(vm)}}}
+}
+
+// GitIdentityUndecidedMore is [git_identity_undecided_more]: "devvm also doesn't follow {{.count}} more includeIf conditions of your git config that would set {{.keys}}."
+func GitIdentityUndecidedMore(count int, keys string) M {
+	return M{id: "git_identity_undecided_more", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"keys", keys}}}
+}
+
+// GitIdentityUndecidedUnread is [git_identity_undecided_unread]: "{{.vm}}'s git uses {{.values}}, because devvm doesn't follow your git config's includeIf {{.conditions}}, which would set {{.keys}}, and can't read this repo's own config. To use others, set them in a file that your git config includes under an includeIf \"gitdir:{{.dir}}/\", after the includes devvm skipped."
+func GitIdentityUndecidedUnread(conditions string, count int, dir string, keys string, values string, vm vmname.VM) M {
+	return M{id: "git_identity_undecided_unread", plural: true, count: count, vals: []val{{"conditions", conditions}, {"count", strconv.Itoa(count)}, {"dir", dir}, {"keys", keys}, {"values", values}, {"vm", string(vm)}}}
 }
 
 // GitIncludeInside is [git_include_inside]: "{{.config}} includes {{.path}}, which is inside the project folder, so the VM can edit that file, and git on this machine reads it."
@@ -7244,6 +7274,7 @@ var specs = map[string]spec{
 	"clone_filtered_kept":              {plural: true, fields: []string{"count", "dir", "files"}},
 	"clone_folder_mounted":             {fields: []string{"dir", "vm"}},
 	"clone_git_elsewhere":              {fields: []string{"path"}},
+	"clone_git_not_file":               {fields: []string{"path"}},
 	"clone_grafts":                     {fields: []string{"path"}},
 	"clone_hidden":                     {fields: []string{"dir", "store", "vm"}},
 	"clone_hooks_dir_kept":             {fields: []string{"dir", "path"}},
@@ -7283,6 +7314,7 @@ var specs = map[string]spec{
 	"clone_ready_detached":             {fields: []string{"remote"}},
 	"clone_ref_clash":                  {fields: []string{"ref", "vm", "vm_ref"}},
 	"clone_ref_no_object":              {fields: []string{"ref"}},
+	"clone_reftable":                   {fields: []string{"path"}},
 	"clone_remote_elsewhere":           {fields: []string{"path", "remote"}},
 	"clone_repo_changed":               {fields: []string{"path"}},
 	"clone_repo_dirty":                 {fields: []string{"repo"}},
@@ -7499,12 +7531,16 @@ var specs = map[string]spec{
 	"git_changed":                      {fields: []string{"paths", "vm"}},
 	"git_changed_more":                 {plural: true, fields: []string{"count", "paths", "vm"}},
 	"git_commondir":                    {fields: []string{"git", "target"}},
+	"git_config_in_folder":             {plural: true, fields: []string{"count", "files", "vm"}},
 	"git_embedded_new":                 {fields: []string{"git"}},
 	"git_gitdir_not_git":               {fields: []string{"git", "sub"}},
 	"git_gitdir_outside":               {fields: []string{"git", "sub"}},
 	"git_hook_link_inside":             {fields: []string{"hook", "target"}},
 	"git_hooks_path":                   {fields: []string{"path"}},
 	"git_hooks_unlocked":               {fields: []string{"hooks"}},
+	"git_identity_undecided":           {plural: true, fields: []string{"conditions", "count", "keys", "values", "vm"}},
+	"git_identity_undecided_more":      {plural: true, fields: []string{"count", "keys"}},
+	"git_identity_undecided_unread":    {plural: true, fields: []string{"conditions", "count", "dir", "keys", "values", "vm"}},
 	"git_include_inside":               {fields: []string{"config", "path"}},
 	"git_kept_locked":                  {fields: []string{"vm"}},
 	"git_kept_unread":                  {fields: []string{"state"}},

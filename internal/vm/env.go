@@ -81,9 +81,11 @@ type Env struct {
 	// (TZ, LANG, LC_ALL), the timezone, and git's settings in a folder.
 	// Its shells and agents' logins get COLORTERM from Getenv too
 	// (colorTerm).
-	Getenv    func(string) string
-	HostTZ    func() string
-	GitConfig func(ctx context.Context, dir, key string) string
+	Getenv func(string) string
+	HostTZ func() string
+	// GitIdentity is the user.name and user.email a VM's git gets for a
+	// project folder (gitIdentity).
+	GitIdentity func(ctx context.Context, dir string) GitUser
 	// SSHAdd runs ssh-add with args, on the user's own agent, and returns
 	// its exit code.
 	SSHAdd func(ctx context.Context, args ...string) int
@@ -223,7 +225,7 @@ func NewEnv(d paths.Dirs, assets fs.FS, self, version string, reg *backend.Regis
 		OS:    runtime.GOOS, Version: version, Layout: state.SlimLayout,
 		Host: func() (Host, error) { return ThisHost(reg.Host) }, Exec: execShell, OpenURL: openURL, Environ: os.Environ(),
 		ReadClip: platform.Clipboard{}.ReadClip, CopyText: platform.Clipboard{}.CopyText,
-		Getenv: os.Getenv, HostTZ: hostTZ, GitConfig: gitConfig,
+		Getenv: os.Getenv, HostTZ: hostTZ, GitIdentity: gitIdentity,
 		SSHAdd:    func(ctx context.Context, args ...string) int { return sshAdd(ctx, r.Stderr(), args...) },
 		Reporter:  r,
 		PortInUse: platform.PortInUse, Forwarders: vmssh.NewForwards(d, reg.Review, self), PublicImage: from.NewLookup(d, r, tl.Proxy).Public, FreeSpace: reg.Host.FreeSpace,

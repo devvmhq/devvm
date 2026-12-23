@@ -103,6 +103,10 @@ func checked(path string, f *os.File, err error, o Opts) (*File, error) {
 	return nil, err
 }
 
+// Name is the path f was opened at, clean: a Root's folder is opened as
+// FOLDER/. (OpenRoot, OpenDir), which os.Root keeps in its files' names.
+func (f *File) Name() string { return filepath.Clean(f.File.Name()) }
+
 // ReadAll reads f to its end, when it's at most limit bytes long, as it was opened and as it's
 // read (it may grow): ErrTooLong past it.
 func (f *File) ReadAll(limit int64) ([]byte, error) {
@@ -128,9 +132,11 @@ type Root struct {
 	looked func()
 }
 
-// OpenRoot opens the folder dir as a Root, which its caller closes.
+// OpenRoot opens the folder dir as a Root, which its caller closes: as
+// dir/., so a FIFO there fails at once rather than holding the open, as
+// in OpenDir.
 func OpenRoot(dir string) (*Root, error) {
-	r, err := os.OpenRoot(dir)
+	r, err := os.OpenRoot(filepath.Join(dir, ".") + string(filepath.Separator) + ".")
 	if err != nil {
 		return nil, err
 	}
@@ -213,6 +219,22 @@ func (r *Root) MakeDir(name string, perm fs.FileMode) (*Root, error) {
 	return r.OpenDir(name)
 }
 
+// Create makes a new file at name in the root, with perm, and opens it for writing: when anything
+// at all is there, a link or a FIFO included, it fails (O_EXCL), and it never follows a link.
+func (r *Root) Create(name string, perm fs.FileMode) (*os.File, error) {
+	return r.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL|noFollow, perm)
+}
+
+// Rename renames what's at oldname in the root to newname, both beneath it: whatever was at
+// newname, a link included, is replaced, never followed.
+func (r *Root) Rename(oldname, newname string) error { return r.root.Rename(oldname, newname) }
+
+// Dir opens the root's own folder, through its descriptor, for a call that takes a folder's
+// descriptor, such as linkat(2). Its caller closes it.
+func (r *Root) Dir() (*os.File, error) {
+	return r.root.OpenFile(".", os.O_RDONLY|noBlock, 0)
+}
+
 // Readlink is the target of the symbolic link at name in the root, as the link has it, which
 // may lead out of it: read, never followed.
 func (r *Root) Readlink(name string) (string, error) { return r.root.Readlink(name) }
@@ -226,8 +248,11 @@ var ErrSwapped = errors.New("changed as it was opened")
 // own name in its folder's, never goes through a link, even one swapped in as it walks.
 func (r *Root) OpenDir(name string) (*Root, error) {
 	// Opened first, then what's at name looked at, never followed: a link
-	// there, then or as it opened, makes them differ.
-	sub, err := r.root.OpenRoot(name)
+	// there, then or as it opened, makes them differ. Opened as name/.,
+	// which only a folder's path is: os.Root opens what's at name as it is,
+	// and a FIFO there would hold the open until a writer came, while a
+	// FIFO on the way fails at once (ENOTDIR).
+	sub, err := r.root.OpenRoot(name + "/.")
 	if err != nil {
 		return nil, err
 	}

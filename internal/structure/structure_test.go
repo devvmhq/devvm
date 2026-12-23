@@ -34,7 +34,7 @@ func devvm() rules {
 		// fake's own types each implement.
 		maxMethods: 24,
 		largeTypes: map[string]large{
-			"internal/paths.Dirs": {93, "one method per folder or file devvm uses: a list (a VM's own files are paths.VM's)"},
+			"internal/paths.Dirs": {94, "one method per folder or file devvm uses: a list (a VM's own files are paths.VM's)"},
 			"internal/ui.UI":      {48, "the one terminal: messages and where they go, as text or names, the logo, errors with the caller's exit code, prompts and their refusals, whether the picker shows, status line and a phase's numbered steps, tables, run log and how many are kept, cleanups, signals and what waits for them"},
 		},
 		allowedVars: devvmVars(),
@@ -207,8 +207,13 @@ func devvmLayers() []layer {
 			to: []string{"..."},
 		},
 		{
-			name: "internal/hostgit imports only internal/platform",
-			from: []string{"internal/hostgit"}, exceptTo: []string{"internal/platform"},
+			name: "internal/hostgit imports only internal/paths, internal/platform and internal/safefile",
+			from: []string{"internal/hostgit"}, exceptTo: []string{"internal/paths", "internal/platform", "internal/safefile"},
+			to: []string{"..."},
+		},
+		{
+			name: "internal/gitrepo imports only internal/hostgit, internal/platform and internal/safefile",
+			from: []string{"internal/gitrepo"}, exceptTo: []string{"internal/hostgit", "internal/platform", "internal/safefile"},
 			to: []string{"..."},
 		},
 		{
@@ -421,6 +426,8 @@ func devvmGoroutineSites() map[string]string {
 		"internal/tools/parallel.go: Share.buildAll":        "buildAll's wg.Wait, each slot's worker ending once the files to build are all handed out",
 		"internal/tools/tools.go: bounded":                  "bounded's <-kept, the log's keeper (vmlog.Keep) ending with bounded's cancel",
 		"internal/fetch/resume.go: Resumable.try":           detached + "the stall's AfterFunc, which only cancels the try's own context, and which the try's deferred stop ends",
+		"internal/hostgit/limits.go: readLimited":           detached + "a read's time limit, an AfterFunc that only cancels the command's own context and ends at once; a command that ended first leaves it to fire on nothing, as hostgit never sees its end",
+		"internal/hostgit/limits.go: Transfer":              detached + "a transfer's stall limit, an AfterFunc that only cancels the command's own context and ends at once, put off by each read or write of its Progress; a transfer that ended first leaves it to fire on nothing",
 		"internal/desktop/relay.go: Relay.Serve":            "Serve's wg.Wait, for each connection's handle; the listener's closer ends with Serve's deferred cancel",
 		"internal/desktop/relay.go: Relay.dialVM":           detached + "the VM's handshake, which ends once dialVM closes the VM's connection at a timeout or ctx's end, its result in a buffered channel",
 		"internal/desktop/relay.go: Relay.carry":            detached + "the closer, which carry's deferred cancel ends, and the copy to the viewer, which ends once the closer closes both connections",
@@ -492,6 +499,7 @@ func devvmStatusFree() map[string]string {
 		"internal/landlock":  "the proxy's child's sandbox, in the background with no terminal",
 		"internal/daemon":    "devvm's background processes, with no terminal",
 		"internal/hostgit":   "the owner of host git: its callers' functions are the sites, as each of its calls is slow work",
+		"internal/gitrepo":   "devvm's own reads and writes of a repo a VM can write, and its mirror, whose git hostgit runs: its callers' functions, under their status lines (clone_fetching, clone_checking, git_protecting, setting_up_vm), are the sites",
 		"internal/fetch":     "the owner of HTTP: its callers' functions are the sites, as each request is slow work",
 		"internal/stubtest":  "the test stubs, which stand in for the commands devvm runs",
 		"internal/structure": "the structure test",
@@ -539,12 +547,12 @@ func devvmStatusSites() map[string]string {
 		"internal/build/published.go: PublishedBases.fetch":       "under PublishedBases.Newest's status line (base_published_finding)",
 		"internal/build/published.go: newestTag":                  "under PublishedBases.Newest's status line (base_published_finding)",
 		"internal/ubuntu/ubuntu.go: Download":                     "under its caller's status line: Lima's download of the cloud image (downloading_ubuntu)",
-		"internal/gitprotect/gitprotect.go: git":                  launch,
+		"internal/gitprotect/gitprotect.go: configOf":             launch,
 		"internal/gitprotect/gitprotect.go: hasHooks":             launch,
 		"internal/gitprotect/own.go: ownObjects":                  launch,
 		"internal/gitprotect/scan.go: tree.delegations":           launch,
 		"internal/gitprotect/scan.go: tree.gitDirs":               launch,
-		"internal/gitprotect/strict.go: converter.dropIgnore":     launch,
+		"internal/gitprotect/strict.go: unsetAll":                 launch,
 		"internal/gitprotect/watch.go: summer.hooks":              launch,
 		"internal/hostsafety/hostsafety.go: Walk":                 launch,
 		"internal/hostsafety/hostsafety.go: SSHRemote":            launch,
@@ -583,33 +591,27 @@ func devvmStatusSites() map[string]string {
 		"internal/vm/agentkeys.go: warnHeldKeys":                  "the agents' folders' move, under its status line (agent_dirs_moving)",
 		"internal/vm/agentlinks.go: follower.copy":                imported,
 		"internal/vm/agentsave.go: storeFiles":                    saved,
-		"internal/vm/clone.go: clones.gitSSH":                     clone,
-		"internal/vm/clone.go: clones.saveFetched":                clone,
 		"internal/vm/clone.go: hostGit":                           clone,
+		"internal/vm/clone.go: ownTop":                            clone,
+		"internal/vm/hostrepo.go: atRepo.command":                 made,
+		"internal/vm/hostrepo.go: atRepo.transfer":                made,
+		"internal/vm/hostrepo.go: remoteURL":                      clone,
 		"internal/vm/cloneconfig.go: gitBool":                     clone,
 		"internal/vm/cloneconfig.go: listConfig":                  clone,
 		"internal/vm/cloneconfig.go: listConfigFile":              clone + "; a marketplace's git config, " + imported + " and " + saved,
 		"internal/vm/cloneconfig.go: repoHooksPath":               clone,
 		"internal/vm/cloneconfig.go: seedConfig.readHooks":        clone,
 		"internal/vm/cloneconfig.go: seedConfig.readHooksFolder":  clone,
-		"internal/vm/clonelfs.go: lfsHistory":                     clone,
-		"internal/vm/clonelfs.go: lfsPointers":                    clone,
+		"internal/vm/clonelfs.go: lfsStorage":                     clone,
 		"internal/vm/clonepartial.go: hostPromisors":              clone,
-		"internal/vm/clonesave.go: clones.sayUntracked":           clone,
-		"internal/vm/clonesave.go: stashWithout":                  clone,
-		"internal/vm/cloneseed.go: hostRefs":                      clone,
-		"internal/vm/cloneseed.go: packCmd":                       clone,
+		"internal/vm/clonesave.go: excludesFile":                  clone,
+		"internal/vm/cloneseed.go: vmRemotes":                     clone,
 		"internal/vm/clonestate.go: checkIgnored":                 clone,
-		"internal/vm/clonestate.go: haveObjects":                  clone,
-		"internal/vm/clonestate.go: holdsIgnored":                 clone,
-		"internal/vm/clonestate.go: ignoredThen":                  clone,
-		"internal/vm/clonestate.go: missingCommits":               clone,
 		"internal/vm/clonesub.go: gitlinks":                       clone,
 		"internal/vm/clonesub.go: hostSubmodules":                 clone,
-		"internal/vm/cloneworktree.go: seedTree.git":              clone,
+		"internal/vm/clonesub.go: submodulePath":                  clone,
 		"internal/vm/cloneworktree.go: seedTree.read":             clone,
-		"internal/vm/cloneworktree.go: seedTree.size":             clone,
-		"internal/vm/sync.go: gitConfig":                          "under a launch's setup's status line (setting_up_vm)",
+		"internal/vm/sync.go: identityIn":                         "under a launch's setup's status line (setting_up_vm)",
 		"internal/vm/desktop.go: Desktop.dial":                    "devvm desktop's relay's ssh, which runs while the desktop is open, with no status line to show",
 		"internal/vm/env.go: openURL":                             "opens a browser and returns, as the opener starts it apart",
 		"internal/vmssh/forward.go: SSH.watch":                    noUI,
@@ -703,13 +705,20 @@ func agentHomePaths(defs []agents.Def) []string {
 // SHA-256 one), so only internal/hostgit, which runs every host git
 // command, may name it. Nor may any other package name git diff-files,
 // which enters submodules, whose own config can run a filter, but through
-// hostgit.DiffFiles, which doesn't.
+// hostgit.DiffFilesArgs, which doesn't; nor git update-ref, which writes
+// through a link in a ref's place or on its way, where a VM that can write
+// the repo puts one: devvm writes a repo's refs itself
+// (gitrepo.Repo.UpdateRefs), and git writes them only in a mirror of
+// devvm's own (gitrepo.Mirror).
 func devvmNames() map[string]literalOwner {
 	names := map[string]literalOwner{
 		"push": {"internal/hostgit", "no git push, and copy into a --clone VM through the backend's Exec, as internal/vm's cloneseed.go does"},
 		// It reads each submodule's working tree, where that repo's own
 		// config can name a filter git runs, unless --ignore-submodules.
-		"diff-files": {"internal/hostgit", "hostgit.DiffFiles, which enters no submodule or embedded repo"},
+		"diff-files": {"internal/hostgit", "hostgit.DiffFilesArgs, which enters no submodule or embedded repo"},
+		// git writes a ref through a link in its place, or its folder's:
+		// devvm writes a repo's refs itself, through no link.
+		"update-ref": {"internal/hostgit", "gitrepo.Repo.UpdateRefs, which writes a ref through no link, as a mirror's Apply does"},
 	}
 	for _, n := range slices.Concat(agents.Names(), agents.LoginKinds()) {
 		names[n] = literalOwner{"internal/agents", "its constant in internal/agents"}

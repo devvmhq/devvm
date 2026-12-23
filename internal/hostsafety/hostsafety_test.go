@@ -203,7 +203,10 @@ func TestBareExplicit(t *testing.T) {
 	if !BareExplicit(t.Context()) {
 		t.Error("GIT_CONFIG_GLOBAL's not read")
 	}
-	t.Setenv("GIT_CONFIG_GLOBAL", "")
+	// Unset, not set to nothing, which leaves git no global config.
+	if err := os.Unsetenv("GIT_CONFIG_GLOBAL"); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[safe]\n\tbareRepository = explicit\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

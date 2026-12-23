@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/devvmhq/devvm/internal/gitprotect"
 	"github.com/devvmhq/devvm/internal/hostgit"
 	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/state"
@@ -149,17 +150,23 @@ type stateReader struct {
 	dir string
 	s   *seedState
 	err error
+	// gitDir and common are the repo's, once gitPath found them.
+	gitDir, common string
 }
 
 // gitPath is where the repo's git dir (a linked worktree's own, for what
-// git keeps for each worktree) has name.
+// git keeps for each worktree) has name, found by devvm (gitPathOf), so
+// git reads none of the repo's files for it.
 func (r *stateReader) gitPath(name string) (string, bool) {
-	p, err := hostGit(r.ctx, r.dir, "rev-parse", "--path-format=absolute", "--git-path", name)
-	if err != nil || !filepath.IsAbs(p) {
-		r.fail(err)
-		return "", false
+	if r.gitDir == "" {
+		gitDir, common, err := gitprotect.OwnRepo(r.dir)
+		if err != nil {
+			r.fail(err)
+			return "", false
+		}
+		r.gitDir, r.common = gitDir, common
 	}
-	return p, true
+	return gitPathOf(r.gitDir, r.common, name), true
 }
 
 // fail keeps err, the first.
@@ -397,7 +404,7 @@ var abbrevName = regexp.MustCompile(`^[0-9a-f]{4,64}$`)
 func missingCommits(ctx context.Context, dir string, commits []string, tips string) []string {
 	var out []string
 	for _, c := range commits {
-		sha, err := hostGit(ctx, dir, "rev-parse", "-q", "--verify", "--end-of-options", c+"^{commit}")
+		sha, err := gitOut(ctx, seedGit(ctx, dir), "rev-parse", "-q", "--verify", "--end-of-options", c+"^{commit}")
 		if err != nil || !objectName.MatchString(sha) {
 			out = append(out, c)
 			continue
@@ -407,7 +414,7 @@ func missingCommits(ctx context.Context, dir string, commits []string, tips stri
 		for t := range strings.FieldsSeq(tips) {
 			in.WriteString("^" + t + "\n")
 		}
-		cmd := hostgit.Command(ctx, "-C", dir, "rev-list", "-n1", "--stdin")
+		cmd := seedGit(ctx, dir).command(ctx, "rev-list", "-n1", "--stdin")
 		cmd.Stdin = strings.NewReader(in.String())
 		if got, err := cmd.Output(); err != nil || len(bytes.TrimSpace(got)) > 0 {
 			out = append(out, c)
@@ -425,7 +432,7 @@ func haveObjects(ctx context.Context, dir string, ids []string) ([]string, error
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	cmd := hostgit.Command(ctx, "-C", dir, "cat-file", "--batch-check=%(objectname)")
+	cmd := seedGit(ctx, dir).command(ctx, "cat-file", "--batch-check=%(objectname)")
 	cmd.Stdin = strings.NewReader(strings.Join(ids, "\n") + "\n")
 	out, err := cmd.Output()
 	if err != nil {
@@ -481,14 +488,15 @@ func stashEntries(ctx context.Context, dir string, maxEntries int) (sent []stash
 // ignore any of its untracked files, as they are now or as the entry's
 // .gitignore files had them when it was made (ignoredThen).
 func holdsIgnored(ctx context.Context, dir, sha string) (bool, error) {
-	if _, err := hostGit(ctx, dir, "rev-parse", "-q", "--verify", sha+"^3"); err != nil {
+	g := seedGit(ctx, dir)
+	if _, err := gitOut(ctx, g, "rev-parse", "-q", "--verify", sha+"^3"); err != nil {
 		return false, nil //nolint:nilerr // no untracked files: not git stash --all's
 	}
-	paths, err := hostgit.Output(ctx, "-C", dir, "ls-tree", "-r", "-z", "--name-only", sha+"^3")
+	paths, err := g.command(ctx, "ls-tree", "-r", "-z", "--name-only", sha+"^3").Output()
 	if err != nil {
 		return false, err
 	}
-	changed, err := hostgit.Output(ctx, "-C", dir, "diff-tree", "-r", "-z", "--name-only", "--no-renames", sha+"^1", sha)
+	changed, err := g.command(ctx, "diff-tree", "-r", "-z", "--name-only", "--no-renames", sha+"^1", sha).Output()
 	if err != nil {
 		return false, err
 	}
@@ -511,7 +519,8 @@ func holdsIgnored(ctx context.Context, dir, sha string) (bool, error) {
 // info/exclude and excludes file, ignore any of paths: checked in a
 // folder of its own holding those files alone.
 func ignoredThen(ctx context.Context, dir, sha string, paths []byte) (bool, error) {
-	list, err := hostgit.Output(ctx, "-C", dir, "ls-tree", "-r", "-z", "--format=%(objectname) %(path)", sha)
+	g := seedGit(ctx, dir)
+	list, err := g.command(ctx, "ls-tree", "-r", "-z", "--format=%(objectname) %(path)", sha).Output()
 	if err != nil {
 		return false, err
 	}
@@ -525,7 +534,7 @@ func ignoredThen(ctx context.Context, dir, sha string, paths []byte) (bool, erro
 		if !ok || filepath.Base(p) != ".gitignore" || !safeIndexPath(p) || !objectName.MatchString(blob) {
 			continue
 		}
-		b, err := hostgit.Output(ctx, "-C", dir, "cat-file", "blob", blob)
+		b, err := g.command(ctx, "cat-file", "blob", blob).Output()
 		if err != nil {
 			return false, err
 		}

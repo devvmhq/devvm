@@ -6,19 +6,23 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/gitprotect"
+	"github.com/devvmhq/devvm/internal/gitrepo"
 	"github.com/devvmhq/devvm/internal/hostgit"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/project"
+	"github.com/devvmhq/devvm/internal/redact"
 	"github.com/devvmhq/devvm/internal/shell"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -105,10 +109,48 @@ func checkRepoTopOf(ctx context.Context, dir string, sub bool) error {
 	return nil
 }
 
+// ownTop is checkRepoTopOf for a repo that host git reads only through its
+// mirror (openFetch), so devvm checks it alone, running no git there: dir
+// is the top of a repo of its own (gitprotect.OwnRepo), whose .git is a
+// folder but for a linked worktree or, sub, a submodule's; whose own
+// config, as devvm reads it, says it's no bare repo (core.bare) and puts
+// its working tree nowhere but dir (core.worktree); and which the seed
+// can copy (checkShape). A repo whose HEAD has no commit is one still: it
+// has since had them.
+func ownTop(ctx context.Context, dir string, sub bool) error {
+	gitDir, common, err := gitprotect.OwnRepo(dir)
+	if err != nil {
+		return err
+	}
+	g := filepath.Join(dir, ".git")
+	if fi, err := os.Lstat(g); !sub && gitDir == common && (err != nil || !fi.IsDir()) {
+		return msg.CloneGitElsewhere(g)
+	}
+	cfg, err := repoConfig(ctx, dir)
+	if err != nil {
+		return msg.CloneNotTop(dir).Because(err)
+	}
+	if out, err := hostgit.ConfigOf(ctx, cfg, "--bool", "--get", "core.bare"); err == nil && strings.TrimSpace(string(out)) == "true" {
+		return msg.CloneNotTop(dir)
+	}
+	if out, err := hostgit.ConfigOf(ctx, cfg, "--get", "core.worktree"); err == nil {
+		wt := strings.TrimSpace(string(out))
+		if !filepath.IsAbs(wt) {
+			wt = filepath.Join(gitDir, wt)
+		}
+		if resolved(wt) == "" || resolved(wt) != resolved(dir) {
+			return msg.CloneNotTop(dir)
+		}
+	}
+	return checkShape(ctx, dir)
+}
+
 // checkShape refuses a repo, the top of one of its own at dir, that the
 // seed can't copy: one with a grafts file, which gives its commits other
-// parents than their own.
-func checkShape(_ context.Context, dir string) error {
+// parents than their own; or that devvm can't fetch into, as it reads and
+// writes the repo itself (openRepo): one whose refs are a reftable, or
+// whose config isn't a regular file of the repo's own.
+func checkShape(ctx context.Context, dir string) error {
 	_, common, err := gitprotect.OwnRepo(dir)
 	if err != nil {
 		return err
@@ -116,7 +158,11 @@ func checkShape(_ context.Context, dir string) error {
 	if grafts := filepath.Join(common, "info", "grafts"); exists(grafts) {
 		return msg.CloneGrafts(grafts)
 	}
-	return nil
+	r, err := openRepo(ctx, dir)
+	if err != nil {
+		return err
+	}
+	return r.Close()
 }
 
 // exists reports whether there's anything at p, a link included.
@@ -173,18 +219,28 @@ func resolved(p string) string {
 	return r
 }
 
-// gitSSH is host git (hostgit) run in dir, the repo of t's clone at that
-// path (t's project folder, or a workspace clone's repo), with its ssh
-// (gitSSHCommand) reaching t's running VM alone (target.ownSSH), and the
-// repo at the same path there.
-func (e clones) gitSSH(ctx context.Context, t *target, dir string, args ...string) (*exec.Cmd, error) {
+// gitSSH is host git (hostgit's Transfer) run in h's mirror, for the
+// repo of t's clone at h's path (t's project folder, or a workspace
+// clone's repo), with its ssh (gitSSHCommand) reaching t's running VM
+// alone (target.ownSSH), and the repo at the same path there.
+func (e clones) gitSSH(ctx context.Context, t *target, h *mirrored, args ...string) (*exec.Cmd, *hostgit.Progress, error) {
 	s, err := t.ownSSH(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	cmd := hostgit.Command(ctx, append([]string{"-C", dir}, args...)...)
-	cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND="+gitSSHCommand(s, dir))
-	return cmd, nil
+	cmd, p := h.transfer(ctx, args...)
+	cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND="+gitSSHCommand(s, h.dir))
+	return cmd, p, nil
+}
+
+// runTransfer runs cmd, a transfer p watches (hostgit.Transfer), into r's
+// run log, with a status line showing step: its output is its progress.
+func runTransfer(ctx context.Context, r msg.Reporter, step msg.M, cmd *exec.Cmd, p *hostgit.Progress) error {
+	defer r.StepStatus(ctx, step)()
+	log := r.LogWriter()
+	_, _ = io.WriteString(log, redact.String("+ "+strings.Join(cmd.Args, " "))+"\n")
+	cmd.Stdout, cmd.Stderr = p.Writer(log), p.Writer(log)
+	return cmd.Run()
 }
 
 // gitSSHCommand is git's ssh for a --clone VM's fetch: a shell
@@ -251,8 +307,8 @@ func (e seeder) seedClone(ctx context.Context, t *target) error {
 		}
 	}
 	if _, ok := remoteURL(ctx, dir, remote); !ok {
-		if _, err := hostGit(ctx, dir, "remote", "add", remote, cloneURL(vm, dir)); err != nil {
-			return msg.RemoteAddFailed(remote)
+		if err := addRemote(ctx, dir, remote, cloneURL(vm, dir)); err != nil {
+			return msg.RemoteAddFailed(remote).Because(err)
 		}
 	}
 	// Before the clone is recorded as made, so a try again copies those
@@ -288,12 +344,6 @@ func freeRemote(ctx context.Context, f project.Folder, dir string) (string, erro
 		}
 	}
 	return "", msg.RemotesTaken(f.Slug(), f.Name)
-}
-
-// remoteURL returns the URL of dir's remote by that name, if it has one.
-func remoteURL(ctx context.Context, dir, name string) (string, bool) {
-	url, err := hostGit(ctx, dir, "remote", "get-url", name)
-	return url, err == nil
 }
 
 // showChanges prints the first n lines of git status's output, each
@@ -336,7 +386,7 @@ type fetchRef struct {
 // git's is left out, and so is one the repo has as an object already: a
 // stash entry is saved without its untracked files (saveStash), so no
 // ref reaches the entry itself.
-func unfetchedRefs(ctx context.Context, dir string, refs []byte) []fetchRef {
+func unfetchedRefs(ctx context.Context, g repoGit, refs []byte) []fetchRef {
 	var out []fetchRef
 	s := bufio.NewScanner(bytes.NewReader(refs))
 	for s.Scan() {
@@ -345,12 +395,12 @@ func unfetchedRefs(ctx context.Context, dir string, refs []byte) []fetchRef {
 			continue
 		}
 		if objectName.MatchString(sha) {
-			if got, err := hostGit(ctx, dir, "rev-list", "-n1", sha, "--not", "--all"); err == nil && got == "" {
+			if got, err := gitOut(ctx, g, "rev-list", "-n1", sha, "--not", "--all"); err == nil && got == "" {
 				continue
 			}
 		}
 		if n, ok := stashIndex(ref); ok {
-			if objectName.MatchString(sha) && !hasCommit(ctx, dir, sha) {
+			if objectName.MatchString(sha) && !hasCommit(ctx, g, sha) {
 				out = append(out, fetchRef{name: "stash-" + n, src: sha, stash: true})
 			}
 			continue
@@ -388,23 +438,26 @@ func names(refs []fetchRef) []string {
 // other branches, and every object checked as it comes
 // (transfer.fsckObjects). Every fetch from a clone VM is one.
 func fetchArgs(vm vmname.VM, dir string, refspecs ...string) []string {
-	return append([]string{"-c", "transfer.fsckObjects=true", "fetch", "--no-tags", "--no-recurse-submodules", "--refmap=", cloneURL(vm, dir)}, refspecs...)
+	return append([]string{"-c", "transfer.fsckObjects=true", "fetch", "--progress", "--no-tags", "--no-recurse-submodules", "--refmap=", cloneURL(vm, dir)}, refspecs...)
 }
 
-// fetchInto runs git fetch (fetchArgs) of refspecs into the repo at dir
-// from its clone in t's VM, as step, failing with fail; then brings the
-// Git LFS objects what it fetched names, which git's fetch doesn't
-// (fetchLFS). strict, as for a VM about to go, fails with fail too when
-// an LFS object the VM's clone may have didn't come.
-func (e clones) fetchInto(ctx context.Context, t *target, dir string, strict bool, step, fail msg.M, refspecs ...string) error {
-	cmd, err := e.gitSSH(ctx, t, dir, fetchArgs(t.f.Name, dir, refspecs...)...)
+// fetchInto runs git fetch (fetchArgs) of refspecs from the clone in t's
+// VM into h's mirror, as step, failing with fail, and lands what it
+// brought in the repo (mirrored.land); then brings the Git LFS objects
+// what it fetched names, which git's fetch doesn't (fetchLFS). strict, as
+// for a VM about to go, fails with fail too when an LFS object the VM's
+// clone may have didn't come. The fetch's progress (--progress) keeps it
+// going past its stall limit (hostgit.Transfer).
+func (e clones) fetchInto(ctx context.Context, t *target, h *mirrored, strict bool, step, fail msg.M, refspecs ...string) error {
+	dir := h.dir
+	cmd, p, err := e.gitSSH(ctx, t, h, fetchArgs(t.f.Name, dir, refspecs...)...)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return fail.Because(err)
 	}
-	if err := e.LoggedCmd(ctx, step, cmd); err != nil {
+	if err := runTransfer(ctx, e.Reporter, step, cmd, p); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -419,7 +472,13 @@ func (e clones) fetchInto(ctx context.Context, t *target, dir string, strict boo
 		}
 		return backend.Logged(fail)
 	}
-	lost, err := e.fetchLFS(ctx, t, dir, fetchHead(ctx, dir))
+	if err := h.land(ctx); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fail.Because(err)
+	}
+	lost, err := e.fetchLFS(ctx, t, h, fetchHead(h))
 	switch {
 	case err != nil:
 		return err
@@ -430,16 +489,11 @@ func (e clones) fetchInto(ctx context.Context, t *target, dir string, strict boo
 }
 
 // validBranch reports whether git takes name as a branch name.
-func validBranch(ctx context.Context, dir, name string) bool {
-	return validRef(ctx, dir, "refs/heads/"+name)
-}
+func validBranch(name string) bool { return validRef("refs/heads/" + name) }
 
-// validRef reports whether git takes ref as one ref's full name: no
-// pattern (*) among them.
-func validRef(ctx context.Context, dir, ref string) bool {
-	_, err := hostGit(ctx, dir, "check-ref-format", ref)
-	return err == nil
-}
+// validRef reports whether git takes ref as one ref's full name
+// (gitrepo.RefName): no pattern (*) among them.
+func validRef(ref string) bool { return gitrepo.RefName(ref) }
 
 // savedPrefixMax is how many names savedPrefix tries.
 const savedPrefixMax = 99
@@ -450,11 +504,18 @@ const savedPrefixMax = 99
 // with devvm, so these never look like a later VM's remote-tracking
 // branches.
 func savedPrefix(ctx context.Context, dir, remote string) (string, bool) {
-	out, err := hostGit(ctx, dir, "for-each-ref", "--format=%(refname)", "refs/heads")
+	refs, err := repoRefs(ctx, dir)
 	if err != nil {
 		return "", false
 	}
-	heads := strings.Fields(out)
+	var heads []string
+	for _, set := range []map[string]string{refs.Direct, refs.Symbolic} {
+		for name := range set {
+			if strings.HasPrefix(name, "refs/heads/") {
+				heads = append(heads, name)
+			}
+		}
+	}
 	for n := 1; n <= savedPrefixMax; n++ {
 		p := "refs/heads/saved/" + remote
 		if n > 1 {
@@ -512,30 +573,50 @@ func (e clones) removeRemote(ctx context.Context, dir string, vm vmname.VM, remo
 		e.Warn(msg.RemoteKept(remote))
 		return
 	}
-	if _, err := hostGit(ctx, dir, "remote", "remove", remote); err == nil {
-		e.Info(msg.RemovedRemote(remote))
+	r, err := openRepo(ctx, dir)
+	if err != nil {
+		e.Warn(msg.RemoteKept(remote))
+		return
 	}
+	defer func() { _ = r.Close() }()
+	if err := r.RemoveRemote(ctx, remote); err != nil {
+		e.Warn(msg.RemoteKept(remote).Because(err))
+		return
+	}
+	e.Info(msg.RemovedRemote(remote))
 }
 
 // saveFetched makes a new local branch, under savedPrefix, of each of
 // remote's remote-tracking branches with commits no other ref has, all at
-// once and never over a branch that exists.
+// once and never over a branch that exists: each looked up in the repo's
+// mirror (openFetch), the branches written by devvm.
 func (e clones) saveFetched(ctx context.Context, dir, remote string) error {
 	tracking := "refs/remotes/" + remote + "/"
-	out, err := hostGit(ctx, dir, "for-each-ref", "--format=%(objectname) %(refname)", tracking)
+	refs, err := repoRefs(ctx, dir)
 	if err != nil {
 		return err
 	}
-	var input strings.Builder
+	var names []string
+	for name := range refs.Direct {
+		if br := strings.TrimPrefix(name, tracking); br != name && br != "HEAD" && validBranch(br) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	slices.Sort(names)
+	h, err := e.openFetch(ctx, dir)
+	if err != nil {
+		return err
+	}
+	defer h.close()
+	var ups []gitrepo.RefUpdate
 	var saved []string
 	prefix := ""
-	for line := range strings.Lines(out) {
-		sha, ref, _ := strings.Cut(strings.TrimSpace(line), " ")
-		br := strings.TrimPrefix(ref, tracking)
-		if sha == "" || br == "HEAD" || !validBranch(ctx, dir, br) {
-			continue
-		}
-		if only, err := hostGit(ctx, dir, "rev-list", "-n1", sha, "--not", "--exclude="+tracking+"*", "--all"); err != nil || only == "" {
+	for _, ref := range names {
+		sha, br := refs.Direct[ref], strings.TrimPrefix(ref, tracking)
+		if only, err := gitOut(ctx, h, "rev-list", "-n1", sha, "--not", "--exclude="+tracking+"*", "--all"); err != nil || only == "" {
 			continue
 		}
 		if prefix == "" {
@@ -545,14 +626,12 @@ func (e clones) saveFetched(ctx context.Context, dir, remote string) error {
 			}
 		}
 		saved = append(saved, prefix+"/"+br)
-		input.WriteString("create refs/heads/" + prefix + "/" + br + " " + sha + "\n")
+		ups = append(ups, gitrepo.RefUpdate{Name: "refs/heads/" + prefix + "/" + br, New: sha})
 	}
 	if len(saved) == 0 {
 		return nil
 	}
-	cmd := hostgit.Command(ctx, "-C", dir, "update-ref", "--stdin")
-	cmd.Stdin = strings.NewReader(input.String())
-	if err := cmd.Run(); err != nil {
+	if err := h.repo.UpdateRefs(ups); err != nil {
 		return err
 	}
 	e.Info(msg.SavedBranches(quoted(saved)))
@@ -746,12 +825,12 @@ func (e remaking) unmountFolder(ctx context.Context, t *target) {
 		if _, ok := remoteURL(ctx, at, r.Remote); ok {
 			continue
 		}
-		if err := e.clones.stillRepo(ctx, t, r.Path, r.submodule); err != nil {
+		if err := e.clones.stillOwn(ctx, t, r.Path, r.submodule); err != nil {
 			e.Warn(msg.CloneRepoChanged(r.Path).Because(err))
 			continue
 		}
-		if _, err := hostGit(ctx, at, "remote", "add", r.Remote, cloneURL(vm, at)); err != nil {
-			e.Warn(msg.RemoteAddFailed(r.Remote))
+		if err := addRemote(ctx, at, r.Remote, cloneURL(vm, at)); err != nil {
+			e.Warn(msg.RemoteAddFailed(r.Remote).Because(err))
 		}
 	}
 }

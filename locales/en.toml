@@ -3317,6 +3317,14 @@ other = "--clone takes only a repo of the folder's own or a git worktree of one,
 description = "path is the repo's objects/info/alternates file"
 other = "--clone copies only a repo's own objects, and {{.path}} borrows objects from another repo. Run git repack -a -d, delete that file, then run devvm --clone again."
 
+[clone_reftable]
+description = "path is the repo's git dir, whose refs are a reftable"
+other = "devvm writes a --clone VM's branches into a repo's refs itself, and {{.path}} keeps its refs in a reftable, which devvm doesn't write. Run git refs migrate --ref-format=files in the repo, then try again."
+
+[clone_git_not_file]
+description = "path is a file of the repo's .git, such as its config or HEAD, that isn't a regular file of the repo's own"
+other = "devvm reads and writes the repo's .git itself for a --clone VM, and {{.path}} isn't a regular file in the repo: a FIFO, a folder, or a link that leads out of it. Make it a regular file, then try again."
+
 [clone_grafts]
 description = "path is the repo's info/grafts file"
 other = "--clone copies a repo's commits with their own parents, and {{.path}} gives some of them others. Run git replace --convert-graft-file, then run devvm --clone again."
@@ -3934,6 +3942,26 @@ other = "WARNING: devvm doesn't look for git repos in {{.count}} folders of this
 
 [git_scan_bounded]
 other = "WARNING: devvm stopped following the submodules of {{.git}} after 1,000 git folders, so it doesn't lock the rest. Check them before you run git there, or move the repos you don't use out of this folder."
+
+[git_identity_undecided]
+description = "values are the git settings the VM got from your own git config, each as KEY=\"VALUE\", such as user.email=\"me@example.com\", keys their names, such as user.email, and count how many; conditions are the includeIf conditions of your git config that devvm didn't decide and that would set them, each quoted, such as \"onbranch:work/\""
+one = "{{.vm}}'s git uses {{.values}}, because devvm doesn't follow your git config's includeIf {{.conditions}}, which would set {{.keys}}. To use another, run git config {{.keys}} VALUE in the repo, and the repo's own value wins."
+other = "{{.vm}}'s git uses {{.values}}, because devvm doesn't follow your git config's includeIf {{.conditions}}, which would set {{.keys}}. To use others, run git config user.name NAME and git config user.email ADDRESS in the repo, and the repo's own values win."
+
+[git_identity_undecided_unread]
+description = "as git_identity_undecided, for a repo whose own config devvm couldn't read, such as a worktree's or a submodule's whose git folder is outside the project folder; dir is the repo's folder, the one its .git is in: the project folder, or a folder above it, as a config file's quoted includeIf takes it, its glob characters escaped"
+one = "{{.vm}}'s git uses {{.values}}, because devvm doesn't follow your git config's includeIf {{.conditions}}, which would set {{.keys}}, and can't read this repo's own config. To use another, set {{.keys}} in a file that your git config includes under an includeIf \"gitdir:{{.dir}}/\", after the includes devvm skipped."
+other = "{{.vm}}'s git uses {{.values}}, because devvm doesn't follow your git config's includeIf {{.conditions}}, which would set {{.keys}}, and can't read this repo's own config. To use others, set them in a file that your git config includes under an includeIf \"gitdir:{{.dir}}/\", after the includes devvm skipped."
+
+[git_identity_undecided_more]
+description = "follows git_identity_undecided or git_identity_undecided_unread, which name the first five conditions; count is how many more there are, and keys are as theirs"
+one = "devvm also doesn't follow 1 more includeIf condition of your git config that would set {{.keys}}."
+other = "devvm also doesn't follow {{.count}} more includeIf conditions of your git config that would set {{.keys}}."
+
+[git_config_in_folder]
+description = "files are git config files of yours, your own or included, each quoted and separated by spaces, that lead into the project folder; count is how many"
+one = "devvm doesn't read {{.files}} for {{.vm}}'s git name and email, because that git config file of yours leads into the project folder, where the VM can write it. Move it out of the folder, or set user.name and user.email in the repo."
+other = "devvm doesn't read {{.files}} for {{.vm}}'s git name and email, because those git config files of yours lead into the project folder, where the VM can write them. Move them out of the folder, or set user.name and user.email in the repo."
 
 [git_kept_unread]
 description = "state is the VM state file, or the folder of them, that can't be read"

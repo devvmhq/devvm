@@ -351,11 +351,12 @@ linters:
         text: devvm's environment never changes
       # The readers of files a VM can write, or swap, are held to
       # internal/safefile: the project folder's (devcontainer.json, its
-      # default.nix, .git's), devvm agent save's store, devvm paste's copied
+      # default.nix, .git's, and what gitrepo reads and writes of a repo
+      # itself), devvm agent save's store, devvm paste's copied
       # file, the agents' logins and the policy files, the logs a VM drives
       # (vmlog, and the proxy's rotate.go) and the Nix cache. Tests make
       # their own fixtures.
-      - path-except: ^internal/(gitprotect/|vm/(devcontainer|detect|paste|agentsave[a-z_]*)\.go$|agentlogin/|netpolicy/rules\.go$|proxy/(config|policy|rotate|nixcache)\.go$|vmlog/)|^testdata/lint/
+      - path-except: ^internal/(gitprotect/|gitrepo/|hostgit/|vm/(devcontainer|detect|paste|hostrepo|agentsave[a-z_]*)\.go$|agentlogin/|netpolicy/rules\.go$|proxy/(config|policy|rotate|nixcache)\.go$|vmlog/)|^testdata/lint/
         linters: [forbidigo]
         text: internal/safefile
       - path: _test\.go$

@@ -295,7 +295,7 @@ func seedFiles(ctx context.Context, dir string, data seedData) (n uint64, ok boo
 	}
 	if data.tree == nil {
 		// Each line is a file's mode, type, object and size, then its path.
-		out, err := hostGit(ctx, dir, "ls-tree", "-r", "-l", data.head)
+		out, err := gitOut(ctx, seedGit(ctx, dir), "ls-tree", "-r", "-l", data.head)
 		for line := range strings.Lines(out) {
 			if f := strings.Fields(line); len(f) > 3 {
 				if size, err := strconv.ParseUint(f[3], 10, 64); err == nil {
@@ -305,7 +305,7 @@ func seedFiles(ctx context.Context, dir string, data seedData) (n uint64, ok boo
 		}
 		return n, err == nil
 	}
-	files, err := data.tree.size(ctx, dir)
+	files, err := data.tree.size(ctx)
 	return n + files, err == nil
 }
 

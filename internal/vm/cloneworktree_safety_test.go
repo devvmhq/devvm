@@ -3,13 +3,19 @@ package vm
 import (
 	"archive/tar"
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/gitrepo"
+	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
 
@@ -59,7 +65,7 @@ func sentPaths(tr *seedTree) []string {
 
 // Reading the working tree runs no filter that an embedded repo's own
 // config names, on a file of that repo whose stat changed: host git
-// doesn't enter it (hostgit.DiffFiles).
+// doesn't enter it (hostgit.DiffFilesArgs).
 func TestReadTreeEntersNoEmbeddedRepo(t *testing.T) {
 	dir := safetyRepo(t, map[string]string{"a": "a\n"})
 	emb := filepath.Join(dir, "emb")
@@ -79,13 +85,62 @@ func TestReadTreeEntersNoEmbeddedRepo(t *testing.T) {
 	if err := os.Remove(marker); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	tr, err := readTree(t.Context(), dir)
+	tr, err := readTree(t, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tr.close()
 	if _, err := os.Stat(marker); err == nil {
 		t.Error("the embedded repo's filter ran")
+	}
+}
+
+// An index past what devvm reads of one fails the seed, naming the index
+// and why, before git reads it; it's sparse here, so it takes no room.
+func TestReadTreeIndexTooBig(t *testing.T) {
+	dir := safetyRepo(t, map[string]string{"a": "a\n"})
+	index := filepath.Join(dir, ".git", "index")
+	if err := os.Truncate(index, gitrepo.IndexMax+1); err != nil {
+		t.Fatal(err)
+	}
+	_, err := readTree(t, dir)
+	if fe, ok := errors.AsType[*gitrepo.FileError](err); !ok || !errors.Is(err, safefile.ErrTooLong) || filepath.Base(fe.Path) != "index" {
+		t.Errorf("an index too big: %v", err)
+	}
+}
+
+// A split index's shared index that's a link or a FIFO fails the seed as
+// any such file of .git does (clone_git_not_file), without waiting on the
+// FIFO; one that's gone fails it naming that.
+func TestReadTreeSharedIndexNotFile(t *testing.T) {
+	for _, c := range []string{"link", "fifo", "gone"} {
+		dir := safetyRepo(t, map[string]string{"a": "a\n"})
+		gitIn(t, dir, "update-index", "--split-index")
+		g := filepath.Join(dir, ".git")
+		matches, err := filepath.Glob(filepath.Join(g, "sharedindex.*"))
+		if err != nil || len(matches) != 1 {
+			t.Fatalf("%s: shared indexes %q, %v", c, matches, err)
+		}
+		shared := matches[0]
+		if err := os.Remove(shared); err != nil {
+			t.Fatal(err)
+		}
+		switch c {
+		case "link":
+			err = os.Symlink(filepath.Join(t.TempDir(), "elsewhere"), shared)
+		case "fifo":
+			err = syscall.Mkfifo(shared, 0o600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = readTree(t, dir)
+		switch got := msg.NamesOf(err); {
+		case c == "gone" && !errors.Is(err, fs.ErrNotExist):
+			t.Errorf("%s: %v", c, err)
+		case c != "gone" && !strings.HasPrefix(got, msg.CloneGitNotFile("").ID()+" "):
+			t.Errorf("%s: %s", c, got)
+		}
 	}
 }
 
@@ -107,7 +162,7 @@ func TestReadTreeLinkedParent(t *testing.T) {
 	if err := os.Symlink(".git", filepath.Join(dir, "x")); err != nil {
 		t.Fatal(err)
 	}
-	tr, err := readTree(t.Context(), dir)
+	tr, err := readTree(t, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +224,7 @@ func TestNormaliseRewrites(t *testing.T) {
 	if err != nil || !strings.Contains(string(idx), "REUC") {
 		t.Fatalf("no resolve-undo in the index (%v)", err)
 	}
-	tr, err := readTree(t.Context(), dir)
+	tr, err := readTree(t, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +261,7 @@ func TestReadTreeKinds(t *testing.T) {
 	if err := os.Symlink("s", filepath.Join(dir, "f")); err != nil {
 		t.Fatal(err)
 	}
-	tr, err := readTree(t.Context(), dir)
+	tr, err := readTree(t, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +288,7 @@ func TestRecordSHA256(t *testing.T) {
 	gitIn(t, dir, "add", "a")
 	gitIn(t, dir, "commit", "-q", "-m", "one")
 	writeIn(t, dir, "a", "changed\n")
-	tr, err := readTree(t.Context(), dir)
+	tr, err := readTree(t, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

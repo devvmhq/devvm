@@ -601,10 +601,21 @@ Besides the agents' config, every launch sets the VM up from this machine's sett
 
 - its hostname, which is the folder's part of the VM's name;
 - the timezone (`TZ`, else this machine's) and, when it's UTF-8, the locale (`LC_ALL`, else `LANG`);
-- git's `user.name` and `user.email`, as git has them in the project folder;
+- git's `user.name` and `user.email`, the repo's own or yours ([your name and email in git](#your-name-and-email-in-git));
 - telemetry off where an environment variable can't turn it off, which is Go's, and Codex's analytics and metrics;
 - every agent's environment variables, which turn off its self-update and its telemetry ([supported agents](#supported-agents));
 - every toolchain's environment variables, such as the ones that turn off .NET's telemetry and send `npm i -g` into your home, and the folders where the toolchains' global installs go, on the `PATH` ([toolchains](toolchains.md));
 - `(devvm)` at the start of the prompt.
 
 On every network tier, the launch also installs the VM's own CA and the next one, points apt, sudo, ssh, the [docker layer](images.md#docker)'s Docker and the [nix layer](images.md#nix)'s Nix at the proxy, and adds `devvm-why`, which shows what the proxy blocked lately. It also tells the agents, in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`, why a request may fail ([inside the VM](../safety/network.md#inside-the-vm)). The VM's secrets go in `~/.config/devvm/env` in the VM, which login shells read, and that file holds their placeholders.
+
+### Your name and email in git
+
+```sh
+git config user.email you@example.com   # in the project folder: the VM's git uses it
+```
+
+The VM's git gets the `user.name` and `user.email` that the project's repo sets, and otherwise yours. Of your `includeIf` rules, devvm follows only those it can decide without reading what the VM wrote: `gitdir:`, `gitdir/i:`, and with git 2.56 or later `worktree:` and `worktree/i:`. It never follows `onbranch:` or `hasconfig:remote.*.url:`, so a VM can't choose which of your emails it gets. When one of them would have set your name or email, devvm warns at each launch, and the VM gets your other setting. Set the value in the repo, as above, and the repo's own value wins and the warning stops ([how devvm reads them](../internals/git-protection.md#your-name-and-email-in-the-vm)).
+
+- **A worktree or a submodule whose git folder is outside the project folder:** devvm doesn't read its repo's config and matches a `gitdir:` only by its `.git` file's own path, and its repo's own `user.name` and `user.email` don't reach the VM, so set the value in a file that your git config includes under an `includeIf "gitdir:FOLDER/"` that names the worktree's or submodule's folder, the one its `.git` is in, after the includes devvm skipped, as the warning says.
+- **A file of your git config in the project folder,** such as one your `~/.gitconfig` includes from a dotfiles project: the VM can write it, so devvm doesn't read it at all for the VM's name and email, and warns at each launch, naming it. Move it out of the project folder, or set the values in the repo.

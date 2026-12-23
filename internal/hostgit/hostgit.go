@@ -1,22 +1,31 @@
 // Package hostgit runs git on the host for devvm, hardened against what
 // a project folder's repo can make it do. A VM can write the repo's .git
 // when it mounts the folder, or a nested repo through a parent folder's
-// mount, and a repo can come from anywhere, so every git command devvm
-// runs on the host goes through Command. Its git runs none of the
-// programs a repo's config names that devvm's commands would reach: no
-// fsmonitor (core.fsmonitor), no hooks (core.hooksPath, and the hooks a
-// config names, hook.*), no filters (filter.*, for git status), no
-// alternates' refs command, and over no transport but ssh
-// (protocol.allow). It ignores the git variables of the environment
-// devvm runs in (GIT_DIR, GIT_CONFIG_* and the rest), which would point
-// it at another repo or config, finds no program in a relative PATH
-// folder, never asks on the terminal (GIT_TERMINAL_PROMPT=0), fetches
+// mount, a VM of another Lima home can too, and a repo can come from
+// anywhere, so every git command devvm runs on the host goes through
+// Command or Transfer, and devvm's own changes to such a repo go
+// through internal/gitrepo, never through git working in it.
+//
+// Command's git runs none of the programs a config names that devvm's
+// commands would reach: no fsmonitor (core.fsmonitor), no hooks
+// (core.hooksPath, and the hooks a config names, hook.*), no filters
+// (filter.*, for git status), no alternates' refs command, no editor,
+// pager, askpass or credential helper, and over no transport but ssh
+// (protocol.allow). Its HOME holds nothing (os.DevNull), and it reads no
+// global or system config (GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM), so
+// neither your own config nor a repo's ~/ path reaches it. It ignores the
+// git variables of the environment devvm runs in (GIT_DIR, GIT_CONFIG_*
+// and the rest), which would point it at another repo or config, finds
+// no program in a relative PATH folder, runs in / unless it's given a
+// repo (-C), never asks on the terminal (GIT_TERMINAL_PROMPT=0), fetches
 // no object lazily and reaches no host over ssh unless its caller names
-// the ssh (GIT_SSH_COMMAND), starts no gc or maintenance, runs no
-// signing program (gpg.*program), and sees no replace refs or grafts.
+// the ssh (GIT_SSH_COMMAND), starts no gc or maintenance, signs nothing,
+// and sees no replace refs or grafts. Each command has a time limit
+// (limits.go): a read its whole run, a transfer each wait for progress.
 package hostgit
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -41,23 +50,40 @@ func HookEvents() []string {
 	}
 }
 
-// hardened is what every host git command runs with, as config pairs: no
+// hardened is what every host git command runs with, as config pairs,
+// at the command's scope, which beats every file's: each key that can make
+// git run a program, reach a host or write where devvm didn't ask. No
 // signature is checked or made, so no log or reflog command runs the
 // signing program a repo's config names (gpg.*program), even with
-// log.showSignature on.
+// log.showSignature on, and commit-tree signs nothing (commit.gpgSign).
+// An empty credential.helper drops every helper a file names, and an
+// empty core.askPass every askpass program, SSH_ASKPASS's included.
 func hardened() [][2]string {
 	kv := [][2]string{
 		{"core.fsmonitor", "false"},
 		{"core.hooksPath", os.DevNull},
 		{"core.alternateRefsCommand", "true"},
+		{"core.pager", "cat"},
+		{"core.editor", "false"},
+		{"sequence.editor", "false"},
+		{"core.askPass", ""},
+		{"core.gitProxy", ""},
+		{"core.sshCommand", "false"},
+		{"credential.helper", ""},
 		{"protocol.allow", "never"},
 		{"protocol.ssh.allow", "always"},
+		{"submodule.recurse", "false"},
+		{"fetch.recurseSubmodules", "false"},
+		{"fetch.writeCommitGraph", "false"},
 		{"maintenance.auto", "false"},
 		{"gc.auto", "0"},
 		{"log.showSignature", "false"},
+		{"commit.gpgSign", "false"},
+		{"tag.gpgSign", "false"},
 		{"gpg.program", "false"},
 		{"gpg.ssh.program", "false"},
 		{"gpg.x509.program", "false"},
+		{"gpg.ssh.defaultKeyCommand", "false"},
 		// command's GIT_GRAFT_FILE would make git warn on every walk.
 		{"advice.graftFileDeprecated", "false"},
 	}
@@ -67,16 +93,14 @@ func hardened() [][2]string {
 	return kv
 }
 
-// Command returns git with args, to run on the host, hardened. When args
-// start with -C DIR, the hooks and filter drivers DIR's repo config
-// names are turned off too. A caller that adds to its environment
-// appends to cmd.Env.
+// Command returns git with args, to run on the host, hardened, killed
+// once it has run for the read limit (limits.go). When args start with
+// -C DIR, the hooks and filter drivers DIR's repo config names are
+// turned off too. A caller that adds to its environment appends to
+// cmd.Env.
 func Command(ctx context.Context, args ...string) *exec.Cmd {
-	kv := hardened()
-	if len(args) > 1 && args[0] == "-C" {
-		kv = append(kv, repoOff(ctx, args[1])...)
-	}
-	return command(ctx, kv, args)
+	ctx = readLimited(ctx)
+	return command(ctx, withRepoOff(ctx, args), args)
 }
 
 // Output runs git with args on the host, hardened, and returns its
@@ -85,29 +109,54 @@ func Output(ctx context.Context, args ...string) ([]byte, error) {
 	return Command(ctx, args...).Output()
 }
 
-// DiffFiles returns git diff-files in dir with args, hardened, taking no
-// optional locks (so it writes no index, and no post-index-change hook
-// has anything to run for) and entering no submodule or embedded repo,
-// whose own config could name filters that git would run there.
-func DiffFiles(ctx context.Context, dir string, args ...string) *exec.Cmd {
-	return Command(ctx, append([]string{"-C", dir, "--no-optional-locks", "diff-files", "--ignore-submodules=all"}, args...)...)
+// ConfigOf runs git config on data, a config file's contents, given on its
+// standard input (--file=-), never an included file's (--no-includes),
+// and returns its output: so git reads no file of the repo the data came
+// from. args are git config's own after those, such as --get KEY.
+func ConfigOf(ctx context.Context, data []byte, args ...string) ([]byte, error) {
+	cmd := Command(ctx, append([]string{"config", "--file=-", "--no-includes"}, args...)...)
+	cmd.Stdin = bytes.NewReader(data)
+	return cmd.Output()
+}
+
+// DiffFilesArgs are git diff-files' arguments with args, after where it
+// runs: taking no optional locks (so it writes no index, and no
+// post-index-change hook has anything to run for) and entering no
+// submodule or embedded repo, whose own config could name filters that
+// git would run there.
+func DiffFilesArgs(args ...string) []string {
+	return append([]string{"--no-optional-locks", "diff-files", "--ignore-submodules=all"}, args...)
+}
+
+// withRepoOff is hardened, and, for args that start with -C DIR, what
+// turns off the hooks and filters DIR's repo config names (repoOff).
+func withRepoOff(ctx context.Context, args []string) [][2]string {
+	kv := hardened()
+	if len(args) > 1 && args[0] == "-C" {
+		kv = append(kv, repoOff(ctx, args[1])...)
+	}
+	return kv
 }
 
 // command is git with args and the config pairs kv, given in the
-// environment (GIT_CONFIG_COUNT), where a key holds any character. It
-// reaches ssh alone (GIT_ALLOW_PROTOCOL), whatever protocol.NAME.allow a
-// repo's config sets, which would beat protocol.allow. It fetches no
-// missing object of a repo that says it's a partial clone
-// (GIT_NO_LAZY_FETCH), and its ssh is false, which reaches nothing, in
-// place of a repo's core.sshCommand, unless the caller sets
-// GIT_SSH_COMMAND after it; that ssh is ssh's own (GIT_SSH_VARIANT),
-// whatever the repo's ssh.variant says. It sees a repo's objects as they
-// are, not as its replace refs (GIT_NO_REPLACE_OBJECTS) or a grafts file
-// (GIT_GRAFT_FILE) would show them, so what it walks, packs or looks up
-// is the repo's real history.
+// environment (GIT_CONFIG_COUNT), where a key holds any character, run
+// in / (noRepo) unless args name a repo. It reaches ssh alone
+// (GIT_ALLOW_PROTOCOL), whatever protocol.NAME.allow a repo's config
+// sets, which would beat protocol.allow. It fetches no missing object of
+// a repo that says it's a partial clone (GIT_NO_LAZY_FETCH), and its ssh
+// is false, which reaches nothing, in place of a repo's core.sshCommand,
+// unless the caller sets GIT_SSH_COMMAND after it; that ssh is ssh's own
+// (GIT_SSH_VARIANT), whatever the repo's ssh.variant says. It sees a
+// repo's objects as they are, not as its replace refs
+// (GIT_NO_REPLACE_OBJECTS) or a grafts file (GIT_GRAFT_FILE) would show
+// them, so what it walks, packs or looks up is the repo's real history.
+// Its HOME is os.DevNull, which holds nothing and takes no file, with no
+// global config (GIT_CONFIG_GLOBAL) and no system one
+// (GIT_CONFIG_NOSYSTEM). ctx carries its time limit (limits.go).
 func command(ctx context.Context, kv [][2]string, args []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // devvm's own arguments
-	env := append(environ(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=ssh",
+	env := append(environ(os.Environ()), "HOME="+os.DevNull, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=ssh",
 		"GIT_SSH_COMMAND=false", "GIT_SSH_VARIANT=ssh", "GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE="+os.DevNull,
 		"GIT_CONFIG_COUNT="+strconv.Itoa(len(kv)))
 	for i, p := range kv {
@@ -115,9 +164,15 @@ func command(ctx context.Context, kv [][2]string, args []string) *exec.Cmd {
 		env = append(env, "GIT_CONFIG_KEY_"+n+"="+p[0], "GIT_CONFIG_VALUE_"+n+"="+p[1])
 	}
 	cmd.Env = env
+	cmd.Dir = noRepo
+	cmd.WaitDelay = waitDelay
 	platform.KeepInCleanup(ctx, cmd)
 	return cmd
 }
+
+// noRepo is where a command runs that names no repo: git looks for one
+// from there, and only root can make /.git.
+const noRepo = "/"
 
 // repoOff is the config pairs that turn off every hook and filter driver
 // dir's repo config names: hook.NAME.enabled, and filter.NAME's clean,
@@ -158,32 +213,6 @@ func split(key string) (section, name string, ok bool) {
 	return section, rest[:i], true
 }
 
-// UserFiles are the user's own config files that git reads when the
-// environment devvm runs in names them, which Command's git ignores with
-// the rest of GIT_*: GIT_CONFIG_GLOBAL's in place of ~/.gitconfig, and
-// GIT_CONFIG_SYSTEM's in place of the system's, or no system config
-// (nosystem) with GIT_CONFIG_NOSYSTEM. A path that isn't absolute, or a
-// file that isn't there, counts as unset ("").
-type UserFiles struct {
-	Global, System string
-	NoSystem       bool
-}
-
-// UserFilesOf is the user's config files that getenv (os.Getenv) names.
-func UserFilesOf(getenv func(string) string) UserFiles {
-	file := func(name string) string {
-		p := getenv(name)
-		if fi, err := os.Stat(p); p == "" || !filepath.IsAbs(p) || err != nil || !fi.Mode().IsRegular() {
-			return ""
-		}
-		return p
-	}
-	// git refuses to run at all with a value that isn't a boolean, so none of the system's
-	// config applies then.
-	no, ok := Bool(getenv("GIT_CONFIG_NOSYSTEM"))
-	return UserFiles{Global: file("GIT_CONFIG_GLOBAL"), System: file("GIT_CONFIG_SYSTEM"), NoSystem: no || !ok}
-}
-
 // Bool is a boolean as git reads one, in its config or its environment:
 // true, yes and on in any case, or a whole number other than 0, are true;
 // false, no, off, 0 and "" are false. ok is false for any other value,
@@ -202,43 +231,34 @@ func Bool(v string) (b, ok bool) {
 	return n != 0, true
 }
 
-// UserConfig returns key's value in the user's global config, else in the
-// system's, as git reads them for the user (UserFilesOf the environment):
-// a file the environment names is read by name (--file), so no other
-// GIT_* reaches git; and whether either has it. It reads only.
-func UserConfig(ctx context.Context, key string) (string, bool) {
-	f := UserFilesOf(os.Getenv)
-	global, system := []string{"--global"}, []string{"--system"}
-	if f.Global != "" {
-		global = []string{"--file", f.Global}
-	}
-	if f.System != "" {
-		system = []string{"--file", f.System}
-	}
-	scopes := [][]string{global}
-	if !f.NoSystem {
-		scopes = append(scopes, system)
-	}
-	for _, s := range scopes {
-		out, err := Output(ctx, append(append([]string{"config"}, s...), "--get", key)...)
-		if err == nil {
-			return strings.TrimRight(string(out), "\n"), true
+// Settings are git config --get-regexp's output, out: each key's last
+// value, and a key with none, which git reads as true, as "true".
+func Settings(out []byte) map[string]string {
+	values := map[string]string{}
+	for line := range strings.Lines(string(out)) {
+		key, value, ok := strings.Cut(strings.TrimRight(line, "\n"), " ")
+		if !ok {
+			value = "true"
 		}
+		values[key] = value
 	}
-	return "", false
+	return values
 }
 
 // environ is env without git's own variables (GIT_*), which would point
 // git at another repo, worktree, index, object store or config, or at
-// other programs, whatever devvm runs in (a hook, a rebase's exec); and
-// with only absolute folders in PATH, as git looks programs up (ssh among
-// them) from the repo's folder.
+// other programs, whatever devvm runs in (a hook, a rebase's exec);
+// without HOME and XDG_CONFIG_HOME, which command sets, as git reads your
+// config, attributes and ignores from them; without SSH_ASKPASS's, which
+// would have ssh run a program; and with only absolute folders in PATH,
+// as git looks programs up (ssh among them) from the repo's folder.
 func environ(env []string) []string {
 	var out []string
 	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
 		switch {
-		case strings.HasPrefix(kv, "GIT_"):
-		case strings.HasPrefix(kv, "PATH="):
+		case strings.HasPrefix(k, "GIT_"), k == "HOME", k == "XDG_CONFIG_HOME", strings.HasPrefix(k, "SSH_ASKPASS"):
+		case k == "PATH":
 			var abs []string
 			for _, d := range filepath.SplitList(strings.TrimPrefix(kv, "PATH=")) {
 				if filepath.IsAbs(d) {

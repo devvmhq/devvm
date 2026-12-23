@@ -16,7 +16,7 @@ import (
 // cloneSection: --clone, a VM with its own clone of a throwaway repo; rm's
 // checks of its unfetched and uncommitted work; a git worktree's clone;
 // devvm clone on and off; a folder of repos; repos git push couldn't
-// copy (shallow, SHA-256, reftable). Host git and devvm run with a home of their
+// copy (shallow, SHA-256), and a reftable repo, refused. Host git and devvm run with a home of their
 // own: no ~/.ssh/config, so nothing of yours is read or offered the
 // Include line, and none of your git settings.
 func cloneSection(s *S) {

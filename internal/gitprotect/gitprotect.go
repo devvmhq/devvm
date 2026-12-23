@@ -528,20 +528,26 @@ func hasHooks(dir string) bool {
 	return found
 }
 
-// git runs git on the host (hostgit) and returns its output; nothing when
-// it fails.
-func git(ctx context.Context, args ...string) []byte {
-	out, err := hostgit.Output(ctx, args...)
+// configOf runs git config with args on the config file at file, a file
+// of a .git the VM can write: devvm reads it, through a link as git does,
+// but only a regular file, without waiting on a FIFO (gitFile), and git
+// reads only that, on its standard input, never an included file
+// (hostgit.ConfigOf); nothing when either fails.
+func configOf(ctx context.Context, file string, args ...string) []byte {
+	data, err := gitFile(file)
+	if err != nil {
+		return nil
+	}
+	out, err := hostgit.ConfigOf(ctx, data, args...)
 	if err != nil {
 		return nil
 	}
 	return out
 }
 
-// gitConfig returns a key's value in one config file, or "".
+// gitConfig returns a key's value in one config file, or "" (configOf).
 func gitConfig(ctx context.Context, file, key string, opts ...string) string {
-	args := append([]string{"config", "--file", file}, opts...)
-	out := git(ctx, append(args, "--get", key)...)
+	out := configOf(ctx, file, append(opts, "--get", key)...)
 	v, _, _ := strings.Cut(string(out), "\n")
 	return v
 }

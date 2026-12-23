@@ -1,0 +1,82 @@
+# A --clone VM's work comes back into a repo whose .git another VM can
+# write, as one that mounts a parent folder can: its config names a
+# program (core.fsmonitor) and includes a FIFO, a FIFO stands where a
+# loose object's folder would, and a ref's folder is a link out of the
+# repo. devvm clone fetch and rm never run git in that .git, so nothing
+# the config names runs and nothing waits on a FIFO; git works in a mirror
+# of devvm's own, and devvm writes the refs and objects it fetched
+# itself, never through a link. (The stubs keep the VM's files in
+# $STUB_DIR/vmfs.)
+env GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+mkdir $WORK/web $WORK/outside $WORK/bin
+cp_exe $WORK/prog.sh $WORK/bin/prog
+cd $WORK/web
+exec git init -q -b main
+exec git commit -q --allow-empty -m one
+exec devvm --clone --network open
+stdout '^==> clone_ready branch=main remote=devvm$'
+exec sh -c 'git -C "$STUB_DIR/vmfs$(pwd -P)" checkout -q -b agent/x && git -C "$STUB_DIR/vmfs$(pwd -P)" commit -q --allow-empty -m from-vm'
+
+# Made hostile: plain git, the test's own, would wait on the FIFO now.
+exec git config core.fsmonitor $WORK/bin/prog
+exec mkfifo .git/fifo .git/objects/ab
+exec sh -c 'printf "[include]\n\tpath = fifo\n" >> .git/config'
+exec ln -s $WORK/outside .git/refs/remotes
+
+# The link is refused and named, nothing goes through it, nothing runs.
+exec devvm clone fetch
+stderr '^devvm: clone_repo_changed path=\.$'
+! exists $WORK/outside/devvm
+! exists $WORK/ran
+
+# Without it, the same repo fetches as ever, the config and the FIFOs
+# still there.
+rm .git/refs/remotes
+exec devvm clone fetch
+stdout '^agent/x: \.$'
+! exists $WORK/ran
+exec sh -c 'grep -c "path = fifo" .git/config'
+stdout '^1$'
+
+# rm, with the VM's next commit not fetched: without a terminal it
+# refuses, as ever, having run nothing.
+exec sh -c 'git -C "$STUB_DIR/vmfs$(pwd -P)" commit -q --allow-empty -m more'
+! exec devvm rm --force
+stdout '^unfetched_commits refs="agent/x"$'
+! exists $WORK/ran
+
+# Plain again, the test's git sees what devvm wrote.
+exec sh -c 'grep -v "^\[include\]$" .git/config | grep -v "path = fifo" > c && cat c > .git/config && rm c .git/fifo .git/objects/ab'
+exec git config --unset core.fsmonitor
+exec git log --format=%s -1 devvm/agent/x
+stdout '^from-vm$'
+exec git fsck --no-dangling --no-progress
+! stdout .
+exec devvm rm --force --no-clone-check
+stdout '^==> removed_remote remote=devvm$'
+
+# A repo whose .git/config is a link out of its folder is refused before
+# a VM is made, naming the file, as devvm writes that config itself.
+mkdir $WORK/linked
+cd $WORK/linked
+exec git init -q -b main
+exec git commit -q --allow-empty -m one
+exec mv .git/config $WORK/outside/config
+exec ln -s $WORK/outside/config .git/config
+stub_reset
+! exec devvm --clone --network open
+stderr '^devvm: clone_git_not_file path=/\S*/linked/\.git/config$'
+stub_calls
+! stdout 'limactl (create|clone)'
+
+# So is one whose refs are a reftable, which devvm doesn't write.
+mkdir $WORK/reftable
+cd $WORK/reftable
+exec git init -q --ref-format=reftable -b main
+exec git commit -q --allow-empty -m one
+! exec devvm --clone --network open
+stderr '^devvm: clone_reftable path=/\S*/reftable/\.git$'
+
+-- prog.sh --
+#!/bin/sh
+touch "$WORK/ran"

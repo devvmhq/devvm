@@ -234,6 +234,9 @@ func IsGitDir(dir string) bool {
 // maxCommondir is the most of a commondir file IsGitDir reads.
 const maxCommondir = 4096
 
+// maxConfig is the most of a repo's config SSHRemote reads.
+const maxConfig = 16 << 20
+
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 
 // BareExplicit reports whether git on this machine takes a bare repo only
@@ -250,7 +253,13 @@ func BareExplicit(ctx context.Context) bool {
 // SSHRemote reports whether dir's repo fetches origin over SSH, which a VM
 // without an SSH agent can't.
 func SSHRemote(ctx context.Context, dir string) bool {
-	out, err := hostgit.Output(ctx, "config", "--file", filepath.Join(dir, ".git", "config"), "--get", "remote.origin.url")
+	// Read by devvm, never by git, which would wait on a FIFO there
+	// (hostgit.ConfigOf).
+	cfg, err := safefile.Read(filepath.Join(dir, ".git", "config"), maxConfig, safefile.Opts{})
+	if err != nil {
+		return false
+	}
+	out, err := hostgit.ConfigOf(ctx, cfg, "--get", "remote.origin.url")
 	if err != nil {
 		return false
 	}

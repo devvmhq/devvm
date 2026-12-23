@@ -14,11 +14,12 @@ import (
 
 // cloneShapes: --clone of repos git push couldn't copy, which the seed
 // copies as a snapshot: a shallow clone (git clone --depth 1, the
-// reported shallow update not allowed), a SHA-256 repo, a reftable repo
-// where this machine's git makes one, and a shallow repo in a folder of
-// repos. Each VM's clone is marked done, and a VM commit fetches back
-// with the host repo's .git/shallow as it was. The run notes the VM's
-// git version once. A partial clone is copied too (clonePartial).
+// reported shallow update not allowed), a SHA-256 repo, and a shallow
+// repo in a folder of repos. Each VM's clone is marked done, and a VM
+// commit fetches back with the host repo's .git/shallow as it was. A
+// reftable repo, where this machine's git makes one, is refused, as
+// devvm writes refs only as files. The run notes the VM's git version
+// once. A partial clone is copied too (clonePartial).
 func cloneShapes(s *S, g cloneGit) {
 	src, srcErr := s.NewProject("cloned-src")
 	if srcErr == nil {
@@ -101,19 +102,37 @@ func cloneShapes(s *S, g cloneGit) {
 		ok := reftable(probe) == nil
 		_ = os.RemoveAll(probe)
 		if ok {
-			shape("cloned-reftable", "a reftable repo gets a clone in the VM with its branches, marked done; a VM commit fetches back", func(dir string) error {
-				if err := reftable(dir); err != nil {
+			// devvm writes a repo's refs only as files, so it refuses one
+			// whose refs are a reftable, naming it, and makes no VM.
+			dir, err := s.NewProject("cloned-reftable")
+			if err == nil {
+				err = reftable(dir)
+			}
+			if err == nil {
+				err = g.repo(dir)
+			}
+			var r Res
+			if err == nil {
+				r, _ = g.devvm(dir, "pwd\n", "--clone", "--network", "open")
+			}
+			s.Check("a reftable repo is refused for --clone, naming it, and gets no VM", func() error {
+				if err != nil {
 					return err
 				}
-				return g.repo(dir)
-			}, func(vm, dir string) error {
-				if g.branches(vm, dir) != "main other " {
-					return errors.New("the VM's clone hasn't main and other")
+				gitDir, _ := filepath.EvalSymlinks(filepath.Join(dir, ".git"))
+				switch {
+				case !g.said(r, "clone_reftable", "path="+gitDir):
+					return errors.New("devvm didn't name the reftable repo: " + r.Out)
+				case g.made(dir) != "":
+					return errors.New("a VM was made")
 				}
 				return nil
 			})
+			if g.made(dir) != "" {
+				_, _ = g.devvm(dir, "", "rm", "--force", "--no-export", "--no-clone-check")
+			}
 		} else {
-			s.Skip("a reftable repo gets a clone in the VM", "this machine's git makes no reftable repo")
+			s.Skip("a reftable repo is refused for --clone", "this machine's git makes no reftable repo")
 		}
 	}
 	cloneShallowWorkspace(s, g, src)
