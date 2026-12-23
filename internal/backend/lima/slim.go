@@ -91,8 +91,8 @@ func slimImages(goos, goarch string, f backend.SlimFiles) []limaImage {
 // slimSteps is how many steps a slim base's build adds to the count:
 // taking its files out (takeSlim), the build VM's deletion and the
 // image's instance's creation, which a kernel bundle's build alone
-// doesn't make, and around each step in its root, the CAs' and sudo's
-// scripts that host needs.
+// doesn't make, and around each step in its root, sudo's scripts for the
+// build's own variables, and the CAs' and sudo's that host needs.
 func slimSteps(spec backend.ImageSpec, host backend.HostProxy) int {
 	if spec.Slim == nil {
 		return 0
@@ -105,6 +105,8 @@ func slimSteps(spec backend.ImageSpec, host backend.HostProxy) int {
 		if !inRoot(s) {
 			continue
 		}
+		// The build's own variables kept by sudo there (backend.Exports).
+		n += 2
 		if !spec.Trust.None() {
 			n += 2
 		}

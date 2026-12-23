@@ -65,9 +65,9 @@ func imagesBase(s *S) string {
 	}, Builds())
 	// Its key: the build's, else the newest base from Ubuntu's image (from's bases are cached too).
 	kb := CaptureLine(built.Out, `^==> building_image image=base key=([0-9a-f]*)$`)
-	if kb != "" {
-		slimFromArchive(s, built)
-	}
+	// Skipped, never left out, when this run built no base, as the runner counts a section's
+	// checks to tell one that ended early.
+	slimFromArchive(s, built)
 	// A newest base pins the newest release and boots from it: a fallback to the release before
 	// (origin_no_boot) passes for a user, but is the drift this run looks for.
 	if s.sb.o.newest {
@@ -758,9 +758,9 @@ func imagesPackages(s *S, kb string) {
 // pinned snapshot with Ubuntu's snapshot service out of reach, at an
 // address nothing answers on (DEVVM_SNAPSHOT_URL, in Go and in the build
 // VM alike), and Ubuntu's archive reachable: devvm gives the build the
-// snapshot's InRelease files and lists from its own checked copies, apt
-// asks the snapshot service for nothing, and the root has the bytes it
-// had.
+// snapshot's InRelease files and lists from its own checked copies and
+// each package from its package cache, apt asks the snapshot service for
+// nothing, and the root has the bytes it had.
 func imagesSnapshotDown(s *S, kb string) {
 	s.Check("with Ubuntu's snapshot service unreachable, base's packages are recorded again at the pinned snapshot, from devvm's copies of its lists, and the root has the same bytes", func() error {
 		if kb == "" {
@@ -791,22 +791,17 @@ func imagesSnapshotDown(s *S, kb string) {
 		case Matches(string(b), `^(Get|Hit|Err|Ign):[0-9]+ http://127\.0\.0\.1:9/\S+ \S+ (InRelease|\S+ Packages)`):
 			return errors.New("apt asked the snapshot service for a list")
 		}
+		// Every package base's first build recorded is in devvm's package
+		// cache, so the build takes each from there, whatever Ubuntu's
+		// archive has replaced since, and needs no snapshot service.
 		if berr != nil {
-			// A pin a few days old, as the run's cached base keeps, has
-			// packages Ubuntu's archive has since replaced, which only the
-			// snapshot service gives: that's all that may fail. base is then
-			// built again with the service, and must have the bytes it had.
-			if !HasLine(r.Out, "devvm: build_snapshot_unreachable script=slim/build.sh vm=devvm-img-"+kb) {
-				return fmt.Errorf("%w\n%s", berr, lastLines(r.Out, 20))
-			}
-			n := len(regexp.MustCompile(`(?m)^Err:[0-9]+ http://127\.0\.0\.1:9/\S+ \S+ \S+ \S+ \S+ \S+`).FindAll(b, -1))
-			s.Note(fmt.Sprintf("images: the pin's lists came from devvm's copies, but Ubuntu's archive no longer has %d of its packages, which only the snapshot service gives: built again with it", n))
-			_, _ = s.Limactl("delete", "-f", "devvm-img-"+kb)
-			_ = os.RemoveAll(filepath.Join(s.Paths.Images, kb))
-			if r, err := s.DevvmNames("", "build", "base"); err != nil {
-				return fmt.Errorf("built again with the service: %w\n%s", err, lastLines(r.Out, 20))
-			}
+			return fmt.Errorf("%w\n%s\n%s", berr, snapshotFetches(string(b)), lastLines(r.Out, 20))
 		}
+		why, err := cameFrom(string(b))
+		if err != nil {
+			return err
+		}
+		s.Note("images: base's packages recorded again with the snapshot service unreachable: " + why)
 		if !Exists(filepath.Join(s.Paths.Devvm, "packages", "sets", kb+".json")) {
 			return errors.New("base's packages weren't recorded")
 		}

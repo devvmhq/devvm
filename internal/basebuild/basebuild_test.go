@@ -347,6 +347,11 @@ func TestContainer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The pinned image has no curl, which devvm-fetch asks each source of
+	// packages with, as a cloud image does.
+	if !strings.HasSuffix(prepare, " ca-certificates curl") {
+		t.Errorf("the container gets %q", prepare)
+	}
 	env := "env -i PATH=" + sudoPath + " HOME=/root USER=root LOGNAME=root SHELL=/bin/bash"
 	exec := "exec -i -w / devvm-img-0123456789ab " + env
 	want := []string{

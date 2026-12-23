@@ -7,6 +7,11 @@
 # /var/cache/devvm/packages/in says how base's packages come:
 #   Packages and *.deb  replay: the packages this image's key recorded at its first build, from
 #                       devvm's cache on the host, and nothing else (no network)
+#   pinned              record a slim base's or a kernel bundle's, pinned to lists devvm stored
+#                       (snapshot, or mirror for ubuntu-mirror's own): no source here, as
+#                       slim/build.sh sources writes the one source, the pin's, but devvm's cache
+#                       of packages when the build has it (share), and no update; at the end, as
+#                       for mirrors
 #   mirrors             record: from Ubuntu's archive, the mirrors listed tried in order, apt
 #                       checking their signatures with Ubuntu's archive key; at the end, each
 #                       package downloaded goes to out/ with what apt's lists say of it, and so do
@@ -28,6 +33,10 @@ export DEBIAN_FRONTEND=noninteractive
 dir=$R/var/cache/devvm/packages archives=$R/var/cache/apt/archives lists=$R/var/lib/apt/lists
 etc=$R/etc/apt
 aside=$etc/devvm-sources
+# devvm's cache of packages, which a pinned recording's build VM may mount read-only: the files of
+# those it holds that the pin's lists name, each under its SHA-256, and a Packages of their entries
+# in the pin's lists. apt takes a version from the source it lists first, and this one sorts first.
+share=$R/mnt/devvm-packages cachesrc=00devvm-cache.list
 # Alpine (--from alpine) has apk, whose packages aren't pinned: begin and lists do nothing there. The
 # system says which it is, as in bootify.sh, not a command's name: a layer may install Alpine's apt.
 apt=1
@@ -53,11 +62,15 @@ begin() {
     echo "deb [trusted=yes] file:$dir/in ./" > "$etc/sources.list.d/devvm-replay.list"
     apt-get update
     return
+  elif [[ -f $dir/in/pinned ]]; then
+    keep
+    sources_aside
+    # The files' own hashes are what apt checks them by, the pin's lists' entries.
+    [[ ! -f $share/Packages ]] || echo "deb [trusted=yes] copy:$share ./" > "$etc/sources.list.d/$cachesrc"
+    build_conf 3
+    return
   elif [[ -f $dir/in/mirrors ]]; then
-    # Phased updates too: devvm refuses a package older than a list it gives back has.
-    printf 'APT::Keep-Downloaded-Packages "true";\nBinary::apt::APT::Keep-Downloaded-Packages "true";\nAPT::Get::Always-Include-Phased-Updates "true";\n' \
-      > "$etc/apt.conf.d/50devvm-keep"
-    apt-get clean
+    keep
     # Ubuntu's sources (deb822, as 26.04's are) with each archive's URI the mirrors listed, then
     # that archive. A one-line sources.list, which 26.04's holds only comments in, stays aside.
     sources_aside
@@ -73,6 +86,17 @@ begin() {
   fi
   build_conf 3
 }
+
+# keep: a recording's settings, every package downloaded kept for record, from an empty cache.
+# Phased updates too: devvm refuses a package older than a list it gives back has.
+keep() {
+  printf 'APT::Keep-Downloaded-Packages "true";\nBinary::apt::APT::Keep-Downloaded-Packages "true";\nAPT::Get::Always-Include-Phased-Updates "true";\n' \
+    > "$etc/apt.conf.d/50devvm-keep"
+  apt-get clean
+}
+
+# recording: whether begin recorded what the build downloads.
+recording() { [[ -f $dir/in/pinned || -f $dir/in/mirrors ]]; }
 
 # mirrored FROM TO writes FROM, a deb822 sources file, to TO with each archive's URI the list
 # $dir/mirrors-<n> of in/mirrors' mirror, then that archive. Each line has its priority, 1 first:
@@ -98,13 +122,15 @@ sources_aside() {
 # record moves each package the build downloaded to out/<sha256>.deb, and its entry in apt's lists,
 # which apt checked against the archive's signature, to out/Packages. A package apt's lists don't
 # have with that SHA-256 fails the build. Each InRelease and package list apt used goes to
-# out/<n>.InRelease or out/<n>.Packages, so the host checks them with the archive's key itself.
+# out/<n>.InRelease or out/<n>.Packages, so the host checks them with the archive's key itself:
+# but the share's, whose entries are copies of the pin's lists' and which no InRelease signs.
 record() {
   local deb pkg ver arch sum entry n=0 f
   mkdir -p "$dir/out"
   : > "$dir/out/Packages"
   for f in "$lists"/*_InRelease "$lists"/*_Packages; do
     [[ -e $f ]] || continue
+    case ${f##*/} in _mnt_devvm-packages_*) continue ;; esac
     n=$((n + 1))
     cp "$f" "$dir/out/$n.${f##*_}"
   done
@@ -169,7 +195,7 @@ unlisted() {
 
 end() {
   if [[ -n $apt ]]; then
-    [[ ! -f $dir/in/mirrors ]] || record
+    ! recording || record
     if [[ -d $aside ]]; then
       rm -rf "$etc/sources.list.d"
       mkdir -p "$etc/sources.list.d"

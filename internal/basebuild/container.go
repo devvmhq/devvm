@@ -34,9 +34,11 @@ func stepEnv() []string {
 // downloaded package (docker-clean), which apt.sh end records, and keep
 // the package lists compressed (docker-gzip-indexes), which it gives back
 // as they're signed; and Ubuntu's CAs, which the cloud image has and the
-// snapshot service's HTTPS needs. They're the builder's alone: no step
-// copies them into the root, which installs its own.
-const prepare = "rm -f /etc/apt/apt.conf.d/docker-* && apt-get update -q && apt-get install -q -y --no-install-recommends ca-certificates"
+// snapshot service's HTTPS needs, and curl, which the cloud image has too
+// and devvm-fetch asks each source of packages with before the build's
+// first package. They're the builder's alone: no step copies them into the
+// root, which installs its own, and neither is in a key.
+const prepare = "rm -f /etc/apt/apt.conf.d/docker-* && apt-get update -q && apt-get install -q -y --no-install-recommends ca-certificates curl"
 
 // imageRef is a container image named by its digest, as
 // scripts/base-builder.digest names it: a tag alone, which can move, or

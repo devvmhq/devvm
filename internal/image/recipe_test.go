@@ -59,7 +59,8 @@ func TestOwnScriptCarriesFetch(t *testing.T) {
 			return nil
 		}
 		carry = append(carry, name)
-		if !regexp.MustCompile(`(?m)^: .*"\$\{devvm_fetch_sh:\?\}"`).MatchString(script) {
+		// At its top, or in the one step of the script's that reads it.
+		if !regexp.MustCompile(`(?m)^ *: .*"\$\{devvm_fetch_sh:\?\}"`).MatchString(script) {
 			t.Errorf("%s reads $devvm_fetch_sh without checking it's set first", name)
 		}
 		return nil
@@ -67,7 +68,7 @@ func TestOwnScriptCarriesFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"layers/apt.sh", "layers/base.sh", "oci/build.sh"}; !slices.Equal(carry, want) {
+	if want := []string{"layers/apt.sh", "layers/base.sh", "oci/build.sh", "slim/build.sh"}; !slices.Equal(carry, want) {
 		t.Errorf("devvm-fetch comes with %q, want %q", carry, want)
 	}
 	// The script gets devvm-fetch as it is, but for its last newline, and

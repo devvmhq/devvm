@@ -803,6 +803,7 @@ func (b Builds) buildWith(ctx context.Context, spec backend.ImageSpec, name imag
 	if err != nil {
 		return made{}, err
 	}
+	defer pk.close()
 	spec.Packages = pk.spec
 	var slim *slimTake
 	if snapshot != nil {

@@ -4,6 +4,9 @@
 # SHA-512 (128 hex digits) is checked as one: the shared tools' build gets the .NET SDK's from the
 # tools lock.
 # devvm-fetch --url URL: prints the address URL is downloaded from (devvm_url).
+# devvm-fetch --mirror-list LIST LEFT ARCH INDEX [SNAPSHOT]: writes apt's list of where a build
+# pinned to Ubuntu's lists in INDEX gets its packages from (mirror_list), as slim/build.sh sources
+# asks.
 #
 # Every file that a script building an image downloads by its address and pinned checksum comes
 # through this. base.sh installs it in every image as /usr/local/bin/devvm-fetch, and the steps that
@@ -243,9 +246,95 @@ download() {
   exit 1
 }
 
-usage() { echo "usage: devvm-fetch URL SHA256 OUT | --url URL" >&2; exit 2; }
+# archives ARCH: Ubuntu's archive pool for ARCH, the addresses devvm's own slim/ubuntu-ARCH.sources
+# name, a line each, never the builder's.
+archives() {
+  case $1 in
+    amd64) printf '%s\n' http://archive.ubuntu.com/ubuntu/ http://security.ubuntu.com/ubuntu/ ;;
+    arm64) printf '%s\n' http://ports.ubuntu.com/ubuntu-ports/ ;;
+    *) die "Ubuntu's archive has no pool devvm knows for $1" ;;
+  esac
+}
+
+# answers ENTRY: whether a source of packages at ENTRY answers at all, asked once for the release
+# pocket's InRelease within 10 s to connect, as apt would ask it. Any answer counts, whatever its
+# status: a source that answers but won't give a file says so to apt, which the build's log names.
+# Its reason when it doesn't is in $why. ~/.curlrc isn't read, as apt reads none.
+answers() {
+  why=''
+  code=$(curl -q -s -o /dev/null -r 0-0 --connect-timeout 10 --max-time 30 -w '%{http_code}' \
+    --url "${1}dists/resolute/InRelease" < /dev/null) || why="curl's exit $?"
+  case $code in
+    [1-5][0-9][0-9]) return 0 ;;
+  esac
+  why=${why:-no answer}
+  return 1
+}
+
+# mirror_list LIST LEFT ARCH INDEX [SNAPSHOT]: apt's list for a pinned build's one source
+# (mirror+file:LIST), written to LIST. Its first entry is INDEX, the pin's InRelease files and
+# package lists that devvm sent, as the only place apt reads lists from (type:index). Then the
+# places packages come from (type:deb), each tried in turn, in this order: ubuntu-mirror
+# (DEVVM_UBUNTU_MIRROR); the [mirrors] entry of each of Ubuntu's archive hosts for ARCH; Ubuntu's
+# archive pool itself; and for a snapshot pin, SNAPSHOT, the snapshot service at the pin, after its
+# [mirrors] entry. With DEVVM_UBUNTU_HOSTS=no, which config.toml's snapshot = "mirror" sets,
+# Ubuntu's own hosts are left out, whatever the pin: the list then holds your mirrors alone. The
+# host always sets it, yes or no, and a build without it fails, so a lost setting never lists them.
+# Each place that doesn't answer (answers) is left out, as apt would try it again for each package,
+# named on the standard error and in LEFT, a line each.
+mirror_list() {
+  list=$1 left=$2 arch=$3 index=$4 snap=${5-}
+  case ${DEVVM_UBUNTU_HOSTS-} in
+    yes | no) ;;
+    *) die "DEVVM_UBUNTU_HOSTS is neither yes nor no, so the build can't tell whether it may reach Ubuntu's own hosts" ;;
+  esac
+  pool=$(archives "$arch") || exit 1
+  entries=''
+  # add ADDRESS: one more place, with one / at its end, unless the list has it.
+  add() {
+    e=$1
+    while [ "$e" != "${e%/}" ]; do e=${e%/}; done
+    e=$e/
+    case "
+$entries
+" in *"
+$e
+"*) return 0 ;; esac
+    entries=${entries:+$entries
+}$e
+  }
+  [ -z "${DEVVM_UBUNTU_MIRROR-}" ] || add "$DEVVM_UBUNTU_MIRROR"
+  for a in $pool; do
+    m=$(devvm_url "$a") || exit 1
+    [ "$m" = "$a" ] || add "$m"
+  done
+  [ "$DEVVM_UBUNTU_HOSTS" = no ] || for a in $pool; do add "$a"; done
+  if [ -n "$snap" ]; then
+    m=$(devvm_url "$snap") || exit 1
+    [ "$m" = "$snap" ] || add "$m"
+    [ "$DEVVM_UBUNTU_HOSTS" = no ] || add "$snap"
+  fi
+  printf 'file:%s/\tpriority:1\ttype:index\n' "${index%/}" > "$list"
+  : > "$left"
+  n=1
+  while IFS= read -r e; do
+    [ -n "$e" ] || continue
+    if answers "$e"; then
+      n=$((n + 1))
+      printf '%s\tpriority:%d\ttype:deb\n' "$e" "$n" >> "$list"
+    else
+      printf '%s\n' "$e" >> "$left"
+      say "left out of the build's package sources, as it didn't answer: $(shown "$e")${why:+ ($why)}"
+    fi
+  done <<EOF
+$entries
+EOF
+}
+
+usage() { echo "usage: devvm-fetch URL SHA256 OUT | --url URL | --mirror-list LIST LEFT ARCH INDEX [SNAPSHOT]" >&2; exit 2; }
 case ${1-} in
   --url) [ $# -eq 2 ] || usage; devvm_url "$2" ;;
+  --mirror-list) [ $# -eq 5 ] || [ $# -eq 6 ] || usage; shift; mirror_list "$@" ;;
   -*) usage ;;
   *) [ $# -ge 3 ] || usage; download "$@" ;;
 esac

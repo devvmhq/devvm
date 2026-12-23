@@ -18,7 +18,7 @@ Each package's concerns and identifiers: [The packages](docs/content/docs/contri
 | `internal/build/`, `internal/image/` | building images and their records, `buildtest/` (tests only); image keys and names, and the shared tools' registry (`SharedTools`) |
 | `cmd/devvm-basebuild/`, `internal/basebuild/` | the published base's builder, a program of its own that CI and the co-signer run: devvm's slim recipe in a pinned container, and `base.yml`'s plan, compare, index and signature; stdlib and devvm's packages only, imported by nothing of devvm's |
 | `internal/baseindex/` | the published base's index, `base-index.json`: format 1, its checks and dates, the one reader for devvm, devvm-basebuild and the co-signer; stdlib only |
-| `internal/pinned/` | the cache of the files builds pin by checksum: a build's read-only share, what's kept of what it gives back, gc |
+| `internal/pinned/` | the cache of the files builds pin by checksum: a build's read-only share (`Share`, the package cache's too), what's kept of what it gives back, gc |
 | `internal/kernel/` | the kernel slim VMs boot: each VM's bundle, a bundle's record, when a VM moves and is asked first, the bundles none boots |
 | `internal/fetch/` | every HTTP client, and the user's mirrors of the hosts they reach (`Net`); `fetchtest/` (tests only) |
 | `internal/upgrade/` | devvm upgrade; `upgradetest/` (tests only); `legacy.go`, the bridge from the old release key |

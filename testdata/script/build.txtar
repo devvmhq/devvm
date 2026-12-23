@@ -44,14 +44,16 @@ stdout '^  "made_by": "\S+"$'
 
 # Each step is numbered in the run log, and the count is what ran.
 catg $DATA/logs/runs/*.log
-stdout '^# \[1/7\] creating_from_ubuntu vm=devvm-img-'
-stdout '^# \[2/7\] configuring what=devvm-img-'
-stdout '^# \[3/7\] starting what=devvm-img-'
-stdout '^# \[4/7\] running_script script=apt\.sh what=devvm-img-'
-stdout '^# \[5/7\] running_script script=base\.sh what=devvm-img-'
-stdout '^# \[6/7\] running_script script=apt\.sh what=devvm-img-'
-stdout '^# \[7/7\] stopping vm=devvm-img-'
-! stdout '\[8/7\]'
+stdout '^# \[1/9\] creating_from_ubuntu vm=devvm-img-'
+stdout '^# \[2/9\] configuring what=devvm-img-'
+stdout '^# \[3/9\] starting what=devvm-img-'
+stdout '^# \[4/9\] running_script script=sudo-exports what=devvm-img-'
+stdout '^# \[5/9\] running_script script=apt\.sh what=devvm-img-'
+stdout '^# \[6/9\] running_script script=base\.sh what=devvm-img-'
+stdout '^# \[7/9\] running_script script=apt\.sh what=devvm-img-'
+stdout '^# \[8/9\] running_script script=sudo-exports what=devvm-img-'
+stdout '^# \[9/9\] stopping vm=devvm-img-'
+! stdout '\[10/9\]'
 
 # Its packages: a recording, sent no mirror (config.toml sets none), which
 # gave back none, recorded under base's key.
@@ -75,7 +77,7 @@ stub_calls
 exec sh -c 'rm "$IMAGES"/????????????/record.json'
 exec devvm -v build base
 stdout '^==> image_leftover image=base key=[0-9a-f]{12}$'
-stderr '^# \[1/7\] creating_from_ubuntu vm=devvm-img-'
+stderr '^# \[1/9\] creating_from_ubuntu vm=devvm-img-'
 stderr '^\+ limactl create '
 # Built again under the same key, it replays the set recorded.
 exec tar -tf $STUB_DIR/packages-in.tar
@@ -137,7 +139,7 @@ stub_reset
 
 # A failed script: the end of the run log, and the image's VM kept,
 # stopped and without a record, for inspection in devvm's Lima home.
-exec sh -c ': > "$STUB_DIR/shell-fails"'
+exec sh -c 'printf "%s\n" "-s -- lists" > "$STUB_DIR/shell-fails-on"'
 ! exec devvm build foo+bar
 stderr '^--- log_end file=.*\.log$'
 stderr '^\+ limactl shell --start=false --workdir / devvm-img-[0-9a-f]{12} sudo bash -s -- lists$'
@@ -148,7 +150,7 @@ stdout '^limactl stop devvm-img-[0-9a-f]{12}$'
 ! stdout 'limactl delete'
 exec sh -c 'stub vms | grep -c .; stub vms | grep -c " Stopped$"; ls "$IMAGES"/????????????/record.json | grep -c .'
 stdout '^3\n3\n2\n$'
-rm $STUB_DIR/shell-fails
+rm $STUB_DIR/shell-fails-on
 
 # The next build deletes it first. While it builds, devvm images lists it
 # as building, gc leaves it and images rm refuses it. Ctrl+C during a

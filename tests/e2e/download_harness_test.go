@@ -291,6 +291,11 @@ func TestHarnessNotTaken(t *testing.T) {
 			name: "two", text: fetch(perlFile) + "\n" + fetch(shadow),
 			want: "perl-base 5.40.1-7ubuntu0.6 (arm64), passwd 1:4.17.4-2ubuntu3.2 (arm64) are in devvm's package cache, and the build didn't take them from there",
 		},
+		{
+			name: "through the pin's list",
+			text: "E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/" + perlFile + "  404  Not Found [IP: 1.2.3.4 80]",
+			want: "perl-base 5.40.1-7ubuntu0.6 (arm64)" + one,
+		},
 		{name: "one the cache lacks", text: fetch(perlFile), uncached: "perl-base"},
 		{name: "one the set doesn't hold", text: fetch("pool/main/p/perl/perl-base_5.40.1-7ubuntu0.7_arm64.deb")},
 		{name: "a list", text: fetch("dists/resolute-updates/InRelease")},
@@ -320,5 +325,35 @@ func TestHarnessDownloadSnapshotFetches(t *testing.T) {
 	}
 	if got := snapshotFetches("E: Failed to fetch http://ports.ubuntu.com/ubuntu-ports/pool/main/a/apt/apt.deb  404"); got != "" {
 		t.Errorf("another server's failure: %q", got)
+	}
+	// Through the pin's list, every place apt could reach failed.
+	pinned := "E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/a/apt/apt.deb  404  Not Found [IP: 1.2.3.4 80]"
+	if got := snapshotFetches("Get:1 copy:/mnt/devvm-packages ./ apt 3.2\n" + pinned); got != pinned {
+		t.Errorf("snapshotFetches = %q, want %q", got, pinned)
+	}
+}
+
+// A pinned build with the snapshot service unreachable takes the packages
+// an earlier build recorded from devvm's cache, and says which came from
+// elsewhere; one that took none from the cache, or one from the
+// unreachable service, fails the check, and a replay has nothing to check.
+func TestHarnessCameFrom(t *testing.T) {
+	const cache = "Get:1 copy:/mnt/devvm-packages ./ perl-base 5.40.1-7ubuntu0.6 [1851 kB]\n"
+	const pool = "devvm: tar 1.35 came from http://ports.ubuntu.com/ubuntu-ports\n"
+	for name, c := range map[string]struct {
+		text, note string
+		bad        bool
+	}{
+		"from the cache":          {text: cache + cache, note: "2 packages came from devvm's package cache"},
+		"from the cache and pool": {text: cache + pool, note: "1 packages came from devvm's package cache, and tar 1.35 came from http://ports.ubuntu.com/ubuntu-ports"},
+		"none from the cache":     {text: pool, bad: true},
+		"from the snapshot":       {text: cache + "devvm: tar 1.35 came from http://127.0.0.1:9/20261222T000000Z\n", bad: true},
+		"a replay":                {text: "Get:1" + replayed + "./ InRelease\n", note: "it replayed the packages its key recorded"},
+		"a line that isn't apt's": {text: cache + "  Get:2 copy:/mnt/devvm-packages ./ x 1\n", note: "1 packages came from devvm's package cache"},
+	} {
+		note, err := cameFrom(c.text)
+		if (err != nil) != c.bad || !c.bad && note != c.note {
+			t.Errorf("%s: %q, %v", name, note, err)
+		}
 	}
 }

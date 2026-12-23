@@ -45,10 +45,11 @@ const fetchFile = "layers/devvm-fetch"
 // carriesFetch reports whether devvm's own script name runs before its
 // VM has devvm-fetch, so its first line has the program's text in
 // $devvm_fetch_sh: base.sh, which installs it, apt.sh, whose begin comes
-// before base.sh, and oci/build.sh, whose VM isn't made from base. Every
-// other script runs the one base installed.
+// before base.sh, slim/build.sh, whose sources writes the pinned source's
+// list of mirrors with it before base.sh, and oci/build.sh, whose VM isn't
+// made from base. Every other script runs the one base installed.
 func carriesFetch(name string) bool {
-	return slices.Contains([]string{"layers/apt.sh", "layers/base.sh", "oci/build.sh"}, name)
+	return slices.Contains([]string{"layers/apt.sh", "layers/base.sh", "slim/build.sh", "oci/build.sh"}, name)
 }
 
 // fetchAssignment is bash that sets $devvm_fetch_sh to fetch, for the end

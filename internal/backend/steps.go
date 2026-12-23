@@ -59,23 +59,26 @@ type Around struct {
 	Env     []byte
 }
 
-// RunSteps runs spec's steps with r, in order: the user's CAs added and
-// sudo told to keep the build's proxy (around's On) as root, base's
-// packages sent (SendPackages) and the folders of spec's downloads
-// readied (OpenDownloads), spec's recipe as it is, each step after the
-// CAs' and around's variables and a slim base's own (rootExports), then
-// the packages and the downloads taken back (TakePackages,
-// finishDownloads) and the CAs and sudo's proxy taken out again. A
-// builder that can't mount spec's shares fails before any of it. A step
-// in a slim base's root gets the CAs and sudo's proxy in that root, added
-// before it and taken out after it, so the root keeps neither. A slim
-// layer's pack (LayerPack), its last step, is left for TakeLayer, which
-// runs it once all of these are out of the build.
+// RunSteps runs spec's steps with r, in order: the user's CAs added, sudo
+// told to keep the build's proxy (around's On) and the build's own
+// variables (spec's Exports' On) as root, base's packages sent
+// (SendPackages) and the folders of spec's downloads readied
+// (OpenDownloads), spec's recipe as it is, each step after the CAs',
+// around's, the build's own (Exports' Env) and a slim base's root's
+// (rootExports) variables, then the packages and the downloads taken back
+// (TakePackages, finishDownloads) and the CAs and sudo's settings taken out
+// again. A builder that can't mount spec's shares fails before any of it.
+// A step in a slim base's root gets the CAs and sudo's settings in that
+// root, added before it and taken out after it, so the root keeps none of
+// them. A slim layer's pack (LayerPack), its last step, is left for
+// TakeLayer, which runs it once all of these are out of the build.
 func RunSteps(ctx context.Context, r Steps, spec ImageSpec, around Around) error {
 	if err := mountsAll(r, spec.Shares()); err != nil {
 		return err
 	}
-	for _, s := range []Script{spec.Trust.Add, around.On} {
+	on := []Script{spec.Trust.Add, around.On, spec.Exports.On()}
+	off := []Script{spec.Exports.Off(), around.Off, spec.Trust.Remove}
+	for _, s := range on {
 		if err := r.Script(ctx, s, true); err != nil {
 			return err
 		}
@@ -86,7 +89,7 @@ func RunSteps(ctx context.Context, r Steps, spec ImageSpec, around Around) error
 	if err := OpenDownloads(ctx, r, spec.Downloads); err != nil {
 		return err
 	}
-	env := slices.Concat(spec.Trust.Env, around.Env, rootExports(spec))
+	env := slices.Concat(spec.Trust.Env, around.Env, spec.Exports.Env(), rootExports(spec))
 	steps := spec.Recipe.Steps
 	if n := len(steps); n > 0 && LayerPack(steps[n-1]) {
 		steps = steps[:n-1]
@@ -98,7 +101,7 @@ func RunSteps(ctx context.Context, r Steps, spec ImageSpec, around Around) error
 			}
 			continue
 		}
-		for _, sc := range []Script{spec.Trust.Add, around.On} {
+		for _, sc := range on {
 			if err := r.In(ctx, sc, s.Chroot); err != nil {
 				return err
 			}
@@ -106,7 +109,7 @@ func RunSteps(ctx context.Context, r Steps, spec ImageSpec, around Around) error
 		if err := r.Step(ctx, s, env); err != nil {
 			return err
 		}
-		for _, sc := range []Script{around.Off, spec.Trust.Remove} {
+		for _, sc := range off {
 			if err := r.In(ctx, sc, s.Chroot); err != nil {
 				return err
 			}
@@ -118,7 +121,7 @@ func RunSteps(ctx context.Context, r Steps, spec ImageSpec, around Around) error
 	if err := finishDownloads(ctx, r, spec.Downloads); err != nil {
 		return err
 	}
-	for _, s := range []Script{around.Off, spec.Trust.Remove} {
+	for _, s := range off {
 		if err := r.Script(ctx, s, true); err != nil {
 			return err
 		}
@@ -159,6 +162,9 @@ func SendPackages(ctx context.Context, r Steps, p *Packages) error {
 	}
 	if err != nil {
 		return msg.PackagesSendFailed(r.VM()).Because(err)
+	}
+	if p.Dir != "" {
+		return downloadsExec(ctx, r, "sudo", "sh", "-c", waitPackages)
 	}
 	return nil
 }

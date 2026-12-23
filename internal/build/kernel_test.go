@@ -76,7 +76,7 @@ func TestKernelBuild(t *testing.T) {
 	url := ubuntu.SnapshotURL + "/" + st.s.At
 	if want := []string{
 		"slim/files.sh ", "apt.sh begin", "slim/build.sh sources " + url, "slim/build.sh tools", "slim/build.sh bundle " + st.s.At,
-		"slim/build.sh lists " + url, "apt.sh end",
+		"slim/build.sh lists", "apt.sh end",
 	}; !slices.Equal(steps, want) || spec.Image != "kernel" || spec.Layout != state.SlimLayout || spec.Net != backend.NetInternet {
 		t.Errorf("its spec: %s %q %v, steps %q, want %q", spec.Image, spec.Layout, spec.Net, steps, want)
 	}

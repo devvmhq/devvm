@@ -66,8 +66,16 @@ func (d *Downloads) shares() []Share {
 	return []Share{{Dir: d.Dir, At: DownloadsAt}}
 }
 
+// shares are the shares a build VM mounts for p; none for nil.
+func (p *Packages) shares() []Share {
+	if p == nil || p.Dir == "" {
+		return nil
+	}
+	return []Share{{Dir: p.Dir, At: PackagesAt}}
+}
+
 // Shares are the folders of the host's that s's build VM mounts read-only.
-func (s ImageSpec) Shares() []Share { return s.Downloads.shares() }
+func (s ImageSpec) Shares() []Share { return append(s.Packages.shares(), s.Downloads.shares()...) }
 
 // Shares are the folders of the host's that s's build VM mounts read-only,
 // besides Out.
@@ -108,19 +116,25 @@ chmod 666 "$d/used"
 chmod 777 "$d/out"
 `
 
-// waitDownloads waits for the share: Lima mounts it at boot, and one that
-// failed or came late is mounted again from fstab. One that never comes is
-// said in the run log, and the build downloads its files.
-const waitDownloads = `at=` + DownloadsAt + ` i=0 err=
+// waitShare waits for the share at $at: Lima mounts it at boot, and one
+// that failed or came late is mounted again from fstab. One that never
+// comes is said in the run log, and the build fetches what it holds.
+const waitShare = `i=0 err=
 until mountpoint -q "$at"; do
   if [ "$i" -ge 30 ]; then
-    echo "devvm: its cached downloads didn't mount at $at, so the build downloads them${err:+: $err}" >&2
+    echo "devvm: the build's share of devvm's cache didn't mount at $at, so the build fetches what it holds${err:+: $err}" >&2
     break
   fi
   i=$((i + 1))
   err=$(mount "$at" 2>&1) || sleep 1
 done
 `
+
+// waitDownloads and waitPackages wait for the share of each cache.
+const (
+	waitDownloads = "at=" + DownloadsAt + "\n" + waitShare
+	waitPackages  = "at=" + PackagesAt + "\n" + waitShare
+)
 
 // closeDownloads takes out of a build VM whatever openDownloads and the
 // share left there, as an image may be made of its disk: DownloadsDir and

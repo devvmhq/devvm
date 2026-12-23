@@ -465,7 +465,7 @@ func TestTakeSideBySide(t *testing.T) {
 	using := c.open(a)
 	done := make(chan error, 8)
 	for range 8 {
-		b := &Build{c: Cache{Dirs: c.Dirs, Reporter: &msg.Fake{}}, pins: Names{a: true}, used: Names{}, remove: func() {}}
+		b := &Build{c: Cache{Dirs: c.Dirs, Reporter: &msg.Fake{}}, pins: Names{a: true}, used: Names{}}
 		go func() { done <- b.take(bytes.NewReader(in)) }()
 	}
 	for range 8 {
@@ -473,7 +473,7 @@ func TestTakeSideBySide(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	wantFiles(t, "a share in use", filesOf(t, using.dir), map[string]string{a: data})
+	wantFiles(t, "a share in use", filesOf(t, using.share.Dir), map[string]string{a: data})
 	using.Close()
 	wantFiles(t, "the cache", c.files(), map[string]string{a: data})
 }
@@ -630,8 +630,8 @@ func TestStaleShareInUse(t *testing.T) {
 			t.Errorf("a running build, the clock %v on: %q, %v", by, s.Paths, err)
 		}
 	}
-	b.unlock() // as when it's killed
-	b.unlock = nil
+	b.share.unlock() // as when it's killed
+	b.share.unlock = nil
 	for _, by := range []time.Duration{48 * time.Hour, -48 * time.Hour} {
 		if s, err := FindStale(c.Dirs, Names{a: true}, Gone{}, time.Now().Add(by)); err != nil || !slices.Equal(s.Paths, []string{dir}) {
 			t.Errorf("a killed build, the clock %v on: %q, %v", by, s.Paths, err)

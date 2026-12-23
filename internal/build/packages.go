@@ -26,6 +26,7 @@ import (
 	"github.com/devvmhq/devvm/internal/kernel"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/pinned"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/settings"
 	"github.com/devvmhq/devvm/internal/state"
@@ -81,6 +82,15 @@ type packages struct {
 	spec   *backend.Packages
 	taken  *taken           // recording: what the build gave back; nil replaying
 	replay state.PackageSet // replaying: the set the key recorded
+	share  *pinned.Share    // a pinned recording's share of the cache (packageShare); nil for none
+}
+
+// close deletes the build's share of the cache, once the build has ended.
+func (p *packages) close() {
+	if p.share != nil {
+		p.share.Close()
+		p.share = nil
+	}
 }
 
 // set is the packages of the build: the set it replays, or what it gave
@@ -122,13 +132,27 @@ func (b cache) basePackages(key string, snapshot *state.SnapshotPin, extra func(
 		return nil, err
 	}
 	t := &taken{dirs: b, mirror: mirror, snapshot: snapshot}
-	return &packages{
-		spec: &backend.Packages{
-			Send: func(w io.Writer) error { return sendMirrors(w, mirror, extra) },
-			Take: t.take,
-		},
-		taken: t,
-	}, nil
+	send := func(w io.Writer) error { return sendMirrors(w, mirror, extra) }
+	if snapshot != nil {
+		send = func(w io.Writer) error { return sendPinned(w, pinSnapshot, extra) }
+	}
+	return &packages{spec: &backend.Packages{Send: send, Take: t.take}, taken: t}, nil
+}
+
+// pinSnapshot is in/pinned's word for a pin of Ubuntu's snapshot service.
+const pinSnapshot = "snapshot"
+
+// sendPinned is a pinned recording's input: in/pinned, which names the
+// pin's source, so apt.sh begin writes none of Ubuntu's archive and runs no
+// update, as slim/build.sh sources writes the pin's one source; and what
+// extra adds, the pin's files, when set. ubuntu-mirror reaches that source
+// as one of the build's own variables (backend.Exports).
+func sendPinned(w io.Writer, source string, extra func(*tar.Writer) error) error {
+	tw := tar.NewWriter(w)
+	if err := writeTarFile(tw, "in/pinned", []byte(source+"\n")); err != nil {
+		return err
+	}
+	return closeWith(tw, extra)
 }
 
 // checkCached checks that every package of set is in the cache with its
@@ -217,14 +241,22 @@ func (b cache) sendCached(tw *tar.Writer, p state.Package) error {
 func replayList(set state.PackageSet) []byte {
 	var out bytes.Buffer
 	for _, p := range set.Packages {
-		for line := range strings.Lines(p.Entry) {
-			if !strings.HasPrefix(line, "Filename:") {
-				out.WriteString(strings.TrimSuffix(line, "\n") + "\n")
-			}
-		}
-		out.WriteString("Filename: ./" + p.SHA256 + ".deb\n\n")
+		out.WriteString(localEntry(p.Entry, p.SHA256))
 	}
 	return out.Bytes()
+}
+
+// localEntry is entry, one of apt's lists', with its file named as a flat
+// folder of devvm's holds it, <sum>.deb, and a blank line after it.
+func localEntry(entry, sum string) string {
+	var out strings.Builder
+	for line := range strings.Lines(entry) {
+		if !strings.HasPrefix(line, "Filename:") {
+			out.WriteString(strings.TrimSuffix(line, "\n") + "\n")
+		}
+	}
+	out.WriteString("Filename: ./" + sum + ".deb\n\n")
+	return out.String()
 }
 
 func writeTarFile(tw *tar.Writer, name string, data []byte) error {
@@ -1038,10 +1070,16 @@ func usedFiles(d paths.Dirs) (map[string]bool, error) {
 const takenAge = 24 * time.Hour
 
 // removeOldTaken deletes builds' folders older than takenAge: what they
-// gave back of their packages (.taken-…) and a slim base's files
-// (.slim-…, slimTake's).
+// gave back of their packages (.taken-…), a slim base's files (.slim-…,
+// slimTake's), and a pinned recording's share of the cache (packageShare)
+// that no build still running holds.
 func removeOldTaken(d paths.Dirs) error {
-	for dir, prefix := range map[string]string{d.Packages(): ".taken-", d.Images(): ".slim-"} {
+	for dir, left := range map[string]func(name, path string) bool{
+		d.Packages(): func(name, path string) bool {
+			return strings.HasPrefix(name, ".taken-") || pinned.IsShare(name) && !pinned.InUse(path)
+		},
+		d.Images(): func(name, _ string) bool { return strings.HasPrefix(name, ".slim-") },
+	} {
 		entries, err := os.ReadDir(dir)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -1050,11 +1088,12 @@ func removeOldTaken(d paths.Dirs) error {
 			return err
 		}
 		for _, e := range entries {
+			path := filepath.Join(dir, e.Name())
 			fi, err := e.Info()
-			if err != nil || !e.IsDir() || !strings.HasPrefix(e.Name(), prefix) || time.Since(fi.ModTime()) < takenAge {
+			if err != nil || !e.IsDir() || time.Since(fi.ModTime()) < takenAge || !left(e.Name(), path) {
 				continue
 			}
-			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			if err := os.RemoveAll(path); err != nil {
 				return err
 			}
 		}

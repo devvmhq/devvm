@@ -2,27 +2,29 @@
 # build.sh STEP [ARG], as root in a slim base's build VM, a VM of Ubuntu's pinned cloud image: each of
 # the build's steps but the ones that run in the root it builds (base.sh and the features, in a
 # chroot of it) and apt.sh's. In the recipe's order:
-#   sources URL  the snapshot of Ubuntu's archive at URL as a source of its own, at priority 900, so
-#                its signed lists decide every version, with apt.sh's sources (Ubuntu's archive and
-#                any mirror) at apt's default 500 for the same files' bytes, and its InRelease
-#                files and lists from devvm (SNAP), not the snapshot service; nothing when replaying
+#   sources URL  the pin's one source, whose InRelease files and lists are devvm's (SNAP), never a
+#                server's, so they alone decide every version, and whose packages come from the
+#                first place that has each, in order (devvm-fetch --mirror-list): devvm's cache
+#                (apt.sh's share, which sorts first), ubuntu-mirror, your [mirrors], Ubuntu's
+#                archive pool, and for a snapshot at URL the snapshot service; nothing when replaying
 #   tools        the build's own tools, from the same sources, each with every package it needs held
 #                at the snapshot's version, so a build VM of any cloud image, or a container, runs the
 #                same programs and libraries for every step that writes a byte
 #   root TIME    mmdebstrap's minbase of Ubuntu with packages.txt, in root/, from those sources and
 #                devvm's copy of the archive key alone, at the snapshot's TIME
 #   enter        root/ made ready for a chroot: /proc, /sys and /dev, this VM's apt sources, lists and
-#                package cache, so what installs there is recorded with the rest, and no services
+#                package cache, so what installs there is recorded with the rest, devvm's caches'
+#                shares when the build has them, and no services
 #   bundle TIME [full]  the kernel's packages for linux-image-generic's release, from the same
 #                sources, and bundle.sh's kernel bundle of them in out/, with its full set of modules
 #                too when full is given
 #   finish       the guest (install.sh), the root's own settings, and the check that apt can't put a
 #                kernel in it
-#   leave URL    root/ out of the chroot: its own apt sources, devvm's file of Ubuntu's archive for
-#                its architecture (never the snapshot at URL), no lists or packages; and this VM's
-#                lists down to the snapshot's (lists)
-#   lists URL    this VM's lists down to the snapshot's at URL, which apt.sh end then gives back: a
-#                kernel bundle's build alone, which makes no root, runs sources, tools, bundle and this
+#   leave        root/ out of the chroot: its own apt sources, devvm's file of Ubuntu's archive for
+#                its architecture (never the pin's), no lists or packages; and this VM's lists down
+#                to the pin's (lists)
+#   lists        this VM's lists down to the pin's, which apt.sh end then gives back: a kernel
+#                bundle's build alone, which makes no root, runs sources, tools, bundle and this
 #   seal         the checks that the root holds nothing of the build or of anyone
 #   pack-layer NAME TIME  as root in a slim layer's build VM: what the layer changed, as its
 #                read-only image on standard output
@@ -47,19 +49,26 @@ V=${DEVVM_SLIM_TEST:+$DEVVM_SLIM_TEST/vm}
 F=$S/files ROOT=$S/root OUT=$S/out
 P=$V/var/cache/devvm/packages
 DOWNLOADS=/mnt/devvm-downloads
-# The snapshot's InRelease files and package lists, which devvm gives the build with its packages'
+# devvm's cache of packages, read-only, when the build has it (apt.sh begin).
+PACKAGES=/mnt/devvm-packages
+# The pin's InRelease files and package lists, which devvm gives the build with its packages'
 # input, laid out as the snapshot serves them (dists/<suite>/InRelease, dists/<suite>/main/
-# binary-arm64/Packages), so apt in the build VM reads none from the snapshot service (sources).
+# binary-arm64/Packages), so apt in the build VM reads none from a server (sources).
 SNAP=$P/snapshot
 suites="resolute resolute-updates resolute-security"
-# The snapshot's apt source. apt reads sources.list.d's files in C order, and it downloads a package
-# that more than one source lists with the same bytes from the first of them, then from the next
-# once that one has failed apt's tries (a timeout is tried again, a missing file isn't). The
-# snapshot's sorts last, after Ubuntu's archive (and the mirror before it), which apt.sh begin wrote
-# under the cloud image's own names, so a package comes from the snapshot service only when the
-# archive no longer lists its version or doesn't give it. The snapshot's lists still decide every
-# version (its priority, 900), and devvm checks each file against them either way.
-snapsrc=zz-devvm-snapshot.sources
+# The pin's one apt source, a mirror+file: list of places: SNAP first, where apt reads every list
+# from, then each place a package may come from, tried in order, a missing file moving apt on to
+# the next (apt-transport-mirror(1)). It's in the folder that enter binds into the root, so the
+# root's apt reads the same. apt reads sources.list.d's files in C order, and of the instances of
+# one version it takes the one listed first (apt_preferences(5)), so apt.sh's share of devvm's
+# cache, which sorts before it, gives every package it has, and the pin's lists still choose
+# every version: devvm checks each file against them wherever it came from.
+pinsrc=devvm-pin.sources cachesrc=00devvm-cache.list
+pinlist=$P/pin.mirrors
+# What sources found of the pin, which unfetched and snapaddr read: the snapshot service's address
+# (empty for a pin of ubuntu-mirror's own lists), and each place the mirror list left out as it
+# didn't answer, a line each.
+PIN=$P/pin
 
 die() {
   echo "devvm: build.sh: $*" >&2
@@ -76,50 +85,62 @@ epoch() {
 # replaying: whether apt.sh begin gave apt only the packages this key recorded.
 replaying() { [[ -f $P/in/Packages ]]; }
 
-# listprefix URL: the start of the names apt gives the lists it fetches from URL. apt also
-# %-escapes some characters ("_", "~", "%" and more), which the snapshot service's addresses
-# don't have: with one in DEVVM_SNAPSHOT_URL, sources would give apt the snapshot's lists under
-# names apt doesn't read, and leave would delete every list, which the host then refuses, as the
-# snapshot's InRelease files are missing.
+# listprefix URL: the start of the names apt gives the lists it fetches from URL, of any scheme:
+# mirror+file:/var/cache/devvm/packages/pin.mirrors gives _var_cache_devvm_packages_pin.mirrors_.
+# apt also %-escapes some characters ("_", "~", "%" and more), which the pin's list's path
+# doesn't have.
 listprefix() {
-  local u=${1#*://}
+  local u=${1#*:}
+  u=${u#//}
   u=${u%/}
   printf '%s_' "${u//\//_}"
 }
 
-# origin URL: the origin apt gives a source at URL, which a pin names: its host, without a port.
-origin() {
-  local h=${1#*://}
-  h=${h%%/*}
-  printf '%s' "${h%:*}"
+# pinned: the pin's source as devvm gave it (apt.sh's in/pinned): snapshot, or mirror for one of
+# ubuntu-mirror's own lists.
+pinned() {
+  local s
+  s=$(cat "$P/in/pinned" 2>/dev/null || true)
+  case $s in
+    snapshot | mirror) printf '%s' "$s" ;;
+    *) die "devvm gave the build no pin it knows: ${s:-none}" ;;
+  esac
 }
 
+# sources [URL]: the pin's one source (pinsrc), its mirror list written by devvm-fetch, which knows
+# your mirrors, and apt's lists read from SNAP alone, so the update asks no server. URL is the
+# snapshot service at the pin, which a snapshot's pin needs. What else apt reads would come before
+# the pin's lists or beside them, so the step fails naming it: apt reads nothing but the share of
+# devvm's cache, which apt.sh begin wrote, and this.
 sources() {
-  local url=$1 host f last='' rel s prefix lists=$V/var/lib/apt/lists
+  local url=${1-} f s names='' want src
   replaying && return 0
-  [[ $url == https://* || $url == http://* ]] || die "not a snapshot's address: $url"
+  src=$(pinned) || exit 1
+  case $src in
+    snapshot) [[ $url == https://* || $url == http://* ]] || die "not a snapshot's address: $url" ;;
+    mirror) url='' ;;
+  esac
   for s in $suites; do
-    [[ -f $SNAP/dists/$s/InRelease ]] || die "devvm gave the build no InRelease of the snapshot's $s"
+    [[ -f $SNAP/dists/$s/InRelease ]] || die "devvm gave the build no InRelease of the pin's $s"
   done
-  host=$(origin "$url")
-  printf 'Types: deb\nURIs: %s\nSuites: %s\nComponents: main restricted universe multiverse\nSigned-By: %s\n' \
-    "$url" "$suites" "$F/ubuntu-archive.gpg" > "$V/etc/apt/sources.list.d/$snapsrc"
+  : "${devvm_fetch_sh:?}"
+  mkdir -p "$PIN"
+  sh -c "$devvm_fetch_sh" devvm-fetch --mirror-list "$pinlist" "$PIN/left-out" "$(dpkg --print-architecture)" "$SNAP" ${url:+"$url"} ||
+    die "the pin's list of where packages come from couldn't be written (above)"
+  printf '%s\n' "$url" > "$PIN/snapshot"
+  printf 'Types: deb\nURIs: mirror+file:%s\nSuites: %s\nComponents: main restricted universe multiverse\nSigned-By: %s\n' \
+    "$pinlist" "$suites" "$F/ubuntu-archive.gpg" > "$V/etc/apt/sources.list.d/$pinsrc"
+  [[ ! -e $V/etc/apt/sources.list ]] || die "apt reads /etc/apt/sources.list beside the pin's source"
   # Only the files apt reads, *.list and *.sources, in the C order apt reads them in.
   for f in "$V"/etc/apt/sources.list.d/*; do
-    case $f in *.list | *.sources) last=${f##*/} ;; esac
+    case $f in *.list | *.sources) names="$names ${f##*/}" ;; esac
   done
-  [[ $last == "$snapsrc" ]] || die "apt reads $last after the snapshot's source, so it would download from the snapshot first"
-  printf 'Package: *\nPin: origin "%s"\nPin-Priority: 900\n' "$host" > "$V/etc/apt/preferences.d/devvm-snapshot"
-  # The snapshot's InRelease files and lists that devvm checked against Ubuntu's archive key and
-  # sent, under the names apt gives the snapshot's: apt reads the lists it has as it reads those an
-  # update fetched, so no update reads one from the snapshot service, which has stalled for minutes.
-  mkdir -p "$lists"
-  prefix=$(listprefix "$url")
-  for f in "$SNAP"/dists/*/InRelease "$SNAP"/dists/*/*/binary-*/Packages; do
-    [[ -f $f ]] || continue
-    rel=${f#"$SNAP"/}
-    cp "$f" "$lists/$prefix${rel//\//_}"
-  done
+  want=" $pinsrc"
+  [[ ! -f $V/etc/apt/sources.list.d/$cachesrc ]] || want=" $cachesrc$want"
+  [[ $names == "$want" ]] || die "apt reads more sources than the pin's and devvm's cache, or in another order:$names"
+  if ! apt-get update --error-on=any; then
+    die "apt couldn't read the pin's lists that devvm gave the build (above)"
+  fi
 }
 
 # The builder's tools that write the bytes of what the build makes, or read them: each is held, with
@@ -127,10 +148,10 @@ sources() {
 toolset=(mmdebstrap apt dpkg perl-base tar gzip coreutils findutils sed grep mawk cpio zstd kmod e2fsprogs erofs-utils)
 
 # The tools' pin. apt takes the first pin in preferences.d's files, in C order, that matches a source,
-# so this one sorts before the snapshot's own (devvm-snapshot, 900) and any of the cloud image's.
+# so this one sorts before any of the cloud image's.
 toolspin=00devvm-tools
 
-# tools_source: where the build's tools come from: the snapshot's address, as sources wrote it, or,
+# tools_source: where the build's tools come from: the pin's source, as sources wrote it, or,
 # replaying, the recorded packages' local source, as apt.sh begin wrote it. Without the snapshot's
 # source the build fails, as nothing would hold the tools at its versions.
 tools_source() {
@@ -139,8 +160,8 @@ tools_source() {
     printf 'file:%s/in' "$P"
     return 0
   fi
-  u=$(sed -n 's/^URIs: *//p' "$V/etc/apt/sources.list.d/$snapsrc" 2>/dev/null || true)
-  [[ -n $u ]] || die "the build's tools have no snapshot to come from: $V/etc/apt/sources.list.d/$snapsrc names none"
+  u=$(sed -n 's/^URIs: *//p' "$V/etc/apt/sources.list.d/$pinsrc" 2>/dev/null || true)
+  [[ -n $u ]] || die "the build's tools have no pin to come from: $V/etc/apt/sources.list.d/$pinsrc names none"
   printf '%s' "$u"
 }
 
@@ -170,17 +191,15 @@ candidate() {
 # not_snapshot PKG VERSION SRC: the build fails, as apt has no VERSION of PKG, or one that isn't SRC's.
 not_snapshot() {
   [[ -n $2 && $2 != "(none)" ]] || die "apt has no version of $1, which the build's tools need"
-  die "apt would install $1 $2, which isn't from the snapshot at $3, so the build's tools wouldn't be the snapshot's"
+  die "apt would install $1 $2, which isn't the pin's ($3), so the build's tools wouldn't be the pin's"
 }
 
-# pin_tools SRC: every package of SRC's origin, the snapshot's host (or, replaying, the recorded
-# packages' local source, whose origin is empty) at priority 1001, which apt needs before it goes
-# down to an older version than the one installed; the snapshot's own 900 only picks versions among
-# those not older. tools takes it out again, so nothing else in the build VM gets it.
+# pin_tools: every package of the pin's lists at priority 1001, which apt needs before it goes down
+# to an older version than the one installed. apt gives a mirror+file: source's lists no origin,
+# nor the share's copy: list or a replay's file: one, so origin "" names them all, and not what
+# dpkg says is installed. tools takes it out again, so nothing else in the build VM gets it.
 pin_tools() {
-  local host=
-  replaying || host=$(origin "$1")
-  printf 'Package: *\nPin: origin "%s"\nPin-Priority: 1001\n' "$host" > "$V/etc/apt/preferences.d/$toolspin"
+  printf 'Package: *\nPin: origin ""\nPin-Priority: 1001\n' > "$V/etc/apt/preferences.d/$toolspin"
 }
 
 # closure: each package installed that the toolset needs, itself included, one a line.
@@ -203,6 +222,7 @@ tools_install() {
   if ! apt-get install -y --no-install-recommends --allow-downgrades "$@" 2>&1 | tee "$S/tools.log"; then
     unfetched "$S/tools.log" "the build's tools" "apt didn't install the build's tools (above)"
   fi
+  camefrom "$S/tools.log"
 }
 
 tools() {
@@ -210,7 +230,7 @@ tools() {
   local moves=()
   export NEEDRESTART_SUSPEND=1
   src=$(tools_source)
-  pin_tools "$src"
+  pin_tools
   for p in "${toolset[@]}"; do
     want=$(candidate "$p" "$src") || not_snapshot "$p" "$want" "$src"
     moves+=("$p=$want")
@@ -227,7 +247,7 @@ tools() {
       rm -f "$V/etc/apt/preferences.d/$toolspin"
       return 0
     fi
-    [[ $round -lt 4 ]] || die "the build's tools aren't the snapshot's: ${moves[*]}"
+    [[ $round -lt 4 ]] || die "the build's tools aren't the pin's: ${moves[*]}"
     tools_install "${moves[@]}"
   done
 }
@@ -262,12 +282,12 @@ root() {
   # The man pages' folders stay, empty: the exclusions, which stay in the root's dpkg settings,
   # leave them out, and update-alternatives fails a package whose alternative names a man page
   # there, such as OpenJDK's java.1.gz.
-  # mmdebstrap runs no apt-get update of its own (--skip=update), which would read the snapshot's
-  # lists from the snapshot service: its first setup hook gives its apt this VM's lists of the
-  # same sources, the archive's and the snapshot's that sources gave apt, or a replay's.
-  # mmdebstrap exits 25 whatever failed, so apt's lines it passes on say whether a fetch did
-  # (unfetched).
-  if ! mmdebstrap --mode=root --variant=minbase --architectures="$(dpkg --print-architecture)" \
+  # mmdebstrap runs no apt-get update of its own (--skip=update): its first setup hook gives its apt
+  # this VM's lists of the same sources, the pin's that sources' update read from SNAP and the
+  # share's, or a replay's. mmdebstrap exits 25 whatever failed, so apt's lines it passes on say
+  # whether a fetch did (unfetched), and where each package came from (camefrom): it prints them
+  # only with --verbose, which also writes dpkg's and apt's output in place of progress bars.
+  if ! mmdebstrap --mode=root --variant=minbase --verbose --architectures="$(dpkg --print-architecture)" \
     --keyring="$F/ubuntu-archive.gpg" ${opts[@]+"${opts[@]}"} --skip=essential/unlink --skip=update \
     --setup-hook="mkdir -p \"\$1/var/lib/apt/lists\" && for f in $(printf '%q' "$V")/var/lib/apt/lists/*_*; do [ ! -f \"\$f\" ] || cp \"\$f\" \"\$1/var/lib/apt/lists/\" || exit 1; done" \
     --dpkgopt='path-exclude=/usr/share/doc/*' --dpkgopt='path-include=/usr/share/doc/*/copyright' \
@@ -275,13 +295,12 @@ root() {
     --dpkgopt='path-exclude=/usr/share/locale/*' --dpkgopt='path-include=/usr/share/locale/locale.alias' \
     --dpkgopt='path-exclude=/usr/share/lintian/*' \
     --include="$list" \
-    --setup-hook='if [ -f /etc/apt/preferences.d/devvm-snapshot ]; then mkdir -p "$1/etc/apt/preferences.d" && cp /etc/apt/preferences.d/devvm-snapshot "$1/etc/apt/preferences.d/"; fi' \
-    --customize-hook='rm -f "$1/etc/apt/preferences.d/devvm-snapshot"' \
     --customize-hook='for s in 1 2 3 4 5 6 7 8; do mkdir -p "$1/usr/share/man/man$s"; done' \
     --customize-hook='for d in "$1"/var/cache/apt/archives/*.deb; do [ ! -e "$d" ] || cp "$d" /var/cache/apt/archives/; done' \
     resolute "$ROOT" "${srcs[@]}" 2>&1 | tee "$S/mm/mmdebstrap.log" >&2; then
     unfetched "$S/mm/mmdebstrap.log" "the root's packages" "mmdebstrap didn't make the root (above)"
   fi
+  camefrom "$S/mm/mmdebstrap.log"
 }
 
 # bind FROM TO: FROM bound at TO in the root.
@@ -298,15 +317,19 @@ enter() {
   bind /var/cache/apt/archives /var/cache/apt/archives
   bind /var/lib/apt/lists /var/lib/apt/lists
   bind /var/cache/devvm /var/cache/devvm
-  # devvm's cached downloads, when the build has them, for the steps in the root (devvm-fetch).
-  if mountpoint -q "$DOWNLOADS"; then
-    mkdir -p "$ROOT$DOWNLOADS"
-    mount --bind -o ro "$DOWNLOADS" "$ROOT$DOWNLOADS"
-  fi
+  # devvm's caches, when the build has them, for the steps in the root: its downloads (devvm-fetch)
+  # and its packages (apt, through the sources copied in below), each at its own path there, as
+  # the /var/cache/devvm bind holds the pin's mirror list and lists at theirs.
+  local m
+  for m in "$DOWNLOADS" "$PACKAGES"; do
+    if mountpoint -q "$m"; then
+      mkdir -p "$ROOT$m"
+      mount --bind -o ro "$m" "$ROOT$m"
+    fi
+  done
   bind "$F" "$F"
   rm -rf "$ROOT/etc/apt/sources.list.d" "$ROOT/etc/apt/sources.list"
   cp -a /etc/apt/sources.list.d "$ROOT/etc/apt/"
-  [[ ! -f /etc/apt/preferences.d/devvm-snapshot ]] || cp /etc/apt/preferences.d/devvm-snapshot "$ROOT/etc/apt/preferences.d/"
   cp /etc/apt/apt.conf.d/50devvm-* "$ROOT/etc/apt/apt.conf.d/"
   rm -f "$ROOT/etc/resolv.conf"
   cp -L /etc/resolv.conf "$ROOT/etc/resolv.conf"
@@ -314,70 +337,118 @@ enter() {
   chmod 755 "$ROOT/usr/sbin/policy-rc.d"
 }
 
-# snapaddr: the snapshot's address as sources wrote it, without its scheme, so a redirect to https
-# still counts as the snapshot; nothing when there's no snapshot's source (a replay).
+# bare ADDRESS: ADDRESS as apt's lines are compared with it: no scheme, as a redirect from http to
+# https is still the same place, and no / at its end.
+bare() {
+  local u=${1#*://}
+  while [[ $u == */ ]]; do u=${u%/}; done
+  printf '%s' "$u"
+}
+
+# snapaddr: the snapshot service's address at the pin, as sources wrote it (bare); nothing for a pin
+# of ubuntu-mirror's own lists, or a replay.
 snapaddr() {
   local u
-  u=$(sed -n 's/^URIs: *//p' "$V/etc/apt/sources.list.d/$snapsrc" 2>/dev/null || true)
-  u=${u%/}
-  printf '%s' "${u#*://}"
+  u=$(cat "$PIN/snapshot" 2>/dev/null || true)
+  [[ -z $u ]] || bare "$u"
 }
 
-# unfetched LOG WHAT FAILED: apt, or mmdebstrap's apt, failed with its output in LOG. Only apt's own
-# summary, an E: line that it failed to fetch, says a fetch failed as a whole: without one, as when
-# mmdebstrap fails in dpkg or a hook after its fetches, it fails as the script, saying FAILED,
-# whatever Err: lines there are. apt tries each source that has a file in turn, the archive's (or
-# the mirror's) before the snapshot's, prints Ign: for each but the last and Err: for the last,
-# then the reason each gave, one indented line each. A reason that isn't an HTTP status, after an
-# Err: line naming another server than the snapshot, or one naming another host than the
-# snapshot's that apt couldn't resolve or connect to, says apt couldn't reach Ubuntu's archive or
-# the mirror (75, as apt.sh's), whatever the snapshot did, as a machine that's offline fails both.
-# Otherwise an Err: line naming the snapshot says the snapshot service failed to give WHAT (76, as
-# sources), and one naming another server, which answered with an HTTP status, says Ubuntu's
-# archive or the mirror did (75). A failure that reached no source, such as a package no list has,
-# or the mirror method's own failure on this machine (an Err: line naming apt.sh's mirror+file:
-# list), fails as the script.
+# leftout: each place the pin's mirror list left out, as it didn't answer (bare), a line each.
+leftout() {
+  local u
+  [[ -f $PIN/left-out ]] || return 0
+  while IFS= read -r u; do
+    [[ -z $u ]] || printf '%s\n' "$(bare "$u")"
+  done < "$PIN/left-out"
+}
+
+# listed: how many places the pin's mirror list gives packages from.
+listed() { awk -F'\t' '$NF == "type:deb" { n++ } END { print n + 0 }' "$pinlist" 2>/dev/null || echo 0; }
+
+# unfetched LOG WHAT FAILED: apt, or mmdebstrap's apt, failed with its output in LOG; it exits with
+# what failed. Only apt's own summary, an E: line that it failed to fetch, says a fetch failed as a
+# whole: without one, as when mmdebstrap fails in dpkg or a hook after its fetches, it fails as the
+# script, saying FAILED, whatever Err: lines there are. Through the pin's mirror list, apt prints
+# an Ign:<n> line naming each place as it tries it for item n, then one Err:<n> line, which names
+# the list itself, or sometimes a place, then each place's reason, an indented line each, and an E:
+# line with the last one's. So the place an item ended at is the one its last Ign:<n> line names,
+# or with none, its Err:<n> line's, when that's a place. Of every item that failed, the first of
+# these that holds of any is the exit:
+#   1. the script's failure (FAILED), for an Err:<n> line naming the list with no Ign:<n> before
+#      it, the mirror method's own failure on this machine, while the list has a place to try
+#   2. 76, an item that ended at the snapshot service
+#   3. 76, the snapshot service left out of the list though another place answered: the file is
+#      one no place that answered gives, and the place that keeps every pinned file was out of reach
+#   4. 75, no place answered: the list holds none, or an item's every reason is a failure to
+#      resolve or connect, as on a machine that's offline
+#   5. 80, a place that answered hasn't the file (404 or 410), and no place after it gave it
+#   6. 75, anything else, such as a place that answered and wouldn't give it (401, 403, 5xx)
 unfetched() {
-  local snap host
-  snap=$(snapaddr)
-  host=${snap%%/*}
-  host=${host%%:*}
+  local snap rule
   awk '/^E: (Failed to fetch|Unable to fetch some archives)/ { f = 1 } END { exit !f }' "$1" || die "$3"
-  if awk -v u="$snap" -v h="$host" 'e { if ($0 !~ /^ +[0-9][0-9][0-9] /) f = 1; e = 0 }
-    !/^ / { r = 0 }
-    r && match($0, /(resolving|resolve|connect to) '"'"'?[A-Za-z0-9.-]+/) {
-      n = substr($0, RSTART, RLENGTH); sub(/.* '"'"'?/, "", n); if (n != h) f = 1 }
-    { s = $2; sub(/^[a-z]+:\/\//, "", s) }
-    $1 ~ /^Err:/ { r = 1 }
-    $1 ~ /^Err:/ && s != u && $2 ~ /^(https?|mirror\+https?):/ { e = 1 } END { exit !f }' "$1"; then
-    echo "devvm: Ubuntu's archive didn't give $2 (above)" >&2
-    exit 75
-  fi
-  if [[ -n $snap ]] && awk -v u="$snap" '{ s = $2; sub(/^[a-z]+:\/\//, "", s) }
-    $1 ~ /^Err:/ && s == u { f = 1 } END { exit !f }' "$1"; then
-    echo "devvm: Ubuntu's snapshot service didn't give $2 (above)" >&2
-    exit 76
-  fi
-  if awk -v u="$snap" '{ s = $2; sub(/^[a-z]+:\/\//, "", s) }
-    $1 ~ /^Err:/ && s != u && $2 ~ /^(https?|mirror\+https?):/ { f = 1 } END { exit !f }' "$1"; then
-    echo "devvm: Ubuntu's archive didn't give $2 (above)" >&2
-    exit 75
-  fi
-  die "$3"
+  # A replay's one source is its folder of recorded packages, so no server failed it.
+  ! replaying || die "$3"
+  snap=$(snapaddr)
+  rule=$(awk -v snap="$snap" -v left="$(leftout | tr '\n' ' ')" -v listed="$(listed)" '
+    function bare(u) { sub(/^[a-z+]+:\/\//, "", u); sub(/\/+$/, "", u); return u }
+    function islist(u) { return u ~ /^mirror\+/ }
+    BEGIN { n = split(left, l, " "); for (i = 1; i <= n; i++) { gone[l[i]] = 1; if (l[i] == snap) snapgone = 1 } }
+    # A line after Err:<n> that is indented is a reason of item n.
+    item != "" && /^ / {
+      r = $0; sub(/^ +/, "", r); reasons[item] = reasons[item] "\n" r
+      if (r !~ /[Rr]esolv|[Cc]onnect|[Tt]imed out/) answered[item] = 1
+      if (r ~ /^(404|410)( |$)/) missing[item] = 1
+      next
+    }
+    { item = "" }
+    $1 ~ /^Ign:[0-9]+$/ { n = substr($1, 5); if (!islist($2)) last[n] = bare($2); next }
+    $1 ~ /^Err:[0-9]+$/ {
+      n = substr($1, 5); item = n; failed[n] = 1
+      if (!(n in last)) { if (islist($2)) own = 1; else last[n] = bare($2) }
+    }
+    END {
+      if (own && listed > 0) { print 1; exit }
+      for (n in failed) if (snap != "" && last[n] == snap) { print 2; exit }
+      for (n in failed) if (snapgone && listed > 0) { print 3; exit }
+      for (n in failed) if (listed == 0 || !answered[n]) { print 4; exit }
+      for (n in failed) if (missing[n]) { print 5; exit }
+      print 6
+    }' "$1")
+  case $rule in
+    1) die "$3" ;;
+    2 | 3)
+      echo "devvm: Ubuntu's snapshot service didn't give $2 (above)" >&2
+      exit 76
+      ;;
+    5)
+      echo "devvm: no source of packages that answered had a file of $2 that the pin names (above)" >&2
+      exit 80
+      ;;
+    *)
+      echo "devvm: no source of packages gave $2 (above)" >&2
+      exit 75
+      ;;
+  esac
 }
 
-# download W PKG...: apt's download of each package into W/debs, from Ubuntu's archive (or the mirror
-# before it) where it has the file, else from the snapshot service, naming each package the snapshot
-# gave. When apt gets one from neither, the source it tried last says which failed (unfetched).
+# camefrom LOG: a line for each package that apt's lines in LOG say came from anywhere but devvm's
+# cache or a replay's folder, naming the place, without a login it may hold.
+camefrom() {
+  awk '$1 ~ /^Get:[0-9]+$/ && $2 !~ /^(copy|file):/ && NF >= 7 {
+    u = $2; sub(/:\/\/[^\/@]*@/, "://", u)
+    print "devvm: " $5 " " $7 " came from " u }' "$1" >&2
+}
+
+# download W PKG...: apt's download of each package into W/debs, from the first place that has it
+# (sources), naming each that didn't come from devvm's cache (camefrom). When apt gets one from no
+# place, unfetched says which failed.
 download() {
-  local w=$1 snap
+  local w=$1
   shift
-  snap=$(snapaddr)
   if ! (cd "$w/debs" && apt-get download "$@") 2>&1 | tee "$w/download.log"; then
     unfetched "$w/download.log" "the kernel's packages" "apt didn't download the kernel's packages (above)"
   fi
-  [[ -z $snap ]] || awk -v u="$snap" '{ s = $2; sub(/^[a-z]+:\/\//, "", s) } $1 ~ /^Get:/ && s == u && NF >= 7 {
-    print "devvm: " $5 " " $7 " came from Ubuntu'"'"'s snapshot service, as Ubuntu'"'"'s archive didn'"'"'t give it" }' "$w/download.log" >&2
+  camefrom "$w/download.log"
 }
 
 bundle() {
@@ -446,12 +517,14 @@ finish() {
 }
 
 leave() {
-  local url=$1 m f
-  for m in "$F" "$DOWNLOADS" /var/cache/devvm /var/lib/apt/lists /var/cache/apt/archives /dev/pts /dev /sys /proc; do
+  local m f
+  for m in "$F" "$DOWNLOADS" "$PACKAGES" /var/cache/devvm /var/lib/apt/lists /var/cache/apt/archives /dev/pts /dev /sys /proc; do
     ! mountpoint -q "$ROOT$m" || umount "$ROOT$m"
   done
   # Only an empty folder goes, so what's still mounted there fails the build and loses nothing.
-  [[ ! -d $ROOT$DOWNLOADS ]] || rmdir "$ROOT$DOWNLOADS"
+  for m in "$DOWNLOADS" "$PACKAGES"; do
+    [[ ! -d $ROOT$m ]] || rmdir "$ROOT$m"
+  done
   # An empty /dev, where the initrd moves devtmpfs at boot: mmdebstrap makes device nodes there
   # where the builder may (a VM, rootful Docker) and not where it can't (rootless podman).
   ! mountpoint -q "$ROOT/dev" || die "the root's /dev is still mounted"
@@ -464,19 +537,20 @@ leave() {
   [[ -f $f ]] || die "devvm has no apt sources for $(dpkg --print-architecture)"
   cp "$f" "$ROOT/etc/apt/sources.list.d/ubuntu.sources"
   # mmdebstrap keeps its --aptopt settings, the build's, in 99mmdebstrap.
-  rm -f "$ROOT/etc/apt/preferences.d/devvm-snapshot" "$ROOT"/etc/apt/apt.conf.d/50devvm-* "$ROOT/etc/apt/apt.conf.d/99mmdebstrap"
+  rm -f "$ROOT"/etc/apt/apt.conf.d/50devvm-* "$ROOT/etc/apt/apt.conf.d/99mmdebstrap"
   rm -rf "${ROOT:?}"/var/lib/apt/lists/* "${ROOT:?}"/var/cache/apt/archives/*.deb "${ROOT:?}"/var/cache/apt/*.bin
   rm -f "$ROOT/etc/resolv.conf"
   ln -s ../run/systemd/resolve/stub-resolv.conf "$ROOT/etc/resolv.conf"
-  lists "$url"
+  lists
 }
 
-# lists URL: this VM's lists down to the snapshot's at URL, which apt.sh end then gives back;
-# nothing when replaying.
+# lists: this VM's lists down to the pin's, by the names apt gives its source's (tools_source), which
+# apt.sh end then gives back: not the share's, which no InRelease signs; nothing when replaying.
 lists() {
-  local keep f
+  local keep f src
   replaying && return 0
-  keep=$(listprefix "$1")
+  src=$(tools_source) || exit 1
+  keep=$(listprefix "$src")
   for f in "$V"/var/lib/apt/lists/*; do
     case ${f##*/} in lock | partial | "$keep"*) ;; *) rm -rf "$f" ;; esac
   done
@@ -551,7 +625,9 @@ seal_checks() {
   [[ -z $(find "$r/var/log/journal" -mindepth 1 2>/dev/null) ]] || no "a journal"
   ! grep -qiE '^[[:space:]]*(export[[:space:]]+)?(https?|ftp|all|no)_proxy=' "$r/etc/environment" 2>/dev/null || no "a proxy in /etc/environment"
   ! grep -rqiE '::proxy' "$r/etc/apt/apt.conf" "$r/etc/apt/apt.conf.d" 2>/dev/null || no "a proxy in apt's settings"
-  for f in "$r/etc/apt/apt.conf.d/99mmdebstrap" "$r/etc/apt/preferences.d/devvm-snapshot" "$r/etc/ssl/devvm.pem" "$r/var/lib/devvm-ca" "$r/usr/sbin/policy-rc.d" "$r/etc/sudoers.d/devvm-build-proxy"; do
+  for f in "$r/etc/apt/apt.conf.d/99mmdebstrap" "$r/etc/apt/preferences.d/00devvm-tools" "$r/etc/ssl/devvm.pem" "$r/var/lib/devvm-ca" "$r/usr/sbin/policy-rc.d" \
+    "$r/etc/sudoers.d/devvm-build-proxy" "$r/etc/sudoers.d/devvm-build-exports" "$r/etc/apt/sources.list.d/00devvm-cache.list" \
+    "$r/etc/apt/sources.list.d/devvm-pin.sources" "$r/mnt/devvm-downloads" "$r/mnt/devvm-packages"; do
     [[ ! -e $f && ! -L $f ]] || no "${f#"$r"}"
   done
   ! compgen -G "$r/etc/apt/apt.conf.d/50devvm-*" >/dev/null || no "the build's apt settings"
@@ -1775,15 +1851,19 @@ pack_image() {
 }
 
 case ${1:-} in
-  sources | root | leave | lists | image)
+  root | image)
     [[ $# == 2 ]] || die "usage: build.sh $1 ARG"
     "$1" "$2"
+    ;;
+  sources)
+    [[ $# == 1 || $# == 2 ]] || die "usage: build.sh sources [URL]"
+    sources "${2:-}"
     ;;
   bundle)
     [[ $# == 2 || $# == 3 ]] || die "usage: build.sh bundle TIME [full]"
     bundle "$2" "${3:-}"
     ;;
-  tools | enter | finish | seal | out | pack)
+  tools | enter | finish | leave | lists | seal | out | pack)
     [[ $# == 1 ]] || die "usage: build.sh $1"
     "$1"
     ;;

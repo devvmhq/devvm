@@ -1,0 +1,3 @@
+file:/var/cache/devvm/packages/snapshot/	priority:1	type:index
+http://ports.ubuntu.com/ubuntu-ports/	priority:2	type:deb
+http://127.0.0.1:9/ubuntu/20261116T000000Z/	priority:3	type:deb

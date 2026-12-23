@@ -1,0 +1,238 @@
+I: chroot architecture amd64 is equal to the host's architecture
+I: finding correct signed-by value...
+I: automatically chosen format: directory
+I: running --setup-hook in shell: sh -c 'mkdir -p "$1/var/lib/apt/lists" && for f in /var/lib/apt/lists/*_*; do [ ! -f "$f" ] || cp "$f" "$1/var/lib/apt/lists/" || exit 1; done' exec /srv/root
+I: skipping update as requested
+I: downloading packages with apt...
+Reading package lists...
+Building dependency tree...
+Solving dependencies...
+The following additional packages will be installed:
+  coreutils-from-uutils debconf gcc-16-base gnu-coreutils libacl1 libattr1
+  libaudit-common libaudit1 libblkid1 libbz2-1.0 libc-gconv-modules-extra
+  libc6 libcap-ng0 libcrypt1 libdb5.3t64 libdebconfclient0 libgcc-s1 libgmp10
+  liblzma5 libmd0 libmount1 libpam-modules libpam-modules-bin libpam-runtime
+  libpam0g libpcre2-8-0 libselinux1 libsmartcols1 libssl3t64 libsystemd0
+  libtinfo6 libudev1 libuuid1 libzstd1 mawk openssl-provider-legacy
+  rust-coreutils zlib1g
+Suggested packages:
+  bash-doc debconf-doc debconf-kde-helper debconf-utils libgtk3-perl
+  libnet-ldap-perl libterm-readline-gnu-perl perl whiptail | dialog
+  diffutils-doc wdiff gnulib-l10n apt debsig-verify less manpages glibc-doc
+  locales libnss-nis libnss-nisplus cryptsetup-bin libpam-doc libgcrypt20
+  liblz4-1 uuid-runtime sensible-utils bzip2 ncompress xz-utils tar-scripts
+  tar-doc dosfstools kbd util-linux-extra util-linux-locales wtmpdb
+Recommended packages:
+  bash-completion apt | apt-utils debconf-i18n libidn2-0 sensible-utils
+The following NEW packages will be installed:
+  base-files base-passwd bash coreutils coreutils-from-uutils dash debconf
+  debianutils diffutils dpkg findutils gcc-16-base gnu-coreutils grep gzip
+  hostname init-system-helpers libacl1 libattr1 libaudit-common libaudit1
+  libblkid1 libbz2-1.0 libc-bin libc-gconv-modules-extra libc6 libcap-ng0
+  libcrypt1 libdb5.3t64 libdebconfclient0 libgcc-s1 libgmp10 liblzma5 libmd0
+  libmount1 libpam-modules libpam-modules-bin libpam-runtime libpam0g
+  libpcre2-8-0 libselinux1 libsmartcols1 libssl3t64 libsystemd0 libtinfo6
+  libudev1 libuuid1 libzstd1 mawk ncurses-base ncurses-bin
+  openssl-provider-legacy perl-base rust-coreutils sed sysvinit-utils tar
+  util-linux zlib1g
+0 upgraded, 59 newly installed, 0 to remove and 0 not upgraded.
+Need to get 23.5 MB of archives.
+After this operation, 86.2 MB of additional disk space will be used.
+Get:1 file:/var/cache/devvm/packages/pin.mirrors Mirrorlist [236 B]
+Get:2 http://archive.ubuntu.com/ubuntu resolute/main amd64 gcc-16-base amd64 16-20260322-1ubuntu1 [38.3 kB]
+Ign:3 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libc-gconv-modules-extra amd64 2.43-2ubuntu2.7
+Ign:4 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libc6 amd64 2.43-2ubuntu2.7
+Get:5 http://archive.ubuntu.com/ubuntu resolute/main amd64 libgcc-s1 amd64 16-20260322-1ubuntu1 [80.3 kB]
+Get:6 http://archive.ubuntu.com/ubuntu resolute/main amd64 mawk amd64 1.3.4.20260129-1 [133 kB]
+Get:7 http://archive.ubuntu.com/ubuntu resolute/main amd64 libcrypt1 amd64 1:4.5.1-1 [90.7 kB]
+Get:8 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 base-files amd64 14ubuntu6.3 [74.7 kB]
+Get:9 http://archive.ubuntu.com/ubuntu resolute/main amd64 libtinfo6 amd64 6.6+20251231-1 [111 kB]
+Get:10 http://archive.ubuntu.com/ubuntu resolute/main amd64 debianutils amd64 5.23.2build1 [93.3 kB]
+Get:11 http://archive.ubuntu.com/ubuntu resolute/main amd64 bash amd64 5.3-2ubuntu1 [860 kB]
+Ign:3 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 libc-gconv-modules-extra amd64 2.43-2ubuntu2.7
+Ign:3 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libc-gconv-modules-extra amd64 2.43-2ubuntu2.7
+Get:12 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libpcre2-8-0 amd64 10.46-1ubuntu0.1 [257 kB]
+Get:13 http://archive.ubuntu.com/ubuntu resolute/main amd64 libselinux1 amd64 3.9-4build1 [90.3 kB]
+Get:14 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libsystemd0 amd64 259.9-0ubuntu0.1 [481 kB]
+Ign:15 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 rust-coreutils amd64 0.10.0-1ubuntu2~26.04.1
+Get:16 http://archive.ubuntu.com/ubuntu resolute/main amd64 libacl1 amd64 2.3.2-2 [16.8 kB]
+Get:17 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libattr1 amd64 1:2.5.2-4ubuntu0.1 [12.0 kB]
+Get:18 http://archive.ubuntu.com/ubuntu resolute/main amd64 libgmp10 amd64 2:6.3.0+dfsg-5ubuntu2 [257 kB]
+Get:19 http://archive.ubuntu.com/ubuntu resolute/main amd64 libzstd1 amd64 1.5.7+dfsg-3 [308 kB]
+Get:20 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 zlib1g amd64 1:1.3.dfsg+really1.3.1-1ubuntu3.2 [61.8 kB]
+Ign:21 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libssl3t64 amd64 3.5.5-1ubuntu3.7
+Ign:22 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 openssl-provider-legacy amd64 3.5.5-1ubuntu3.7
+Get:23 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 gnu-coreutils amd64 9.7-3ubuntu2.1 [1339 kB]
+Ign:4 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 libc6 amd64 2.43-2ubuntu2.7
+Get:24 http://archive.ubuntu.com/ubuntu resolute/main amd64 coreutils-from-uutils all 0.0.0~ubuntu25 [7124 B]
+Get:25 http://archive.ubuntu.com/ubuntu resolute/main amd64 coreutils all 9.5-1ubuntu2+0.0.0~ubuntu25 [3060 B]
+Get:26 http://archive.ubuntu.com/ubuntu resolute/main amd64 dash amd64 0.5.12-12ubuntu3 [96.0 kB]
+Get:27 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 diffutils amd64 1:3.12-1ubuntu0.1 [176 kB]
+Get:28 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libbz2-1.0 amd64 1.0.8-6ubuntu0.1 [36.2 kB]
+Get:29 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 liblzma5 amd64 5.8.3-1ubuntu0.1 [146 kB]
+Get:30 http://archive.ubuntu.com/ubuntu resolute/main amd64 libmd0 amd64 1.1.0-2build4 [27.3 kB]
+Ign:31 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 tar amd64 1.35+dfsg-4ubuntu0.4
+Get:32 http://archive.ubuntu.com/ubuntu resolute/main amd64 dpkg amd64 1.23.7ubuntu1 [1285 kB]
+Get:33 http://archive.ubuntu.com/ubuntu resolute/main amd64 findutils amd64 4.10.0-3build2 [307 kB]
+Get:34 http://archive.ubuntu.com/ubuntu resolute/main amd64 grep amd64 3.12-1 [168 kB]
+Ign:15 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 rust-coreutils amd64 0.10.0-1ubuntu2~26.04.1
+Ign:21 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 libssl3t64 amd64 3.5.5-1ubuntu3.7
+Ign:22 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 openssl-provider-legacy amd64 3.5.5-1ubuntu3.7
+Get:35 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 gzip amd64 1.14-1~exp2ubuntu1.1 [106 kB]
+Get:36 http://archive.ubuntu.com/ubuntu resolute/main amd64 hostname amd64 3.25build1 [11.2 kB]
+Get:37 http://archive.ubuntu.com/ubuntu resolute/main amd64 ncurses-bin amd64 6.6+20251231-1 [192 kB]
+Ign:38 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 perl-base amd64 5.40.1-7ubuntu0.4
+Get:39 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 sed amd64 4.9-2ubuntu1 [195 kB]
+Get:40 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libaudit-common all 1:4.1.2-1ubuntu0.1 [4958 B]
+Get:41 http://archive.ubuntu.com/ubuntu resolute/main amd64 libcap-ng0 amd64 0.8.5-4build5 [14.4 kB]
+Get:42 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libaudit1 amd64 1:4.1.2-1ubuntu0.1 [55.1 kB]
+Get:43 http://archive.ubuntu.com/ubuntu resolute/main amd64 libdb5.3t64 amd64 5.3.28+dfsg2-10ubuntu1 [763 kB]
+Get:44 http://archive.ubuntu.com/ubuntu resolute/main amd64 debconf all 1.5.92 [127 kB]
+Get:45 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libpam0g amd64 1.7.0-5ubuntu3.2 [65.0 kB]
+Get:46 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libpam-modules-bin amd64 1.7.0-5ubuntu3.2 [45.6 kB]
+Get:47 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libpam-modules amd64 1.7.0-5ubuntu3.2 [193 kB]
+Get:48 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libpam-runtime all 1.7.0-5ubuntu3.2 [149 kB]
+Ign:49 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libblkid1 amd64 2.41.3-3ubuntu2.2
+Ign:50 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libmount1 amd64 2.41.3-3ubuntu2.2
+Ign:31 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 tar amd64 1.35+dfsg-4ubuntu0.4
+Ign:51 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libsmartcols1 amd64 2.41.3-3ubuntu2.2
+Get:52 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libudev1 amd64 259.9-0ubuntu0.1 [151 kB]
+Ign:53 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libuuid1 amd64 2.41.3-3ubuntu2.2
+Ign:54 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 util-linux amd64 2.41.3-3ubuntu2.2
+Get:55 http://archive.ubuntu.com/ubuntu resolute/main amd64 libdebconfclient0 amd64 0.280ubuntu1 [12.4 kB]
+Get:56 http://archive.ubuntu.com/ubuntu resolute/main amd64 base-passwd amd64 3.6.8 [54.9 kB]
+Get:57 http://archive.ubuntu.com/ubuntu resolute/main amd64 init-system-helpers all 1.69 [39.5 kB]
+Ign:58 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libc-bin amd64 2.43-2ubuntu2.7
+Get:59 http://archive.ubuntu.com/ubuntu resolute/main amd64 ncurses-base all 6.6+20251231-1 [26.3 kB]
+Get:60 http://archive.ubuntu.com/ubuntu resolute/main amd64 sysvinit-utils amd64 3.15-5ubuntu1 [37.3 kB]
+Ign:38 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 perl-base amd64 5.40.1-7ubuntu0.4
+Ign:49 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 libblkid1 amd64 2.41.3-3ubuntu2.2
+Ign:50 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 libmount1 amd64 2.41.3-3ubuntu2.2
+Ign:51 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 libsmartcols1 amd64 2.41.3-3ubuntu2.2
+Ign:53 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 libuuid1 amd64 2.41.3-3ubuntu2.2
+Ign:54 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 util-linux amd64 2.41.3-3ubuntu2.2
+Ign:58 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 libc-bin amd64 2.43-2ubuntu2.7
+Ign:3 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libc-gconv-modules-extra amd64 2.43-2ubuntu2.7
+Ign:4 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libc6 amd64 2.43-2ubuntu2.7
+Ign:15 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 rust-coreutils amd64 0.10.0-1ubuntu2~26.04.1
+Ign:21 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libssl3t64 amd64 3.5.5-1ubuntu3.7
+Ign:22 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 openssl-provider-legacy amd64 3.5.5-1ubuntu3.7
+Ign:31 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 tar amd64 1.35+dfsg-4ubuntu0.4
+Ign:38 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 perl-base amd64 5.40.1-7ubuntu0.4
+Ign:49 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libblkid1 amd64 2.41.3-3ubuntu2.2
+Ign:50 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libmount1 amd64 2.41.3-3ubuntu2.2
+Ign:51 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libsmartcols1 amd64 2.41.3-3ubuntu2.2
+Ign:53 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libuuid1 amd64 2.41.3-3ubuntu2.2
+Ign:3 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libc-gconv-modules-extra amd64 2.43-2ubuntu2.7
+Ign:53 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libuuid1 amd64 2.41.3-3ubuntu2.2
+Ign:51 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libsmartcols1 amd64 2.41.3-3ubuntu2.2
+Ign:50 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libmount1 amd64 2.41.3-3ubuntu2.2
+Ign:49 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libblkid1 amd64 2.41.3-3ubuntu2.2
+Ign:38 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 perl-base amd64 5.40.1-7ubuntu0.4
+Ign:31 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 tar amd64 1.35+dfsg-4ubuntu0.4
+Ign:22 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 openssl-provider-legacy amd64 3.5.5-1ubuntu3.7
+Ign:21 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libssl3t64 amd64 3.5.5-1ubuntu3.7
+Ign:15 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 rust-coreutils amd64 0.10.0-1ubuntu2~26.04.1
+Ign:4 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libc6 amd64 2.43-2ubuntu2.7
+Ign:3 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libc-gconv-modules-extra amd64 2.43-2ubuntu2.7
+Err:3 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 libc-gconv-modules-extra amd64 2.43-2ubuntu2.7
+  404  Not Found [IP: 91.189.91.82 80]
+  404  Not Found [IP: 185.125.190.81 80]
+  Could not connect to 127.0.0.1:9 (127.0.0.1). - connect (111: Connection refused)
+  Unable to connect to 127.0.0.1:9:
+Ign:4 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libc6 amd64 2.43-2ubuntu2.7
+Ign:15 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 rust-coreutils amd64 0.10.0-1ubuntu2~26.04.1
+Ign:21 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libssl3t64 amd64 3.5.5-1ubuntu3.7
+Ign:22 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 openssl-provider-legacy amd64 3.5.5-1ubuntu3.7
+Ign:31 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 tar amd64 1.35+dfsg-4ubuntu0.4
+Ign:38 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 perl-base amd64 5.40.1-7ubuntu0.4
+Ign:49 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libblkid1 amd64 2.41.3-3ubuntu2.2
+Ign:50 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libmount1 amd64 2.41.3-3ubuntu2.2
+Ign:51 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libsmartcols1 amd64 2.41.3-3ubuntu2.2
+Ign:53 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libuuid1 amd64 2.41.3-3ubuntu2.2
+Ign:54 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 util-linux amd64 2.41.3-3ubuntu2.2
+Ign:53 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libuuid1 amd64 2.41.3-3ubuntu2.2
+Err:53 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 libuuid1 amd64 2.41.3-3ubuntu2.2
+  404  Not Found [IP: 91.189.91.82 80]
+  404  Not Found [IP: 185.125.190.81 80]
+  Unable to connect to 127.0.0.1:9:
+Ign:51 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libsmartcols1 amd64 2.41.3-3ubuntu2.2
+Err:51 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 libsmartcols1 amd64 2.41.3-3ubuntu2.2
+  404  Not Found [IP: 91.189.91.82 80]
+  404  Not Found [IP: 185.125.190.81 80]
+  Unable to connect to 127.0.0.1:9:
+Ign:50 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libmount1 amd64 2.41.3-3ubuntu2.2
+Err:50 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 libmount1 amd64 2.41.3-3ubuntu2.2
+  404  Not Found [IP: 91.189.91.82 80]
+  404  Not Found [IP: 185.125.190.81 80]
+  Unable to connect to 127.0.0.1:9:
+Ign:49 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libblkid1 amd64 2.41.3-3ubuntu2.2
+Err:49 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 libblkid1 amd64 2.41.3-3ubuntu2.2
+  404  Not Found [IP: 91.189.91.82 80]
+  404  Not Found [IP: 185.125.190.81 80]
+  Unable to connect to 127.0.0.1:9:
+Ign:38 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 perl-base amd64 5.40.1-7ubuntu0.4
+Err:38 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 perl-base amd64 5.40.1-7ubuntu0.4
+  404  Not Found [IP: 91.189.91.82 80]
+  404  Not Found [IP: 185.125.190.81 80]
+  Unable to connect to 127.0.0.1:9:
+Ign:31 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 tar amd64 1.35+dfsg-4ubuntu0.4
+Err:31 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 tar amd64 1.35+dfsg-4ubuntu0.4
+  404  Not Found [IP: 91.189.91.82 80]
+  404  Not Found [IP: 185.125.190.81 80]
+  Unable to connect to 127.0.0.1:9:
+Ign:22 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 openssl-provider-legacy amd64 3.5.5-1ubuntu3.7
+Err:22 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 openssl-provider-legacy amd64 3.5.5-1ubuntu3.7
+  404  Not Found [IP: 91.189.91.82 80]
+  404  Not Found [IP: 185.125.190.81 80]
+  Unable to connect to 127.0.0.1:9:
+Ign:21 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libssl3t64 amd64 3.5.5-1ubuntu3.7
+Err:21 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 libssl3t64 amd64 3.5.5-1ubuntu3.7
+  404  Not Found [IP: 91.189.91.82 80]
+  404  Not Found [IP: 185.125.190.81 80]
+  Unable to connect to 127.0.0.1:9:
+Ign:15 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 rust-coreutils amd64 0.10.0-1ubuntu2~26.04.1
+Err:15 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 rust-coreutils amd64 0.10.0-1ubuntu2~26.04.1
+  404  Not Found [IP: 91.189.91.82 80]
+  404  Not Found [IP: 185.125.190.81 80]
+  Unable to connect to 127.0.0.1:9:
+Ign:4 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libc6 amd64 2.43-2ubuntu2.7
+Err:4 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 libc6 amd64 2.43-2ubuntu2.7
+  404  Not Found [IP: 91.189.91.82 80]
+  404  Not Found [IP: 185.125.190.81 80]
+  Unable to connect to 127.0.0.1:9:
+Ign:54 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 util-linux amd64 2.41.3-3ubuntu2.2
+Ign:58 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libc-bin amd64 2.43-2ubuntu2.7
+Ign:54 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 util-linux amd64 2.41.3-3ubuntu2.2
+Ign:58 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libc-bin amd64 2.43-2ubuntu2.7
+Ign:54 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 util-linux amd64 2.41.3-3ubuntu2.2
+Err:54 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 util-linux amd64 2.41.3-3ubuntu2.2
+  404  Not Found [IP: 91.189.91.82 80]
+  404  Not Found [IP: 185.125.190.81 80]
+  Unable to connect to 127.0.0.1:9:
+Ign:58 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libc-bin amd64 2.43-2ubuntu2.7
+Ign:58 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 libc-bin amd64 2.43-2ubuntu2.7
+Err:58 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 libc-bin amd64 2.43-2ubuntu2.7
+  404  Not Found [IP: 91.189.91.82 80]
+  404  Not Found [IP: 185.125.190.81 80]
+  Unable to connect to 127.0.0.1:9:
+Fetched 8798 kB in 21s (409 kB/s)
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/g/glibc/libc-gconv-modules-extra_2.43-2ubuntu2.7_amd64.deb  Unable to connect to 127.0.0.1:9:
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/g/glibc/libc6_2.43-2ubuntu2.7_amd64.deb  Unable to connect to 127.0.0.1:9:
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/r/rust-coreutils/rust-coreutils_0.10.0-1ubuntu2%7e26.04.1_amd64.deb  Unable to connect to 127.0.0.1:9:
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/o/openssl/libssl3t64_3.5.5-1ubuntu3.7_amd64.deb  Unable to connect to 127.0.0.1:9:
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/o/openssl/openssl-provider-legacy_3.5.5-1ubuntu3.7_amd64.deb  Unable to connect to 127.0.0.1:9:
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/t/tar/tar_1.35%2bdfsg-4ubuntu0.4_amd64.deb  Unable to connect to 127.0.0.1:9:
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/p/perl/perl-base_5.40.1-7ubuntu0.4_amd64.deb  Unable to connect to 127.0.0.1:9:
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/u/util-linux/libblkid1_2.41.3-3ubuntu2.2_amd64.deb  Unable to connect to 127.0.0.1:9:
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/u/util-linux/libmount1_2.41.3-3ubuntu2.2_amd64.deb  Unable to connect to 127.0.0.1:9:
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/u/util-linux/libsmartcols1_2.41.3-3ubuntu2.2_amd64.deb  Unable to connect to 127.0.0.1:9:
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/u/util-linux/libuuid1_2.41.3-3ubuntu2.2_amd64.deb  Unable to connect to 127.0.0.1:9:
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/u/util-linux/util-linux_2.41.3-3ubuntu2.2_amd64.deb  Unable to connect to 127.0.0.1:9:
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/g/glibc/libc-bin_2.43-2ubuntu2.7_amd64.deb  Unable to connect to 127.0.0.1:9:
+E: Unable to fetch some archives, maybe run apt update or try with --fix-missing?
+E: apt download failed: E: apt-get --yes -oDebug::pkgDpkgPm=1 -oDir::Log=/dev/null -oAPT::Keep-Fds::=7 -oDPkg::Tools::options::'cat >&7'::InfoFD=7 -oDpkg::Pre-Install-Pkgs::=cat >&7 -oDebug::NoLocking=1 -oDpkg::Use-Pty=0 -oDPkg::Chroot-Directory= install ?narrow(?or(?archive(^resolute$),?codename(^resolute$)),?architecture(amd64),?essential) -oAPT::Status-Fd=<$fd> -oDpkg::Use-Pty=false failed: process exited with 100 and error in console output
+W: hooklistener errored out: E: received eof on socket
+
+I: main() received signal PIPE: waiting for setup...
+E: mmdebstrap failed to run

@@ -20,6 +20,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -62,16 +63,23 @@ func goneFrom(set []state.Package, changing, live map[string]bool) (state.Packag
 	return state.Package{}, false
 }
 
+// pinnedFetch is the start of apt's address of a package it failed to
+// fetch in a pinned build: through the pin's list of places, or from the
+// snapshot service at the address where nothing answers, as apt names it
+// when it's a source of its own.
+const pinnedFetch = `Failed to fetch (?:http://127\.0\.0\.1:9/\S*|mirror\+file:\S*/pin\.mirrors)/pool/`
+
 // snapshotFetches is each of text's lines for a package apt failed to
-// download from the snapshot service at the address atRecord gives it,
-// where nothing answers; "" for none.
+// download in a build whose snapshot service is at the address atRecord
+// gives it, where nothing answers, so no place it could reach had the
+// file; "" for none.
 func snapshotFetches(text string) string {
-	re := regexp.MustCompile(`(?m)^.*Failed to fetch http://127\.0\.0\.1:9/\S*/pool/.*$`)
+	re := regexp.MustCompile(`(?m)^.*` + pinnedFetch + `.*$`)
 	return strings.Join(re.FindAllString(text, -1), "\n")
 }
 
 // notTaken says which packages of set, those an earlier build of the same
-// snapshot recorded, apt failed in text to download from the snapshot
+// snapshot recorded, apt failed in text to download with the snapshot
 // service at the address where nothing answers, though devvm's own
 // package cache holds them (cached), each once: a build could take one
 // from there, by its SHA-256. "" for none. A package is its pool file:
@@ -79,7 +87,7 @@ func snapshotFetches(text string) string {
 // its entry names, which leaves out an epoch.
 func notTaken(text string, set []state.Package, cached func(state.Package) bool) string {
 	var names []string
-	for _, m := range regexp.MustCompile(`Failed to fetch http://127\.0\.0\.1:9/\S*/pool/(\S+)`).FindAllStringSubmatch(text, -1) {
+	for _, m := range regexp.MustCompile(pinnedFetch+`(\S+)`).FindAllStringSubmatch(text, -1) {
 		file := m[1]
 		if u, err := url.PathUnescape(file); err == nil {
 			file = u
@@ -99,6 +107,37 @@ func notTaken(text string, set []state.Package, cached func(state.Package) bool)
 		return names[0] + " is in devvm's package cache, and the build didn't take it from there"
 	}
 	return strings.Join(names, ", ") + " are in devvm's package cache, and the build didn't take them from there"
+}
+
+// cameFrom reads text, what a pinned build printed and its run log, for
+// where its packages came from: a note of how many apt took from devvm's
+// cache and each that the build says came from elsewhere, and an error
+// when it took none from the cache, though a recording at a pin whose
+// packages an earlier build recorded finds each of them there, or a
+// package came from the snapshot service at the address where nothing
+// answers. A replay, which takes only the recorded packages from devvm's
+// folder, has nothing to check.
+func cameFrom(text string) (string, error) {
+	if strings.Contains(text, replayed) {
+		return "it replayed the packages its key recorded", nil
+	}
+	cached := len(regexp.MustCompile(`(?m)^Get:[0-9]+ copy:/mnt/devvm-packages \./ `).FindAllString(text, -1))
+	elsewhere := regexp.MustCompile(`(?m)^devvm: \S+ \S+ came from (\S+)$`).FindAllStringSubmatch(text, -1)
+	var from []string
+	for _, m := range elsewhere {
+		if strings.Contains(m[1], "127.0.0.1:9") {
+			return "", errors.New("a package came from the snapshot service, which nothing answers for: " + m[0])
+		}
+		from = append(from, strings.TrimPrefix(m[0], "devvm: "))
+	}
+	if cached == 0 {
+		return "", errors.New("no package came from devvm's package cache")
+	}
+	note := strconv.Itoa(cached) + " packages came from devvm's package cache"
+	if len(from) > 0 {
+		note += ", and " + strings.Join(from, ", ")
+	}
+	return note, nil
 }
 
 // staleRecord says why the cached base whose record is at record is

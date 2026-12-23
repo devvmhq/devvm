@@ -93,6 +93,22 @@ func onlyHere(t *testing.T, c *Client) (dialed func() []string) {
 	return func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(out) }
 }
 
+// Table gives each host's mirror as the table has it, for a build's own
+// variables: none for the zero Net, and why for one that can't be read.
+func TestNetTable(t *testing.T) {
+	got, err := netOf(t, map[string]string{"github.com": "https://mirror.example/gh/"}).Table()
+	if err != nil || len(got) != 1 || got["github.com"] != "https://mirror.example/gh" {
+		t.Errorf("%v, %v", got, err)
+	}
+	if got, err := (Net{}).Table(); got != nil || err != nil {
+		t.Errorf("the zero Net: %v, %v", got, err)
+	}
+	broken := errors.New("broken")
+	if _, err := BrokenNet(broken).Table(); !errors.Is(err, broken) {
+		t.Errorf("a broken table: %v", err)
+	}
+}
+
 // At is where a request goes: a host of the table, in any case, with a
 // trailing dot or a port, has its scheme and host replaced by its
 // mirror's, the mirror's path before its own, and its path and query kept

@@ -118,6 +118,9 @@ func (b BaseBuild) Root(ctx context.Context, r backend.Steps, at string) (Root, 
 		Image: image.Base, Key: p.Root, Root: p.Root, Recipe: p.Recipe, Layout: state.SlimLayout, Net: backend.NetInternet,
 		Packages: pk.spec, Slim: &backend.Slim{Take: take.take},
 	}
+	if spec.Exports, err = exportsOf(b.Env); err != nil {
+		return Root{}, err
+	}
 	if err := backend.RunSteps(ctx, r, spec, backend.Around{}); err != nil {
 		return Root{}, err
 	}
@@ -167,6 +170,9 @@ func (b BaseBuild) Bundle(ctx context.Context, r backend.Steps, at string) (stri
 	spec := backend.ImageSpec{
 		Image: bundleImage, Recipe: image.Recipe{Steps: steps}, Layout: state.SlimLayout, Net: backend.NetInternet, Packages: pk.spec,
 		Slim: &backend.Slim{Take: take.take},
+	}
+	if spec.Exports, err = exportsOf(b.Env); err != nil {
+		return "", err
 	}
 	if err := backend.RunSteps(ctx, r, spec, backend.Around{}); err != nil {
 		return "", err

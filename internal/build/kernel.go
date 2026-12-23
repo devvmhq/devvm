@@ -343,6 +343,7 @@ func (b Builds) buildBundle(ctx context.Context, spec backend.ImageSpec, pin *st
 	if err != nil {
 		return "", err
 	}
+	defer pk.close()
 	take := &slimTake{
 		dirs: b.Dirs, assets: b.Assets, arch: archOf(b.Arch), snapshot: pin.Time, packages: pk.set, bundleOnly: true, full: full,
 	}
@@ -399,7 +400,7 @@ func (r slimRecipe) bundleSteps(at string, full bool) ([]image.Step, error) {
 	return []image.Step{
 		files,
 		{Name: "apt.sh", Data: apt, Args: []string{"begin"}, Root: true},
-		step("sources", url), step("tools"), bundle, step("lists", url),
+		step("sources", url), step("tools"), bundle, step("lists"),
 		{Name: "apt.sh", Data: apt, Args: []string{"end"}, Root: true},
 	}, nil
 }

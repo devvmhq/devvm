@@ -73,6 +73,24 @@ func (n Net) Err() error {
 	return n.m.err
 }
 
+// Table is each host of the table, in norm's form, with its mirror's
+// address, for what devvm runs elsewhere that reaches the same hosts, a
+// build's scripts: none for the zero Net, and Err for a table that can't be
+// read.
+func (n Net) Table() (map[string]string, error) {
+	if n.m == nil {
+		return nil, nil
+	}
+	if n.m.err != nil {
+		return nil, n.m.err
+	}
+	out := make(map[string]string, len(n.m.to))
+	for name, u := range n.m.to {
+		out[name] = u.String()
+	}
+	return out, nil
+}
+
 // Unused are the hosts of the table that no request used, sorted, once
 // the run made one: a host no download needed, or a typo. None while it
 // made none.

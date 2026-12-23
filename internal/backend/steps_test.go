@@ -20,6 +20,10 @@ import (
 
 func TestMain(m *testing.M) { leaktest.Main(m) }
 
+// noExports is what a build whose own variables were left unfilled puts
+// before each step: Ubuntu's hosts off, and no mirror.
+const noExports = "export DEVVM_UBUNTU_HOSTS=no DEVVM_MIRRORS=$''; "
+
 // fakeSteps is a builder that records what it runs, one line each, and
 // answers Exec's tar of what a build gives back with out.
 type fakeSteps struct {
@@ -107,17 +111,18 @@ func TestRunSteps(t *testing.T) {
 		},
 	}
 	around := Around{On: Script{Name: "sudo-on", Data: []byte("on")}, Off: Script{Name: "sudo-off", Data: []byte("off")}, Env: []byte("PROXY; ")}
+	spec.Exports = Exports{UbuntuHosts: true}
 	if err := RunSteps(t.Context(), f, spec, around); err != nil {
 		t.Fatal(err)
 	}
-	env := "CA; PROXY; export DEVVM_ROOT_KEY=fedcba987654; "
+	env := "CA; PROXY; export DEVVM_UBUNTU_HOSTS=yes DEVVM_MIRRORS=$''; export DEVVM_ROOT_KEY=fedcba987654; "
 	want := []string{
-		"script ca-add", "script sudo-on", "exec in mirrors",
+		"script ca-add", "script sudo-on", "script sudo-exports", "exec in mirrors",
 		"step build.sh " + env,
-		"in " + SlimRoot + " ca-add", "in " + SlimRoot + " sudo-on", "step base.sh in " + SlimRoot + " " + env,
-		"in " + SlimRoot + " sudo-off", "in " + SlimRoot + " ca-rm",
+		"in " + SlimRoot + " ca-add", "in " + SlimRoot + " sudo-on", "in " + SlimRoot + " sudo-exports", "step base.sh in " + SlimRoot + " " + env,
+		"in " + SlimRoot + " sudo-exports", "in " + SlimRoot + " sudo-off", "in " + SlimRoot + " ca-rm",
 		"exec out", "exec sudo rm -rf " + PackagesDir,
-		"script sudo-off", "script ca-rm",
+		"script sudo-exports", "script sudo-off", "script ca-rm",
 	}
 	if !slices.Equal(f.calls, want) {
 		t.Errorf("ran:\n%s\nwant:\n%s", strings.Join(f.calls, "\n"), strings.Join(want, "\n"))
@@ -125,10 +130,12 @@ func TestRunSteps(t *testing.T) {
 	if took != "packages" {
 		t.Errorf("took %q", took)
 	}
-	// No root's key, no variable of its own.
+	// No root's key: the build's own variables alone, which every build
+	// has.
 	f = &fakeSteps{}
 	spec.Root, spec.Packages, spec.Trust, spec.Recipe.Steps = "", nil, Trust{}, spec.Recipe.Steps[:1]
-	if err := RunSteps(t.Context(), f, spec, Around{}); err != nil || !slices.Equal(f.calls, []string{"step build.sh "}) {
+	if err := RunSteps(t.Context(), f, spec, Around{}); err != nil ||
+		!slices.Equal(f.calls, []string{"script sudo-exports", "step build.sh export DEVVM_UBUNTU_HOSTS=yes DEVVM_MIRRORS=$''; ", "script sudo-exports"}) {
 		t.Errorf("ran %q, %v", f.calls, err)
 	}
 }
@@ -151,8 +158,8 @@ func TestRunStepsEachFails(t *testing.T) {
 	}
 	around := Around{On: Script{Name: "sudo-on", Data: []byte("on")}, Off: Script{Name: "sudo-off", Data: []byte("off")}}
 	for _, fail := range []string{
-		"script ca-add", "script sudo-off", "in " + SlimRoot + " ca-add", "in " + SlimRoot + " sudo-off",
-		"step base.sh", "exec in", "exec out", "exec sudo rm",
+		"script ca-add", "script sudo-off", "script sudo-exports", "in " + SlimRoot + " ca-add", "in " + SlimRoot + " sudo-off",
+		"in " + SlimRoot + " sudo-exports", "step base.sh", "exec in", "exec out", "exec sudo rm",
 	} {
 		f := &fakeSteps{fail: fail}
 		err := RunSteps(t.Context(), f, spec, around)
@@ -396,7 +403,7 @@ func TestTakeOutInterrupted(t *testing.T) {
 func TestRunStepsFails(t *testing.T) {
 	f := &fakeSteps{fail: "step base.sh"}
 	spec := ImageSpec{Recipe: image.Recipe{Steps: []image.Step{{Name: "base.sh"}, {Name: "feature.sh"}}}}
-	if err := RunSteps(t.Context(), f, spec, Around{}); err == nil || len(f.calls) != 1 {
+	if err := RunSteps(t.Context(), f, spec, Around{}); err == nil || len(f.calls) != 2 {
 		t.Errorf("ran %q, %v", f.calls, err)
 	}
 	refused := errors.New("refused")

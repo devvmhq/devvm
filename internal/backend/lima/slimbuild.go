@@ -58,11 +58,12 @@ func (b slimBuilds) steps(layered bool) int {
 }
 
 // layerSteps is how many steps spec's build has, a slim layer's on a
-// stack when layered: clone, configure and start, each of its recipe's but
-// the pack, the pack, stop and delete, its disks, and the layer put on the
-// ones below it.
+// stack when layered: clone, configure and start, sudo told to keep the
+// build's own variables and that taken out again (backend.Exports), each of
+// its recipe's but the pack, the pack, stop and delete, its disks, and the
+// layer put on the ones below it.
 func (b slimBuilds) layerSteps(spec backend.ImageSpec, host backend.HostProxy, layered bool) int {
-	n := 5 + len(spec.Recipe.Steps) + proxySteps(host) + b.steps(layered)
+	n := 7 + len(spec.Recipe.Steps) + proxySteps(host) + b.steps(layered)
 	if layered {
 		n++
 	}

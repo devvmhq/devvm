@@ -24,16 +24,13 @@ import (
 	"io"
 	"maps"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
-	"github.com/devvmhq/devvm/internal/platform"
 )
 
 // Names is a set of the cache's files, by name: a SHA-256 or a SHA-512 in
@@ -87,12 +84,10 @@ func NewCache(d paths.Dirs, r msg.Reporter, space backend.Space, h backend.Host)
 
 // Build is one build's use of the cache.
 type Build struct {
-	c      Cache
-	pins   Names
-	dir    string // its share on the host; "" for none
-	used   Names  // what it said it used, of its pins
-	remove func() // takes its cleanup off the run's
-	unlock func() // lets go of its share's lock; nil for none held
+	c     Cache
+	pins  Names
+	share *Share // its share on the host; nil for none
+	used  Names  // what it said it used, of its pins
 }
 
 // The folders of the cache's own beside its files: each build's share, and
@@ -120,30 +115,18 @@ func (c Cache) Open(ctx context.Context, pins Names) (*Build, error) {
 		}
 	}
 	if len(cached) == 0 {
-		b.remove = func() {}
 		return b, nil
 	}
-	dir, err := shareDir(paths.PinnedDownloads(c.Dirs))
+	share, err := OpenShare(c.Reporter, paths.PinnedDownloads(c.Dirs))
 	if err != nil {
 		c.logf("this build can't use devvm's cache of downloads: %v", err)
-		b.remove = func() {}
 		return b, nil
-	}
-	b.dir = dir
-	b.remove = c.AddCleanup(func(context.Context) { _ = os.RemoveAll(dir) })
-	// Held until the build ends, however it does, so gc knows a share in use
-	// from one that a killed build left, whatever its age.
-	unlock, ok, err := platform.TryLockDir(dir)
-	if ok {
-		b.unlock = unlock
-	} else {
-		c.logf("this build's share of devvm's cache of downloads has no lock: %v", err)
 	}
 	linked := 0
 	for _, name := range cached {
-		err := b.link(ctx, name)
+		err := share.Link(ctx, paths.PinnedDownload(c.Dirs, name), name, name)
 		if ctx.Err() != nil {
-			b.Close()
+			share.Close()
 			return nil, ctx.Err()
 		}
 		if err != nil {
@@ -154,36 +137,11 @@ func (c Cache) Open(ctx context.Context, pins Names) (*Build, error) {
 	}
 	if linked == 0 {
 		// A build mounts no empty share.
-		b.Close()
-		b.dir, b.remove = "", func() {}
+		share.Close()
+		return b, nil
 	}
+	b.share = share
 	return b, nil
-}
-
-// shareDir makes a build's share in root, by its real path, which is what
-// Lima mounts. root is the user's alone.
-func shareDir(root string) (string, error) {
-	root, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return "", err
-	}
-	return os.MkdirTemp(root, sharePrefix)
-}
-
-// link puts the cached file named name in the build's share, checked.
-func (b *Build) link(ctx context.Context, name string) error {
-	src, dst := paths.PinnedDownload(b.c.Dirs, name), filepath.Join(b.dir, name)
-	// Used now, so gc leaves it while this build may yet record it.
-	now := time.Now()
-	_ = os.Chtimes(src, now, now)
-	err := linkOrCopy(ctx, src, dst)
-	if err == nil {
-		err = check(ctx, dst, name)
-	}
-	if err != nil {
-		_ = os.Remove(dst)
-	}
-	return err
 }
 
 // Downloads is what the build's backend is given; nil for a nil b.
@@ -191,7 +149,11 @@ func (b *Build) Downloads() *backend.Downloads {
 	if b == nil {
 		return nil
 	}
-	return &backend.Downloads{Dir: b.dir, Take: b.take}
+	d := &backend.Downloads{Take: b.take}
+	if b.share != nil {
+		d.Dir = b.share.Dir
+	}
+	return d
 }
 
 // Used is the build's download set, for its record: the files it used of
@@ -205,17 +167,10 @@ func (b *Build) Used() []string {
 
 // Close deletes the build's share. The files it links stay cached.
 func (b *Build) Close() {
-	if b == nil {
+	if b == nil || b.share == nil {
 		return
 	}
-	if b.dir != "" {
-		_ = os.RemoveAll(b.dir)
-	}
-	if b.unlock != nil {
-		b.unlock()
-		b.unlock = nil
-	}
-	b.remove()
+	b.share.Close()
 }
 
 // logf writes a line to the run log.
@@ -231,16 +186,26 @@ func linkOrCopy(ctx context.Context, src, dst string) error {
 	if os.Link(src, dst) == nil {
 		return nil
 	}
+	return copyFile(ctx, src, dst)
+}
+
+// copyFile gives dst, a new file, src's bytes.
+func copyFile(ctx context.Context, src, dst string) error {
 	in, err := os.Open(src) //nolint:gosec // a file of the cache's, by a checked name
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o400) //nolint:gosec // in the build's own folder
+	// Readable by anyone in the build VM, as a link is (Share.Link).
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o444) //nolint:gosec // G302: in the build's own folder, which the user's alone holds
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(out, ctxReader{ctx, in})
+	// Its mode set whole, as the umask takes bits off OpenFile's.
+	err = out.Chmod(0o444)
+	if err == nil {
+		_, err = io.Copy(out, ctxReader{ctx, in})
+	}
 	return errors.Join(err, out.Close())
 }
 

@@ -34,12 +34,40 @@ func TestRunStepsDownloads(t *testing.T) {
 		if dir != "" {
 			open += waitDownloads
 		}
-		if want := []string{"exec sudo sh -c " + open, "step foo.sh ", "exec out", "exec sudo sh -c " + closeDownloads}; !slices.Equal(f.calls, want) {
+		if want := []string{"script sudo-exports", "exec sudo sh -c " + open, "step foo.sh " + noExports, "exec out", "exec sudo sh -c " + closeDownloads, "script sudo-exports"}; !slices.Equal(f.calls, want) {
 			t.Errorf("share %q: ran\n%s", dir, strings.Join(f.calls, "\n"))
 		}
 		if took != "files" {
 			t.Errorf("took %q", took)
 		}
+	}
+}
+
+// A build with a share of devvm's package cache mounts it read-only at
+// PackagesAt, beside its downloads' share, and waits for it once its
+// packages are sent; one with none waits for nothing.
+func TestRunStepsPackageShare(t *testing.T) {
+	for _, dir := range []string{"", "/d/packages/.share-x"} {
+		f := &fakeSteps{}
+		p := &Packages{Send: func(w io.Writer) error { _, err := io.WriteString(w, "in"); return err }, Dir: dir}
+		spec := ImageSpec{Recipe: image.Recipe{Steps: []image.Step{{Name: "build.sh", Root: true}}}, Packages: p, Downloads: &Downloads{Dir: "/d/downloads/x"}}
+		if err := RunSteps(t.Context(), f, spec, Around{}); err != nil {
+			t.Fatal(err)
+		}
+		waited := slices.Contains(f.calls, "exec sudo sh -c "+waitPackages)
+		if waited != (dir != "") || waited && slices.Index(f.calls, "exec in in") > slices.Index(f.calls, "exec sudo sh -c "+waitPackages) {
+			t.Errorf("share %q: ran\n%s", dir, strings.Join(f.calls, "\n"))
+		}
+		want := []Share{{Dir: "/d/downloads/x", At: DownloadsAt}}
+		if dir != "" {
+			want = append([]Share{{Dir: dir, At: PackagesAt}}, want...)
+		}
+		if got := spec.Shares(); !slices.Equal(got, want) {
+			t.Errorf("share %q: shares %v", dir, got)
+		}
+	}
+	if out, calls := inGuest(t, t.TempDir(), waitPackages); !strings.Contains(out, PackagesAt+", so the build fetches what it holds") || len(calls) != 30 {
+		t.Errorf("a share that never mounts: %q after %d tries", out, len(calls))
 	}
 }
 
@@ -51,7 +79,7 @@ func TestRunStepsNoShares(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), DownloadsAt) || len(f.calls) != 0 {
 		t.Errorf("got %v after %q", err, f.calls)
 	}
-	if err := RunSteps(t.Context(), f, downloadsSpec(nil), Around{}); err != nil || !slices.Equal(f.calls, []string{"step foo.sh "}) {
+	if err := RunSteps(t.Context(), f, downloadsSpec(nil), Around{}); err != nil || !slices.Equal(f.calls, []string{"script sudo-exports", "step foo.sh " + noExports, "script sudo-exports"}) {
 		t.Errorf("no downloads: %v, ran %q", err, f.calls)
 	}
 }
@@ -64,7 +92,7 @@ func TestTakeDownloadsFails(t *testing.T) {
 	if err := RunSteps(t.Context(), f, downloadsSpec(d), Around{}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(f.log.String(), "not a tar") || f.calls[len(f.calls)-1] != "exec sudo sh -c "+closeDownloads {
+	if !strings.Contains(f.log.String(), "not a tar") || f.calls[len(f.calls)-2] != "exec sudo sh -c "+closeDownloads {
 		t.Errorf("the run log %q, ran %q", f.log.String(), f.calls)
 	}
 	ctx, cancel := context.WithCancel(t.Context())

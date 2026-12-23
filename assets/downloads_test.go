@@ -294,47 +294,60 @@ func TestOmbBundle(t *testing.T) {
 	}
 }
 
-// The steps in a slim base's root have the build's cached downloads
-// read-only while they run when the build has them, and leave builds as a
-// builder with none does: neither the mount nor its folder.
-func TestSlimEnterDownloads(t *testing.T) {
-	for _, shared := range []bool{false, true} {
-		h := newSlimHarness(t)
-		h.lend(t, "rm", "mkdir", "rmdir", "chmod", "ln", "find")
-		h.fake(t, "mount", "")
-		h.fake(t, "umount", "")
-		h.fake(t, "cp", "")
-		h.fake(t, "dpkg", "echo arm64")
-		h.fake(t, "mountpoint", `case $2 in `+vmGiven+`) `+map[bool]string{false: "exit 1", true: "exit 0"}[shared]+` ;; esac; exit 1`)
-		for _, d := range []string{"etc/apt/apt.conf.d", "etc/apt/preferences.d", "usr/sbin", "dev", "mnt"} {
-			must(t, os.MkdirAll(filepath.Join(h.root, d), 0o750))
-		}
-		if out, code := h.exit(t, slimBash(t), "build.sh", "enter"); code != 0 {
-			t.Fatalf("shared %v: exit %d: %s", shared, code, out)
-		}
-		want := "mount --bind -o ro " + vmGiven + " " + h.root + vmGiven
-		if got := hasCall(h.calls(t), want); got != shared {
-			t.Errorf("shared %v: mounted it %v: %q", shared, got, h.calls(t))
-		}
-		if got := fileExists(h.root + vmGiven); got != shared {
-			t.Errorf("shared %v: its folder in the root %v", shared, got)
-		}
+// vmPackages is the build VM's share of devvm's package cache
+// (backend.PackagesAt).
+const vmPackages = "/mnt/devvm-packages"
 
-		must(t, os.MkdirAll(filepath.Join(h.dir, "files"), 0o750))
-		must(t, os.WriteFile(filepath.Join(h.dir, "files", "ubuntu-arm64.sources"), nil, 0o600))
-		must(t, os.MkdirAll(filepath.Join(h.dir, "vm/var/lib/apt/lists"), 0o750))
-		// Mounted until umount is asked for it.
-		h.fake(t, "mountpoint", `[ "$2" = "$R`+vmGiven+`" ] && [ -d "$2" ] && ! [ -f "$T/gone" ]`)
-		h.fake(t, "umount", `touch "$T/gone"`)
-		h.lend(t, "touch")
-		if out, code := h.exit(t, slimBash(t), "build.sh", "leave", "https://snapshot.ubuntu.com/ubuntu/20261128T000000Z"); code != 0 {
-			t.Fatalf("shared %v: leave: exit %d: %s", shared, code, out)
-		}
-		if got := hasCall(h.calls(t), "umount "+h.root+vmGiven); got != shared {
-			t.Errorf("shared %v: unmounted it %v", shared, got)
-		}
-		if es, err := os.ReadDir(filepath.Join(h.root, "mnt")); err != nil || len(es) != 0 {
-			t.Errorf("shared %v: the root's /mnt: %v, %v", shared, es, err)
-		}
+// The steps in a slim base's root have the build's shares of devvm's
+// caches, its downloads and its packages, read-only while they run, each
+// that the build has, and leave builds as a builder with neither does:
+// neither a mount nor its folder of either.
+func TestSlimEnterShares(t *testing.T) {
+	for name, shares := range map[string][]string{
+		"neither": nil, "downloads": {vmGiven}, "packages": {vmPackages}, "both": {vmGiven, vmPackages},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newSlimHarness(t)
+			h.lend(t, "rm", "mkdir", "rmdir", "chmod", "ln", "find", "sed", "touch")
+			h.fake(t, "mount", "")
+			h.fake(t, "umount", "")
+			h.fake(t, "cp", "")
+			h.fake(t, "dpkg", "echo arm64")
+			pinSource(t, h)
+			h.fake(t, "mountpoint", `case " `+strings.Join(shares, " ")+` " in *" $2 "*) exit 0 ;; esac; exit 1`)
+			for _, d := range []string{"etc/apt/apt.conf.d", "etc/apt/preferences.d", "usr/sbin", "dev", "mnt"} {
+				must(t, os.MkdirAll(filepath.Join(h.root, d), 0o750))
+			}
+			if out, code := h.exit(t, slimBash(t), "build.sh", "enter"); code != 0 {
+				t.Fatalf("exit %d: %s", code, out)
+			}
+			for _, at := range []string{vmGiven, vmPackages} {
+				shared := slices.Contains(shares, at)
+				if got := hasCall(h.calls(t), "mount --bind -o ro "+at+" "+h.root+at); got != shared {
+					t.Errorf("%s: mounted %v: %q", at, got, h.calls(t))
+				}
+				if got := fileExists(h.root + at); got != shared {
+					t.Errorf("%s: its folder in the root %v", at, got)
+				}
+			}
+
+			must(t, os.MkdirAll(filepath.Join(h.dir, "files"), 0o750))
+			must(t, os.WriteFile(filepath.Join(h.dir, "files", "ubuntu-arm64.sources"), nil, 0o600))
+			must(t, os.MkdirAll(filepath.Join(h.dir, "vm/var/lib/apt/lists"), 0o750))
+			// Each mounted in the root until umount is asked for it.
+			h.fake(t, "mountpoint", `case $2 in "$R"`+vmGiven+` | "$R"`+vmPackages+`) [ -d "$2" ] && ! [ -f "$T/gone-${2##*/}" ] ;; *) exit 1 ;; esac`)
+			h.fake(t, "umount", `touch "$T/gone-${1##*/}"`)
+			if out, code := h.exit(t, slimBash(t), "build.sh", "leave"); code != 0 {
+				t.Fatalf("leave: exit %d: %s", code, out)
+			}
+			for _, at := range []string{vmGiven, vmPackages} {
+				if got := hasCall(h.calls(t), "umount "+h.root+at); got != slices.Contains(shares, at) {
+					t.Errorf("%s: unmounted %v", at, got)
+				}
+			}
+			if es, err := os.ReadDir(filepath.Join(h.root, "mnt")); err != nil || len(es) != 0 {
+				t.Errorf("the root's /mnt: %v, %v", es, err)
+			}
+		})
 	}
 }

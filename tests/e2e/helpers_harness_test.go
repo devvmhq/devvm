@@ -932,23 +932,32 @@ func TestHarnessResolveWatch(t *testing.T) {
 }
 
 // Where a kernel's packages came from is checked only for a build that
-// downloaded them, not for one that made no kernel or took them from
-// devvm's cache.
+// downloaded them, or that names no run log, not for a run that built
+// none, one that made no kernel, or one that took them from devvm's cache.
 func TestHarnessFromArchive(t *testing.T) {
+	const built = "==> building_image image=base key=0123456789ab\n"
 	const bundle = "+ limactl shell --start=false x sudo bash -s -- bundle 20261222T000000Z\n"
 	const get = "Get:1 %s resolute-updates/main arm64 linux-modules-7.0.0-56-generic arm64 7.0.0-56.56 [41 MB]\n"
 	archive := fmt.Sprintf(get, "http://ports.ubuntu.com/ubuntu-ports")
 	for name, c := range map[string]struct {
-		log       string
+		out, log  string
 		skip, bad bool
 	}{
-		"no kernel":            {log: archive, skip: true},
-		"from the cache":       {log: bundle + "Get:1" + replayed + "./ InRelease\n", skip: true},
+		"no build":       {out: "==> image_current image=base\n", log: bundle + archive, skip: true},
+		"no run log":     {out: built, bad: true},
+		"no kernel":      {log: archive, skip: true},
+		"from the cache": {log: bundle + "Get:1" + replayed + "./ InRelease\n", skip: true},
+		"from the cache's share": {
+			log: bundle + "Get:1 copy:/mnt/devvm-packages ./ linux-modules-7.0.0-56-generic 7.0.0-56.56 [41 MB]\n", skip: true,
+		},
 		"the archive":          {log: bundle + archive},
 		"the snapshot service": {log: bundle + archive + fmt.Sprintf(get, "https://snapshot.ubuntu.com/ubuntu/20261222T000000Z"), bad: true},
 		"no download":          {log: bundle, bad: true},
 	} {
-		if why := noArchive(c.log); (why != "") != c.skip {
+		if c.out == "" {
+			c.out = built
+		}
+		if why := noArchive(c.out, c.log); (why != "") != c.skip {
 			t.Errorf("%s: skipped for %q", name, why)
 		}
 		if err := modulesFromArchive(c.log); !c.skip && (err != nil) != c.bad {

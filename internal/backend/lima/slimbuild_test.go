@@ -170,7 +170,8 @@ func TestBuildSlimLayer(t *testing.T) {
 				t.Errorf("its build VM is still there: %v", err)
 			}
 			// The pack's input, which TakeLayer gives it, isn't a step's.
-			if want := []string{"add\n", "export CA=1; echo foo\n", "rm\n"}; !slices.Equal(rec.inputs, want) {
+			var ex backend.Exports
+			if want := []string{"add\n", string(ex.On().Data), "export CA=1; " + string(ex.Env()) + "echo foo\n", string(ex.Off().Data), "rm\n"}; !slices.Equal(rec.inputs, want) {
 				t.Errorf("the scripts %q, want %q", rec.inputs, want)
 			}
 			// The pack shows a status, which isn't a command's.

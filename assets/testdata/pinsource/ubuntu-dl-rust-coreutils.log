@@ -1,0 +1,13 @@
+Get:1 file:/var/cache/devvm/packages/pin.mirrors Mirrorlist [236 B]
+Ign:2 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 rust-coreutils amd64 0.10.0-1ubuntu2~26.04.1
+Ign:2 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 rust-coreutils amd64 0.10.0-1ubuntu2~26.04.1
+Ign:2 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 rust-coreutils amd64 0.10.0-1ubuntu2~26.04.1
+Ign:2 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 rust-coreutils amd64 0.10.0-1ubuntu2~26.04.1
+Ign:2 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 rust-coreutils amd64 0.10.0-1ubuntu2~26.04.1
+Ign:2 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 rust-coreutils amd64 0.10.0-1ubuntu2~26.04.1
+Err:2 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 rust-coreutils amd64 0.10.0-1ubuntu2~26.04.1
+  404  Not Found [IP: 91.189.91.82 80]
+  404  Not Found [IP: 185.125.190.83 80]
+  Could not connect to 127.0.0.1:9 (127.0.0.1). - connect (111: Connection refused)
+  Unable to connect to 127.0.0.1:9:
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/r/rust-coreutils/rust-coreutils_0.10.0-1ubuntu2%7e26.04.1_amd64.deb  Unable to connect to 127.0.0.1:9:

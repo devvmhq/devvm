@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/paths"
-	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/state"
 )
 
@@ -65,7 +64,7 @@ func FindStale(d paths.Dirs, needed Names, gone Gone, now time.Time) (Stale, err
 		case isFile(name, fi) && !needed[name] && !used[name]:
 			s.Paths = append(s.Paths, path)
 			s.Size += fi.Size()
-		case strings.HasPrefix(name, sharePrefix) && !inUse(path):
+		case IsShare(name) && !InUse(path):
 			s.Paths = append(s.Paths, path)
 		}
 	}
@@ -76,16 +75,6 @@ func FindStale(d paths.Dirs, needed Names, gone Gone, now time.Time) (Stale, err
 // that a build was still writing included.
 func isFile(name string, fi fs.FileInfo) bool {
 	return fi.Mode().IsRegular() && (fileName.MatchString(name) || strings.HasPrefix(name, takenPrefix))
-}
-
-// inUse reports whether a build still running has the share at path, whose
-// lock it holds, though it began over Age ago.
-func inUse(path string) bool {
-	unlock, ok, err := platform.TryLockDir(path)
-	if ok {
-		unlock()
-	}
-	return err == nil && !ok
 }
 
 // old reports whether a file or folder of the cache hasn't changed for Age

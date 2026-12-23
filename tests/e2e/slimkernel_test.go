@@ -477,11 +477,14 @@ func (sv kernelRun) fallBack(bigDir, big string) {
 // records DKMS keeps for the release across a switch of set, so it loads.
 // Then vm switches back to its subset. The build at the unreachable
 // address is a recording of its own unless one was kept, as the address is
-// part of its key, so it fails when Ubuntu's archive no longer lists a
-// package it needs at the snapshot's version, though devvm's own package
-// cache holds it from the bundle's first build: the first check then fails
-// naming it (notTaken). Whatever failed that build, the full set is built
-// with the service reachable, so the VM's own check still runs.
+// part of its key, and it takes every package that the bundle's first
+// build recorded from devvm's package cache, the rest from Ubuntu's
+// archive, so it needs no snapshot service whatever the archive has
+// replaced since: its log names each package from elsewhere than the
+// cache (cameFrom). A build that fails names each package it didn't take
+// from the cache though the cache holds it (notTaken), and whatever failed
+// it, the full set is then built with the service reachable, so the VM's
+// own check still runs.
 func (sv kernelRun) snapshotDown(dir, vm string) {
 	s := sv.s
 	config := filepath.Join(filepath.Dir(s.Paths.Layers), "config.toml")
@@ -526,10 +529,6 @@ func (sv kernelRun) snapshotDown(dir, vm string) {
 		if err != nil || !strings.Contains(res.Out, "kernel_modules_moving") {
 			return fmt.Errorf("%w\n%s", err, lastLines(res.Out, 20))
 		}
-		if Exists(full) {
-			switched = true
-			return nil
-		}
 		// What the launch and its build printed: apt's lines are in the
 		// build's run log.
 		out := res.Out
@@ -537,6 +536,14 @@ func (sv kernelRun) snapshotDown(dir, vm string) {
 			if !slices.Contains(before, f) {
 				out += "\n" + readText(f)
 			}
+		}
+		if Exists(full) {
+			switched = true
+			why, err := cameFrom(out)
+			if why != "" {
+				s.Note("slim: the full set's build with the snapshot service unreachable: " + why)
+			}
+			return err
 		}
 		failed := "the full set wasn't built"
 		set, err := sv.bundleSet()

@@ -1,0 +1,12 @@
+Get:1 file:/var/cache/devvm/packages/pin.mirrors Mirrorlist [236 B]
+Ign:2 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 tar amd64 1.35+dfsg-4ubuntu0.4
+Ign:2 http://security.ubuntu.com/ubuntu resolute-updates/main amd64 tar amd64 1.35+dfsg-4ubuntu0.4
+Ign:2 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 tar amd64 1.35+dfsg-4ubuntu0.4
+Ign:2 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 tar amd64 1.35+dfsg-4ubuntu0.4
+Ign:2 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 tar amd64 1.35+dfsg-4ubuntu0.4
+Ign:2 http://127.0.0.1:9/ubuntu/20261116T000000Z resolute-updates/main amd64 tar amd64 1.35+dfsg-4ubuntu0.4
+Err:2 mirror+file:/var/cache/devvm/packages/pin.mirrors resolute-updates/main amd64 tar amd64 1.35+dfsg-4ubuntu0.4
+  404  Not Found [IP: 185.125.190.83 80]
+  Could not connect to 127.0.0.1:9 (127.0.0.1). - connect (111: Connection refused)
+  Unable to connect to 127.0.0.1:9:
+E: Failed to fetch mirror+file:/var/cache/devvm/packages/pin.mirrors/pool/main/t/tar/tar_1.35%2bdfsg-4ubuntu0.4_amd64.deb  Unable to connect to 127.0.0.1:9:

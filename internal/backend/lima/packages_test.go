@@ -161,6 +161,14 @@ func TestBuildImageSourcesUnreachable(t *testing.T) {
 	if e, ok := errors.AsType[*backend.LoggedError](err); !ok || e.Msg.Names() != "build_snapshot_unreachable script="+backend.SlimBuildScript+" vm="+inst {
 		t.Errorf("slim/build.sh's exit 76: %v", err)
 	}
+	// Its 80, a source that answered without a pinned file, can't end a
+	// snapshot's pin, whose last source is the snapshot service, so it's
+	// the script's failure.
+	l, f = buildLima(t, "darwin", "")
+	f.exit = map[string]int{"limactl shell --start=false --workdir / " + inst + " sudo bash -s -- sources": backend.ExitPinnedFileMissing}
+	if _, err := l.BuildImage(t.Context(), slim); msg.IDOf(err) != "script_failed" {
+		t.Errorf("slim/build.sh's exit 80: %v", err)
+	}
 	// Any other step's exit 76 is its own failure: base.sh's, a layer's,
 	// or a feature's in a slim base's root.
 	for name, c := range map[string]struct {

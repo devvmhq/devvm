@@ -87,7 +87,7 @@ func (r slimRecipe) plan(p planned, in inputs) (planned, error) {
 		steps = append(steps, s)
 	}
 	steps = append(steps,
-		step("bundle", in.snapshot), step("finish"), step("leave", url),
+		step("bundle", in.snapshot), step("finish"), step("leave"),
 		image.Step{Name: "apt.sh", Data: apt, Args: []string{"end", backend.SlimRoot}, Root: true},
 		step("seal"), step("image", strconv.Itoa(backend.SlimTemplateGiB)))
 	p.Recipe.Steps = steps

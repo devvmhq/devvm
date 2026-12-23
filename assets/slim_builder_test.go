@@ -15,9 +15,10 @@ func TestSlimLeaveSources(t *testing.T) {
 	for _, arch := range []string{"arm64", "amd64", "riscv64"} {
 		t.Run(arch, func(t *testing.T) {
 			h := newSlimHarness(t)
-			h.lend(t, "rm", "mkdir", "cp", "ln", "find")
+			h.lend(t, "rm", "mkdir", "cp", "ln", "find", "sed")
 			h.fake(t, "mountpoint", "exit 1")
 			h.fake(t, "dpkg", "echo "+arch)
+			pinSource(t, h)
 			must(t, os.MkdirAll(filepath.Join(h.root, "dev"), 0o750))
 			for _, f := range []string{"ubuntu-arm64.sources", "ubuntu-amd64.sources"} {
 				data, err := FS.ReadFile("slim/" + f)
@@ -30,7 +31,7 @@ func TestSlimLeaveSources(t *testing.T) {
 			must(t, os.WriteFile(filepath.Join(h.dir, "vm/etc/apt/devvm-sources/sources.list.d/ubuntu.sources"), []byte("URIs: http://builder.example/\n"), 0o600))
 			must(t, os.MkdirAll(filepath.Join(h.dir, "vm/var/lib/apt/lists"), 0o750))
 			h.put(t, "etc/apt/sources.list.d/old.sources", "URIs: https://snapshot.ubuntu.com/ubuntu/20261128T000000Z\n")
-			out, code := h.exit(t, slimBash(t), "build.sh", "leave", "https://snapshot.ubuntu.com/ubuntu/20261128T000000Z")
+			out, code := h.exit(t, slimBash(t), "build.sh", "leave")
 			if arch == "riscv64" {
 				if code == 0 || !strings.Contains(out, "no apt sources for riscv64") {
 					t.Errorf("exit %d: %s", code, out)
@@ -60,9 +61,10 @@ func TestSlimLeaveSources(t *testing.T) {
 // boot. The seal refuses a root whose /dev holds anything.
 func TestSlimLeaveEmptiesDev(t *testing.T) {
 	h := newSlimHarness(t)
-	h.lend(t, "rm", "mkdir", "cp", "ln", "find")
+	h.lend(t, "rm", "mkdir", "cp", "ln", "find", "sed")
 	h.fake(t, "mountpoint", "exit 1")
 	h.fake(t, "dpkg", "echo arm64")
+	pinSource(t, h)
 	data, err := FS.ReadFile("slim/ubuntu-arm64.sources")
 	must(t, err)
 	must(t, os.MkdirAll(filepath.Join(h.dir, "files"), 0o750))
@@ -71,7 +73,7 @@ func TestSlimLeaveEmptiesDev(t *testing.T) {
 	h.put(t, "dev/console", "")
 	h.put(t, "dev/pts/ptmx", "")
 	must(t, os.Symlink("/proc/self/fd", filepath.Join(h.root, "dev/fd")))
-	if out, code := h.exit(t, slimBash(t), "build.sh", "leave", "https://snapshot.ubuntu.com/ubuntu/20261128T000000Z"); code != 0 {
+	if out, code := h.exit(t, slimBash(t), "build.sh", "leave"); code != 0 {
 		t.Fatalf("exit %d: %s", code, out)
 	}
 	if entries, err := os.ReadDir(filepath.Join(h.root, "dev")); err != nil || len(entries) != 0 {
@@ -81,7 +83,7 @@ func TestSlimLeaveEmptiesDev(t *testing.T) {
 	h.put(t, "dev/console", "")
 	h.fake(t, "mountpoint", `case $* in *"/root/dev") exit 0 ;; esac; exit 1`)
 	h.fake(t, "umount", "exit 0")
-	if out, code := h.exit(t, slimBash(t), "build.sh", "leave", "https://snapshot.ubuntu.com/ubuntu/20261128T000000Z"); code == 0 || !strings.Contains(out, "/dev is still mounted") {
+	if out, code := h.exit(t, slimBash(t), "build.sh", "leave"); code == 0 || !strings.Contains(out, "/dev is still mounted") {
 		t.Errorf("a mounted /dev: exit %d: %s", code, out)
 	}
 	if h.read(t, "dev/console") != "" || !fileExists(filepath.Join(h.root, "dev/console")) {
@@ -176,8 +178,8 @@ func TestSlimSourcesFiles(t *testing.T) {
 // toolsMachine is what build.sh tools finds on its machine: the packages
 // installed, at their versions; those apt has no version of (none); those
 // apt-get install won't move (stuck); those its source doesn't list
-// (unlisted), which only what's installed has; the snapshot source's
-// URIs ("" for a source without one); and whether it replays.
+// (unlisted), which only what's installed has; the pin's source's URIs
+// ("" for a source without one); and whether it replays.
 type toolsMachine struct {
 	installed             map[string]string
 	none, stuck, unlisted []string
@@ -186,26 +188,31 @@ type toolsMachine struct {
 	phased []string
 	uris   string
 	replay bool
-	// fetchErr makes apt-get fail as apt does when the snapshot service
-	// doesn't give a package's download.
+	// fetchErr makes apt-get fail as apt does when no place of the pin's
+	// list gives a package's download, the snapshot service, which it
+	// tries last, refusing the connection.
 	fetchErr bool
 }
 
-// snapshotURIs is the snapshot's address in toolsMachine's source.
-const snapshotURIs = "https://snapshot.ubuntu.com/ubuntu/20261128T000000Z"
+// pinURIs is the pin's source's URIs in toolsMachine's source, as sources
+// writes it in a build VM.
+const pinURIs = "mirror+file:/var/cache/devvm/packages/pin.mirrors"
+
+// snapshotURL is the snapshot service at the pin.
+const snapshotURL = "https://snapshot.ubuntu.com/ubuntu/20261128T000000Z"
 
 // toolsHarness is build.sh tools' machine m, its source's version of
 // every package 2.0, as apt has them: apt-cache policy answers with the
 // first pin in preferences.d's files, in C order, whose origin is the
-// source's, snapshot.ubuntu.com's (the snapshot's own pin at 900 among
-// them, as sources writes it), or a replay's local one, "": below 1000 a
-// newer version installed stays the candidate; with each version's
-// priority and its sources, in apt's form. apt-get install moves each
-// package it's given to its version, and the closure is what's installed.
+// source's, "" for the pin's mirror+file: source and a replay's local one
+// alike: below 1000 a newer version installed stays the candidate; with
+// each version's priority and its sources, in apt's form. apt-get install
+// moves each package it's given to its version, and the closure is what's
+// installed.
 func toolsHarness(t *testing.T, m toolsMachine) *slimHarness {
 	t.Helper()
 	h := newSlimHarness(t)
-	h.lend(t, "sed", "sort", "rm", "awk", "tee", "mkdir")
+	h.lend(t, "sed", "sort", "rm", "awk", "tee", "mkdir", "cat", "tr")
 	must(t, os.MkdirAll(filepath.Join(h.dir, "installed"), 0o750))
 	for _, d := range []string{"vm/etc/apt/preferences.d", "vm/etc/apt/sources.list.d"} {
 		must(t, os.MkdirAll(filepath.Join(h.dir, d), 0o750))
@@ -215,14 +222,19 @@ func toolsHarness(t *testing.T, m toolsMachine) *slimHarness {
 		must(t, os.MkdirAll(filepath.Join(h.dir, "vm/var/cache/devvm/packages/in"), 0o750))
 		must(t, os.WriteFile(filepath.Join(h.dir, "vm/var/cache/devvm/packages/in/Packages"), nil, 0o600))
 	} else {
-		src, origin = m.uris, "snapshot.ubuntu.com"
+		src = m.uris
 		uris := ""
 		if m.uris != "" {
 			uris = "URIs: " + m.uris + "\n"
 		}
-		must(t, os.WriteFile(filepath.Join(h.dir, "vm/etc/apt/sources.list.d/zz-devvm-snapshot.sources"), []byte("Types: deb\n"+uris), 0o600))
-		must(t, os.WriteFile(filepath.Join(h.dir, "vm/etc/apt/preferences.d/devvm-snapshot"),
-			[]byte("Package: *\nPin: origin \"snapshot.ubuntu.com\"\nPin-Priority: 900\n"), 0o600))
+		must(t, os.WriteFile(filepath.Join(h.dir, "vm/etc/apt/sources.list.d/devvm-pin.sources"), []byte("Types: deb\n"+uris), 0o600))
+		// What sources found of the pin: the snapshot service, last of the list.
+		pin := filepath.Join(h.dir, "vm/var/cache/devvm/packages")
+		must(t, os.MkdirAll(filepath.Join(pin, "pin"), 0o750))
+		must(t, os.WriteFile(filepath.Join(pin, "pin/snapshot"), []byte(snapshotURL+"\n"), 0o600))
+		must(t, os.WriteFile(filepath.Join(pin, "pin/left-out"), nil, 0o600))
+		must(t, os.WriteFile(filepath.Join(pin, "pin.mirrors"),
+			[]byte("file:/x/\tpriority:1\ttype:index\nhttp://archive.ubuntu.com/ubuntu/\tpriority:2\ttype:deb\n"+snapshotURL+"/\tpriority:3\ttype:deb\n"), 0o600))
 	}
 	for p, v := range m.installed {
 		must(t, os.WriteFile(filepath.Join(h.dir, "installed", p), []byte(v), 0o600))
@@ -256,7 +268,10 @@ esac`)
 	h.fake(t, "dpkg-query", `f=$T/installed/$3; [ -f "$f" ] || exit 1; IFS= read -r v < "$f"; printf %s "$v"`)
 	fetchErr := ""
 	if m.fetchErr {
-		fetchErr = "printf 'Err:1 " + m.uris + " resolute-updates/main amd64 libexpat1 amd64 2.0\\n  Could not connect to snapshot.ubuntu.com:443 (185.125.189.36). - connect (111: Connection refused)\\n" +
+		fetchErr = "printf 'Ign:1 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libexpat1 amd64 2.0\\n" +
+			"Ign:1 " + snapshotURL + " resolute-updates/main amd64 libexpat1 amd64 2.0\\n" +
+			"Err:1 " + m.uris + " resolute-updates/main amd64 libexpat1 amd64 2.0\\n  404  Not Found [IP: 1.2.3.4 80]\\n" +
+			"  Could not connect to snapshot.ubuntu.com:443 (185.125.189.36). - connect (111: Connection refused)\\n" +
 			"E: Failed to fetch " + m.uris + "/pool/main/e/expat/libexpat1_2.0_amd64.deb  Could not connect to snapshot.ubuntu.com:443\\n'; exit 100\n"
 	}
 	h.fake(t, "apt-get", fetchErr+`printf '%s\n' "suspend=${NEEDRESTART_SUSPEND-}" >> "$T/env"
@@ -270,7 +285,7 @@ case " `+strings.Join(m.stuck, " ")+` " in *" $p "*) ;; *) printf %s "$v" > "$T/
 // downgrades too, until each is; one that won't move, or a package apt
 // has no version of, fails the build, naming it.
 func TestSlimTools(t *testing.T) {
-	h := toolsHarness(t, toolsMachine{installed: map[string]string{"libfoo": "3.0", "tar": "2.0"}, uris: snapshotURIs})
+	h := toolsHarness(t, toolsMachine{installed: map[string]string{"libfoo": "3.0", "tar": "2.0"}, uris: pinURIs})
 	if out, code := h.exit(t, slimBash(t), "build.sh", "tools"); code != 0 {
 		t.Fatalf("exit %d: %s", code, out)
 	}
@@ -292,7 +307,7 @@ func TestSlimTools(t *testing.T) {
 	}
 	// The pin that lets apt go down to the snapshot's versions is the
 	// tools' alone: it's gone once they're in place.
-	if entries, err := os.ReadDir(filepath.Join(h.dir, "vm/etc/apt/preferences.d")); err != nil || len(entries) != 1 {
+	if entries, err := os.ReadDir(filepath.Join(h.dir, "vm/etc/apt/preferences.d")); err != nil || len(entries) != 0 {
 		t.Errorf("the tools' pin stayed: %v, %v", entries, err)
 	}
 	// needrestart restarts none of the build VM's services meanwhile.
@@ -310,22 +325,22 @@ func TestSlimTools(t *testing.T) {
 	}{
 		{
 			"a package that won't move",
-			toolsMachine{installed: map[string]string{"libfoo": "3.0"}, stuck: []string{"libfoo"}, uris: snapshotURIs},
-			"aren't the snapshot's: libfoo=2.0",
+			toolsMachine{installed: map[string]string{"libfoo": "3.0"}, stuck: []string{"libfoo"}, uris: pinURIs},
+			"aren't the pin's: libfoo=2.0",
 		},
-		{"a tool apt has no version of", toolsMachine{none: []string{"cpio"}, uris: snapshotURIs}, "no version of cpio"},
+		{"a tool apt has no version of", toolsMachine{none: []string{"cpio"}, uris: pinURIs}, "no version of cpio"},
 		{
 			"a package of the closure apt has no version of",
-			toolsMachine{installed: map[string]string{"libgone": "1.0"}, none: []string{"libgone"}, uris: snapshotURIs},
+			toolsMachine{installed: map[string]string{"libgone": "1.0"}, none: []string{"libgone"}, uris: pinURIs},
 			"no version of libgone",
 		},
 		// Fails closed: a source with no address to pin, and a package the
-		// snapshot doesn't list, which apt would keep as the builder has it.
-		{"no snapshot source", toolsMachine{installed: map[string]string{"libfoo": "3.0"}}, "have no snapshot to come from"},
+		// pin doesn't list, which apt would keep as the builder has it.
+		{"no pin's source", toolsMachine{installed: map[string]string{"libfoo": "3.0"}}, "have no pin to come from"},
 		{
-			"a package the snapshot doesn't list",
-			toolsMachine{installed: map[string]string{"libbuilder": "2.0"}, unlisted: []string{"libbuilder"}, uris: snapshotURIs},
-			"apt would install libbuilder 2.0, which isn't from the snapshot at " + snapshotURIs,
+			"a package the pin doesn't list",
+			toolsMachine{installed: map[string]string{"libbuilder": "2.0"}, unlisted: []string{"libbuilder"}, uris: pinURIs},
+			"apt would install libbuilder 2.0, which isn't the pin's (" + pinURIs + ")",
 		},
 	} {
 		h := toolsHarness(t, c.m)
@@ -339,7 +354,7 @@ func TestSlimTools(t *testing.T) {
 // policy prints as "2.0 1001 (phased 70%)", is the snapshot's all the
 // same: the tools move to it, whatever the build VM's phase.
 func TestSlimToolsPhased(t *testing.T) {
-	h := toolsHarness(t, toolsMachine{installed: map[string]string{"libfoo": "3.0"}, phased: []string{"libfoo", "mmdebstrap"}, uris: snapshotURIs})
+	h := toolsHarness(t, toolsMachine{installed: map[string]string{"libfoo": "3.0"}, phased: []string{"libfoo", "mmdebstrap"}, uris: pinURIs})
 	if out, code := h.exit(t, slimBash(t), "build.sh", "tools"); code != 0 {
 		t.Fatalf("exit %d: %s", code, out)
 	}
@@ -354,7 +369,7 @@ func TestSlimToolsPhased(t *testing.T) {
 // pin is older than Ubuntu's archive's packages, exits 76, saying so, as
 // the root's and the kernel's do, rather than failing as the script.
 func TestSlimToolsSnapshotDown(t *testing.T) {
-	h := toolsHarness(t, toolsMachine{uris: snapshotURIs, fetchErr: true})
+	h := toolsHarness(t, toolsMachine{uris: pinURIs, fetchErr: true})
 	if out, code := h.exit(t, slimBash(t), "build.sh", "tools"); code != 76 || !strings.Contains(out, "Ubuntu's snapshot service didn't give the build's tools") {
 		t.Errorf("exit %d: %s", code, out)
 	}

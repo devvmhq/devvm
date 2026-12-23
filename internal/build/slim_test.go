@@ -203,7 +203,7 @@ func TestSlimPlan(t *testing.T) {
 		"slim/files.sh (root)", "apt.sh begin (root)", "slim/build.sh sources " + url + " (root)", "slim/build.sh tools (root)",
 		"slim/build.sh root " + st.s.At + " (root)", "slim/build.sh enter (root)",
 		"base.sh in " + backend.SlimRoot, "fzf.sh in " + backend.SlimRoot,
-		"slim/build.sh bundle " + st.s.At + " (root)", "slim/build.sh finish (root)", "slim/build.sh leave " + url + " (root)",
+		"slim/build.sh bundle " + st.s.At + " (root)", "slim/build.sh finish (root)", "slim/build.sh leave (root)",
 		"apt.sh end " + backend.SlimRoot + " (root)", "slim/build.sh seal (root)", "slim/build.sh image 4 (root)",
 	}
 	if !slices.Equal(got, want) {

@@ -144,7 +144,9 @@ func TestBuildImageBase(t *testing.T) {
 			" --cpus=4 --memory=8 --disk=20 -",
 		"limactl edit --tty=false " + inst + " --set .ssh.localPort=",
 		"sandbox-exec -f " + l.Dirs.VM(inst).Profile() + " ",
+		"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
 		"limactl shell --start=false " + inst + " bash -s",
+		"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
 		"limactl shell --start=false --workdir / " + inst + " sync",
 		"limactl stop " + inst,
 	})
@@ -192,22 +194,26 @@ func TestBuildImageLayer(t *testing.T) {
 		"limactl edit --tty=false " + inst + " --set .ssh.localPort=",
 		"limactl start --tty=false " + inst,
 		"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
+		"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
 		"limactl shell --start=false " + inst + " bash -s",
 		"limactl shell --start=false " + inst + " bash -s -- a b c",
 		"limactl shell --start=false --workdir / " + inst + " sudo bash -s",
 		"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
+		"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
 		"limactl shell --start=false --workdir / " + inst + " sync",
 		"limactl stop " + inst,
 	})
-	// Each step as it is, after the CAs' variables; the CAs' own scripts
-	// without them.
+	// Each step as it is, after the CAs' variables and the build's own; the
+	// CAs' own scripts and sudo's without them.
 	var inputs []string
 	for _, c := range f.calls {
 		if slices.Contains(c.argv, "-s") {
 			inputs = append(inputs, c.stdin)
 		}
 	}
-	if want := []string{"add\n", "export CA=1\n#!/bin/bash\necho foo\n", "export CA=1\necho \"$1\"\n", "export CA=1\nid -u\n", "rm\n"}; !slices.Equal(inputs, want) {
+	var ex backend.Exports
+	env, on, off := "export CA=1\n"+string(ex.Env()), string(ex.On().Data), string(ex.Off().Data)
+	if want := []string{"add\n", on, env + "#!/bin/bash\necho foo\n", env + "echo \"$1\"\n", env + "id -u\n", off, "rm\n"}; !slices.Equal(inputs, want) {
 		t.Errorf("inputs %q, want %q", inputs, want)
 	}
 	for _, c := range f.calls {
@@ -271,10 +277,14 @@ func TestBuildSlimBase(t *testing.T) {
 				"limactl edit --tty=false " + inst + " --set .ssh.localPort=",
 				"",
 				"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
+				"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
 				"limactl shell --start=false --workdir / " + inst + " sudo bash -s -- root 20261128T000000Z",
+				chroot + "sh -s",
 				chroot + "sh -s",
 				chroot + "bash -s",
 				chroot + "sh -s",
+				chroot + "sh -s",
+				"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
 				"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
 				"limactl shell --start=false --workdir / " + inst + " sh -c cd '/' && exec 'sudo' 'bash' '" + backend.SlimDir + "/files/build.sh' 'out'",
 				"limactl shell --start=false --workdir / " + inst + " sync",
@@ -303,8 +313,9 @@ func TestBuildSlimBase(t *testing.T) {
 					inputs = append(inputs, c.stdin)
 				}
 			}
-			key := "export DEVVM_ROOT_KEY=" + rootKey + "; "
-			if want := []string{"add\n", "export CA=1; " + key + "build\n", "add\n", "export CA=1; " + key + "base\n", "rm\n", "rm\n"}; !slices.Equal(inputs, want) {
+			var ex backend.Exports
+			env, on, off := "export CA=1; "+string(ex.Env())+"export DEVVM_ROOT_KEY="+rootKey+"; ", string(ex.On().Data), string(ex.Off().Data)
+			if want := []string{"add\n", on, env + "build\n", "add\n", on, env + "base\n", off, "rm\n", off, "rm\n"}; !slices.Equal(inputs, want) {
 				t.Errorf("inputs %q, want %q", inputs, want)
 			}
 		})
@@ -540,13 +551,17 @@ func TestBuildImageHostProxy(t *testing.T) {
 					scripts = append(scripts, c.line()+"\n"+c.stdin)
 				}
 			}
-			if len(scripts) != 3 || !strings.HasPrefix(scripts[1], "limactl shell --start=false "+inst+" bash -s\nexport HTTPS_PROXY='http://devvm:") ||
-				!strings.Contains(scripts[1], "@192.168.5.2:40000' https_proxy='http://devvm:") ||
-				!strings.HasSuffix(scripts[1], "@192.168.5.2:40000' NO_PROXY='.corp' no_proxy='.corp'; #!/bin/bash\necho foo\n") {
+			// sudo's keep of the proxy, then of the build's own variables, the
+			// step, and both taken out again.
+			var ex backend.Exports
+			if len(scripts) != 5 || !strings.HasPrefix(scripts[2], "limactl shell --start=false "+inst+" bash -s\nexport HTTPS_PROXY='http://devvm:") ||
+				!strings.Contains(scripts[2], "@192.168.5.2:40000' https_proxy='http://devvm:") ||
+				!strings.HasSuffix(scripts[2], "@192.168.5.2:40000' NO_PROXY='.corp' no_proxy='.corp'; "+string(ex.Env())+"#!/bin/bash\necho foo\n") ||
+				!strings.HasSuffix(scripts[1], string(ex.On().Data)) || !strings.HasSuffix(scripts[3], string(ex.Off().Data)) {
 				t.Errorf("scripts:\n%s", strings.Join(scripts, "\n--\n"))
 			}
 			if want := "limactl shell --start=false --workdir / " + inst + " sudo sh -s\nprintf '%s\\n' '" + sudoKeepProxy +
-				"' > /etc/sudoers.d/devvm-build-proxy && chmod 440 /etc/sudoers.d/devvm-build-proxy\n"; len(scripts) == 3 && scripts[0] != want {
+				"' > /etc/sudoers.d/devvm-build-proxy && chmod 440 /etc/sudoers.d/devvm-build-proxy\n"; len(scripts) == 5 && scripts[0] != want {
 				t.Errorf("sudo: %s", scripts[0])
 			}
 			if !slices.ContainsFunc(f.lines(), func(l string) bool { return strings.Contains(l, ".propagateProxyEnv=false") }) {

@@ -35,11 +35,12 @@ func layoutBuilt(what string, layout state.ImageLayout) error {
 
 // buildSteps is how many steps the build of spec's instance runs, more
 // among them: create or clone, configure (its new ssh port, at each start)
-// and start, each of its recipe's, stop, and its config without its shares;
-// with --from, the conversion's first, and an image only Docker has its
-// export.
+// and start, sudo told to keep the build's own variables and that taken
+// out again (backend.Exports' On and Off), each of its recipe's, stop, and
+// its config without its shares; with --from, the conversion's first, and
+// an image only Docker has its export.
 func buildSteps(spec backend.ImageSpec, more int) int {
-	steps := 4 + len(spec.Recipe.Steps) + more
+	steps := 6 + len(spec.Recipe.Steps) + more
 	if !spec.Trust.None() {
 		steps += 2
 	}

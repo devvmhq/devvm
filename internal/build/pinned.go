@@ -11,6 +11,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/pinned"
+	"github.com/devvmhq/devvm/internal/settings"
 )
 
 // pinsOf are the downloads that a recipe pins: every pin in what its steps
@@ -28,10 +29,15 @@ func pinsOf(r image.Recipe) pinned.Names {
 	return n
 }
 
-// buildImage has b's backend build spec, with the downloads its recipe pins
-// from devvm's cache of them unless NoShares, and keeps there those that the
-// build fetched. It returns the pinned files the build used too.
+// buildImage has b's backend build spec, with its own variables
+// (exportsOf) and the downloads its recipe pins from devvm's cache of them
+// unless NoShares, and keeps there those that the build fetched. It
+// returns the pinned files the build used too.
 func buildImage(ctx context.Context, b *Env, spec backend.ImageSpec) (made, error) {
+	var err error
+	if spec.Exports, err = exportsOf(b); err != nil {
+		return made{}, err
+	}
 	if b.NoShares {
 		out, err := b.Backend.BuildImage(ctx, spec)
 		return made{Built: out}, err
@@ -45,6 +51,24 @@ func buildImage(ctx context.Context, b *Env, spec backend.ImageSpec) (made, erro
 	spec.Downloads = d.Downloads()
 	out, err := b.Backend.BuildImage(ctx, spec)
 	return made{Built: out, downloads: d.Used()}, err
+}
+
+// exportsOf is the variables of a build on b (backend.Exports): its
+// [mirrors] (b's Net) and config.toml's ubuntu-mirror, and Ubuntu's own
+// hosts allowed. devvm-basebuild's, whose Net is the zero one and whose
+// config is empty, has no mirror, as what's published comes from upstream.
+// A table that can't be read fails the build, which would download through
+// it.
+func exportsOf(b *Env) (backend.Exports, error) {
+	table, err := b.Net.Table()
+	if err != nil {
+		return backend.Exports{}, err
+	}
+	mirror, err := settings.UbuntuMirror(b.Dirs)
+	if err != nil {
+		return backend.Exports{}, err
+	}
+	return backend.Exports{Mirrors: table, UbuntuMirror: mirror, UbuntuHosts: true}, nil
 }
 
 // made is what an image's build made, for its record: what its backend

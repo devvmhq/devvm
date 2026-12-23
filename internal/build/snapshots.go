@@ -351,7 +351,11 @@ func (s snapshotPins) keepRecord(pin state.SnapshotPin, dir string) error {
 // basePackages is the package cache's basePackages for the build of key
 // at pin, a slim build's snapshot, whose files (files) the build VM gets
 // with its packages' input, sent from the store (send); with no pin, a
-// legacy base's, it gets none.
+// legacy base's, it gets none. A recording at pin gets the cache's
+// packages that the pin's lists name too, in a share of its own
+// (packageShare), but devvm-basebuild's (NoShares), which takes every
+// package from upstream. The caller closes what it returns once the build
+// has ended.
 func (s snapshotPins) basePackages(ctx context.Context, key string, pin *state.SnapshotPin) (*packages, error) {
 	c := cache{s.Dirs, s.Assets}
 	if pin == nil {
@@ -361,7 +365,17 @@ func (s snapshotPins) basePackages(ctx context.Context, key string, pin *state.S
 	if err != nil {
 		return nil, err
 	}
-	return c.basePackages(key, pin, func(tw *tar.Writer) error { return s.send(tw, files) })
+	pk, err := c.basePackages(key, pin, func(tw *tar.Writer) error { return s.send(tw, files) })
+	if err != nil || pk.taken == nil || s.NoShares {
+		return pk, err
+	}
+	if pk.share, err = packageShare(ctx, s.Dirs, s.Reporter, files); err != nil {
+		return nil, err
+	}
+	if pk.share != nil {
+		pk.spec.Dir = pk.share.Dir
+	}
+	return pk, nil
 }
 
 // send writes files, read from the store and checked again, into tw

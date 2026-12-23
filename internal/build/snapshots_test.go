@@ -330,7 +330,9 @@ func TestSlimBuildSendsSnapshot(t *testing.T) {
 			t.Errorf("%s's list not sent", suite)
 		}
 	}
-	if _, ok := in["in/mirrors"]; !ok {
+	// A pinned recording names its pin's source, and sends apt.sh no
+	// mirror, which reaches the build as its own variable.
+	if string(in["in/pinned"]) != "snapshot\n" || in["in/mirrors"] != nil {
 		t.Errorf("sent %v", slices.Collect(maps.Keys(in)))
 	}
 	// Another key at the same snapshot, its packages recorded again, with

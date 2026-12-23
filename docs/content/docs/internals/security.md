@@ -89,18 +89,19 @@ Each VM's proxy reads traffic to the hosts it puts secrets in for with the VM's 
 
 ### Downloads through your mirrors
 
-[`[mirrors]`](../using/settings.md#your-own-mirrors) in `config.toml` sends some of devvm's downloads on this machine to mirrors you name. A mirror only carries files, so one that someone took over can fail a download or hold it back, but it can't change what devvm uses.
+[`[mirrors]`](../using/settings.md#your-own-mirrors) in `config.toml` sends some of devvm's downloads on this machine to mirrors you name, and in an image's build, each file its scripts download by a pinned checksum and the packages base and a kernel's full set take from Ubuntu's archive and its snapshot service. A mirror only carries files, so one that someone took over can fail a download or hold it back, but it can't change what devvm uses.
 
 **What checks each download,** none of which the mirror chooses:
 
 - **The published base and its kernels:** two of the three base keys sign the index, which lists each file's SHA-256. devvm reads one thing from the index before it checks the signatures, its serial, only to find the release to ask for.
 - **Ubuntu's cloud image:** Ubuntu's key signs the `SHA256SUMS` that has its SHA-256.
 - **The snapshot's files and the archive's package lists:** Ubuntu's archive key signs each `InRelease`, which has each list's SHA-256, and devvm holds its date to the snapshot's or to the last week.
+- **A build's packages and pinned files:** apt checks each package against the SHA-256 that the snapshot's signed lists give it, and `devvm-fetch` each file against the checksum its script pins.
 - **devvm's releases:** two of the three release keys, or the old release key, sign the `SHA256SUMS` that has the archive's SHA-256.
 
 **What never goes to a mirror** is a request that carries a login, an API key or a registry's token:
 
-- **Only those downloads' clients have the table.** The refresh of an agent's login, `--from`'s registry lookups, which send a registry's token, and the shared tools' downloads are made by clients without it.
+- **Only those downloads' clients have the table.** The refresh of an agent's login, `--from`'s registry lookups, which send a registry's token, and the shared tools' downloads are made by clients without it. In a build, `devvm-fetch` never sends an address with a user to a mirror, and apt sends the mirrors of Ubuntu's hosts no login.
 - **A client with the table sends a mirror only plain downloads.** Before each request and at each redirect, devvm refuses one that has a body, a user in its address, or any header but those that ask for a part of a file. It allows the headers it knows rather than refusing the ones it knows, so a credential in a header nobody thought of is refused too.
 - **The table can't name a host that devvm sends a login to:** the hosts where agents sign in and the model providers' APIs.
 

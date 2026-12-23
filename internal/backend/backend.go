@@ -356,6 +356,9 @@ type ImageSpec struct {
 	// it downloads, base's preparation included, and removed once its
 	// steps are done, before it stops.
 	Trust Trust
+	// Exports are the build's own variables, which every step gets and
+	// sudo keeps (Exports' Env, On and Off).
+	Exports Exports
 	// Packages is what base's build is given for its packages, and what
 	// it gives back (internal/build's): nil for neither.
 	Packages *Packages
@@ -499,6 +502,14 @@ const ExitUnreachable = 75
 // it, a layer's or a feature's, has failed as a script fails.
 const ExitSnapshotUnreachable = 76
 
+// ExitPinnedFileMissing is the exit code of a slim base's own script's
+// steps outside its root when a source of packages that answered, Ubuntu's
+// archive or a mirror, hasn't a file the pin names, and no source after it
+// gave the file (assets/slim/build.sh unfetched). A build pinned to a
+// snapshot lists the snapshot service last, which keeps every file, so an
+// 80 there has failed as a script fails, and so has any other step's.
+const ExitPinnedFileMissing = 80
+
 // SlimBuildScript is the name of a slim base's own script's steps
 // (assets/slim/build.sh), which no layer's or feature's can be, as their
 // names have no slash.
@@ -566,11 +577,19 @@ const PackagesDir = "/var/cache/devvm/packages"
 // the recipe's first step. Take reads a tar stream of PackagesDir/out,
 // which the backend makes as root after the recipe's last step, and the
 // backend then deletes PackagesDir. Each may be nil. What Take reads
-// comes from the build VM, so it checks every byte.
+// comes from the build VM, so it checks every byte. Dir, when set, is a
+// folder of the host's that the build VM mounts read-only at PackagesAt:
+// the files of devvm's package cache that the build's pinned lists name,
+// and a Packages of their entries there, which apt takes each package
+// from before it asks any server (assets/layers/apt.sh begin).
 type Packages struct {
 	Send func(w io.Writer) error
 	Take func(r io.Reader) error
+	Dir  string
 }
+
+// PackagesAt is where a build VM mounts Packages' Dir.
+const PackagesAt = "/mnt/devvm-packages"
 
 // Trust is how a build VM trusts the user's own CAs while it builds: Add
 // installs them and Remove takes them out again, so the image doesn't
