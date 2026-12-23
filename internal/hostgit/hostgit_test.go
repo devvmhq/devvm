@@ -454,6 +454,112 @@ func TestUserConfigsInFIFO(t *testing.T) {
 	}
 }
 
+// A command in a repo that runs no hook or filter whatever its config
+// names skips repoOff's listing; one that writes a ref, reads a file
+// through a filter or a textconv, or that readsOnly doesn't know, doesn't.
+func TestReadsOnly(t *testing.T) {
+	for args, want := range map[string]bool{
+		"config --get user.name":                              true,
+		"config --local --no-includes --null --list":          true,
+		"config --includes --show-scope --null --get-all a.b": true,
+		"config a.b c":            false,
+		"config --unset a.b":      false,
+		"config --edit":           false,
+		"rev-parse --verify HEAD": true,
+		"rev-parse --path-format=absolute --absolute-git-dir":     true,
+		"--no-optional-locks for-each-ref refs":                   true,
+		"for-each-ref --format=%(refname) refs/heads":             true,
+		"-c a.b=c ls-files -s -z":                                 true,
+		"ls-files -v -z":                                          true,
+		"ls-files -t -z":                                          true,
+		"ls-files --deleted":                                      true,
+		"ls-files --eol":                                          true,
+		"ls-files -m":                                             false,
+		"ls-files --modified -z":                                  false,
+		"ls-files -t -m":                                          false,
+		"ls-files -f":                                             false,
+		"ls-files --recurse-submodules":                           false,
+		"ls-files --with-tree=HEAD":                               false,
+		"symbolic-ref -q HEAD":                                    true,
+		"symbolic-ref HEAD refs/heads/x":                          false,
+		"symbolic-ref -d refs/heads/sym":                          false,
+		"symbolic-ref --delete refs/heads/sym":                    false,
+		"symbolic-ref -m why HEAD":                                false,
+		"cat-file --batch-check":                                  true,
+		"cat-file --batch-check=%(objectname) %(objecttype)":      true,
+		"cat-file -e HEAD":                                        true,
+		"cat-file blob HEAD:f":                                    true,
+		"cat-file -p HEAD:f":                                      true,
+		"cat-file --filters HEAD:f":                               false,
+		"cat-file --textconv HEAD:f":                              false,
+		"cat-file --batch --filters":                              false,
+		"cat-file --batch-command":                                false,
+		"reflog":                                                  true,
+		"reflog show refs/stash":                                  true,
+		"reflog show --format=%H %gs refs/stash --":               true,
+		"reflog -p":                                               false,
+		"reflog show -p HEAD":                                     false,
+		"reflog show --stat HEAD":                                 false,
+		"reflog expire --all":                                     false,
+		"reflog delete HEAD@{0}":                                  false,
+		"reflog HEAD":                                             false,
+		"log -1 --format=%B HEAD":                                 true,
+		"log -n1 --format=%B HEAD":                                true,
+		"log -p -1":                                               false,
+		"log -G y -1":                                             false,
+		"log --stat -1":                                           false,
+		"log --ext-diff -1":                                       false,
+		"diff-tree -r -z --name-only --no-renames a b":            true,
+		"diff-tree -p a b":                                        false,
+		"diff-tree -r --textconv a b":                             false,
+		"rev-list -n1 --stdin":                                    true,
+		"rev-list -n1 a --not --exclude=refs/remotes/x/* --all":   true,
+		"rev-list --objects --missing=allow-promisor --stdin":     true,
+		"rev-list --objects --filter=blob:none HEAD":              false,
+		"rev-list -G y HEAD":                                      false,
+		"ls-tree -r -z --format=%(objectname) %(path) HEAD":       true,
+		"remote get-url origin":                                   true,
+		"remote get-url --push --all -- origin":                   true,
+		"remote add x y":                                          false,
+		"remote":                                                  false,
+		"ls-remote --get-url -- x":                                true,
+		"ls-remote origin":                                        false,
+		"status --porcelain":                                      false,
+		"diff-files --name-only":                                  false,
+		"--work-tree=/x update-index --refresh":                   false,
+		"check-attr filter -- f":                                  false,
+		"":                                                        false,
+		"--no-optional-locks":                                     false,
+		"commit -m x":                                             false,
+		"check-ignore --no-index --stdin":                         true,
+		"--work-tree /x check-ignore --no-index --stdin -z":       true,
+		"--work-tree=/x check-ignore --no-index --stdin -z":       true,
+		"-c core.excludesFile=/x check-ignore --no-index --stdin": true,
+		"merge-base --is-ancestor a b":                            true,
+		"merge-base --fork-point main":                            true,
+		"var GIT_EDITOR":                                          true,
+		// Each global option that takes a value, taken as one, so its
+		// value isn't the subcommand.
+		"-C ls-files ls-files -m":                  false,
+		"--git-dir ls-files ls-files -m":           false,
+		"--namespace config config a.b c":          false,
+		"--git-dir=/x/.git rev-parse HEAD":         true,
+		"-C /x --git-dir /x/.git rev-parse HEAD":   true,
+		"--exec-path=/x rev-parse HEAD":            false,
+		"--unknown rev-parse HEAD":                 false,
+		"-- rev-parse HEAD":                        false,
+		"show-ref --heads":                         true,
+		"pack-objects --revs --stdout --progress":  true,
+		"pack-objects --revs pack/x":               false,
+		"pack-objects --stdout --filter=blob:none": false,
+		"push origin":                              false,
+	} {
+		if got := readsOnly(strings.Fields(args)); got != want {
+			t.Errorf("%q: %v, want %v", args, got, want)
+		}
+	}
+}
+
 // UserSettings reads the keys a pattern matches from your files, your
 // global value over the system's, a key with no value as true, and no
 // included file.
@@ -599,6 +705,66 @@ func TestNoFilters(t *testing.T) {
 				t.Error("ran the repo's filter")
 			}
 		})
+	}
+}
+
+// Host git runs no filter, textconv, diff program or hook that a repo's
+// config names, for a command that reads (readsOnly) or one that only
+// looks like it: ls-files -m and reflog -p, which plain git runs a filter
+// and a textconv for, symbolic-ref -d, which deletes a ref, and a patch,
+// a pickaxe search and an external diff, whether -C or --git-dir names
+// the repo.
+func TestReadsNoPrograms(t *testing.T) {
+	dir := repo(t)
+	prog, ran := marker(t)
+	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("f filter=x diff=y\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for i, data := range []string{"x\n", "y\n"} {
+		if err := os.WriteFile(filepath.Join(dir, "f"), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		git(t, dir, "add", ".")
+		git(t, dir, "commit", "-q", "-m", strconv.Itoa(i))
+	}
+	for k, v := range map[string]string{
+		"filter.x.clean": prog, "diff.y.textconv": prog, "diff.y.command": prog, "diff.external": prog,
+		"hook.mine.command": prog,
+	} {
+		git(t, dir, "config", k, v)
+	}
+	git(t, dir, "config", "hook.mine.event", "reference-transaction")
+	git(t, dir, "config", "--add", "hook.mine.event", "post-index-change")
+	n := int64(0)
+	touch := func() {
+		n++
+		at := time.Unix(1_600_000_000+n, 0) // a new mtime: git hashes it again
+		if err := os.Chtimes(filepath.Join(dir, "f"), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmds := []string{
+		"ls-files -m", "ls-files --modified -z", "ls-files -t -m", "ls-files -t -z", "ls-files --deleted", "ls-files --eol",
+		"reflog -p", "reflog show -p HEAD", "reflog show HEAD", "log -p -1", "log -G y -1 --format=%H",
+		"log --ext-diff -p -1", "diff HEAD~1 HEAD", "cat-file -p HEAD:f", "symbolic-ref -d refs/heads/sym",
+	}
+	for _, plain := range []string{"ls-files -m", "reflog -p", "log -p -1", "log --ext-diff -p -1"} {
+		touch()
+		_ = stubtest.Git(t.Context(), append([]string{"-C", dir}, strings.Fields(plain)...)...).Run()
+		if !ranOnce(ran) {
+			t.Fatalf("plain git %s ran nothing", plain)
+		}
+	}
+	for _, at := range [][]string{{"-C", dir}, {"--git-dir", filepath.Join(dir, ".git"), "--work-tree", dir}} {
+		for _, c := range cmds {
+			git(t, dir, "symbolic-ref", "refs/heads/sym", "refs/heads/main")
+			_ = ranOnce(ran)
+			touch()
+			_, _ = Command(t.Context(), append(slices.Clone(at), strings.Fields(c)...)...).CombinedOutput()
+			if ranOnce(ran) {
+				t.Errorf("%s %s: ran a program the repo's config names", at[0], c)
+			}
+		}
 	}
 }
 

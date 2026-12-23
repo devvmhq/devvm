@@ -9,7 +9,8 @@
 // Command's git runs none of the programs a config names that devvm's
 // commands would reach: no fsmonitor (core.fsmonitor), no hooks
 // (core.hooksPath, and the hooks a config names, hook.*), no filters
-// (filter.*, for git status), no alternates' refs command, no editor,
+// (filter.*, for git status), no diff programs (diff.external, and each
+// diff driver's textconv and command), no alternates' refs command, no editor,
 // pager, askpass or credential helper, and over no transport but ssh
 // (protocol.allow). Its HOME holds nothing (os.DevNull), and it reads no
 // global or system config (GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM), so
@@ -30,15 +31,20 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/devvmhq/devvm/internal/platform"
 )
 
-// HookEvents are the events git runs hooks for (githooks(5)), each turned
-// off for the hooks a config names for it (hook.EVENT.enabled), and the
-// names git runs in a hooks folder.
+// HookEvents are the events git runs hooks for (githooks(5)), and the
+// names git runs in a hooks folder. Each is turned off for the hooks a
+// config names for it (hook.EVENT.enabled), which git 2.56 reads; git
+// 2.54, Apple's git among them, reads only hook.NAME.enabled, a hook's
+// own name, so there repoOff's list of the hooks the repo's config names
+// is what turns them off, and a command that skips it (readsOnly) fires
+// no event.
 func HookEvents() []string {
 	return []string{
 		"applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit",
@@ -63,6 +69,9 @@ func hardened() [][2]string {
 		{"core.fsmonitor", "false"},
 		{"core.hooksPath", os.DevNull},
 		{"core.alternateRefsCommand", "true"},
+		// git diff would run it, and git log --ext-diff; git runs no
+		// program for an empty one, and fails where it would.
+		{"diff.external", ""},
 		{"core.pager", "cat"},
 		{"core.editor", "false"},
 		{"sequence.editor", "false"},
@@ -94,10 +103,10 @@ func hardened() [][2]string {
 }
 
 // Command returns git with args, to run on the host, hardened, killed
-// once it has run for the read limit (limits.go). When args start with
-// -C DIR, the hooks and filter drivers DIR's repo config names are
-// turned off too. A caller that adds to its environment appends to
-// cmd.Env.
+// once it has run for the read limit (limits.go). When its options before
+// the subcommand name a repo (-C DIR, --git-dir), the hooks, filters and
+// diff programs that repo's config names are turned off too (withRepoOff).
+// A caller that adds to its environment appends to cmd.Env.
 func Command(ctx context.Context, args ...string) *exec.Cmd {
 	ctx = readLimited(ctx)
 	return command(ctx, withRepoOff(ctx, args), args)
@@ -128,12 +137,16 @@ func DiffFilesArgs(args ...string) []string {
 	return append([]string{"--no-optional-locks", "diff-files", "--ignore-submodules=all"}, args...)
 }
 
-// withRepoOff is hardened, and, for args that start with -C DIR, what
-// turns off the hooks and filters DIR's repo config names (repoOff).
+// withRepoOff is hardened, and, for args whose options before the
+// subcommand name a repo (-C, --git-dir), what turns off the hooks,
+// filters and diff programs that repo's config names (repoOff), listed
+// with those same options, so in the repo the command runs in, unless the
+// command runs none whatever the config names (readsOnly), which saves
+// the git that lists them.
 func withRepoOff(ctx context.Context, args []string) [][2]string {
 	kv := hardened()
-	if len(args) > 1 && args[0] == "-C" {
-		kv = append(kv, repoOff(ctx, args[1])...)
+	if g, _ := splitGlobals(args); g.repo && !readsOnly(args) {
+		kv = append(kv, repoOff(ctx, g.args)...)
 	}
 	return kv
 }
@@ -174,13 +187,17 @@ func command(ctx context.Context, kv [][2]string, args []string) *exec.Cmd {
 // from there, and only root can make /.git.
 const noRepo = "/"
 
-// repoOff is the config pairs that turn off every hook and filter driver
-// dir's repo config names: hook.NAME.enabled, and filter.NAME's clean,
-// smudge and process emptied and required false, as git status would run
-// a filter on a file whose stat changed. One it can't list is none git
-// sees either.
-func repoOff(ctx context.Context, dir string) [][2]string {
-	out, _ := command(ctx, hardened(), []string{"-C", dir, "config", "--name-only", "--get-regexp", `^(filter|hook)\.`}).Output()
+// repoOff is the config pairs that turn off every hook, filter driver and
+// diff driver's program that the config of the repo the git options at
+// name names: hook.NAME.enabled false; filter.NAME's clean, smudge and
+// process emptied and required false, as git status would run a filter on
+// a file whose stat changed; and diff.NAME's textconv and command emptied,
+// as a patch or a pickaxe search would run them. git runs no program for
+// an empty textconv or command: it fails where it would have run one
+// ("cannot run"). One it can't list is none git sees either.
+func repoOff(ctx context.Context, at []string) [][2]string {
+	args := append(slices.Clone(at), "config", "--name-only", "--get-regexp", `^(filter|hook|diff)\.`)
+	out, _ := command(ctx, hardened(), args).Output()
 	var kv [][2]string
 	seen := map[string]bool{}
 	for _, key := range strings.Split(string(out), "\n") {
@@ -197,6 +214,8 @@ func repoOff(ctx context.Context, dir string) [][2]string {
 				kv = append(kv, [2]string{"filter." + name + "." + k, ""})
 			}
 			kv = append(kv, [2]string{"filter." + name + ".required", "false"})
+		case "diff":
+			kv = append(kv, [2]string{"diff." + name + ".textconv", ""}, [2]string{"diff." + name + ".command", ""})
 		}
 	}
 	return kv
