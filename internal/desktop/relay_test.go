@@ -185,32 +185,42 @@ func viewer(t *testing.T, addr, version, password string) (net.Conn, uint32, str
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	res, reason, err := handshake(c, version, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, res, reason
+}
+
+// handshake is a VNC viewer's side of the handshake on c, with version,
+// answering with password, up to the server's result, and its reason.
+func handshake(c net.Conn, version, password string) (uint32, string, error) {
 	v := make([]byte, 12)
 	if _, err := io.ReadFull(c, v); err != nil || string(v) != "RFB 003.008\n" {
-		t.Fatalf("version %q, %v", v, err)
+		return 0, "", fmt.Errorf("version %q, %v", v, err) //nolint:errorlint // err may be nil, the version wrong
 	}
 	_, _ = io.WriteString(c, version)
 	if version == "RFB 003.003\n" {
 		var sec uint32
 		if err := binary.Read(c, binary.BigEndian, &sec); err != nil || sec != secVncAuth {
-			t.Fatalf("security type %d, %v", sec, err)
+			return 0, "", fmt.Errorf("security type %d, %v", sec, err) //nolint:errorlint // err may be nil, the type wrong
 		}
 	} else {
 		types := make([]byte, 2)
 		if _, err := io.ReadFull(c, types); err != nil || !bytes.Equal(types, []byte{1, secVncAuth}) {
-			t.Fatalf("security types %v, %v", types, err)
+			return 0, "", fmt.Errorf("security types %v, %v", types, err) //nolint:errorlint // err may be nil, the types wrong
 		}
 		_, _ = c.Write([]byte{secVncAuth})
 	}
 	ch := make([]byte, 16)
 	if _, err := io.ReadFull(c, ch); err != nil {
-		t.Fatal(err)
+		return 0, "", err
 	}
 	ans, _ := Response(password, ch)
 	_, _ = c.Write(ans)
 	var res uint32
 	if err := binary.Read(c, binary.BigEndian, &res); err != nil {
-		t.Fatal(err)
+		return 0, "", err
 	}
 	reason := ""
 	if res != resultOK && version == "RFB 003.008\n" {
@@ -220,7 +230,7 @@ func viewer(t *testing.T, addr, version, password string) (net.Conn, uint32, str
 		_, _ = io.ReadFull(c, b)
 		reason = string(b)
 	}
-	return c, res, reason
+	return res, reason, nil
 }
 
 func TestRelayWrongPassword(t *testing.T) {

@@ -41,11 +41,11 @@ type Relay struct {
 	// Logf gets its lines: connections, refusals.
 	Logf func(format string, args ...any)
 	// Timeout bounds a connection's handshake, the viewer's and the
-	// VM's; FailDelay is how long a wrong password holds every other
-	// connection's check.
+	// VM's; FailDelay is how long a wrong password holds the next check,
+	// any connection's, and its own answer.
 	Timeout, FailDelay time.Duration
 
-	mu sync.Mutex // held while a password is checked, and FailDelay after a wrong one
+	lockout lockout // the checks' turns, and FailDelay after a wrong one
 }
 
 // maxConns is the most connections the relay carries at once.
@@ -98,7 +98,9 @@ func (r *Relay) Serve(ctx context.Context, l net.Listener) error {
 func (r *Relay) handle(ctx context.Context, conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(r.Timeout))
-	minor, err := r.authenticate(conn)
+	hctx, cancel := context.WithTimeout(ctx, r.Timeout)
+	minor, err := r.authenticate(hctx, conn)
+	cancel()
 	if err != nil {
 		r.Logf("a connection refused: %v", err)
 		return
@@ -121,9 +123,11 @@ func (r *Relay) handle(ctx context.Context, conn net.Conn) {
 
 // authenticate is the server's side of the handshake up to the result: the
 // protocol version (3.3, 3.7 or 3.8; returned as its minor number), VNC
-// authentication alone, and the viewer's answer checked. A wrong one is
-// told so.
-func (r *Relay) authenticate(conn net.Conn) (int, error) {
+// authentication alone, and the viewer's answer checked in its turn,
+// while ctx, the handshake's time, lasts. A wrong one is told so
+// FailDelay later, when the next check may run, so a viewer that tries
+// again at once never takes the turn of one already waiting.
+func (r *Relay) authenticate(ctx context.Context, conn net.Conn) (int, error) {
 	if _, err := io.WriteString(conn, "RFB 003.008\n"); err != nil {
 		return 0, err
 	}
@@ -156,24 +160,20 @@ func (r *Relay) authenticate(conn net.Conn) (int, error) {
 	if _, err := io.ReadFull(conn, answer); err != nil {
 		return 0, err
 	}
-	if !r.check(challenge, answer) {
-		_ = result(conn, minor, false, "authentication failed")
+	ok, err := r.lockout.check(ctx, r.FailDelay, func() bool {
+		want, err := Response(r.Password, challenge)
+		return err == nil && subtle.ConstantTimeCompare(want, answer) == 1
+	})
+	if err != nil {
+		return 0, fmt.Errorf("waiting for its turn to check its password: %w", err)
+	}
+	if !ok {
+		if sleep(ctx, r.FailDelay) {
+			_ = result(conn, minor, false, "authentication failed")
+		}
 		return 0, errors.New("a wrong password")
 	}
 	return minor, nil
-}
-
-// check reports whether answer is challenge encrypted with the password,
-// one check at a time, a wrong answer holding the next for FailDelay.
-func (r *Relay) check(challenge, answer []byte) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	want, err := Response(r.Password, challenge)
-	if err == nil && subtle.ConstantTimeCompare(want, answer) == 1 {
-		return true
-	}
-	time.Sleep(r.FailDelay)
-	return false
 }
 
 // Response is VNC authentication's answer to challenge (16 bytes) with
