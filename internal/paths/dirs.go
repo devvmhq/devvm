@@ -35,6 +35,11 @@ type Dirs struct {
 	// many Linux hosts is in memory. state.MkdirTemp and state.CreateTemp
 	// make it, and what goes in it.
 	Temp string
+	// Runtime is the user's runtime folder, $XDG_RUNTIME_DIR, or "" when
+	// it's unset or relative: where the user's programs keep their
+	// sockets and other files for the session. devvm writes nothing
+	// there, and no VM may mount it (platform.TempFolders).
+	Runtime string
 }
 
 // FromEnv finds devvm's folders from the environment.
@@ -68,6 +73,9 @@ func fromEnv(getenv func(string) string, goos string) (Dirs, error) {
 	d.Temp = d.DefaultTemp()
 	if t := getenv("TMPDIR"); filepath.IsAbs(t) {
 		d.Temp = filepath.Clean(t)
+	}
+	if r := getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(r) {
+		d.Runtime = filepath.Clean(r)
 	}
 	return d, nil
 }

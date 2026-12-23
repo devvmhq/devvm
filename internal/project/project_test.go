@@ -352,7 +352,7 @@ func TestUnsafeTemp(t *testing.T) {
 	if err := os.Symlink(userT, link); err != nil {
 		t.Fatal(err)
 	}
-	u := Unsafe{Temps: []string{"", link + "/", filepath.Join(sys, "other") + "/../tmp"}}
+	u := Unsafe{Temps: TempsOf([]string{"", link + "/", filepath.Join(sys, "other") + "/../tmp"})}
 	for _, tc := range []struct{ dir, temp string }{
 		{userT, userT},
 		{filepath.Join(sys, "u"), userT},
@@ -389,7 +389,7 @@ func TestUnsafeTempIgnoresCase(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "FOLDERS")); err != nil {
 		t.Skip("this volume tells names apart by case")
 	}
-	u := Unsafe{Temps: []string{userT}}
+	u := Unsafe{Temps: TempsOf([]string{userT})}
 	for _, tc := range []struct{ dir, temp string }{
 		{filepath.Join(root, "FOLDERS"), userT},
 		{filepath.Join(root, "Folders", "U"), userT},
@@ -433,5 +433,18 @@ func TestParents(t *testing.T) {
 		if got := Parents(tc.dir, tc.home); !slices.Equal(got, tc.want) {
 			t.Errorf("Parents(%s, %s) = %q, want %q", tc.dir, tc.home, got, tc.want)
 		}
+	}
+	// On a volume that ignores case, the home folder named in another
+	// case stops the walk too.
+	if _, err := os.Stat(filepath.Join(root, "HOME")); err != nil {
+		t.Log("this volume tells names apart by case: only the cases by name ran")
+		return
+	}
+	upper := filepath.Join(root, "HOME")
+	if got, want := Parents(filepath.Join(upper, "app", "src"), home), []string{filepath.Join(upper, "app")}; !slices.Equal(got, want) {
+		t.Errorf("Parents in %s = %q, want %q", upper, got, want)
+	}
+	if got := Parents(upper, home); got != nil {
+		t.Errorf("Parents(%s, %s) = %q, want none", upper, home, got)
 	}
 }

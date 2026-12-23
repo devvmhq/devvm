@@ -969,10 +969,10 @@ func (e seeder) seedOnce(ctx context.Context, t *target) error {
 // that is or holds the home folder or devvm's state, or is inside devvm's
 // own folders, unless the user means it (unsafe).
 func (e Launch) checkUnsafe(dir string, unsafe bool) error {
-	if err := refuseTemp(e.Dirs, dir); err != nil {
+	u := unsafeOf(e.Dirs)
+	if err := refuseTempIn(u, dir); err != nil {
 		return err
 	}
-	u := unsafeOf(e.Dirs)
 	if holds := u.Holds(dir); holds != "" {
 		if !unsafe {
 			return msg.UnsafeFolder(dir, holds)
@@ -989,12 +989,13 @@ func (e Launch) checkUnsafe(dir string, unsafe bool) error {
 }
 
 // unsafeOf is what no project folder may be, hold or be inside, for the
-// folders d names (project.Unsafe), with the system's temporary folders
-// (platform.TempFolders).
+// folders d names (project.Unsafe), with the folders programs share for
+// temporary files (platform.TempFolders), the user's runtime folder
+// among them.
 func unsafeOf(d paths.Dirs) project.Unsafe {
 	return project.Unsafe{
 		Home: d.Home, Config: d.Config, Data: d.Data, Lima: d.Lima,
-		Temps: platform.TempFolders(d.SystemTemp()),
+		Temps: project.TempsOf(platform.TempFolders(d.SystemTemp(), d.Runtime)),
 	}
 }
 
@@ -1014,7 +1015,13 @@ func (e Launch) refuseTempAt(t *target) error {
 // a temporary folder, which other programs share (temp_folder), for a
 // --clone VM too, and whatever --unsafe-folder says.
 func refuseTemp(d paths.Dirs, dir string) error {
-	if temp := unsafeOf(d).Temp(dir); temp != "" {
+	return refuseTempIn(unsafeOf(d), dir)
+}
+
+// refuseTempIn is refuseTemp with the temporary folders u has read, for a
+// caller that checks dir against u's other folders too.
+func refuseTempIn(u project.Unsafe, dir string) error {
+	if temp := u.Temp(dir); temp != "" {
 		return msg.TempFolder(dir, temp)
 	}
 	return nil

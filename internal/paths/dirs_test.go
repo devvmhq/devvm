@@ -31,8 +31,8 @@ func TestFromEnv(t *testing.T) {
 		},
 		{
 			name: "XDG folders, LIMA_HOME ignored",
-			env:  map[string]string{"HOME": "/h", "XDG_DATA_HOME": "/d", "XDG_CONFIG_HOME": "/c/", "XDG_CACHE_HOME": "/k", "LIMA_HOME": "/elsewhere"},
-			want: Dirs{Home: "/h", Data: "/d/devvm", Config: "/c/devvm", Lima: "/d/devvm/lima", UserCache: "/k"},
+			env:  map[string]string{"HOME": "/h", "XDG_DATA_HOME": "/d", "XDG_CONFIG_HOME": "/c/", "XDG_CACHE_HOME": "/k", "XDG_RUNTIME_DIR": "/run/user/1000/", "LIMA_HOME": "/elsewhere"},
+			want: Dirs{Home: "/h", Data: "/d/devvm", Config: "/c/devvm", Lima: "/d/devvm/lima", UserCache: "/k", Runtime: "/run/user/1000"},
 		},
 		{
 			name: "macOS's cache folder, whatever XDG_CACHE_HOME says",
@@ -52,7 +52,7 @@ func TestFromEnv(t *testing.T) {
 		},
 		{
 			name: "relative XDG folders are ignored",
-			env:  map[string]string{"HOME": "/h", "XDG_DATA_HOME": "d", "XDG_CONFIG_HOME": "c", "XDG_CACHE_HOME": "k"},
+			env:  map[string]string{"HOME": "/h", "XDG_DATA_HOME": "d", "XDG_CONFIG_HOME": "c", "XDG_CACHE_HOME": "k", "XDG_RUNTIME_DIR": "r"},
 			want: Dirs{Home: "/h", Data: "/h/.local/share/devvm", Config: "/h/.config/devvm", Lima: "/h/.local/share/devvm/lima", UserCache: "/h/.cache"},
 		},
 	}

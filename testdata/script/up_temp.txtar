@@ -30,6 +30,35 @@ env TMPDIR=$WORK/link/
 cd $WORK/tmp
 ! exec devvm --network open
 stderr '^devvm: temp_folder dir=/\S*/tmp temp=/\S*/tmp/t$'
+# The user's runtime folder, $XDG_RUNTIME_DIR, and a folder that holds it
+# are refused too.
+env TMPDIR=
+env XDG_RUNTIME_DIR=$WORK/run/user/1
+mkdir $XDG_RUNTIME_DIR
+cd $WORK/run/user/1
+! exec devvm --network open
+stderr '^devvm: temp_folder dir=/\S*/run/user/1 temp=/\S*/run/user/1$'
+cd $WORK/run
+! exec devvm --network open --unsafe-folder
+stderr '^devvm: temp_folder dir=/\S*/run temp=/\S*/run/user/1$'
+env XDG_RUNTIME_DIR=
+# On Linux, so are shared memory's folder and the folder that holds the
+# lock files.
+[linux] cd /dev/shm
+[linux] ! exec devvm --network open
+[linux] stderr '^devvm: temp_folder dir=/dev/shm temp=/dev/shm$'
+[linux] cd /run
+[linux] ! exec devvm --network open
+[linux] stderr '^devvm: temp_folder dir=/run temp=/run/lock$'
+# On a Mac, the data volume holds /private/tmp through its firmlink, in
+# any case.
+[darwin] cd /System/Volumes/Data
+[darwin] ! exec devvm --network open
+[darwin] stderr '^devvm: temp_folder dir=/System/Volumes/Data temp=/private/tmp$'
+[darwin] cd /system/volumes
+[darwin] ! exec devvm --network open
+[darwin] stderr '^devvm: temp_folder dir=/(?i:system/volumes) temp=/private/tmp$'
+env TMPDIR=$WORK/link/
 stub_calls
 ! stdout 'create|clone'
 

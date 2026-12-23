@@ -188,11 +188,27 @@ func Slug(base string, n int) string {
 
 // Unsafe is what a project folder mustn't be, hold or be inside: the user's
 // home, devvm's config and data folders and its Lima home. A VM gets its
-// folder read-write. Nor may it be or hold one of Temps, the system's
-// temporary folders (platform.TempFolders), which other programs share.
+// folder read-write. Nor may it be or hold one of Temps, the folders that
+// programs share for temporary files, sockets and caches
+// (platform.TempFolders).
 type Unsafe struct {
 	Home, Config, Data, Lima string
-	Temps                    []string
+	// Temps are the temporary folders as TempsOf reads them, once for
+	// each check, which may compare many folders with them, as the
+	// parent lookup does.
+	Temps []paths.Folder
+}
+
+// TempsOf reads the temporary folders temps names for Unsafe: each by its
+// physical path (paths.Physical), and none for "".
+func TempsOf(temps []string) []paths.Folder {
+	fs := make([]paths.Folder, 0, len(temps))
+	for _, t := range temps {
+		if t != "" {
+			fs = append(fs, paths.FolderOf(paths.Physical(t)))
+		}
+	}
+	return fs
 }
 
 // Temp returns the physical path (paths.Physical) of the first of Temps
@@ -201,12 +217,10 @@ type Unsafe struct {
 // programs keep in it, such as a copy of a key. A folder inside one, such
 // as /tmp/proj, is a project folder like any other.
 func (u Unsafe) Temp(dir string) string {
+	d := paths.DirOf(dir)
 	for _, t := range u.Temps {
-		if t == "" {
-			continue
-		}
-		if p := paths.Physical(t); paths.In(p, dir) {
-			return p
+		if t.In(d) {
+			return t.Path
 		}
 	}
 	return ""
@@ -242,14 +256,19 @@ func (u Unsafe) Inside(dir string) string {
 // Parents returns the folders dir, a physical path, is inside, nearest
 // first, whose VM a command in dir may use: up to the home folder (home,
 // resolved) and the root, both left out, as is everything above home
-// when dir is home or in it.
+// when dir is home or in it. The home folder is a folder that is in home
+// and that home is in, by name or by identity (paths.Folder.In, read once
+// for home), so another name for it, such as one in another case on a
+// Mac or its name on the data volume, stops the walk too.
 func Parents(dir, home string) []string {
 	home = paths.Physical(home)
-	if dir == home {
+	hf, hd := paths.FolderOf(home), paths.DirOf(home)
+	isHome := func(p string) bool { return paths.FolderOf(p).In(hd) && hf.In(paths.DirOf(p)) }
+	if isHome(dir) {
 		return nil
 	}
 	var ps []string
-	for p := filepath.Dir(dir); p != home && filepath.Dir(p) != p; p = filepath.Dir(p) {
+	for p := filepath.Dir(dir); !isHome(p) && filepath.Dir(p) != p; p = filepath.Dir(p) {
 		ps = append(ps, p)
 	}
 	return ps

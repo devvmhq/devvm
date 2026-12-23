@@ -150,7 +150,7 @@ TMPDIR=/mnt/big/tmp devvm build --from debian:12 base
 | `devvm upgrade` | the new version's archive |
 | copying a repo into a `--clone` VM | a copy of the repo's git index |
 
-Each command deletes its own files when it ends, even after a failure or Ctrl+C. `devvm gc` deletes whatever a killed one left in `tmp/` once it's a day old, and `devvm space` counts the folder in `state`, with what gc would free of it. gc never deletes anything in the folder `TMPDIR` names, nor in a folder that `tmp/` is a link to. What's small, such as a copy of an SSH key while devvm adds it to its agent, still goes in the system's own temporary folder.
+Each command deletes its own files when it ends, even after a failure or Ctrl+C. `devvm gc` deletes whatever a killed one left in `tmp/` once it's a day old, and `devvm space` counts the folder in `state`, with what gc would free of it. gc never deletes anything in the folder `TMPDIR` names, nor in a folder that `tmp/` is a link to. What's small, such as the image or file that `devvm paste` reads from a Mac's clipboard, still goes in the system's own temporary folder.
 
 When devvm warns that it couldn't delete one of these folders, such as one where a container image's own code left folders no one can read, delete it yourself, with the path from the warning:
 
