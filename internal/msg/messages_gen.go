@@ -338,6 +338,11 @@ func AgentKeyNotRecorded(key string) M {
 	return M{id: "agent_key_not_recorded", vals: []val{{"key", key}}}
 }
 
+// AgentKeyPassphrase is [agent_key_passphrase]: "ssh-add asks for the passphrase of {{.key}}."
+func AgentKeyPassphrase(key string) M {
+	return M{id: "agent_key_passphrase", vals: []val{{"key", key}}}
+}
+
 // AgentKeyPrompt is [agent_key_prompt]: "API key:"
 func AgentKeyPrompt() M {
 	return M{id: "agent_key_prompt"}
@@ -353,14 +358,49 @@ func AgentKeySaved(agent string, provider string, vm vmname.VM) M {
 	return M{id: "agent_key_saved", vals: []val{{"agent", agent}, {"provider", provider}, {"vm", string(vm)}}}
 }
 
+// AgentKeyShared is [agent_key_shared]: "devvm took {{.key}} off the list of keys it loads. The key itself stays on it, because you also added it as {{.other}}."
+func AgentKeyShared(key string, other string) M {
+	return M{id: "agent_key_shared", vals: []val{{"key", key}, {"other", other}}}
+}
+
+// AgentKeyStays is [agent_key_stays]: "devvm couldn't take the key {{.fingerprint}} out of its SSH agent, so VMs that use the agent may still use that key. Empty the agent with SSH_AUTH_SOCK='{{.sock}}' ssh-add -D, and devvm loads the keys you added again when a VM next needs them."
+func AgentKeyStays(fingerprint string, sock string) M {
+	return M{id: "agent_key_stays", vals: []val{{"fingerprint", fingerprint}, {"sock", sock}}}
+}
+
+// AgentKeyUnlisted is [agent_key_unlisted]: "devvm took {{.key}} out of its SSH agent again, because the agent's list of keys is too long to read with it. Shorten the key's comment with ssh-keygen -c -f {{.key}}, then add it again."
+func AgentKeyUnlisted(key string) M {
+	return M{id: "agent_key_unlisted", vals: []val{{"key", key}}}
+}
+
 // AgentKeyUnpinned is [agent_key_unpinned]: "{{.key}} has no fingerprint that devvm recorded, so devvm didn't load the key. Run devvm ssh-agent add {{.key}} to add it again."
 func AgentKeyUnpinned(key string) M {
 	return M{id: "agent_key_unpinned", vals: []val{{"key", key}}}
 }
 
+// AgentKeyUnread is [agent_key_unread]: "devvm can't read a private key in {{.key}}, so it didn't load it. Check that it's the private key, not the .pub file, and of a type devvm loads: RSA, ECDSA, Ed25519 or a security key's."
+func AgentKeyUnread(key string) M {
+	return M{id: "agent_key_unread", vals: []val{{"key", key}}}
+}
+
+// AgentKeysBusy is [agent_keys_busy]: "Another devvm is still loading a key into devvm's SSH agent, so devvm didn't check that the agent has all the keys you added. If it's asking for the key's passphrase, answer it or press Ctrl+C there, and run devvm ssh-agent to load the rest."
+func AgentKeysBusy() M {
+	return M{id: "agent_keys_busy"}
+}
+
 // AgentKeysFailed is [agent_keys_failed]: "Using devvm's SSH agent failed: {{.reason}}."
 func AgentKeysFailed(reason string) M {
 	return M{id: "agent_keys_failed", vals: []val{{"reason", reason}}}
+}
+
+// AgentKeysWaiting is [agent_keys_waiting]: "waiting for another devvm to finish loading or removing an SSH key"
+func AgentKeysWaiting() M {
+	return M{id: "agent_keys_waiting"}
+}
+
+// AgentListFailed is [agent_list_failed]: "devvm can't list the keys in its SSH agent, so it can't tell which ones it holds. Empty the agent with SSH_AUTH_SOCK='{{.sock}}' ssh-add -D, and devvm loads the keys you added again when a VM next needs them."
+func AgentListFailed(sock string) M {
+	return M{id: "agent_list_failed", vals: []val{{"sock", sock}}}
 }
 
 // AgentLoadFailed is [agent_load_failed]: "Loading {{.key}} into devvm's SSH agent failed."
@@ -3281,6 +3321,41 @@ func KernelRetry(from string, version string, vm vmname.VM) M {
 // KernelSnapshotBeforeCurrent is [kernel_snapshot_before_current]: "The newer kernel would come from Ubuntu's archive as it was at {{.time}}, before the current kernel's at {{.current}}, so each VM keeps the kernel it has. Check this machine's clock, then run devvm update again."
 func KernelSnapshotBeforeCurrent(current string, time string) M {
 	return M{id: "kernel_snapshot_before_current", vals: []val{{"current", current}, {"time", time}}}
+}
+
+// KeyCopiesKept is [key_copies_kept]: "{{.count}} more folders in {{.dir}} have the name of one that an older devvm copied an SSH key into, and devvm left them. Look in the folders there named devvm-key. and a number, and delete the ones you don't need."
+func KeyCopiesKept(count int, dir string) M {
+	return M{id: "key_copies_kept", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"dir", dir}}}
+}
+
+// KeyCopyDeletedLocked is [key_copy_deleted_locked]: "devvm deleted {{.path}}, a copy of your SSH key {{.fingerprint}} that an older devvm left there. It was encrypted with the key's passphrase."
+func KeyCopyDeletedLocked(fingerprint string, path string) M {
+	return M{id: "key_copy_deleted_locked", vals: []val{{"fingerprint", fingerprint}, {"path", path}}}
+}
+
+// KeyCopyDeletedPlain is [key_copy_deleted_plain]: "An older devvm left {{.path}}, a copy of your SSH key {{.fingerprint}}, which has no passphrase, and it's deleted now. Make a new key if a VM could read that folder."
+func KeyCopyDeletedPlain(fingerprint string, path string) M {
+	return M{id: "key_copy_deleted_plain", vals: []val{{"fingerprint", fingerprint}, {"path", path}}}
+}
+
+// KeyCopyDeletedPublic is [key_copy_deleted_public]: "devvm deleted {{.path}}, a copy of an SSH key's public half that an older devvm left there. A public key is no secret, so there's nothing to do."
+func KeyCopyDeletedPublic(path string) M {
+	return M{id: "key_copy_deleted_public", vals: []val{{"path", path}}}
+}
+
+// KeyCopyDeletedUnread is [key_copy_deleted_unread]: "An older devvm left {{.path}}, a copy of an SSH key that you added to its agent, and it's deleted now. If that key has no passphrase, make a new one if a VM could read that folder."
+func KeyCopyDeletedUnread(path string) M {
+	return M{id: "key_copy_deleted_unread", vals: []val{{"path", path}}}
+}
+
+// KeyCopyKept is [key_copy_kept]: "An older devvm left a copy of an SSH key in {{.path}}, and devvm couldn't delete it: {{.reason}}. Delete that folder yourself."
+func KeyCopyKept(path string, reason string) M {
+	return M{id: "key_copy_kept", vals: []val{{"path", path}, {"reason", reason}}}
+}
+
+// KeyCopyUnknown is [key_copy_unknown]: "{{.path}} has the name of a folder that an older devvm copied an SSH key into, but holds something else, so devvm left it. Look in it, and delete it if you don't need it."
+func KeyCopyUnknown(path string) M {
+	return M{id: "key_copy_unknown", vals: []val{{"path", path}}}
 }
 
 // KeyLoaded is [key_loaded]: "The key is loaded. To load it automatically after a reboot, add this to ~/.ssh/config:\n      Host *\n        AddKeysToAgent yes"
@@ -6946,11 +7021,19 @@ var specs = map[string]spec{
 	"agent_key_no_fingerprint":         {fields: []string{"key"}},
 	"agent_key_not_found":              {fields: []string{"key"}},
 	"agent_key_not_recorded":           {fields: []string{"key"}},
+	"agent_key_passphrase":             {fields: []string{"key"}},
 	"agent_key_prompt":                 {},
 	"agent_key_removed":                {fields: []string{"key"}},
 	"agent_key_saved":                  {fields: []string{"agent", "provider", "vm"}},
+	"agent_key_shared":                 {fields: []string{"key", "other"}},
+	"agent_key_stays":                  {fields: []string{"fingerprint", "sock"}},
+	"agent_key_unlisted":               {fields: []string{"key"}},
 	"agent_key_unpinned":               {fields: []string{"key"}},
+	"agent_key_unread":                 {fields: []string{"key"}},
+	"agent_keys_busy":                  {},
 	"agent_keys_failed":                {fields: []string{"reason"}},
+	"agent_keys_waiting":               {},
+	"agent_list_failed":                {fields: []string{"sock"}},
 	"agent_load_failed":                {fields: []string{"key"}},
 	"agent_login_exited":               {fields: []string{"agent", "vm"}},
 	"agent_login_failed":               {fields: []string{"reason"}},
@@ -7535,6 +7618,13 @@ var specs = map[string]spec{
 	"kernel_published_behind":          {fields: []string{"date", "version"}},
 	"kernel_retry":                     {fields: []string{"from", "version", "vm"}},
 	"kernel_snapshot_before_current":   {fields: []string{"current", "time"}},
+	"key_copies_kept":                  {plural: true, fields: []string{"count", "dir"}},
+	"key_copy_deleted_locked":          {fields: []string{"fingerprint", "path"}},
+	"key_copy_deleted_plain":           {fields: []string{"fingerprint", "path"}},
+	"key_copy_deleted_public":          {fields: []string{"path"}},
+	"key_copy_deleted_unread":          {fields: []string{"path"}},
+	"key_copy_kept":                    {fields: []string{"path", "reason"}},
+	"key_copy_unknown":                 {fields: []string{"path"}},
 	"key_loaded":                       {},
 	"key_loaded_keychain":              {},
 	"keychain_save_failed":             {fields: []string{"secret"}},

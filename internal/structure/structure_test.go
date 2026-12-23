@@ -34,7 +34,7 @@ func devvm() rules {
 		// fake's own types each implement.
 		maxMethods: 24,
 		largeTypes: map[string]large{
-			"internal/paths.Dirs": {91, "one method per folder or file devvm uses: a list (a VM's own files are paths.VM's)"},
+			"internal/paths.Dirs": {92, "one method per folder or file devvm uses: a list (a VM's own files are paths.VM's)"},
 			"internal/ui.UI":      {48, "the one terminal: messages and where they go, as text or names, the logo, errors with the caller's exit code, prompts and their refusals, whether the picker shows, status line and a phase's numbered steps, tables, run log and how many are kept, cleanups, signals and what waits for them"},
 		},
 		allowedVars: devvmVars(),
@@ -174,7 +174,7 @@ func devvmLayers() []layer {
 			// The stubs' binary is built apart from devvm: it can't
 			// share devvm's code, only stand in for the tools it runs.
 			name: "the stubs' binary and its state import nothing of devvm's",
-			from: []string{"internal/stubtest/stub", "internal/stubtest/stubstate"}, exceptTo: []string{"internal/stubtest/stubstate"},
+			from: []string{"internal/stubtest/stub", "internal/stubtest/stubkey", "internal/stubtest/stubstate"}, exceptTo: []string{"internal/stubtest/stubkey", "internal/stubtest/stubstate"},
 			to: []string{"..."},
 		},
 		{
@@ -371,6 +371,7 @@ func devvmExecSites() map[string]string {
 		"internal/tools/mise.go":                 "mise's command, in its own folders, which the UI's LoggedCmd runs, or whose output is read",
 		"internal/from/from.go":                  "docker's answers (an image's ID, whether it runs): output or exit code, nothing to log",
 		"internal/sshagent/sshagent.go":          "OpenSSH's tools on devvm's agent socket, their output read or on the terminal",
+		"internal/sshagent/keycopies.go":         "ps, whose output is read, which LoggedCmd would send to the run log with every process's arguments",
 		"internal/vm/sshagent.go":                "ssh-add on the terminal, which may ask for a passphrase",
 		"internal/vm/desktop.go":                 "ssh -W to the VM's desktop socket: a stream for the viewer's relay",
 		"internal/vm/env.go":                     "macOS's open, for the desktop's viewer",
@@ -546,6 +547,7 @@ func devvmStatusSites() map[string]string {
 		"internal/platform/pinrun_linux.go: RunPinned":            pinned,
 		"internal/platform/usage.go: diskUsage":                   "under devvm space's, devvm images' and gc's status lines (reading_space, reading_images); devvm history's list of exports, one file each, is quick",
 		"internal/sshagent/sshagent.go: run":                      "OpenSSH's tools for devvm's agent, whose ssh-add asks for a key's passphrase on the terminal: never under a status line",
+		"internal/sshagent/keycopies.go: processes":               "ps, which is quick, and runs only while an older devvm's copy of a key is there",
 		"internal/vm/sshagent.go: sshAdd":                         "ssh-add on the user's agent, which asks for a key's passphrase on the terminal: never under a status line",
 		"internal/tools/dotnet.go: Versions.dotnetSDK":            "under withSDKDownloads' status line (resolving_tools)",
 		"internal/upgrade/source.go: Source.feedVersions":         release,

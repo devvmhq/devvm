@@ -169,6 +169,7 @@ func TestFiles(t *testing.T) {
 		{d.ConfigFile(), "/c/config.toml"},
 		{d.Settings(), "/d/settings.json"},
 		{d.AgentKeys(), "/d/agent-keys.json"},
+		{d.AgentKeysLock(), "/d/agent-keys.lock"},
 		{d.Layers(), "/c/layers"},
 		{d.Secrets(), "/d/secrets"},
 		{d.AgentSettings("claude"), "/c/agents/claude"},

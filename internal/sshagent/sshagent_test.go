@@ -8,34 +8,37 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/redact"
 	"github.com/devvmhq/devvm/internal/state"
+	"github.com/devvmhq/devvm/internal/stubtest/stubkey"
 )
 
-// fakeAgent stands in for ssh-agent, ssh-add and ssh-keygen: a key file's
-// contents stand for the key, held as fingerprint SHA256:fp-<contents>.
+// fakeAgent stands in for ssh-agent and ssh-add, with stubkey's keys.
 type fakeAgent struct {
 	up    bool
-	held  []string // the contents of the keys it holds
-	calls []string // ssh-agent and ssh-add calls, a key as key:<contents>
+	held  []string // the names of the keys it holds
+	calls []string // ssh-agent and ssh-add calls, a key as key:<name>
+	// options are what ssh-add loaded each key with last, by its name.
+	options map[string]string
+	// unlisted has ssh-add -L fail, as it does for too long a list, and
+	// refuses has ssh-add -d fail, as it does for a locked agent.
+	unlisted, refuses bool
+	mu                sync.Mutex // held while run answers
 }
 
-func (f *fakeAgent) run(_ context.Context, _ bool, argv ...string) (string, int) {
-	switch argv[0] {
-	case "ssh-agent":
+func (f *fakeAgent) run(_ context.Context, key redact.Secret, argv ...string) (string, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if argv[0] == "ssh-agent" {
 		f.calls = append(f.calls, strings.Join(argv, " "))
 		f.up = true
 		return "", 0
-	case "ssh-keygen":
-		data, err := os.ReadFile(argv[len(argv)-1])
-		if err != nil || len(data) == 0 {
-			return "", 1
-		}
-		return "256 SHA256:fp-" + strings.TrimSpace(string(data)) + " c (ED25519)\n", 0
 	}
 	if !f.up {
 		return "", 2
@@ -46,24 +49,44 @@ func (f *fakeAgent) run(_ context.Context, _ bool, argv ...string) (string, int)
 		}
 		var b strings.Builder
 		for _, k := range f.held {
-			b.WriteString("256 SHA256:fp-" + k + " " + k + " comment (ED25519)\n")
+			b.WriteString("256 " + fp(k) + " " + k + " comment (ED25519)\n")
 		}
 		return b.String(), 0
 	}
-	if argv[1] == "-L" { // a key's contents stand for its public key too
-		return strings.Join(f.held, "\n") + "\n", 0
+	if argv[1] == "-L" {
+		if f.unlisted {
+			return "", 1
+		}
+		if len(f.held) == 0 {
+			return "The agent has no identities.\n", 1
+		}
+		var b strings.Builder
+		for _, k := range f.held {
+			b.WriteString(stubkey.Public(k) + "\n")
+		}
+		return b.String(), 0
 	}
-	data, err := os.ReadFile(argv[len(argv)-1])
-	if err != nil {
+	k, ok := stubkey.Name([]byte(key.Reveal()))
+	if argv[1] == "-d" { // the comment, its name, needn't be there
+		line := strings.TrimSpace(key.Reveal())
+		i := slices.IndexFunc(f.held, func(h string) bool { return strings.HasPrefix(stubkey.Public(h), line) })
+		if ok = i >= 0; ok {
+			k = f.held[i]
+		}
+	}
+	if !ok || argv[len(argv)-1] != "-" || argv[1] == "-d" && f.refuses {
 		return "", 1
 	}
-	k := strings.TrimSpace(string(data))
 	f.calls = append(f.calls, strings.Join(append(slices.Clone(argv[:len(argv)-1]), "key:"+k), " "))
 	if argv[1] == "-d" {
 		f.held = slices.DeleteFunc(f.held, func(h string) bool { return h == k })
 		return "", 0
 	}
 	f.held = append(f.held, k)
+	if f.options == nil {
+		f.options = map[string]string{}
+	}
+	f.options[k] = strings.Join(argv[2:len(argv)-1], " ")
 	return "", 0
 }
 
@@ -100,25 +123,29 @@ func testAgent(t *testing.T) (a *Agent, f *fakeAgent, out *said, tmp string, mou
 	return a, f, out, tmp, mounts
 }
 
-func writeKey(t *testing.T, path, contents string) {
+// writeKey writes stubkey's key named name to path.
+func writeKey(t *testing.T, path, name string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(contents+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, stubkey.Private(name), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
 
+// fp is the fingerprint of stubkey's key named name.
+func fp(name string) string { return stubkey.Fingerprint(name) }
+
 func readKeys(t *testing.T, a *Agent) []AddedKey {
 	t.Helper()
-	keys, err := a.added()
+	f, err := a.read()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return keys
+	return f.Keys
 }
 
 func saveKeys(t *testing.T, a *Agent, keys ...AddedKey) {
 	t.Helper()
-	if err := a.saveAdded(keys); err != nil {
+	if err := a.save(keysFile{Keys: keys}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -147,15 +174,15 @@ func TestAddedKeysFile(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	for _, bad := range []AddedKey{{File: "rel"}, {File: "/k", AddOptions: AddOptions{Lifetime: "soon"}}} {
-		if err := a.saveAdded([]AddedKey{bad}); err == nil {
-			t.Errorf("saveAdded(%+v): want an error", bad)
+		if err := a.save(keysFile{Keys: []AddedKey{bad}}); err == nil {
+			t.Errorf("save(%+v): want an error", bad)
 		}
 	}
 	for _, data := range []string{`{"keys": [{"file": "key"}]}`, `{"keys": [{"file": "/k", "lifetime": "1y"}]}`, `{"keys": 1}`} {
 		if err := os.WriteFile(a.Dirs.AgentKeys(), []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := a.added(); !errors.As(err, new(*state.CorruptError)) {
+		if _, err := a.read(); !errors.As(err, new(*state.CorruptError)) {
 			t.Errorf("%s: got %v, want a CorruptError", data, err)
 		}
 	}
@@ -170,13 +197,13 @@ func TestAdd(t *testing.T) {
 	if err := a.Add(t.Context(), key, AddOptions{}); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	if got, want := readKeys(t, a), []AddedKey{{File: key, Fingerprint: "SHA256:fp-deploy"}}; !slices.Equal(got, want) {
+	if got, want := readKeys(t, a), []AddedKey{{File: key, Fingerprint: fp("deploy")}}; !slices.Equal(got, want) {
 		t.Errorf("keys = %+v, want %+v", got, want)
 	}
-	if want := []string{"ssh-agent -a " + a.Socket(), "ssh-add -t 12h key:deploy"}; !slices.Equal(f.calls, want) {
+	if want := []string{"ssh-agent -a " + a.Socket(), "ssh-add -k -t 12h key:deploy"}; !slices.Equal(f.calls, want) {
 		t.Errorf("calls = %q, want %q", f.calls, want)
 	}
-	if want := []string{"==> agent_holds keys=deploy comment", "agent_holds_note"}; !slices.Equal(out.lines, want) {
+	if want := []string{"==> agent_holds keys=deploy", "agent_holds_note"}; !slices.Equal(out.lines, want) {
 		t.Errorf("said %q, want %q", out.lines, want)
 	}
 	if fi, err := os.Stat(a.Dirs.AgentKeys()); err != nil || fi.Mode().Perm() != 0o600 {
@@ -198,7 +225,7 @@ func TestAddOptions(t *testing.T) {
 	if got := readKeys(t, a); len(got) != 1 || got[0].AddOptions != (AddOptions{Confirm: true, Lifetime: "30m"}) {
 		t.Errorf("keys = %+v", got)
 	}
-	if !slices.Contains(f.calls, "ssh-add -c -t 30m key:k") {
+	if !slices.Contains(f.calls, "ssh-add -k -c -t 30m key:k") {
 		t.Errorf("calls = %q", f.calls)
 	}
 	if err := a.Add(t.Context(), key, AddOptions{Lifetime: Forever}); err != nil {
@@ -207,7 +234,7 @@ func TestAddOptions(t *testing.T) {
 	if got := readKeys(t, a); len(got) != 1 || got[0].AddOptions != (AddOptions{Lifetime: Forever}) {
 		t.Errorf("keys = %+v", got)
 	}
-	if f.calls[len(f.calls)-1] != "ssh-add key:k" {
+	if f.calls[len(f.calls)-1] != "ssh-add -k key:k" {
 		t.Errorf("calls = %q", f.calls)
 	}
 	if err := a.Add(t.Context(), key, AddOptions{Lifetime: "soon"}); msg.NamesOf(err) != "bad_duration value=soon" {
@@ -238,13 +265,13 @@ func TestEnsure(t *testing.T) {
 	writeKey(t, deploy, "deploy")
 	writeKey(t, other, "other")
 	saveKeys(t, a,
-		AddedKey{File: deploy, Fingerprint: "SHA256:fp-deploy"},
-		AddedKey{File: other, Fingerprint: "SHA256:fp-other", AddOptions: AddOptions{Lifetime: Forever}},
+		AddedKey{File: deploy, Fingerprint: fp("deploy")},
+		AddedKey{File: other, Fingerprint: fp("other"), AddOptions: AddOptions{Lifetime: Forever}},
 	)
 	if err := a.Ensure(t.Context()); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	if want := []string{"ssh-agent -a " + a.Socket(), "ssh-add -t 12h key:deploy", "ssh-add key:other"}; !slices.Equal(f.calls, want) {
+	if want := []string{"ssh-agent -a " + a.Socket(), "ssh-add -k -t 12h key:deploy", "ssh-add -k key:other"}; !slices.Equal(f.calls, want) {
 		t.Errorf("calls = %q, want %q", f.calls, want)
 	}
 	f.calls = nil
@@ -255,7 +282,7 @@ func TestEnsure(t *testing.T) {
 	if err := a.Ensure(t.Context()); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	if want := []string{"ssh-add -t 12h key:deploy"}; !slices.Equal(f.calls, want) {
+	if want := []string{"ssh-add -k -t 12h key:deploy"}; !slices.Equal(f.calls, want) {
 		t.Errorf("calls = %q, want %q", f.calls, want)
 	}
 	if len(out.lines) != 0 {
@@ -378,7 +405,7 @@ func TestMountedKeyIgnoresCase(t *testing.T) {
 // keys lists what the agent holds, then each key added: its file,
 // fingerprint and options, its lifetime shown when it's the default.
 func TestKeys(t *testing.T) {
-	a, _, _, tmp, _ := testAgent(t)
+	a, f, _, tmp, _ := testAgent(t)
 	k1, k2 := filepath.Join(tmp, "a"), filepath.Join(tmp, "b")
 	writeKey(t, k1, "a")
 	writeKey(t, k2, "b")
@@ -388,19 +415,28 @@ func TestKeys(t *testing.T) {
 	if err := a.Add(t.Context(), k2, AddOptions{Lifetime: "1h"}); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
+	// A comment is the key file's text: nothing in it reaches the terminal
+	// but what prints.
+	a.Run = func(ctx context.Context, key redact.Secret, argv ...string) (string, int) {
+		out, code := f.run(ctx, key, argv...)
+		if argv[1] == "-l" {
+			out = strings.ReplaceAll(out, " comment", " \x1b\acomment")
+		}
+		return out, code
+	}
 	var b strings.Builder
 	if err := a.Keys(t.Context(), &b); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	want := "256 SHA256:fp-a a comment (ED25519)\n256 SHA256:fp-b b comment (ED25519)\n" +
-		k1 + ": SHA256:fp-a lifetime=12h\n" + k2 + ": SHA256:fp-b lifetime=1h\n"
+	want := "256 " + fp("a") + " a comment (ED25519)\n256 " + fp("b") + " b comment (ED25519)\n" +
+		k1 + ": " + fp("a") + " lifetime=12h\n" + k2 + ": " + fp("b") + " lifetime=1h\n"
 	if b.String() != want {
 		t.Errorf("keys:\n%s\nwant:\n%s", b.String(), want)
 	}
 	listed, err := a.KeyList(t.Context())
 	wantList := []ListedKey{
-		{File: k1, Fingerprint: "SHA256:fp-a", Lifetime: "12h", Loaded: true},
-		{File: k2, Fingerprint: "SHA256:fp-b", Lifetime: "1h", Loaded: true},
+		{File: k1, Fingerprint: fp("a"), Lifetime: "12h", Loaded: true},
+		{File: k2, Fingerprint: fp("b"), Lifetime: "1h", Loaded: true},
 	}
 	if err != nil || !slices.Equal(listed, wantList) {
 		t.Errorf("KeyList = %+v, %v; want %+v", listed, msg.NamesOf(err), wantList)
@@ -450,7 +486,7 @@ func TestRemove(t *testing.T) {
 	if err := a.Remove(t.Context(), "a"); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	if got, want := readKeys(t, a), []AddedKey{{File: k2, Fingerprint: "SHA256:fp-b"}}; !slices.Equal(got, want) {
+	if got, want := readKeys(t, a), []AddedKey{{File: k2, Fingerprint: fp("b")}}; !slices.Equal(got, want) {
 		t.Errorf("keys = %+v, want %+v", got, want)
 	}
 	if !slices.Equal(f.held, []string{"b"}) || !slices.Contains(f.calls, "ssh-add -d key:a") {
@@ -470,6 +506,28 @@ func TestRemove(t *testing.T) {
 	if len(readKeys(t, a)) != 0 {
 		t.Errorf("keys = %+v", readKeys(t, a))
 	}
+}
+
+// startAgent runs OpenSSH's own ssh-agent on sock until the test ends, and
+// skips the test without one.
+func startAgent(t *testing.T, sock string) {
+	t.Helper()
+	path, err := exec.LookPath("ssh-agent")
+	if err != nil {
+		t.Skip("ssh-agent isn't installed")
+	}
+	agent := exec.CommandContext(t.Context(), path, "-D", "-a", sock) //nolint:gosec // the test's own socket
+	if err := agent.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = agent.Process.Kill(); _ = agent.Wait() })
+	for range 100 {
+		if _, err := os.Stat(sock); err == nil {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("ssh-agent made no socket")
 }
 
 // With OpenSSH's own tools: a throwaway key, in an agent of the test's
@@ -496,17 +554,7 @@ func TestRealAgent(t *testing.T) {
 	if err := os.MkdirAll(d.Data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	agent := exec.CommandContext(t.Context(), "ssh-agent", "-D", "-a", d.AgentSock()) //nolint:gosec // the test's own socket
-	if err := agent.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = agent.Process.Kill(); _ = agent.Wait() })
-	for range 100 {
-		if _, err := os.Stat(d.AgentSock()); err == nil {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	startAgent(t, d.AgentSock())
 	key := filepath.Join(root, "key")
 	keygen := exec.CommandContext(t.Context(), "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "devvm-test-key", "-f", key) //nolint:gosec // the test's own file
 	if out, err := keygen.CombinedOutput(); err != nil {

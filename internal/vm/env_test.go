@@ -27,6 +27,7 @@ import (
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/proxy"
+	"github.com/devvmhq/devvm/internal/redact"
 	"github.com/devvmhq/devvm/internal/secrets"
 	"github.com/devvmhq/devvm/internal/sshagent"
 	"github.com/devvmhq/devvm/internal/state"
@@ -131,7 +132,7 @@ func unasked(t *testing.T) func(msg.M) bool {
 // agentCalls stands in for devvm's own agent, which runs and holds a key.
 type agentCalls struct{ calls []string }
 
-func (a *agentCalls) run(_ context.Context, _ bool, argv ...string) (string, int) {
+func (a *agentCalls) run(_ context.Context, _ redact.Secret, argv ...string) (string, int) {
 	a.calls = append(a.calls, strings.Join(argv, " "))
 	if len(argv) == 2 && argv[0] == "ssh-add" && argv[1] == "-l" {
 		return "256 SHA256:fp k (ED25519)\n", 0

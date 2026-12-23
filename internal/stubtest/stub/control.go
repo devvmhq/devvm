@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/devvmhq/devvm/internal/stubtest/stubkey"
 	"github.com/devvmhq/devvm/internal/stubtest/stubstate"
 )
 
@@ -18,12 +19,13 @@ const controlUsage = `usage: stub COMMAND
   keychain ACCOUNT               the Keychain's item for ACCOUNT; fails without one
   keychain-set ACCOUNT           the item, from the input
   agent                          the SSH agent's keys, as ssh-add -l lists them; fails without an agent
-  agent-stop                     the SSH agent stops`
+  agent-stop                     the SSH agent stops
+  key NAME                       the test SSH key named NAME, a private key's file`
 
 // control is the stub command: what scripts and tests read and change in
 // the stubs' state. It logs nothing.
 func control(c *call) int {
-	n := map[string]int{"names": 1, "vm": 3, "vms": 1, "size": 5, "keychain": 2, "keychain-set": 2, "agent": 1, "agent-stop": 1}
+	n := map[string]int{"names": 1, "vm": 3, "vms": 1, "size": 5, "keychain": 2, "keychain-set": 2, "agent": 1, "agent-stop": 1, "key": 2}
 	if want, ok := n[c.arg(0)]; !ok || len(c.args) != want {
 		c.say(controlUsage)
 		return 2
@@ -52,6 +54,9 @@ func control(c *call) int {
 		}))
 	case "agent-stop":
 		return c.status(c.update(func(st *stubstate.State) error { st.Agent = nil; return nil }))
+	case "key":
+		c.print(string(stubkey.Private(c.arg(1))))
+		return 0
 	}
 	return show(c)
 }

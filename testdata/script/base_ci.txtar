@@ -7,8 +7,7 @@
 # keys and the run's event.
 # A throwaway repo whose origin is a local bare repo, SSH-signed tags, and
 # a go that writes a devvm-basebuild printing its tag's VERSION.
-# The system's commands, not the stubs (ssh-keygen's): git signs with
-# ssh-keygen.
+# The system's commands, not the stubs: git signs with ssh-keygen.
 [!exec:git] skip
 [!exec:curl] skip
 env GIT_CONFIG_NOSYSTEM=1

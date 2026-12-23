@@ -1,8 +1,7 @@
 # scripts/release.sh: a release only from a tag the pinned signer signed.
 # Real git and SSH-signed tags, in a throwaway repo with keys made for the
 # test (repo.sh), and a goreleaser that writes a small dist/.
-# The system's commands, not the stubs (ssh-keygen's): git signs with
-# ssh-keygen.
+# The system's commands, not the stubs: git signs with ssh-keygen.
 [!exec:git] skip
 env GIT_CONFIG_NOSYSTEM=1
 env PATH=$WORK/bin:/usr/bin:/bin

@@ -67,21 +67,28 @@ rm $HOME/.ssh
 # devvm ssh-agent add: the key and its fingerprint recorded, devvm's agent
 # started, the key loaded there, kept 12 hours.
 mkdir $WORK/keys
-exec sh -c 'echo deploy > "$WORK/keys/deploy"'
+exec stub key deploy
+cp stdout $WORK/keys/deploy
 stub_reset
 exec devvm ssh-agent add $WORK/keys/deploy
 stdout '^==> agent_holds keys=deploy$'
 stderr '^agent_holds_note$'
 exec sh -c 'cat "$DATA/agent-keys.json"'
-stdout '^      "file": "\S*/keys/deploy",\n      "fingerprint": "SHA256:fp-deploy"\n    }\n'
+stdout '^      "file": "\S*/keys/deploy",\n      "fingerprint": "SHA256:\S{43}"\n    }\n'
 ! stdout 'lifetime|confirm'
 stub_calls
 stdout '^ssh-agent -a \S*/data/devvm/agent\.sock$'
-stdout '^ssh-add -t 12h key:deploy$'
+stdout '^ssh-add -k -t 12h key:deploy$'
 ! stdout 'user\.sock'
+# A file with no private key in it, and one that's encrypted with its
+# public half, aren't loaded.
+! exec devvm ssh-agent add $WORK/not-a-key
+stderr '^devvm: agent_key_unread key=\S*/not-a-key$'
+! exec devvm ssh-agent add $WORK/encrypted
+stderr '^devvm: agent_key_no_fingerprint key=\S*/encrypted$'
 exec devvm ssh-agent add $WORK/keys/deploy --lifetime 30m
 exec sh -c 'cat "$DATA/agent-keys.json"'
-stdout '^      "fingerprint": "SHA256:fp-deploy",\n      "lifetime": "30m"\n'
+stdout '^      "fingerprint": "SHA256:\S{43}",\n      "lifetime": "30m"\n'
 exec devvm ssh-agent add $WORK/keys/deploy
 ! exec devvm ssh-agent add $WORK/keys/none
 stderr '^devvm: agent_key_not_found key=\S*/keys/none$'
@@ -103,9 +110,9 @@ stderr '^devvm: agent_key_mounted key=\S*/web/key vm=devvm-web-[0-9a-f]{14}$'
 # Bare, once a key is added: the VM's mode, then the keys devvm's agent
 # holds and those added to it.
 exec devvm ssh-agent
-stdout '\Aon\n256 SHA256:fp-deploy deploy \(ED25519\)\n\S*/keys/deploy: SHA256:fp-deploy lifetime=12h\n\z'
+stdout '\Aon\n256 SHA256:\S{43} deploy \(ED25519\)\n\S*/keys/deploy: SHA256:\S{43} lifetime=12h\n\z'
 exec devvm ssh-agent --json
-stdout '\A{\n  "version": 1,\n  "mode": "on",\n  "keys": \[\n    {\n      "file": "\S*/keys/deploy",\n      "fingerprint": "SHA256:fp-deploy",\n      "confirm": false,\n      "lifetime": "12h",\n      "loaded": true\n    }\n  \]\n}\n\z'
+stdout '\A{\n  "version": 1,\n  "mode": "on",\n  "keys": \[\n    {\n      "file": "\S*/keys/deploy",\n      "fingerprint": "SHA256:\S{43}",\n      "confirm": false,\n      "lifetime": "12h",\n      "loaded": true\n    }\n  \]\n}\n\z'
 ! exec devvm ssh-agent --json off
 stderr '^devvm: json_shows_only command=devvm ssh-agent$'
 
@@ -117,7 +124,7 @@ exec devvm ssh-agent devvm
 stderr '^devvm: agent_devvm_risk vm=devvm-web-[0-9a-f]{14}$'
 stdout '^==> next_start count=1 vm=devvm-web-[0-9a-f]{14}$'
 exec devvm ssh-agent
-stdout '\Adevvm\n256 SHA256:fp-deploy '
+stdout '\Adevvm\n256 SHA256:\S{43} deploy '
 exec devvm ssh-agent devvm
 stdout '^==> setting_already command=devvm ssh-agent devvm vm=devvm-web-[0-9a-f]{14}$'
 exec devvm
@@ -157,7 +164,7 @@ exec devvm restart
 stub_calls
 stdout '^limactl edit --tty=false devvm-web-[0-9a-f]{14} --set \.ssh\.forwardAgent=true$'
 stdout '^ssh-agent -a \S*/data/devvm/agent\.sock$'
-stdout '^ssh-add -t 12h key:deploy$'
+stdout '^ssh-add -k -t 12h key:deploy$'
 exec sh -c 'cat "$STUB_DIR"/start-agent-devvm-web-* "$STUB_DIR/shell-agent"'
 stdout '\A\S*/data/devvm/run/agent-[0-9a-f]{14}\.sock\n\S*/data/devvm/run/agent-[0-9a-f]{14}\.sock\n\z'
 exec sh -c 'cat "$WEB_dir/run/proxy.json"'
@@ -207,3 +214,34 @@ exec devvm ssh-agent
 stdout '\Aoff\n\z'
 ! exec devvm ssh-agent rm $WORK/keys/deploy
 stderr '^devvm: agent_key_not_recorded '
+
+# A key file whose key was replaced, added again: the new key is loaded
+# first, then the old one leaves the agent. A key that two files have
+# stays until the second one is removed.
+exec devvm ssh-agent add $WORK/keys/deploy
+exec stub key next
+cp stdout $WORK/keys/deploy
+stub_reset
+exec devvm ssh-agent add $WORK/keys/deploy
+stdout '^==> agent_holds keys=next$'
+stub_calls
+stdout '^ssh-add -k -t 12h key:next\n(.*\n)*ssh-add -d key:deploy\n'
+exec sh -c 'cat "$DATA/agent-keys.json"'
+! stdout unwanted
+cp $WORK/keys/deploy $WORK/keys/same
+exec devvm ssh-agent add $WORK/keys/same
+exec devvm ssh-agent rm $WORK/keys/deploy
+stdout '^==> agent_key_shared key=\S*/keys/deploy other=\S*/keys/same$'
+exec stub agent
+stdout next
+exec devvm ssh-agent rm $WORK/keys/same
+stdout '^==> agent_key_removed key=\S*/keys/same$'
+exec stub agent
+! stdout next
+
+-- not-a-key --
+some text
+-- encrypted --
+-----BEGIN ENCRYPTED PRIVATE KEY-----
+AAAA
+-----END ENCRYPTED PRIVATE KEY-----

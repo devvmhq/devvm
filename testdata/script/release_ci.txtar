@@ -4,8 +4,7 @@
 # release key read from standard input. A throwaway repo whose origin is
 # a local bare repo, SSH-signed tags, minisign keys without a password
 # and a goreleaser and podman that write a small build.
-# The system's commands, not the stubs (ssh-keygen's): git signs with
-# ssh-keygen. minisign is linked in from PATH first.
+# The system's commands, not the stubs: git signs with ssh-keygen. minisign is linked in from PATH first.
 [!exec:git] skip
 [!exec:minisign] skip
 exec bash -c 'ln -s "$(command -v minisign)" bin/minisign'

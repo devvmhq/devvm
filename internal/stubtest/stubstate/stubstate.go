@@ -69,7 +69,7 @@ func NewInstance(status string) *Instance {
 }
 
 // An Agent is a running SSH agent: its socket, and the keys it holds, as
-// ssh-add -l lists them ("256 SHA256:fp-KEY KEY (ED25519)").
+// ssh-add -l lists them ("256 SHA256:… NAME (ED25519)").
 type Agent struct {
 	Socket string   `json:"socket"`
 	Keys   []string `json:"keys,omitempty"`

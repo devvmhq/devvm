@@ -1,0 +1,66 @@
+# Something that an ssh-askpass leaves running has the lock of the keys in
+# devvm's own agent too, by the file it got from ssh-add. An interrupted
+# devvm lets go of it all the same, so the next one that lacks a key gets
+# the lock and loads the key, and doesn't warn that another devvm is busy.
+mkdir $WORK/keys $WORK/leaves
+exec stub key deploy
+cp stdout $WORK/keys/deploy
+project web
+exec devvm --network open --no-git-protect
+exec devvm ssh-agent devvm
+exec devvm stop
+exec devvm ssh-agent add $WORK/keys/deploy
+cp_exe $WORK/ssh-add $WORK/leaves/ssh-add
+env PATH=$WORK/leaves${:}$PATH
+
+# The list, which loads the keys that the agent lacks.
+exec stub agent-stop
+exec sh -c ': > "$STUB_DIR/ssh-add-hangs"'
+! exec devvm ssh-agent &list&
+wait_file $STUB_DIR/hanging
+kill -INT list
+wait list
+rm $STUB_DIR/hanging $STUB_DIR/ssh-add-hangs
+exec devvm ssh-agent
+! stderr agent_keys_busy
+exec stub agent
+stdout deploy
+
+# A launch.
+exec stub agent-stop
+exec sh -c ': > "$STUB_DIR/ssh-add-hangs"'
+! exec devvm --no-git-protect &launch&
+wait_file $STUB_DIR/hanging
+kill -INT launch
+wait launch
+rm $STUB_DIR/hanging $STUB_DIR/ssh-add-hangs
+exec devvm ssh-agent
+! stderr agent_keys_busy
+exec stub agent
+stdout deploy
+
+# An rm that loads the key again for another file, with its options.
+cp $WORK/keys/deploy $WORK/keys/same
+exec devvm ssh-agent add $WORK/keys/same --lifetime 30m
+exec sh -c ': > "$STUB_DIR/ssh-add-hangs"'
+! exec devvm ssh-agent rm $WORK/keys/same &rm&
+wait_file $STUB_DIR/hanging
+kill -INT rm
+wait rm
+rm $STUB_DIR/hanging $STUB_DIR/ssh-add-hangs
+exec devvm ssh-agent
+! stderr agent_keys_busy
+exec stub agent
+stdout deploy
+
+# Each of them left something running, until now.
+exec sh -c 'test "$(wc -l < "$WORK/left")" -eq 3 && kill $(cat "$WORK/left")'
+
+-- ssh-add --
+#!/bin/sh
+# The stub, which leaves something running while it asks, as an ssh-askpass can.
+if [ "$1" = -k ] && [ -e "$STUB_DIR/ssh-add-hangs" ]; then
+  sleep 120 </dev/null >/dev/null 2>&1 &
+  echo $! >> "$WORK/left"
+fi
+exec "$DEVVM_CLIP_TOOLS/ssh-add" "$@"

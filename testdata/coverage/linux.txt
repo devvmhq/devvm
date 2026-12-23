@@ -46,11 +46,12 @@ internal/seatbelt 96.2
 internal/secrets 93.4
 internal/settings 96.7
 internal/shell 100.0
-internal/sshagent 85.0
+internal/sshagent 93.3
 internal/sshconfig 95.0
 internal/state 94.9
 internal/stubtest 85.2
 internal/stubtest/stub 93.1
+internal/stubtest/stubkey 96.9
 internal/stubtest/stubstate 93.8
 internal/testbuild 100.0
 internal/tools 91.2

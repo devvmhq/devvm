@@ -50,6 +50,18 @@ func LockFileWith(ctx context.Context, path string, waiting Waiting, cmds ...*ex
 	return func() { _ = f.Close() }, nil
 }
 
+// LockFileInherited is LockFile, and returns the lock's file too, for the
+// ExtraFiles of commands run until unlock is called. While one runs, it and
+// what it starts have the lock, even when this process is killed. unlock
+// lets go for all of them, so what a command left running doesn't keep it.
+func LockFileInherited(ctx context.Context, path string, waiting Waiting) (f *os.File, unlock func(), err error) {
+	f, err = lockedFile(ctx, path, syscall.LOCK_EX, waiting)
+	if err != nil {
+		return nil, nil, err
+	}
+	return f, func() { release(f) }, nil
+}
+
 // TryLockFile is LockFile without waiting: ok is false while another
 // holds the lock, shared or exclusive.
 func TryLockFile(path string) (unlock func(), ok bool, err error) {
@@ -164,12 +176,16 @@ func release(f *os.File) {
 // waitLock takes the lock how says on f, trying again lockTick apart
 // until ctx ends. The first time it finds the lock held, it calls
 // *waiting, if any, sets it nil and keeps what it returned in *end, for
-// its caller to call once its wait is over.
+// its caller to call once its wait is over. With a ctx that has ended, it
+// tries once, and shows no wait.
 func waitLock(ctx context.Context, f *os.File, how int, waiting *Waiting, end *func()) error {
 	for {
 		got, err := flock(f, how)
 		if err != nil || got {
 			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		if *waiting != nil {
 			*end = (*waiting)()

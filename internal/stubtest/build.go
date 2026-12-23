@@ -23,7 +23,7 @@ const stubPackage = "github.com/devvmhq/devvm/internal/stubtest/stub"
 // sources are the folders the stub binary is built from, from the
 // module's root.
 func sources() []string {
-	return []string{"internal/stubtest/stub", "internal/stubtest/stubstate"}
+	return []string{"internal/stubtest/stub", "internal/stubtest/stubkey", "internal/stubtest/stubstate"}
 }
 
 // stubCache is the test process's stubs' folder.

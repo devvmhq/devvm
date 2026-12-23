@@ -3182,6 +3182,9 @@ other = "{{.key}} isn't the key you added to devvm's SSH agent any more, so devv
 [agent_key_unpinned]
 other = "{{.key}} has no fingerprint that devvm recorded, so devvm didn't load the key. Run devvm ssh-agent add {{.key}} to add it again."
 
+[agent_key_unread]
+other = "devvm can't read a private key in {{.key}}, so it didn't load it. Check that it's the private key, not the .pub file, and of a type devvm loads: RSA, ECDSA, Ed25519 or a security key's."
+
 [agent_key_no_fingerprint]
 other = "{{.key}} is an encrypted PEM key, so devvm can't read its fingerprint without its passphrase. Convert it with ssh-keygen -p -f {{.key}}."
 
@@ -3194,14 +3197,69 @@ other = "There's no key file {{.key}}."
 [agent_key_not_recorded]
 other = "{{.key}} isn't a key you added to devvm's SSH agent. Run devvm ssh-agent to list them."
 
+[agent_key_unlisted]
+other = "devvm took {{.key}} out of its SSH agent again, because the agent's list of keys is too long to read with it. Shorten the key's comment with ssh-keygen -c -f {{.key}}, then add it again."
+
+[agent_list_failed]
+description = "sock is the socket of devvm's own SSH agent"
+other = "devvm can't list the keys in its SSH agent, so it can't tell which ones it holds. Empty the agent with SSH_AUTH_SOCK='{{.sock}}' ssh-add -D, and devvm loads the keys you added again when a VM next needs them."
+
 [agent_unload_failed]
 other = "Removing {{.key}} from devvm's SSH agent failed, so devvm kept it on the list of keys it loads. Run devvm ssh-agent rm {{.key}} again."
 
 [agent_key_removed]
 other = "devvm removed {{.key}} from its SSH agent and won't load it again."
 
+[agent_key_shared]
+description = "key is the key file that was removed from the list; other is another key file on it, which holds the same key"
+other = "devvm took {{.key}} off the list of keys it loads. The key itself stays on it, because you also added it as {{.other}}."
+
+[agent_key_stays]
+description = "fingerprint is the key's, as ssh-keygen -l prints it: one you replaced, removed or didn't finish adding; sock is the socket of devvm's own SSH agent"
+other = "devvm couldn't take the key {{.fingerprint}} out of its SSH agent, so VMs that use the agent may still use that key. Empty the agent with SSH_AUTH_SOCK='{{.sock}}' ssh-add -D, and devvm loads the keys you added again when a VM next needs them."
+
+[agent_keys_busy]
+description = "a warning: devvm waited a few seconds while another devvm changed the keys in devvm's own SSH agent, and went on without them"
+other = "Another devvm is still loading a key into devvm's SSH agent, so devvm didn't check that the agent has all the keys you added. If it's asking for the key's passphrase, answer it or press Ctrl+C there, and run devvm ssh-agent to load the rest."
+
+[agent_keys_waiting]
+description = "a status step: devvm waits while another devvm loads a key into devvm's own SSH agent or removes one, which may be asking for its passphrase"
+other = "waiting for another devvm to finish loading or removing an SSH key"
+
 [agent_confirm_needs_askpass]
 other = "The --confirm flag needs an ssh-askpass program to ask with, and macOS doesn't include one. Put one on your PATH, or set SSH_ASKPASS to it."
+
+[agent_key_passphrase]
+other = "ssh-add asks for the passphrase of {{.key}}."
+
+[key_copy_deleted_plain]
+description = "path is the copy's file; fingerprint is the key's, as ssh-keygen -l prints it"
+other = "An older devvm left {{.path}}, a copy of your SSH key {{.fingerprint}}, which has no passphrase, and it's deleted now. Make a new key if a VM could read that folder."
+
+[key_copy_deleted_locked]
+description = "path is the copy's file; fingerprint is the key's, as ssh-keygen -l prints it"
+other = "devvm deleted {{.path}}, a copy of your SSH key {{.fingerprint}} that an older devvm left there. It was encrypted with the key's passphrase."
+
+[key_copy_deleted_unread]
+description = "path is the copy's file, whose fingerprint devvm can't read, such as a key cut short or an encrypted one in PEM"
+other = "An older devvm left {{.path}}, a copy of an SSH key that you added to its agent, and it's deleted now. If that key has no passphrase, make a new one if a VM could read that folder."
+
+[key_copy_deleted_public]
+description = "path is the copy's file"
+other = "devvm deleted {{.path}}, a copy of an SSH key's public half that an older devvm left there. A public key is no secret, so there's nothing to do."
+
+[key_copy_kept]
+description = "path is the copy's folder; reason is why deleting it failed, or why devvm can't tell that nothing uses it"
+other = "An older devvm left a copy of an SSH key in {{.path}}, and devvm couldn't delete it: {{.reason}}. Delete that folder yourself."
+
+[key_copy_unknown]
+description = "path is a folder named as an older devvm's for a copy of an SSH key, with something else in it"
+other = "{{.path}} has the name of a folder that an older devvm copied an SSH key into, but holds something else, so devvm left it. Look in it, and delete it if you don't need it."
+
+[key_copies_kept]
+description = "count is how many more folders than the ones named before; dir is the temporary folder they're in"
+one = "{{.count}} more folder in {{.dir}} has the name of one that an older devvm copied an SSH key into, and devvm left it. Look in the folders there named devvm-key. and a number, and delete the ones you don't need."
+other = "{{.count}} more folders in {{.dir}} have the name of one that an older devvm copied an SSH key into, and devvm left them. Look in the folders there named devvm-key. and a number, and delete the ones you don't need."
 
 [agent_holds]
 description = "keys is a space-separated list of the keys' comments"

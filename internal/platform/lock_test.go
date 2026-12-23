@@ -112,6 +112,36 @@ func TestLockFileWith(t *testing.T) {
 	unlock()
 }
 
+// A command that gets the file of LockFileInherited has the lock, by a
+// descriptor of its own, until unlock lets go for it too.
+func TestLockFileInherited(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.lock")
+	f, unlock, err := LockFileInherited(t.Context(), path, NoWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat := exec.CommandContext(t.Context(), "cat")
+	cat.ExtraFiles = []*os.File{f}
+	in, err := cat.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cat.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := LockHeld(path); err != nil || !held {
+		t.Errorf("before unlock: held %v, %v", held, err)
+	}
+	unlock()
+	if held, err := LockHeld(path); err != nil || held {
+		t.Errorf("unlocked, with its command still running: held %v, %v", held, err)
+	}
+	_ = in.Close()
+	if err := cat.Wait(); err != nil {
+		t.Error(err)
+	}
+}
+
 // A lock's waiting is called once, only when another holds the lock, and
 // what it returned once the wait ends, with the lock got or given up; a
 // free lock calls neither, shared or not.
@@ -142,6 +172,13 @@ func TestLockFileWaiting(t *testing.T) {
 			}
 			cancel()
 		}
+		// Tried once, with a context that has ended.
+		waits, ends = 0, 0
+		ended, cancel := context.WithTimeout(t.Context(), 0)
+		if _, err := LockFile(ended, path, waiting); !errors.Is(err, context.DeadlineExceeded) || waits != 0 || ends != 0 {
+			t.Errorf("held, tried once: %v, waits %d, ends %d", err, waits, ends)
+		}
+		cancel()
 		// Got once let go: the wait ends then, not before.
 		waits, ends = 0, 0
 		got := make(chan error, 1)

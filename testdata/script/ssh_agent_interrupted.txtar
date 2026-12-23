@@ -1,0 +1,78 @@
+# A private key added to devvm's own agent is never copied to disk: while
+# ssh-add asks for its passphrase, only its own file holds it, so a devvm
+# that's interrupted, or killed with no chance to clean up, leaves no copy.
+# The search finds a line of the key wherever it is: in the key's file, in
+# its own pattern and nowhere else, devvm's logs included.
+env TMPDIR=$WORK/tmp
+mkdir $TMPDIR $WORK/keys
+exec stub key deploy
+cp stdout $WORK/keys/deploy
+exec sh -c 'sed -n 5p "$WORK/keys/deploy" > "$WORK/pattern"'
+exec sh -c ': > "$STUB_DIR/ssh-add-hangs"'
+
+! exec devvm ssh-agent add $WORK/keys/deploy &int&
+wait_file $STUB_DIR/hanging
+exec sh find.sh
+cmpenv stdout only
+kill -INT int
+wait int
+exec sh find.sh
+cmpenv stdout only
+rm $STUB_DIR/hanging
+
+! exec devvm ssh-agent add $WORK/keys/deploy &killed&
+wait_file $STUB_DIR/hanging
+kill -KILL killed
+wait killed
+exec sh find.sh
+cmpenv stdout only
+exec ls -A $TMPDIR
+! stdout .
+rm $STUB_DIR/hanging $STUB_DIR/ssh-add-hangs
+
+# The copy that an older devvm left goes when a command such as devvm
+# retention runs, which says so on stderr. One that a process still names
+# stays.
+mkdir $TMPDIR/devvm-key.123 $TMPDIR/devvm-key.456
+exec chmod 700 $TMPDIR/devvm-key.123 $TMPDIR/devvm-key.456
+cp $WORK/keys/deploy $TMPDIR/devvm-key.123/key
+cp $WORK/keys/deploy $TMPDIR/devvm-key.456/key
+exec touch -t 202601010000 $TMPDIR/devvm-key.123 $TMPDIR/devvm-key.456
+! exec tail -f $TMPDIR/devvm-key.456/key &use&
+exec sh -c 'until ps -A -ww -o command= | grep -q "[t]ail -f $TMPDIR/devvm-key.456/key"; do sleep 0.1; done'
+exec devvm retention --json
+stdout '\A{\n'
+stderr '\Adevvm: key_copy_deleted_plain fingerprint=SHA256:\S{43} path=\S*/tmp/devvm-key\.123/key\n'
+! stderr 'devvm-key\.456'
+! exists $TMPDIR/devvm-key.123
+exists $TMPDIR/devvm-key.456/key
+kill use
+wait use
+exec devvm retention --json
+stderr '\Adevvm: key_copy_deleted_plain fingerprint=SHA256:\S{43} path=\S*/tmp/devvm-key\.456/key\n'
+! exists $TMPDIR/devvm-key.456
+
+# A public key's copy and one cut short go too. Folders that hold something
+# else stay: five are named, and the rest counted.
+exec sh old.sh 1 key.pub 'ssh-ed25519 AAAA'
+exec sh old.sh 2 .key.tmp-7 '-----BEGIN'
+exec sh -c 'for i in 11 12 13 14 15 16 17; do sh old.sh $i notes mine; done'
+exec devvm retention --json
+stderr '^key_copy_deleted_public path=\S*/tmp/devvm-key\.1/key\.pub$'
+stderr '^devvm: key_copy_deleted_unread path=\S*/tmp/devvm-key\.2/\.key\.tmp-7$'
+stderr -count=5 '^devvm: key_copy_unknown path=\S*/tmp/devvm-key\.1[1-7]$'
+stderr '^devvm: key_copies_kept count=2 dir=\S*/tmp$'
+! exists $TMPDIR/devvm-key.1
+! exists $TMPDIR/devvm-key.2
+exists $TMPDIR/devvm-key.11/notes $TMPDIR/devvm-key.17/notes
+
+-- find.sh --
+grep -rlF -f "$WORK/pattern" "$WORK" | sort
+-- old.sh --
+d=$TMPDIR/devvm-key.$1
+mkdir -m 700 "$d"
+printf '%s\n' "$3" > "$d/$2"
+touch -t 202601010000 "$d"
+-- only --
+$WORK/keys/deploy
+$WORK/pattern

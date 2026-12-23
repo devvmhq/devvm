@@ -88,15 +88,14 @@ func checkTemp(m *module, r rules) []violation {
 
 // devvmTempSites are the functions that keep the system's temporary
 // folder, each with why: what they put there is small and goes when they
-// return.
+// return, or they only clean it up.
 func devvmTempSites() map[string]string {
 	return map[string]string{
 		"internal/platform/pinrun_linux.go: Probe":                  "a folder for one 6-byte file, which says whether this kernel keeps pins",
 		"internal/platform/clipboard_darwin.go: Clipboard.readClip": "the copied image, on macOS alone, where TMPDIR is always the user's own folder on disk",
 		"internal/backend/lima/slimvm.go: slimDisks.importDisk":     "a qcow2 overlay's header, which holds none of the disk's data",
 		"internal/vm/clonestate.go: ignoredThen":                    "the .gitignore files of one stash entry",
-		"internal/sshagent/sshagent.go: Agent.load":                 "a copy of an SSH key, a secret, which never reaches the disk where /tmp is in memory",
-		"internal/sshagent/sshagent.go: Agent.unload":               "the public half of an SSH key, one at a time",
+		"internal/sshagent/keycopies.go: NewKeyCopies":              "makes nothing there: it's where devvm 0.2.1 and older left copies of SSH keys, which it finds to delete",
 	}
 }
 

@@ -1,10 +1,11 @@
 package main
 
 import (
-	"regexp"
+	"io"
 	"slices"
 	"strings"
 
+	"github.com/devvmhq/devvm/internal/stubtest/stubkey"
 	"github.com/devvmhq/devvm/internal/stubtest/stubstate"
 )
 
@@ -21,16 +22,16 @@ func sshAgent(c *call) int {
 	}))
 }
 
-// spaces are runs of spaces, which a logged key's line has as one.
-var spaces = regexp.MustCompile(` {2,}`)
-
 // sshAdd stands in for ssh-add. It logs every call to $STUB_LOG with the
 // agent it was given (SOCK=$SSH_AUTH_SOCK), and only the ssh-agent
-// stub's agent runs (exit 2 for any other). A key file's contents stand
-// for the key: added, it is logged again as key:<contents>, and held
-// (once) as fingerprint SHA256:fp-<contents> with that comment. -l lists
-// the keys held, -L their contents as the public keys, and -d FILE
-// deletes the key FILE holds.
+// stub's agent runs (exit 2 for any other). It takes the test keys that
+// stub key prints, from a file or, for -, from its input: added, a key is
+// logged again as key:<name> and held once. -l lists the keys held, -L
+// their public halves, and -d deletes the key whose public half it gets.
+// Its switch:
+//
+//	ssh-add-hangs   adding a key hangs (touching hanging first), as a
+//	                question for its passphrase does
 func sshAdd(c *call) int {
 	c.log("SOCK=" + c.agent())
 	st, err := c.state()
@@ -48,40 +49,50 @@ func sshAdd(c *call) int {
 		}
 		for _, k := range st.Agent.Keys {
 			if c.arg(0) == "-L" {
-				k = strings.Fields(k)[2]
+				k = stubkey.Public(strings.Fields(k)[2])
 			}
 			c.print(k + "\n")
 		}
 		return 0
 	}
-	key, err := readFile(c.last())
+	name, err := sshKey(c)
 	if err != nil {
 		return c.status(err)
 	}
-	content := strings.TrimRight(string(key), "\n")
-	words := slices.Concat([]string{"ssh-add"}, c.args[:max(0, len(c.args)-1)], []string{"key:" + content})
-	c.logLine(c.getenv("STUB_LOG"), spaces.ReplaceAllString(strings.Join(words, " "), " "))
+	words := slices.Concat([]string{"ssh-add"}, c.args[:max(0, len(c.args)-1)], []string{"key:" + name})
+	c.logLine(c.getenv("STUB_LOG"), strings.Join(words, " "))
+	if c.arg(0) != "-d" && c.on("ssh-add-hangs") {
+		return c.hang()
+	}
 	return c.status(c.update(func(st *stubstate.State) error {
 		if st.Agent == nil {
 			return errStatus(2)
 		}
-		fp := " SHA256:fp-" + content + " "
-		st.Agent.Keys = slices.DeleteFunc(st.Agent.Keys, func(k string) bool { return strings.Contains(k, fp) })
+		held := "256 " + stubkey.Fingerprint(name) + " " + name + " (ED25519)"
+		st.Agent.Keys = slices.DeleteFunc(st.Agent.Keys, func(k string) bool { return k == held })
 		if c.arg(0) != "-d" {
-			st.Agent.Keys = append(st.Agent.Keys, "256 SHA256:fp-"+content+" "+content+" (ED25519)")
+			st.Agent.Keys = append(st.Agent.Keys, held)
 		}
 		return nil
 	}))
 }
 
-// sshKeygen stands in for ssh-keygen: -lf FILE prints a fingerprint for a
-// key file's contents (SHA256:fp-<contents>, as the ssh-add stub holds
-// it), and fails for an empty one; anything else fails.
-func sshKeygen(c *call) int {
-	key, err := readFile(c.arg(1))
-	if c.arg(0) != "-lf" || err != nil || len(key) == 0 {
-		return 1
+// sshKey is the name of the test key in the file that c's last argument
+// names, or in its input for -.
+func sshKey(c *call) (string, error) {
+	var data []byte
+	var err error
+	if c.last() == "-" {
+		data, err = io.ReadAll(io.LimitReader(c.stdin, 64<<10))
+	} else {
+		data, err = readFile(c.last())
 	}
-	c.print("256 SHA256:fp-" + strings.TrimRight(string(key), "\n") + " c (ED25519)\n")
-	return 0
+	if err != nil {
+		return "", err
+	}
+	name, ok := stubkey.Name(data)
+	if !ok {
+		return "", errStatus(1)
+	}
+	return name, nil
 }

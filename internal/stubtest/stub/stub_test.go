@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/stubtest"
+	"github.com/devvmhq/devvm/internal/stubtest/stubkey"
 	"github.com/devvmhq/devvm/internal/stubtest/stubstate"
 )
 
@@ -812,7 +813,8 @@ func TestSSH(t *testing.T) {
 }
 
 // ssh-agent runs an agent; ssh-add adds, lists and deletes its keys on
-// that agent alone; ssh-keygen fingerprints a key file.
+// that agent alone, from a file or its input, and takes only a key that
+// stub key prints.
 func TestAgent(t *testing.T) {
 	s := newSandbox(t)
 	s.fails(1, "ssh-agent", "-D")
@@ -824,16 +826,23 @@ func TestAgent(t *testing.T) {
 	if _, out, _ := s.run("", "ssh-add", "-l"); out != "The agent has no identities.\n" {
 		t.Errorf("-l %q", out)
 	}
-	s.write("deploy", "deploy\n")
-	s.ok("", "ssh-add", "-t", "12h", filepath.Join(s.dir, "deploy"))
+	key := s.ok("", "stub", "key", "deploy")
+	s.write("deploy", key)
+	s.ok(key, "ssh-add", "-t", "12h", "-")
 	s.ok("", "ssh-add", filepath.Join(s.dir, "deploy"))
-	if out := s.ok("", "ssh-add", "-l"); out != "256 SHA256:fp-deploy deploy (ED25519)\n" {
-		t.Errorf("-l %q", out)
+	if out, want := s.ok("", "ssh-add", "-l"), "256 "+stubkey.Fingerprint("deploy")+" deploy (ED25519)\n"; out != want {
+		t.Errorf("-l %q, want %q", out, want)
 	}
-	if out := s.ok("", "ssh-add", "-L"); out != "deploy\n" {
-		t.Errorf("-L %q", out)
+	pub := s.ok("", "ssh-add", "-L")
+	if want := stubkey.Public("deploy") + "\n"; pub != want {
+		t.Errorf("-L %q, want %q", pub, want)
 	}
-	s.ok("", "ssh-add", "-d", filepath.Join(s.dir, "deploy"))
+	s.touch("ssh-add-hangs")
+	s.ok(key, "ssh-add", "-")
+	if len(s.slept) != 1 || !exists(filepath.Join(s.dir, "hanging")) {
+		t.Errorf("ssh-add-hangs: slept %v", s.slept)
+	}
+	s.ok(pub, "ssh-add", "-d", "-")
 	if keys := s.state().Agent.Keys; len(keys) != 0 {
 		t.Errorf("after -d: %q", keys)
 	}
@@ -841,11 +850,9 @@ func TestAgent(t *testing.T) {
 	if got := s.calls(); !slices.Contains(got, "ssh-add -t 12h key:deploy") || !slices.Contains(got, "ssh-add key:deploy") {
 		t.Errorf("calls %q", got)
 	}
-	if out := s.ok("", "ssh-keygen", "-lf", filepath.Join(s.dir, "deploy")); out != "256 SHA256:fp-deploy c (ED25519)\n" {
-		t.Errorf("ssh-keygen %q", out)
-	}
-	s.touch("empty")
-	s.fails(1, "ssh-keygen", "-lf", filepath.Join(s.dir, "empty"))
+	s.fails(1, "ssh-add", "-")
+	s.write("other", "not a key\n")
+	s.fails(1, "ssh-add", filepath.Join(s.dir, "other"))
 }
 
 // security keeps the Keychain's items in the state, a value never in

@@ -3,7 +3,7 @@
 # that writes the same small dist/ each time (unless told to record what
 # a real one would leak), a mise.lock of file:// tarballs, and a podman
 # and a docker that run the container's command here. The system's
-# commands, not the stubs (ssh-keygen's): git signs with ssh-keygen.
+# commands, not the stubs: git signs with ssh-keygen.
 [!exec:git] skip
 env GIT_CONFIG_NOSYSTEM=1
 env PATH=$WORK/bin:/usr/bin:/bin

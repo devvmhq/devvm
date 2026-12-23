@@ -53,7 +53,6 @@ func stubs() map[string]func(*call) int {
 		"ssh":                 ssh,
 		"ssh-add":             sshAdd,
 		"ssh-agent":           sshAgent,
-		"ssh-keygen":          sshKeygen,
 		"stub":                control,
 		"sw_vers":             swVers,
 		"tmutil":              tmutil,

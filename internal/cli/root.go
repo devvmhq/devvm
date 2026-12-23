@@ -12,6 +12,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/proxy"
+	"github.com/devvmhq/devvm/internal/sshagent"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/ui"
 )
@@ -61,6 +62,8 @@ func newRoot(a *app) *cobra.Command {
 				if err := checkLayout(cmd.Context(), a); err != nil {
 					return ranError{err}
 				}
+				// Whichever command it is, as whoever has a copy may never use the agent again.
+				sshagent.NewKeyCopies(u).Remove(cmd.Context())
 			}
 			if !skipsRetention(cmd) {
 				autoRetain(cmd.Context(), a)

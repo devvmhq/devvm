@@ -18,6 +18,7 @@ import (
 	"github.com/devvmhq/devvm/internal/netpolicy"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/redact"
 	"github.com/devvmhq/devvm/internal/sshagent"
 	"github.com/devvmhq/devvm/internal/state"
 )
@@ -81,9 +82,9 @@ func TestSSHAddOffStatusLine(t *testing.T) {
 				under("ssh-add " + strings.Join(args, " "))
 				return sshAdd(ctx, args...)
 			}
-			e.Agent.Run = func(ctx context.Context, terminal bool, argv ...string) (string, int) {
+			e.Agent.Run = func(ctx context.Context, key redact.Secret, argv ...string) (string, int) {
 				under(strings.Join(argv, " "))
-				return agentRun(ctx, terminal, argv...)
+				return agentRun(ctx, key, argv...)
 			}
 			st := existingVM(t, e, Options{Network: "open", SSHAgent: true})
 			if err := set(t, st, keyAgent, mode); err != nil {
