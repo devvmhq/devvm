@@ -283,6 +283,15 @@ func layerCases() []ruleCase {
 			want:  &want{ruleLayers, "leaves import nothing of devvm's"},
 		},
 		{
+			name:  "daemon importing devvm's but safefile",
+			files: map[string]string{"internal/daemon/a.go": imports("daemon", "internal/vmname")},
+			want:  &want{ruleLayers, "internal/daemon is standard library only, with internal/safefile"},
+		},
+		{
+			name:  "daemon importing safefile",
+			files: map[string]string{"internal/daemon/a.go": imports("daemon", "internal/safefile")},
+		},
+		{
 			name:  "leaktest outside tests",
 			files: map[string]string{"internal/vm/a.go": imports("vm", "internal/leaktest")},
 			want:  &want{ruleLayers, "stubtest, leaktest, memnet and exectest are for tests"},

@@ -478,6 +478,7 @@ func unforwardedUnknown(t *testing.T, f Forwards, vm vmname.VM, list string, pid
 	for name, data := range map[string]string{
 		"another process's": strconv.Itoa(pid+1) + "\n8000\n9000\n\n80\n",
 		"an older devvm's":  strconv.Itoa(pid) + "\n8000\n9000,80\n",
+		"a too long":        strconv.Itoa(pid) + "\n8000\n9000\n8001\n80\n" + strings.Repeat("x", 4<<20) + "\n",
 	} {
 		if err := state.WriteFile(rec, []byte(data)); err != nil {
 			t.Fatal(err)
@@ -497,6 +498,30 @@ func unforwardedUnknown(t *testing.T, f Forwards, vm vmname.VM, list string, pid
 	}
 	if un := f.Unforwarded(vm, list); un.InUse != nil || un.Limit != nil || un.Refused != nil {
 		t.Errorf("Unforwarded without a record = %+v", un)
+	}
+}
+
+// The largest record a forwarder can write, every port in one of its
+// lists, reads within its cap.
+func TestForwardsRecordFitsCap(t *testing.T) {
+	f, _, _ := testForwards(t)
+	const vm vmname.VM = "devvm-a-0123456789abca"
+	if err := state.PrivateDir(f.Dirs.VM(vm).Run()); err != nil {
+		t.Fatal(err)
+	}
+	pid, err := f.proc(vm).Start(f.Detach, daemon.Cmd{Path: f.Self, Args: []string{Cmd, "-vm", vm.String()}, Status: f.Dirs.VM(vm).Forwarder(".status")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var every []int
+	for p := 1; p <= 65535; p++ {
+		every = append(every, p)
+	}
+	if err := f.record(vm, pid, nil, failedPorts{limit: every}); err != nil {
+		t.Fatal(err)
+	}
+	if rec, ok := f.recorded(vm); !ok || len(rec.failed.limit) != len(every) {
+		t.Errorf("the largest record: %d ports, %v", len(rec.failed.limit), ok)
 	}
 }
 

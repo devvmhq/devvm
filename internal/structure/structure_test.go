@@ -183,10 +183,17 @@ func devvmLayers() []layer {
 			to: []string{"..."},
 		},
 		{
+			// It reads its small files through safefile, a leaf, so it
+			// stays standard library only beneath, as the proxy needs.
+			name: "internal/daemon is standard library only, with internal/safefile",
+			from: []string{"internal/daemon"}, exceptTo: []string{"internal/safefile"},
+			to: []string{"..."},
+		},
+		{
 			name: "leaves import nothing of devvm's",
 			from: []string{
 				"assets", "locales", "packaging", "internal/platform", "internal/msg/gen", "internal/testbuild",
-				"internal/shell", "internal/vmname", "internal/daemon", "internal/fetch", "internal/jsonc",
+				"internal/shell", "internal/vmname", "internal/fetch", "internal/jsonc",
 				"internal/redact", "internal/agents", "internal/safefile", "internal/landlock", "internal/leaktest", "internal/memnet", "internal/minisign/...",
 				"internal/baseindex", "internal/exectest",
 			},

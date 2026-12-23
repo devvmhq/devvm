@@ -21,6 +21,7 @@ import (
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/ports"
 	"github.com/devvmhq/devvm/internal/proxy"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmlog"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -300,6 +301,11 @@ type forwarderRecord struct {
 // wrongly said to be in use.
 const recordLines = 5
 
+// recordMax caps a read of a record: the largest a forwarder writes, every
+// port once across its lists, is well within it. One past it is read as
+// none.
+const recordMax = 1 << 20
+
 // recorded returns the VM's forwarder's record, with ok when its forwarder
 // runs and that process wrote it.
 func (f Forwards) recorded(vm vmname.VM) (forwarderRecord, bool) {
@@ -307,7 +313,7 @@ func (f Forwards) recorded(vm vmname.VM) (forwarderRecord, bool) {
 	if !ok {
 		return forwarderRecord{}, false
 	}
-	data, err := os.ReadFile(f.Dirs.VM(vm).Forwarder(".forwarded"))
+	data, err := safefile.Read(f.Dirs.VM(vm).Forwarder(".forwarded"), recordMax, safefile.Opts{})
 	if err != nil {
 		return forwarderRecord{}, false
 	}

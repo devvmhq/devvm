@@ -13,9 +13,11 @@ import (
 // writes anew. A process that follows it runs while the file holds what it
 // held when the process first saw it running, and that process runs.
 
-// ReadLifeline returns what a lifeline holds, "" when it's gone.
+// ReadLifeline returns what a lifeline holds, "" when it's gone; one past
+// its cap (smallMax), or not a regular file, is an error, and holds no
+// process.
 func ReadLifeline(path string) (string, error) {
-	b, err := os.ReadFile(path) //nolint:gosec // the backend's own file for the VM
+	b, err := readSmall(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}

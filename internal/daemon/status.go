@@ -33,7 +33,7 @@ func WriteStatus(path string, pid int, data string) error {
 // it has said it whole: never another process's, such as an earlier
 // start's.
 func readStatus(path string, pid int) (string, bool) {
-	b, err := os.ReadFile(path) //nolint:gosec // devvm's own file for the process
+	b, err := readSmall(path)
 	if err != nil {
 		return "", false
 	}

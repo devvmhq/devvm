@@ -7,6 +7,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/safefile"
 )
 
 // A Proc is one of devvm's background processes, found by its pid file:
@@ -177,10 +179,22 @@ func writeLine(path, s string) error {
 	return err
 }
 
+// smallMax caps a read of the small files a process's state is in: a pid
+// file, a status file (a pid and what the process said, a proxy's
+// address) and a lifeline (a pid, and what else its backend writes). One
+// past it is read as none.
+const smallMax = 4096
+
+// readSmall reads one of those files, a regular file within smallMax,
+// never waiting on a FIFO swapped in for it (safefile.Read).
+func readSmall(path string) ([]byte, error) {
+	return safefile.Read(path, smallMax, safefile.Opts{})
+}
+
 // readLine reads the pid on a file's first line, written whole
 // (writeLine): ok is false for none, a partial one or no pid.
 func readLine(path string) (int, bool) {
-	b, err := os.ReadFile(path) //nolint:gosec // devvm's own run folder
+	b, err := readSmall(path)
 	if err != nil {
 		return 0, false
 	}

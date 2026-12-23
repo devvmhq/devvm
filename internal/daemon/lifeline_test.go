@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -64,6 +66,48 @@ func TestLifelineHolds(t *testing.T) {
 		if LifeRuns(life) {
 			t.Errorf("LifeRuns(%q)", life)
 		}
+	}
+}
+
+// The small files a process's state is in, its pid file, its status file
+// and a lifeline, are read only up to their cap: one past it, whatever its
+// first line says, reads as none, never read whole, and one that isn't a
+// regular file (a FIFO, which would hold a plain read) reads as none at
+// once. One at its cap still reads.
+func TestSmallFilesCapped(t *testing.T) {
+	dir := t.TempDir()
+	me := strconv.Itoa(os.Getpid())
+	long := filepath.Join(dir, "long")
+	write(t, long, me+"\n"+strings.Repeat("x", 1<<16)+"\n")
+	fifo := filepath.Join(dir, "fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{long, fifo} {
+		if pid, ok := readLine(path); ok {
+			t.Errorf("readLine(%s) = %d", filepath.Base(path), pid)
+		}
+		if data, ok := readStatus(path, os.Getpid()); ok {
+			t.Errorf("readStatus(%s) = %d bytes", filepath.Base(path), len(data))
+		}
+		if life, err := ReadLifeline(path); err == nil {
+			t.Errorf("ReadLifeline(%s) = %d bytes", filepath.Base(path), len(life))
+		}
+		if (Lifeline{Path: path, Life: me}).Holds() {
+			t.Errorf("a lifeline %s holds", filepath.Base(path))
+		}
+	}
+	full := filepath.Join(dir, "full")
+	data := strings.Repeat("x", smallMax-len(me)-2)
+	write(t, full, me+"\n"+data+"\n")
+	if pid, ok := readLine(full); !ok || pid != os.Getpid() {
+		t.Errorf("readLine at the cap = %d, %v", pid, ok)
+	}
+	if got, ok := readStatus(full, os.Getpid()); !ok || got != data {
+		t.Errorf("readStatus at the cap = %d bytes, %v", len(got), ok)
+	}
+	if life, err := ReadLifeline(full); err != nil || life != me+"\n"+data {
+		t.Errorf("ReadLifeline at the cap = %d bytes, %v", len(life), err)
 	}
 }
 
