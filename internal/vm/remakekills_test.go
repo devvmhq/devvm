@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/backend"
@@ -276,6 +277,40 @@ type killRun struct {
 	seen  map[string]bool
 	queue []world
 	path  string // the current devvm's
+	log   runLog // the current devvm's run log
+}
+
+// runLog is a run log that the goroutines of a command write at once, as
+// a transfer's output and its errors do.
+type runLog struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *runLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+// take returns what the log has, and empties it for the next devvm.
+func (l *runLog) take() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s := l.b.String()
+	l.b.Reset()
+	return s
+}
+
+// failure says how the current devvm failed with err: its message's
+// names, each cause under it, which the names leave out, and its run log,
+// which has what the VM's commands said.
+func (r *killRun) failure(err error) string {
+	var causes []string
+	for c := errors.Unwrap(err); c != nil; c = errors.Unwrap(c) {
+		causes = append(causes, msg.NamesOf(c))
+	}
+	return fmt.Sprintf("%s, because %q; its run log:\n%s", msg.NamesOf(err), causes, r.log.take())
 }
 
 // killEverywhere runs c, then resumes every state it can leave that isn't
@@ -314,6 +349,7 @@ func killEverywhere(t *testing.T, c killCase, seen map[string]bool) int {
 	}
 	reg.NewVMs = "fake"
 	e.Registry = reg
+	fake(e).Log = &r.log
 	var cleanups []func(context.Context)
 	fake(e).OnCleanup = func(undo func(context.Context)) func() {
 		i := len(cleanups)
@@ -324,7 +360,7 @@ func killEverywhere(t *testing.T, c killCase, seen map[string]bool) int {
 
 	err = r.command()
 	if c.fails == "" && err != nil {
-		t.Fatal(msg.NamesOf(err))
+		t.Fatal(r.failure(err))
 	}
 	if c.fails != "" {
 		if err == nil {
@@ -470,8 +506,9 @@ func (r *killRun) resume(w world) {
 		copyWorld(t, filepath.Join(w.dir, strconv.Itoa(i)), root)
 	}
 	r.k.Instances, r.k.disks, r.path = maps.Clone(w.instances), maps.Clone(w.disks), w.path+" | devvm"
+	r.log.take() // the devvms' before this one's
 	if err := (Launch{r.e}).Up(t.Context(), Options{}); err != nil {
-		t.Errorf("%s: %s", r.path, msg.NamesOf(err))
+		t.Errorf("%s: %s", r.path, r.failure(err))
 		return
 	}
 	if st := readState(t, r.e.Dirs, r.vm); !r.made(st) {
@@ -486,8 +523,9 @@ func (r *killRun) resume(w world) {
 			}
 		}
 		r.path += " | again"
+		r.log.take()
 		if err := r.command(); err != nil {
-			t.Errorf("%s: %s", r.path, msg.NamesOf(err))
+			t.Errorf("%s: %s", r.path, r.failure(err))
 			return
 		}
 	}

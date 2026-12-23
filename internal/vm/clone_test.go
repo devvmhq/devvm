@@ -103,8 +103,10 @@ func cloneEnv(t *testing.T) (e *Env, f *backendtest.Fake, vmfs string) {
 			cmd.Env = append(cmd.Env, stubs.Vars()...)
 		case len(argv) >= 5 && argv[0] == "sh" && argv[1] == "-c":
 			// A clone's script: its first argument the project folder, in
-			// vmfs, the rest relative to it.
-			cmd = exec.CommandContext(t.Context(), "bash", append([]string{"-c", `sudo() { "$@"; }; ` + argv[2], argv[3], vmfs + argv[4]}, argv[5:]...)...) //nolint:gosec // the test's own
+			// vmfs, the rest relative to it. Its sync is the VM's, and
+			// here it would wait for the whole machine's disks, as
+			// runSeedScript's would.
+			cmd = exec.CommandContext(t.Context(), "bash", append([]string{"-c", `sudo() { "$@"; }; sync() { :; }; ` + argv[2], argv[3], vmfs + argv[4]}, argv[5:]...)...) //nolint:gosec // the test's own
 			// testGitVars, then the test's environment, which a test may
 			// change after, then the stubs.
 			cmd.Env = append(append(testGitVars(), stubtest.GitEnv(os.Environ())...), stubs.Vars()...)
