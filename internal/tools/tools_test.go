@@ -603,6 +603,41 @@ func TestRefreshDaily(t *testing.T) {
 	}
 }
 
+// A check's log replaces the last one's, its .1 file too, and is
+// appended to, so once its keeper empties it, what the check writes next
+// starts at the log's start, with no hole before.
+func TestRefreshDailyAppends(t *testing.T) {
+	e := newEnv(t)
+	e.locked(t, fixture(t))
+	if err := os.MkdirAll(e.Dirs.Logs(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, e.Dirs.ToolsCheckLog()+".1", []byte("the last check's\n"))
+	old := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(e.Dirs.ToolLockChecked(), old, old); err != nil {
+		t.Fatal(err)
+	}
+	e.Detach = func(c daemon.Cmd) (int, error) {
+		if _, err := c.Out.WriteString("before\n"); err != nil {
+			return 0, err
+		}
+		if err := os.Truncate(c.Out.Name(), 0); err != nil {
+			return 0, err
+		}
+		_, err := c.Out.WriteString("after\n")
+		return 1, err
+	}
+	if err := e.RefreshDaily(); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(read(t, e.Dirs.ToolsCheckLog())); got != "after\n" {
+		t.Errorf("the log once emptied and written: %q, want %q", got, "after\n")
+	}
+	if _, err := os.Stat(e.Dirs.ToolsCheckLog() + ".1"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the last check's .1 file: %v", err)
+	}
+}
+
 // newerLock is the fixture with every tool newer, and node built from
 // source on musl (its musl builds not out yet, as for days after a node
 // release).

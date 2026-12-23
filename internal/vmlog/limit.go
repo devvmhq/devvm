@@ -5,8 +5,9 @@
 // hold a log's file to a size while it's written, copying its end to
 // <log>.1 and emptying it, whether devvm's process appends to it or
 // another program (Lima, QEMU, Apple's Virtualization framework) writes
-// it at its own offset. The proxy keeps its own logs (proxy.rotating), as
-// it imports only the standard library.
+// it at its own offset. The daily tools check holds its own log, which no
+// VM drives, with Keep too. The proxy keeps its own logs
+// (proxy.rotating), as it imports only the standard library.
 package vmlog
 
 import (

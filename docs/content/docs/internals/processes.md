@@ -18,7 +18,7 @@ Every process here runs as you. devvm runs its own long-running processes as its
 | [The link session](#the-link-session), `devvm _links` | a start or a change of links, for a client with links | when the client stops or has no links, or `devvm stop` | none |
 | [ssh masters and relays](#ssh-masters-and-relays) | the forwarder, the link session and devvm | with the process that started them | none |
 | [The QEMU wrapper](#the-qemu-wrapper-and-its-keeper), `devvm _qemu` | Lima, on Linux hosts | with QEMU | QEMU's restricted network, and a user namespace for a VM with `.git` pins |
-| [The daily tools check](#the-daily-tools-check), `devvm _refresh-tools` | a launch of an existing VM, once a day | when the check is done | none |
+| [The daily tools check](#the-daily-tools-check), `devvm _refresh-tools` | a launch of an existing VM, once a day | when the check is done, or after 30 minutes | none |
 | [The desktop relay](#the-desktop-relay) | `devvm desktop` | with `devvm desktop` | none |
 | [The SSH agents](#the-ssh-agents) | you, or `devvm` for devvm's own | devvm's own: at logout or a reboot | none |
 | [Lima's hostagent](#limas-hostagent) | `limactl start` | when the VM stops | a Seatbelt profile on macOS, for a confined VM or a build |
@@ -130,8 +130,8 @@ The keeper dies with `devvm _qemu exec`, and QEMU with the keeper. `devvm _qemu 
 
 - **Holds:** the company proxy's password, when `config.toml` sets the proxy, in the environment of the mise it runs.
 - **Reads:** nothing from a VM. It downloads devvm's pinned mise, checked by its SHA-256, mise reads the tools' versions from the internet, and the check fetches .NET's release data.
-- **Writes:** the shared tools' lock, under its lock, the time of the check, and its output to `~/.local/share/devvm/logs/tools-check.log`, which each check starts empty.
-- **Starts and ends:** a launch of an existing VM starts it when the shared tools have a lock file and a day has passed since the last check, and doesn't wait for it. `DEVVM_NO_TOOL_CHECK` turns it off.
+- **Writes:** the shared tools' lock, under its lock, the time of the check, and its output to `~/.local/share/devvm/logs/tools-check.log`, which each check starts empty, its `.1` file deleted. While the check runs, the log is held to 1 MiB, with a `.1` file of as much, looked at every second.
+- **Starts and ends:** a launch of an existing VM starts it when the shared tools have a lock file and a day has passed since the last check, and doesn't wait for it. It ends when it's done, or after 30 minutes, the mise it runs with it, and the lock stays as it was. `DEVVM_NO_TOOL_CHECK` turns it off.
 
 ## The desktop relay
 

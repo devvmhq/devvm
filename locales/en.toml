@@ -4069,6 +4069,9 @@ other = "checking for newer shared tools"
 [tools_check_failed]
 other = "The check for newer shared tools failed, so devvm uses the versions it last found."
 
+[tools_check_timed_out]
+other = "The check for newer shared tools stopped after {{.minutes}} minutes, its limit, so devvm uses the versions it last found."
+
 [share_waiting]
 other = "waiting for another devvm to finish with {{.dir}}"
 

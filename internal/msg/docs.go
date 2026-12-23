@@ -625,6 +625,7 @@ var docs = map[string]string{ //nolint:gosec // message IDs and pages, not crede
 	"tool_stepped_back":                "using/troubleshooting#a-new-tool-release-isnt-there-yet",
 	"tool_no_download":                 "using/troubleshooting#a-new-tool-release-isnt-there-yet",
 	"tools_check_failed":               "using/images#shared-tools",
+	"tools_check_timed_out":            "using/images#shared-tools",
 	"newer_tools":                      "using/toolchains#adding-and-removing-tools",
 	"tool_unbuilt":                     "using/troubleshooting#a-new-tool-release-isnt-there-yet",
 	"tool_needs_glibc":                 "using/from#shared-tools-and-glibc",

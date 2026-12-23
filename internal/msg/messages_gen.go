@@ -6278,6 +6278,11 @@ func ToolsCheckFailed() M {
 	return M{id: "tools_check_failed"}
 }
 
+// ToolsCheckTimedOut is [tools_check_timed_out]: "The check for newer shared tools stopped after {{.minutes}} minutes, its limit, so devvm uses the versions it last found."
+func ToolsCheckTimedOut(minutes string) M {
+	return M{id: "tools_check_timed_out", vals: []val{{"minutes", minutes}}}
+}
+
 // ToolsFailed is [tools_failed]: "Reading the shared tools of this folder's VM failed: {{.reason}}."
 func ToolsFailed(reason string) M {
 	return M{id: "tools_failed", vals: []val{{"reason", reason}}}
@@ -8249,6 +8254,7 @@ var specs = map[string]spec{
 	"tools_build_vms_deleted":          {plural: true, fields: []string{"count", "vms"}},
 	"tools_changed":                    {},
 	"tools_check_failed":               {},
+	"tools_check_timed_out":            {fields: []string{"minutes"}},
 	"tools_failed":                     {fields: []string{"reason"}},
 	"tools_joined":                     {fields: []string{"cmd", "given"}},
 	"tools_need_own_base":              {},

@@ -419,6 +419,7 @@ func devvmGoroutineSites() map[string]string {
 		"internal/cli/kernel.go: kernelNotice":              detached + "the daily kernel check's refresh, which the run waits for up to releaseWait and then leaves: the run's context and the check's own timeout bound it",
 		"internal/daemon/daemon.go: Spawn":                  "the Handle's Done, closed once it has reaped the process, which ends it",
 		"internal/tools/parallel.go: Share.buildAll":        "buildAll's wg.Wait, each slot's worker ending once the files to build are all handed out",
+		"internal/tools/tools.go: bounded":                  "bounded's <-kept, the log's keeper (vmlog.Keep) ending with bounded's cancel",
 		"internal/fetch/resume.go: Resumable.try":           detached + "the stall's AfterFunc, which only cancels the try's own context, and which the try's deferred stop ends",
 		"internal/desktop/relay.go: Relay.Serve":            "Serve's wg.Wait, for each connection's handle; the listener's closer ends with Serve's deferred cancel",
 		"internal/desktop/relay.go: Relay.dialVM":           detached + "the VM's handshake, which ends once dialVM closes the VM's connection at a timeout or ctx's end, its result in a buffered channel",

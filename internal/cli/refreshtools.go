@@ -19,7 +19,7 @@ func newRefreshToolsCmd(a *app) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			t, err := a.tools()
 			if err == nil {
-				err = tools.Versions{Env: t}.Refresh(cmd.Context())
+				err = tools.RefreshInBackground(cmd.Context(), tools.Versions{Env: t})
 			}
 			return failed(err, func(string) msg.M { return msg.ToolsCheckFailed() })
 		},

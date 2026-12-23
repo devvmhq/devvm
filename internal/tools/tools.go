@@ -29,6 +29,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,6 +42,7 @@ import (
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/settings"
 	"github.com/devvmhq/devvm/internal/state"
+	"github.com/devvmhq/devvm/internal/vmlog"
 )
 
 // ShareAt is where VMs have the share, read-only, and where the tools
@@ -272,12 +274,53 @@ func (t Versions) RefreshDaily() error {
 	if err := state.PrivateDir(t.Dirs.Logs()); err != nil {
 		return err
 	}
-	out, err := os.OpenFile(t.Dirs.ToolsCheckLog(), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) //nolint:forbidigo // the check's log, which it writes as it runs: each check's starts empty
+	// The last check's log, its .1 file (bounded's) too, gives way to
+	// this one's. Appended to, so once the check's keeper empties it, its
+	// output starts again at the start.
+	if err := os.Remove(t.Dirs.ToolsCheckLog() + ".1"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	out, err := os.OpenFile(t.Dirs.ToolsCheckLog(), os.O_WRONLY|os.O_CREATE|os.O_TRUNC|os.O_APPEND, 0o600) //nolint:forbidigo // the check's log, which it writes as it runs: each check's starts empty
 	if err != nil {
 		return err
 	}
 	defer func() { _ = out.Close() }()
 	_, err = t.Detach(daemon.Cmd{Path: t.Self, Args: []string{"_refresh-tools"}, Out: out})
+	return err
+}
+
+// checkMax is the most the daily check runs: past it, it ends, the mise
+// it runs with it, and the lock stays as it was.
+const checkMax = 30 * time.Minute
+
+// RefreshInBackground is the daily check that RefreshDaily starts, devvm
+// _refresh-tools: t's Refresh, ended at checkMax, while its output,
+// tools-check.log, which it writes as it runs, is held to vmlog.OwnMax.
+// It's no method of Versions', which has as many as a type may.
+func RefreshInBackground(ctx context.Context, t Versions) error {
+	return bounded(ctx, t.Dirs.ToolsCheckLog(), checkMax, t.Refresh)
+}
+
+// bounded runs run, ended at limit, while the log at path is held to
+// vmlog.OwnMax (vmlog.Keep), and waits for the log's keeper to end
+// before it returns. A run that fails once limit has passed is wrapped in
+// tools_check_timed_out, which names the limit, its error the cause; a
+// message the error already carries, such as a resolve's failure, is
+// still the one devvm shows.
+func bounded(ctx context.Context, path string, limit time.Duration, run func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	kept := make(chan struct{})
+	go func() {
+		defer close(kept)
+		vmlog.Keep(ctx, []string{path}, vmlog.OwnMax, vmlog.KeepEvery)
+	}()
+	err := run(ctx)
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = msg.ToolsCheckTimedOut(strconv.Itoa(int(limit.Minutes()))).Because(err)
+	}
+	cancel()
+	<-kept
 	return err
 }
 

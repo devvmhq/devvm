@@ -23,8 +23,8 @@ const (
 	// runs (KeepVM's): its serial console's, and its host process's own.
 	VMMax = 10 << 20
 	// OwnMax is the cap of the log of one of devvm's background
-	// processes for a VM (Capped's): the port forwarder's and the link
-	// session's.
+	// processes: for a VM, the port forwarder's and the link session's
+	// (Capped's), and the daily tools check's (Keep's).
 	OwnMax = 1 << 20
 )
 
