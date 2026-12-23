@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -850,6 +851,9 @@ func TestCarryMatrix(t *testing.T) {
 	t.Parallel()
 	if carryReal() {
 		t.Skip("the matrix proves the carry's rules, which its fakes run as the real tools do; the other cases check the tools")
+	}
+	if runtime.GOOS != "linux" {
+		t.Skip("the carry runs in Linux VMs alone. Elsewhere the matrix has no stops before a redirected write, which need /proc, and runs the script with the host's own tools, so a Linux host's gate proves it; a Mac also starts its processes too slowly for it to end within the gate's time")
 	}
 	full := os.Getenv(carryMatrixEnv) != ""
 	// By default every fourth stop has one of the combos in turn, and a second stop comes after every eighth set
