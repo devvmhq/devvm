@@ -75,6 +75,7 @@ Each script runs in a sandbox under `/tmp`, never the real folders:
 | `DEVVM_MESSAGES` | `names`, so messages print as their [names](cli.md#names-mode) |
 | `STUB_DIR` | `stub/`, for stubs' state |
 | `STUB_LOG` | `stub/calls`, the stubs' call log |
+| `DEVVM_SANDBOX_OPEN` | `stub/`, which a sandboxed start's profile on macOS opens to the stub `limactl` that `sandbox-exec` runs, so it reads and writes its state and log there under the real profile |
 | `DEVVM_SECRET_SERVICE` | `devvm-test`, the Keychain service name |
 | `DEVVM_UBUNTU_URL` | `ubuntu/`, with a dated release as Ubuntu signed it. Its cloud image is a gigabyte, so the sandbox has a stand-in for this host's in `data/devvm/images/ubuntu/`, named for its SHA-256 in the release's checksums, as if devvm had downloaded it, and a script that tests the download or the import from Lima's cache removes it |
 | `DEVVM_TOOL_SLOTS` | 1, so tool images build one at a time and the stubs' calls keep their order, and `tools_side_by_side.txtar` sets 3 |

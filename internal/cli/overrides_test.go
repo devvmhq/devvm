@@ -32,7 +32,7 @@ func TestReleaseReadsNoOverrides(t *testing.T) {
 	for _, k := range []string{
 		"DEVVM_HOST_MISE", "DEVVM_KVM", "DEVVM_UBUNTU_URL", "DEVVM_UNREVIEWED", "DEVVM_LAYOUT", "DEVVM_SNAPSHOT", "DEVVM_SNAPSHOT_URL", "DEVVM_ARCHIVE_KEY", "DEVVM_ARCHIVE_URL",
 		"DEVVM_REPO_URL", "DEVVM_RELEASE_KEY", "DEVVM_RELEASE_KEYS", "DEVVM_RELEASE_CA", "DEVVM_TEST_VERSION", "DEVVM_HISTORY_MAX", "DEVVM_TOOL_SLOTS", "DEVVM_LIMA_TEMPLATES", "DEVVM_CLOCK_WAIT",
-		"DEVVM_BASE_URL", "DEVVM_BASE_KEYS",
+		"DEVVM_BASE_URL", "DEVVM_BASE_KEYS", "DEVVM_SANDBOX_OPEN",
 		platform.TestCPUs, platform.TestMemoryGiB, platform.TestFreeGiB, platform.TestListWait,
 	} {
 		t.Setenv(k, "1")
@@ -55,8 +55,8 @@ func TestReleaseReadsNoOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := r.Lookup("lima")
-	if l, _ := backend.As[*lima.Lima](b); l.KVM != "/dev/kvm" || len(r.Unreviewed) != 0 || l.Templates() == "1" {
-		t.Errorf("KVM %q, let through %v, templates %q", l.KVM, r.Unreviewed, l.Templates())
+	if l, _ := backend.As[*lima.Lima](b); l.KVM != "/dev/kvm" || len(r.Unreviewed) != 0 || l.Templates() == "1" || l.SandboxOpen != nil {
+		t.Errorf("KVM %q, let through %v, templates %q, sandbox opens %q", l.KVM, r.Unreviewed, l.Templates(), l.SandboxOpen)
 	}
 	// New images and VMs get the slim layout, whatever DEVVM_LAYOUT says,
 	// and a slim base's snapshot is Ubuntu's, checked with devvm's own

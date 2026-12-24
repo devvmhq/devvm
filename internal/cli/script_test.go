@@ -257,6 +257,7 @@ func sandbox(env *testscript.Env, bin, stubs string) error {
 		return err
 	}
 	env.Setenv("STUB_LOG", log)
+	env.Setenv("DEVVM_SANDBOX_OPEN", filepath.Join(root, "stub")) // its state and log, for the stub limactl that sandbox-exec runs
 	// Messages by their names, and devvm's own folders, which scripts read:
 	// a script that checks wording sets DEVVM_MESSAGES= itself.
 	env.Setenv("DEVVM_MESSAGES", "names")

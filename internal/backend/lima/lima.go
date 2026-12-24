@@ -111,7 +111,8 @@ type Lima struct {
 	Getenv func(string) string
 	// SandboxOpen is folders a start's sandbox profile on macOS opens to
 	// the hostagent, read-write, beyond its own: the stubs' in tests,
-	// where sandbox-exec runs the stub limactl. devvm opens none.
+	// where sandbox-exec runs the stub limactl (a test build's
+	// DEVVM_SANDBOX_OPEN, registry.Overrides). A release opens none.
 	SandboxOpen []string
 	// Company is the company proxy builds go through (buildUpstream).
 	Company *settings.CompanyProxy

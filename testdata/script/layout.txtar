@@ -147,6 +147,7 @@ vms/APP/run/ca/lock
 vms/APP/run/ca/next.key
 vms/APP/run/ca/next.pem
 vms/APP/run/known_hosts
+vms/APP/run/lima-tmp
 vms/APP/run/links.json
 vms/APP/run/links.pid
 vms/APP/run/ports.forwarded
@@ -178,6 +179,7 @@ vms/DB/run/ca/lock
 vms/DB/run/ca/next.key
 vms/DB/run/ca/next.pem
 vms/DB/run/known_hosts
+vms/DB/run/lima-tmp
 vms/DB/run/ports.forwarded
 vms/DB/run/ports.lock
 vms/DB/run/ports.pid

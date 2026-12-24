@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"io/fs"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -51,6 +52,11 @@ type Overrides struct {
 	// Range): each CLI test's sandbox's own, as sandboxes that run at once
 	// would otherwise choose the same ones.
 	PortRange string
+	// SandboxOpen (DEVVM_SANDBOX_OPEN) is the folders, a list as PATH is,
+	// that a start's sandbox profile on macOS opens to the hostagent beyond
+	// its own (lima.Lima's SandboxOpen): the CLI tests' stubs' folder,
+	// where the stub limactl that sandbox-exec runs keeps its state.
+	SandboxOpen string
 }
 
 // Range is o's PortRange: the zero range, which leaves
@@ -95,6 +101,9 @@ func New(d paths.Dirs, assets fs.FS, r msg.Reporter, o Overrides, n fetch.Net, c
 		l.Templates = func() string { return o.LimaTemplates }
 	}
 	l.Ports.SSHList, l.Ports.Range = o.SSHList(), o.Range()
+	if o.SandboxOpen != "" {
+		l.SandboxOpen = filepath.SplitList(o.SandboxOpen)
+	}
 	switch o.Pins {
 	case "":
 	case "on":

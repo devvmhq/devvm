@@ -38,6 +38,7 @@ func TestOverrides(t *testing.T) {
 		KVM:        "/x/kvm", UbuntuURL: "file:///x/ubuntu/",
 		SSHPorts: "20001, 20002,x,0,70000", PortRange: "10000-10199",
 		LimaTemplates: "/x/templates",
+		SandboxOpen:   "/x/stub" + string(filepath.ListSeparator) + "/y/stub",
 	}
 	for _, c := range []struct {
 		o    Overrides
@@ -63,6 +64,7 @@ func TestOverrides(t *testing.T) {
 			"lima's ssh ports":  slices.Equal(l.Ports.SSHList, []int{20001, 20002}),
 			"lima's port range": l.Ports.Range == platform.PortRange{Lo: 10000, Hi: 10199},
 			"lima's templates":  l.Templates() == "/x/templates",
+			"lima's sandbox":    slices.Equal(l.SandboxOpen, []string{"/x/stub", "/y/stub"}),
 		} {
 			if got != c.want {
 				t.Errorf("overrides %v: %s overridden = %v", c.want, what, got)

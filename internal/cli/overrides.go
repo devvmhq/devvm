@@ -199,6 +199,7 @@ func readOverrides(getenv func(string) string) (Overrides, error) {
 			Pins:          getenv("DEVVM_PINS"),
 			SSHPorts:      getenv("DEVVM_SSH_PORTS"),
 			PortRange:     getenv("DEVVM_PORT_RANGE"),
+			SandboxOpen:   getenv("DEVVM_SANDBOX_OPEN"),
 		},
 		HostMise:     getenv("DEVVM_HOST_MISE"),
 		ToolSlots:    toolSlots,
