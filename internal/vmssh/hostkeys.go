@@ -26,7 +26,11 @@ import (
 // forwarder, links' sessions and a --clone VM's git all check the VM's
 // sshd against it (UserKnownHostsFile, HostKeyAlias the VM's name). The
 // keys are read from the running VM through its backend, which reaches
-// the VM itself, never over the network.
+// the VM itself, never over the network. On macOS that's through the
+// VM's hostagent, which runs the VM (vz's driver is inside it) and carries
+// its ssh port: no channel to the VM bypasses it, so a hostagent taken
+// over can pin keys of its own, which gives it only what the VM has
+// (safety/attack-vectors.md, Escaping the VM).
 
 // ErrNoHostKeys is a VM whose host keys devvm can't pin for its current
 // start: it isn't running, its backend can't tell its start, or it shows
