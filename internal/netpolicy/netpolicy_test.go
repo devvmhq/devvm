@@ -35,6 +35,7 @@ import (
 	"github.com/devvmhq/devvm/internal/secrets"
 	"github.com/devvmhq/devvm/internal/settings"
 	"github.com/devvmhq/devvm/internal/state"
+	"github.com/devvmhq/devvm/internal/stubtest"
 	"github.com/devvmhq/devvm/internal/tools"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -335,7 +336,8 @@ type proxies struct {
 	quiet bool
 	// stubborn proxies ignore SIGTERM.
 	stubborn bool
-	args     map[int][]string
+	// procs is each proxy's and child's arguments, while it runs.
+	procs stubtest.Procs
 	// reaped is each running proxy's and child's, closed once it has ended
 	// and been reaped.
 	reaped map[int]chan struct{}
@@ -351,7 +353,7 @@ func (f *proxies) signal(pid int, sig syscall.Signal) error {
 	}
 	f.mu.Lock()
 	reaped, ok := f.reaped[pid]
-	ends := sig == syscall.SIGKILL || !f.stubborn || slices.Contains(f.args[pid], proxy.ChildCommand)
+	ends := sig == syscall.SIGKILL || !f.stubborn || slices.Contains(f.procs.Of(pid), proxy.ChildCommand)
 	f.mu.Unlock()
 	if ok && ends {
 		select {
@@ -385,12 +387,13 @@ func (f *proxies) start(t *testing.T) daemon.Starter {
 		if err != nil {
 			return 0, err
 		}
+		// Reaped once it ends, as a detached process is.
+		done := make(chan struct{})
 		if f.quiet {
 			_ = cmd.Wait()
+			close(done)
 			_, _ = fmt.Fprintf(c.Out, "devvm proxy: listen tcp %s: bind: address already in use\n", cfg.Listen)
 		} else {
-			// Reaped once it ends, as a detached process is.
-			done := make(chan struct{})
 			go func() { _ = cmd.Wait(); close(done) }()
 			f.reaped[pid] = done
 			t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
@@ -403,7 +406,7 @@ func (f *proxies) start(t *testing.T) daemon.Starter {
 			go func() { _ = child.Wait(); close(childDone) }()
 			f.reaped[child.Process.Pid] = childDone
 			t.Cleanup(func() { _ = child.Process.Kill(); <-childDone })
-			f.args[child.Process.Pid] = []string{path, proxy.ChildCommand, "-for", args[2]}
+			f.procs.Add(child.Process.Pid, []string{path, proxy.ChildCommand, "-for", args[2]}, childDone)
 			if err := daemon.WritePID(proxy.ChildPIDFile(args[2]), child.Process.Pid); err != nil {
 				return 0, err
 			}
@@ -411,19 +414,10 @@ func (f *proxies) start(t *testing.T) daemon.Starter {
 				return 0, err
 			}
 		}
-		f.args[pid] = append([]string{path}, args...)
+		f.procs.Add(pid, append([]string{path}, args...), done)
 		f.n++
 		return pid, nil
 	}
-}
-
-func (f *proxies) argsOf(pid int) ([]string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if a, ok := f.args[pid]; ok {
-		return a, nil
-	}
-	return nil, errors.New("not a proxy")
 }
 
 func (f *proxies) count() int {
@@ -444,9 +438,9 @@ func testProxy(t *testing.T, d paths.Dirs) (*Proxy, *proxies) {
 	home.Home = t.TempDir()
 	store := secrets.NewStore(home, testUI(t))
 	store.Keychain, store.Getenv = false, func(string) string { return "" }
-	f := &proxies{args: map[int][]string{}, reaped: map[int]chan struct{}{}}
+	f := &proxies{reaped: map[int]chan struct{}{}}
 	p := NewProxy(d, assets.FS, "/bin/sh", store, testUI(t))
-	p.Start, p.Args, p.Tick, p.Signal = f.start(t), f.argsOf, time.Millisecond, f.signal
+	p.Start, p.Args, p.Tick, p.Signal = f.start(t), f.procs.Args, time.Millisecond, f.signal
 	p.Getenv = func(string) string { return "" } // not the host's proxy settings
 	p.Listening = func(context.Context, int) bool { return false }
 	p.ExcludeFromBackup = func(context.Context, string) error { return nil }
@@ -513,8 +507,8 @@ func TestPrepare(t *testing.T) {
 	// Its arguments name its config alone: the key and salt are in no
 	// process's arguments.
 	config := files.ProxyConfig()
-	if want := []string{"/bin/sh", "_proxy", "-config", config}; !slices.Equal(f.args[pid], want) {
-		t.Errorf("the proxy's arguments %q, want %q", f.args[pid], want)
+	if want := []string{"/bin/sh", "_proxy", "-config", config}; !slices.Equal(f.procs.Of(pid), want) {
+		t.Errorf("the proxy's arguments %q, want %q", f.procs.Of(pid), want)
 	}
 	cfg, err := proxy.ReadConfig(config)
 	if err != nil {
@@ -751,7 +745,7 @@ func TestPrepareUpstream(t *testing.T) {
 	}
 	config := d.VM(st.Name()).ProxyConfig()
 	pid, _ := p.PID(st.Name())
-	if args := strings.Join(f.args[pid], " "); strings.Contains(args, "pa55") {
+	if args := strings.Join(f.procs.Of(pid), " "); strings.Contains(args, "pa55") {
 		t.Errorf("the proxy's arguments hold the company proxy's password: %q", args)
 	}
 	upstream := func() *proxy.Upstream {
@@ -1116,7 +1110,7 @@ func TestOtherBinaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid, _ := p.PID(st.Name())
-	delete(f.args, pid)
+	f.procs.Forget(pid)
 	warned = nil
 	p.OtherBinaries(narrowed, st.Name())
 	if len(warned) != 0 {
@@ -1227,15 +1221,15 @@ func TestPID(t *testing.T) {
 	if !ok {
 		t.Fatal("no proxy")
 	}
-	f.args[pid] = []string{"/bin/sh", "_proxy", "-config", d.VM("devvm-other-0123456789abc9").ProxyConfig()}
+	f.procs.Set(pid, []string{"/bin/sh", "_proxy", "-config", d.VM("devvm-other-0123456789abc9").ProxyConfig()})
 	if _, ok := p.PID(st.Name()); ok {
 		t.Error("another VM's proxy counts")
 	}
-	f.args[pid] = []string{"/bin/sh", "_proxy", "-vm", st.Name().String()}
+	f.procs.Set(pid, []string{"/bin/sh", "_proxy", "-vm", st.Name().String()})
 	if _, ok := p.PID(st.Name()); ok {
 		t.Error("a proxy without the VM's config counts")
 	}
-	f.args[pid] = []string{"/bin/sleep", "30"}
+	f.procs.Set(pid, []string{"/bin/sleep", "30"})
 	if _, ok := p.PID(st.Name()); ok {
 		t.Error("another program counts")
 	}
@@ -1299,7 +1293,8 @@ func TestStopEndsAnOrphanedChild(t *testing.T) {
 	t.Cleanup(func() { _ = child.Process.Kill(); <-done })
 	pid := child.Process.Pid
 	f.mu.Lock()
-	f.args[pid], f.reaped[pid] = []string{"/bin/sh", "_proxy-child", "-for", d.VM("devvm-other-0123456789abc9").ProxyConfig()}, done
+	f.procs.Add(pid, []string{"/bin/sh", "_proxy-child", "-for", d.VM("devvm-other-0123456789abc9").ProxyConfig()}, done)
+	f.reaped[pid] = done
 	f.mu.Unlock()
 	confined := proxy.ConfinedFile(files.ProxyConfig())
 	for _, file := range []string{proxy.ChildPIDFile(files.ProxyConfig()), confined} {
@@ -1318,9 +1313,7 @@ func TestStopEndsAnOrphanedChild(t *testing.T) {
 	if err := daemon.WritePID(proxy.ChildPIDFile(files.ProxyConfig()), pid); err != nil {
 		t.Fatal(err)
 	}
-	f.mu.Lock()
-	f.args[pid] = []string{"/bin/sh", "_proxy-child", "-for", files.ProxyConfig()}
-	f.mu.Unlock()
+	f.procs.Set(pid, []string{"/bin/sh", "_proxy-child", "-for", files.ProxyConfig()})
 	if !p.Stop(st.Name()) || !slices.Equal(signalled, []int{pid}) {
 		t.Errorf("the VM's child: signalled %v", signalled)
 	}
@@ -1782,9 +1775,7 @@ func runningBroker(t *testing.T, f *proxies, files paths.VM) int {
 	go func() { _ = broker.Wait(); close(done) }()
 	t.Cleanup(func() { _ = broker.Process.Kill(); <-done })
 	pid := broker.Process.Pid
-	f.mu.Lock()
-	f.args[pid] = []string{"/bin/devvm", "_proxy", "-config", files.ProxyConfig()}
-	f.mu.Unlock()
+	f.procs.Add(pid, []string{"/bin/devvm", "_proxy", "-config", files.ProxyConfig()}, done)
 	if err := daemon.WritePID(files.Proxy(".pid"), pid); err != nil {
 		t.Fatal(err)
 	}

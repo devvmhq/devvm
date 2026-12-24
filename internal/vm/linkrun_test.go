@@ -20,6 +20,7 @@ import (
 	"github.com/devvmhq/devvm/internal/netpolicy"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/state"
+	"github.com/devvmhq/devvm/internal/stubtest"
 	"github.com/devvmhq/devvm/internal/vmlog"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -269,26 +270,22 @@ func linkRunsEnv(t *testing.T, logged string) (linkRuns, *[][]string) {
 	t.Helper()
 	e, _, _ := upEnv(t, allNative())
 	var mu sync.Mutex
-	args := map[int][]string{}
+	procs := &stubtest.Procs{}
 	var started [][]string
 	e.Proxy.Start = func(c daemon.Cmd) (int, error) {
 		path, a, out := c.Path, c.Args, c.Out
-		pid, _, err := sleeper(t)
+		pid, done, err := sleeper(t)
 		if err != nil {
 			return 0, err
 		}
+		procs.Add(pid, append([]string{path}, a...), done)
 		mu.Lock()
 		defer mu.Unlock()
-		args[pid] = append([]string{path}, a...)
 		started = append(started, a)
 		_, err = out.WriteString(logged)
 		return pid, err
 	}
-	e.Proxy.Args = func(pid int) ([]string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		return args[pid], nil
-	}
+	e.Proxy.Args = procs.Args
 	return linkRuns{e}, &started
 }
 

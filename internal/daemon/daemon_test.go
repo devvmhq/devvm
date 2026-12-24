@@ -245,15 +245,19 @@ func TestHasFlag(t *testing.T) {
 }
 
 // proc is a Proc whose processes are the test's sleeps, each one devvm
-// _x -vm v while it's in args.
+// _x -vm v while it's in ours and hasn't ended. Once one has ended its pid
+// is another program's, as it is once the machine gives it out again, so
+// a pid that still read as the test's would have devvm signal that
+// program: a Mac gives out all of its pids again within minutes.
 func proc(t *testing.T) (Proc, Starter, map[int]bool) {
 	t.Helper()
 	ours := map[int]bool{}
+	handles := map[int]*Handle{}
 	p := Proc{
 		PIDFile: filepath.Join(t.TempDir(), "v.pid"),
 		Is:      func(args []string) bool { return HasFlag(args, "_x", "-vm", "v") },
 		Args: func(pid int) ([]string, error) {
-			if !ours[pid] {
+			if h := handles[pid]; !ours[pid] || h == nil || !h.Running() {
 				return []string{"/usr/bin/other"}, nil
 			}
 			return []string{"/devvm", "_x", "-vm", "v"}, nil
@@ -265,7 +269,7 @@ func proc(t *testing.T) (Proc, Starter, map[int]bool) {
 			return 0, err
 		}
 		t.Cleanup(func() { h.Stop(time.Second) })
-		ours[h.PID()] = true
+		ours[h.PID()], handles[h.PID()] = true, h
 		return h.PID(), nil
 	}
 	return p, start, ours

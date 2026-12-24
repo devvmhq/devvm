@@ -222,14 +222,14 @@ func linkSession(d paths.Dirs, vm vmname.VM, done <-chan struct{}) (<-chan struc
 // with no Keychain and no backups. A signal to one returns once it has ended
 // and been reaped, as Stop's few milliseconds (Tick) are too short for
 // the reaping goroutine on a busy machine: until then its pid is alive,
-// a zombie still named in args, and Stop would give up on it.
+// a zombie still named in procs, and Stop would give up on it.
 func testProxy(t *testing.T, d paths.Dirs) *netpolicy.Proxy {
 	t.Helper()
 	store := secrets.NewStore(d, &msg.Fake{})
 	store.Keychain, store.Getenv = false, func(string) string { return "" }
 	p := netpolicy.NewProxy(d, assets.FS, "/devvm", store, testUI(t))
 	var mu sync.Mutex
-	args := map[int][]string{}
+	procs := &stubtest.Procs{}
 	ended := map[int]<-chan struct{}{}
 	p.Start = func(c daemon.Cmd) (int, error) {
 		path, a := c.Path, c.Args
@@ -248,9 +248,9 @@ func testProxy(t *testing.T, d paths.Dirs) *netpolicy.Proxy {
 		if err != nil {
 			return 0, err
 		}
+		procs.Add(pid, append([]string{path}, a...), done)
 		mu.Lock()
 		defer mu.Unlock()
-		args[pid] = append([]string{path}, a...)
 		if links {
 			exited, err = linkSession(d, vmname.VM(a[1]), done)
 			ended[pid] = exited // a signal returns once it says nothing more
@@ -264,11 +264,7 @@ func testProxy(t *testing.T, d paths.Dirs) *netpolicy.Proxy {
 		}
 		return pid, daemon.WriteStatus(c.Status, pid, cfg.Listen)
 	}
-	p.Args = func(pid int) ([]string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		return args[pid], nil
-	}
+	p.Args = procs.Args
 	p.Signal = func(pid int, sig syscall.Signal) error {
 		err := daemon.Signal(pid, sig)
 		mu.Lock()
@@ -295,29 +291,22 @@ func testForwarders(t *testing.T, e *Env, f *backendtest.Fake) *[][]string {
 	t.Helper()
 	var mu sync.Mutex
 	starts := &[][]string{}
-	args := map[int][]string{}
+	procs := &stubtest.Procs{}
 	fw := vmssh.NewForwards(e.Dirs, e.Registry.Review, "/devvm")
 	fw.Tick = time.Millisecond
 	fw.Detach = func(c daemon.Cmd) (int, error) {
-		pid, _, err := sleeper(t)
+		pid, done, err := sleeper(t)
 		if err != nil {
 			return 0, err
 		}
+		a := append([]string{c.Path}, c.Args...)
+		procs.Add(pid, a, done)
 		mu.Lock()
 		defer mu.Unlock()
-		a := append([]string{c.Path}, c.Args...)
 		*starts = append(*starts, a)
-		args[pid] = a
 		return pid, daemon.WriteStatus(c.Status, pid, "")
 	}
-	fw.Args = func(pid int) ([]string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		if a, ok := args[pid]; ok {
-			return a, nil
-		}
-		return nil, errors.New("not ours")
-	}
+	fw.Args = procs.Args
 	e.Forwarders = fw
 	f.Target = backend.SSHTarget{Host: "127.0.0.1", Port: 60022, User: "u", Key: "/k"}
 	// Every VM shows testHostKey, whatever ExecFunc a test sets.

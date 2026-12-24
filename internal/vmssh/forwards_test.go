@@ -19,6 +19,7 @@ import (
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/ports"
 	"github.com/devvmhq/devvm/internal/state"
+	"github.com/devvmhq/devvm/internal/stubtest"
 	"github.com/devvmhq/devvm/internal/vmlog"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -35,7 +36,7 @@ func testForwards(t *testing.T) (*Forwards, *[][]string, *msg.Recorder) {
 	t.Cleanup(func() { _ = os.RemoveAll(short) })
 	var mu sync.Mutex
 	var starts [][]string
-	procs := map[int][]string{}
+	procs := &stubtest.Procs{}
 	warned := &msg.Recorder{}
 	f := &Forwards{
 		Dirs: paths.Dirs{Data: short}, Self: "/devvm", Tick: time.Millisecond,
@@ -47,20 +48,13 @@ func testForwards(t *testing.T) (*Forwards, *[][]string, *msg.Recorder) {
 			done := make(chan struct{})
 			go func() { _ = cmd.Wait(); close(done) }()
 			t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
+			procs.Add(cmd.Process.Pid, append([]string{c.Path}, c.Args...), done)
 			mu.Lock()
 			defer mu.Unlock()
 			starts = append(starts, append([]string{c.Path}, c.Args...))
-			procs[cmd.Process.Pid] = append([]string{c.Path}, c.Args...)
 			return cmd.Process.Pid, daemon.WriteStatus(c.Status, cmd.Process.Pid, "")
 		},
-		Args: func(pid int) ([]string, error) {
-			mu.Lock()
-			defer mu.Unlock()
-			if a, ok := procs[pid]; ok {
-				return a, nil
-			}
-			return nil, errors.New("not ours")
-		},
+		Args:     procs.Args,
 		InUse:    func(context.Context, int) bool { return false },
 		Reporter: &msg.Fake{OnWarn: warned.Add},
 	}
