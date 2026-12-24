@@ -979,6 +979,7 @@ func TestUserConfig(t *testing.T) {
 	write(".gitconfig", "[e2e]\n\tk = home\n")
 	global := write("global", "[e2e]\n\tk = global\n")
 	system := write("system", "[e2e]\n\ts = system\n")
+	unsetenv(t, "GIT_CONFIG_GLOBAL") // the caller's own, such as a gate's, isn't the default
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	if v, ok := UserConfig(t.Context(), "e2e.k"); !ok || v != "home" {
 		t.Errorf("default: %q %v", v, ok)
