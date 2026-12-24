@@ -1206,6 +1206,7 @@ func (h *slimHarness) pin(t *testing.T, paths ...string) {
 // commands, and the boots after each of them give more, until there are
 // no new ones.
 func TestShimHandoverStops(t *testing.T) {
+	stopsEverywhereOnLinux(t, "a slim VM's boot")
 	moves := nixMoves()
 	for name, m := range dockerMoves() {
 		moves["Docker, "+name] = m

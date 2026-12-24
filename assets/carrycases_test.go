@@ -1174,14 +1174,25 @@ func (c *carrier) stops(t *testing.T, first string) (stops []string, restore fun
 	return stopsLeast(t, c, first, 20)
 }
 
+// stopsEverywhereOnLinux skips t, a case that stops script (the carry, a
+// slim VM's boot) before each command, then goes on from each stop, off
+// Linux: script runs in Linux VMs alone, and the case runs it with the
+// host's own tools, so a Linux host's gate proves it, while a Mac starts
+// the processes of those many runs too slowly for them to end within the
+// gate's time.
+func stopsEverywhereOnLinux(t *testing.T, script string) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip(script + " runs in Linux VMs alone, and a case that stops it before each command, then goes on from each stop, runs it with the host's own tools, so a Linux host's gate proves it; a Mac starts the processes of those many runs too slowly for them to end within the gate's time")
+	}
+}
+
 // stopsLeast is stops, for a carry that stops least times at the least: one
 // that goes on from a stop can have few commands left. more are the carry's
 // arguments after user=.
 func stopsLeast(t *testing.T, c *carrier, first string, least int, more ...string) (stops []string, restore func(stop string)) {
 	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("the carry runs in Linux VMs alone, and a case that stops it before each command, then goes on from each stop, runs it with the host's own tools, so a Linux host's gate proves it; a Mac starts the processes of those many runs too slowly for them to end within the gate's time")
-	}
+	stopsEverywhereOnLinux(t, "the carry")
 	snaps := filepath.Join(c.dir, "snaps")
 	must(t, os.Mkdir(snaps, 0o700))
 	tar, err := exec.LookPath("tar")
