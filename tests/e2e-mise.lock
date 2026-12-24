@@ -4,96 +4,96 @@
 lockfile_version = 5
 
 [[tools.bun]]
-version = "1.4.5"
+version = "1.5.0"
 backend = "core:bun"
 specifiers = ["latest"]
 
 [tools.bun."platforms.linux-arm64"]
-checksum = "sha256:18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766782468"
+checksum = "sha256:24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900958539"
 
 [tools.bun."platforms.linux-arm64-musl"]
-checksum = "sha256:d655765d3a0c0fdf707e27c7aa1a4f2c84f1bbc1f759db7e6e3d3c5be414396c"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64-musl.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766782668"
+checksum = "sha256:b5f0ded586b0df8b01e6ed6747c7e34fe3deed2f3e2a5600c5c43172b2af2d43"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64-musl.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900959080"
 
 [tools.bun."platforms.linux-x64"]
-checksum = "sha256:94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766782581"
+checksum = "sha256:a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900958804"
 
 [tools.bun."platforms.linux-x64-baseline"]
-checksum = "sha256:dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-baseline.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766783535"
+checksum = "sha256:95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-baseline.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900961103"
 
 [tools.bun."platforms.linux-x64-musl"]
-checksum = "sha256:9b6bdba1fa0914b6adfe48e4438212e2c106d9199b77ba642a9b8a3968a49a59"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-musl.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766782734"
+checksum = "sha256:f8fbc2b0bdb495733e70306a627e4ea86d82ae6d4193b7f0a1c941a7c33f7d71"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-musl.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900959252"
 
 [tools.bun."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:96fb94108eed872ff623ed39007d6b5699a83a5d0086fcfba84921c18145e3e6"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-musl-baseline.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766783603"
+checksum = "sha256:a68553da0160d45be95d8eca6d4a34320877edf6e5b81286d69080cd956bfa74"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-musl-baseline.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900961582"
 
 [[tools.claude]]
-version = "2.1.351"
+version = "2.1.357"
 backend = "aqua:anthropics/claude-code"
 specifiers = ["latest"]
 
 [tools.claude."platforms.linux-arm64"]
-checksum = "sha256:3d4b9000e1cb8c5218f8d9737d8eb0de563e39c65be7e0b52ea429adb0750094"
+checksum = "sha256:99b955a764bd45c11ab882bfb7f367b5075c4b248726dad13615a08e5aebf630"
 checksum_source = "mise-versions"
-url = "https://github.com/anthropics/claude-code/releases/download/v2.1.351/claude-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/anthropics/claude-code/releases/assets/892776704"
+url = "https://github.com/anthropics/claude-code/releases/download/v2.1.357/claude-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/anthropics/claude-code/releases/assets/925258556"
 
 [tools.claude."platforms.linux-arm64-musl"]
-checksum = "sha256:80a16c4b69b40d60344df5d03de28bfdd1b0b325107290bf66bef2589cb05a4b"
+checksum = "sha256:cb9aecb7e3e2e8aebac59c4f23da9ad5d6e51c89df405b8cffa2bdcb5128c3a7"
 checksum_source = "mise-versions"
-url = "https://github.com/anthropics/claude-code/releases/download/v2.1.351/claude-linux-arm64-musl.tar.gz"
-url_api = "https://api.github.com/repos/anthropics/claude-code/releases/assets/892776156"
+url = "https://github.com/anthropics/claude-code/releases/download/v2.1.357/claude-linux-arm64-musl.tar.gz"
+url_api = "https://api.github.com/repos/anthropics/claude-code/releases/assets/925258244"
 
 [tools.claude."platforms.linux-x64"]
-checksum = "sha256:d5d327d7263a81b8fbf8f99d72c9479af0bec2c38f7ceff7e78f997dc08136cc"
+checksum = "sha256:347e947ec92a9dab9bc8eb950a999985c59fdd600b1abfb410c98ac7947c3cc1"
 checksum_source = "mise-versions"
-url = "https://github.com/anthropics/claude-code/releases/download/v2.1.351/claude-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/anthropics/claude-code/releases/assets/892777750"
+url = "https://github.com/anthropics/claude-code/releases/download/v2.1.357/claude-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/anthropics/claude-code/releases/assets/925259508"
 
 [tools.claude."platforms.linux-x64-musl"]
-checksum = "sha256:8aab5a6ea393422df72142d83eee94bcf9b5d3f81b3a6939082e580720804732"
+checksum = "sha256:65e51d090485ea99c6d08656ce14f629721b72813213f1eb75629ced825f7e98"
 checksum_source = "mise-versions"
-url = "https://github.com/anthropics/claude-code/releases/download/v2.1.351/claude-linux-x64-musl.tar.gz"
-url_api = "https://api.github.com/repos/anthropics/claude-code/releases/assets/892777171"
+url = "https://github.com/anthropics/claude-code/releases/download/v2.1.357/claude-linux-x64-musl.tar.gz"
+url_api = "https://api.github.com/repos/anthropics/claude-code/releases/assets/925259004"
 
 [[tools.codex]]
-version = "0.178.0"
+version = "0.180.0"
 backend = "aqua:openai/codex"
 specifiers = ["latest"]
 
 [tools.codex."platforms.linux-arm64"]
-checksum = "sha256:bff839b7a3e92e73b3258f3edf5c518ce2c14d25541430f1e74f8bbb2fcaeb5c"
-url = "https://github.com/openai/codex/releases/download/rust-v0.178.0/codex-package-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/openai/codex/releases/assets/887391334"
+checksum = "sha256:bb96fb69894e0047233cb116a231cb14048c48245dd3a78cc4133925e5c580d8"
+url = "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-package-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/openai/codex/releases/assets/925090098"
 provenance = "cosign"
 
 [tools.codex."platforms.linux-arm64-musl"]
-checksum = "sha256:bff839b7a3e92e73b3258f3edf5c518ce2c14d25541430f1e74f8bbb2fcaeb5c"
-url = "https://github.com/openai/codex/releases/download/rust-v0.178.0/codex-package-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/openai/codex/releases/assets/887391334"
+checksum = "sha256:bb96fb69894e0047233cb116a231cb14048c48245dd3a78cc4133925e5c580d8"
+url = "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-package-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/openai/codex/releases/assets/925090098"
 provenance = "cosign"
 
 [tools.codex."platforms.linux-x64"]
-checksum = "sha256:493626d618ba486c9322d273f475d28ab55d45301c4827f148b702a39377a84d"
-url = "https://github.com/openai/codex/releases/download/rust-v0.178.0/codex-package-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/openai/codex/releases/assets/887396945"
+checksum = "sha256:2cb8bcc392ab7d5a18e767bbd7350fbd88d499ada25d6ba7baaf33dc10b70cb2"
+url = "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-package-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/openai/codex/releases/assets/925097847"
 provenance = "cosign"
 
 [tools.codex."platforms.linux-x64-musl"]
-checksum = "sha256:493626d618ba486c9322d273f475d28ab55d45301c4827f148b702a39377a84d"
-url = "https://github.com/openai/codex/releases/download/rust-v0.178.0/codex-package-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/openai/codex/releases/assets/887396945"
+checksum = "sha256:2cb8bcc392ab7d5a18e767bbd7350fbd88d499ada25d6ba7baaf33dc10b70cb2"
+url = "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-package-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/openai/codex/releases/assets/925097847"
 provenance = "cosign"
 
 [[tools.cursor]]
@@ -181,7 +181,7 @@ checksum = "sha256:88493a09f6c2e5c1d9606b96a8920c09645cef911c90c3a09ef37c9613d3d
 url = "https://unofficial-builds.nodejs.org/download/release/v24.24.0/node-v24.24.0-linux-x64-musl.tar.gz"
 
 [[tools.opencode]]
-version = "2.5.1"
+version = "2.6.7"
 backend = "github:anomalyco/opencode"
 specifiers = ["2"]
 
@@ -189,85 +189,85 @@ specifiers = ["2"]
 version_prefix = "v"
 
 [tools.opencode."platforms.linux-arm64"]
-checksum = "sha256:6afc1b953127381518082622e338aec53d4f11f4840d99c3123e3b8845f23372"
-url = "https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/anomalyco/opencode/releases/assets/857160366"
+checksum = "sha256:0dfa90d9c80b232d017b6d14432306e47ed491eb9e99efdf2a8c2b4e261ee184"
+url = "https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/anomalyco/opencode/releases/assets/920878067"
 provenance = "github-attestations"
 
 [tools.opencode."platforms.linux-arm64-musl"]
-checksum = "sha256:befa94dd732dbb13cfc10c01bb5c84cba25885ee82b4fa8edf656d6958ff96d7"
-url = "https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-arm64-musl.tar.gz"
-url_api = "https://api.github.com/repos/anomalyco/opencode/releases/assets/857160336"
+checksum = "sha256:5395ecbc685f6ead39d783c8fbb9cbdd0fbbd09b6435283e1ca7cb15f96074cc"
+url = "https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-linux-arm64-musl.tar.gz"
+url_api = "https://api.github.com/repos/anomalyco/opencode/releases/assets/920877487"
 provenance = "github-attestations"
 
 [tools.opencode."platforms.linux-x64"]
-checksum = "sha256:44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def"
-url = "https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/anomalyco/opencode/releases/assets/857160877"
+checksum = "sha256:528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217"
+url = "https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/anomalyco/opencode/releases/assets/920878750"
 provenance = "github-attestations"
 
 [tools.opencode."platforms.linux-x64-musl"]
-checksum = "sha256:f63eb18f629813fa5a79585c054964bbb85d28423a70ca2602d1949b43c16ed2"
-url = "https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-x64-musl.tar.gz"
-url_api = "https://api.github.com/repos/anomalyco/opencode/releases/assets/857160855"
+checksum = "sha256:18c3cc58bf2b81da9722d435e7af45609d194b3a504dc2cbf5806785176451a6"
+url = "https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-linux-x64-musl.tar.gz"
+url_api = "https://api.github.com/repos/anomalyco/opencode/releases/assets/920878714"
 provenance = "github-attestations"
 
 [[tools.pi]]
-version = "1.10.0"
+version = "1.11.0"
 backend = "github:earendil-works/pi"
 specifiers = ["latest"]
 
 [tools.pi."platforms.linux-arm64"]
-checksum = "sha256:8a481b3a167f8442813e2263b1f6025a99480ac39b1d02f841b4627a8b2aaaba"
+checksum = "sha256:d13dfb0ea87bbac2b740b7a290e44aeded314aef8376a709cb01254528186ca9"
 checksum_source = "mise-versions"
-url = "https://github.com/earendil-works/pi/releases/download/v1.10.0/pi-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/867551057"
+url = "https://github.com/earendil-works/pi/releases/download/v1.11.0/pi-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/918081525"
 
 [tools.pi."platforms.linux-arm64-musl"]
-checksum = "sha256:8a481b3a167f8442813e2263b1f6025a99480ac39b1d02f841b4627a8b2aaaba"
+checksum = "sha256:d13dfb0ea87bbac2b740b7a290e44aeded314aef8376a709cb01254528186ca9"
 checksum_source = "mise-versions"
-url = "https://github.com/earendil-works/pi/releases/download/v1.10.0/pi-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/867551057"
+url = "https://github.com/earendil-works/pi/releases/download/v1.11.0/pi-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/918081525"
 
 [tools.pi."platforms.linux-x64"]
-checksum = "sha256:9d3ab63c88f9974b74526b206592f50b2ef6e5858a5016d174a0234b28a6bd82"
+checksum = "sha256:347e2f9f2a33eca08b60587e227ea9262772bf1f344708a9b7fc31f7d2bcb6ba"
 checksum_source = "mise-versions"
-url = "https://github.com/earendil-works/pi/releases/download/v1.10.0/pi-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/867551058"
+url = "https://github.com/earendil-works/pi/releases/download/v1.11.0/pi-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/918081524"
 
 [tools.pi."platforms.linux-x64-musl"]
-checksum = "sha256:9d3ab63c88f9974b74526b206592f50b2ef6e5858a5016d174a0234b28a6bd82"
+checksum = "sha256:347e2f9f2a33eca08b60587e227ea9262772bf1f344708a9b7fc31f7d2bcb6ba"
 checksum_source = "mise-versions"
-url = "https://github.com/earendil-works/pi/releases/download/v1.10.0/pi-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/867551058"
+url = "https://github.com/earendil-works/pi/releases/download/v1.11.0/pi-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/918081524"
 
 [[tools.pnpm]]
-version = "12.29.0"
+version = "12.30.1"
 backend = "aqua:pnpm/pnpm"
 specifiers = ["latest"]
 
 [tools.pnpm."platforms.linux-arm64"]
-checksum = "sha256:62da1af9a1f23233c9871b5501cfc5ba380d985f9e584018871314d7359780e2"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.29.0/pnpm-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/857795066"
+checksum = "sha256:678a1e17b3c7e2c47222b6b0c64e461bac9aa5a392c093fe86842591a9c48322"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.30.1/pnpm-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/894790867"
 provenance = "github-attestations"
 
 [tools.pnpm."platforms.linux-arm64-musl"]
-checksum = "sha256:0743d9881b6fb531ed44c0c92fde9a064e77c0227d9762794e5efe4a5b7bad01"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.29.0/pnpm-linux-arm64-musl.tar.gz"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/857795072"
+checksum = "sha256:b9fb727a2d2c80d114a078b6d9af53b64c789eced10dd948e632128b173cc95b"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.30.1/pnpm-linux-arm64-musl.tar.gz"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/894790873"
 provenance = "github-attestations"
 
 [tools.pnpm."platforms.linux-x64"]
-checksum = "sha256:a53b536f534d100d1b1d7e7409495910bd52b2014a73156ae1dd463db8b61eaf"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.29.0/pnpm-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/857795063"
+checksum = "sha256:49bb526fbc273538be733746d044ac016f20b12c74bf57dd35f5296c433ca2c2"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.30.1/pnpm-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/894790856"
 provenance = "github-attestations"
 
 [tools.pnpm."platforms.linux-x64-musl"]
-checksum = "sha256:c996895e2487dc6946336576d188f24ac2ed315759f109bea0ef529deeac3b06"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.29.0/pnpm-linux-x64-musl.tar.gz"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/857795069"
+checksum = "sha256:c59267a416546864ad3a7b9497c3d5b012114a7e944570524b15f71a407bd6ff"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.30.1/pnpm-linux-x64-musl.tar.gz"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/894790863"
 provenance = "github-attestations"
 
 [[tools.python]]
@@ -301,30 +301,30 @@ backend = "core:rust"
 specifiers = ["latest"]
 
 [[tools.uv]]
-version = "0.13.17"
+version = "0.14.0"
 backend = "aqua:astral-sh/uv"
 specifiers = ["latest"]
 
 [tools.uv."platforms.linux-arm64"]
-checksum = "sha256:2eefc2d3869caf3d37b709ac7c06b5edf41fedae286a0c0d98f62ee20f8980b4"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583295"
+checksum = "sha256:8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898257719"
 provenance = "github-attestations"
 
 [tools.uv."platforms.linux-arm64-musl"]
-checksum = "sha256:3dbbf7b37a9d0af4522ac710a56b76217ee99679f4aded4b1ceb6f72ee37d825"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583316"
+checksum = "sha256:b2e6fd5c9810c7a510850c23d53b673c46c38cbdf88c20c20a4e2f2fcc6c699c"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898257758"
 provenance = "github-attestations"
 
 [tools.uv."platforms.linux-x64"]
-checksum = "sha256:aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583713"
+checksum = "sha256:5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898258101"
 provenance = "github-attestations"
 
 [tools.uv."platforms.linux-x64-musl"]
-checksum = "sha256:fc144c577172cbfa374cba6d7c5495007e9d176cc8eea57b028797e8cce817d5"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583730"
+checksum = "sha256:faea6f7a44be208b108a0356a889cad02491e558920276c8622cf8c9d2caca08"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898258131"
 provenance = "github-attestations"

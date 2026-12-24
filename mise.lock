@@ -83,9 +83,9 @@ checksum = "sha256:d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1
 url = "https://dl.google.com/go/go1.27.5.windows-amd64.zip"
 
 [[tools."go:go.uber.org/nilaway/cmd/nilaway"]]
-version = "0.0.0-20261218013638-407f9cfbdc9c"
+version = "0.0.0-20261223161700-00f5cfdb2c05"
 backend = "go:go.uber.org/nilaway/cmd/nilaway"
-specifiers = ["0.0.0-20261218013638-407f9cfbdc9c"]
+specifiers = ["0.0.0-20261223161700-00f5cfdb2c05"]
 
 [[tools."go:golang.org/x/vuln/cmd/govulncheck"]]
 version = "1.11.0"
@@ -140,50 +140,50 @@ url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/8
 provenance = "github-attestations"
 
 [[tools.goreleaser]]
-version = "2.20.6"
+version = "2.20.7"
 backend = "aqua:goreleaser/goreleaser"
-specifiers = ["2.20.6"]
+specifiers = ["2.20.7"]
 
 [tools.goreleaser."platforms.linux-arm64"]
-checksum = "sha256:c2186d626995175f51927d895e2a596dd2cf9da3be076349a39a20e7e0562b1b"
-url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/goreleaser_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/860397597"
+checksum = "sha256:afd3adc9721a82a754d79bb0f5e9c985dd763e76b08fa055fcca4e3630585672"
+url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.7/goreleaser_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/922913873"
 provenance = "github-attestations"
 
 [tools.goreleaser."platforms.linux-arm64-musl"]
-checksum = "sha256:c2186d626995175f51927d895e2a596dd2cf9da3be076349a39a20e7e0562b1b"
-url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/goreleaser_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/860397597"
+checksum = "sha256:afd3adc9721a82a754d79bb0f5e9c985dd763e76b08fa055fcca4e3630585672"
+url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.7/goreleaser_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/922913873"
 provenance = "github-attestations"
 
 [tools.goreleaser."platforms.linux-x64"]
-checksum = "sha256:73322553fcadde34cb79b8f889d97f08065d9eb33d54aa99a14500fd3c3def02"
-url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/goreleaser_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/860397604"
+checksum = "sha256:64e922d54505a8ac65e01b8d494833092c28310c49f4601a41a9d5bc7cda8553"
+url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.7/goreleaser_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/922914614"
 provenance = "github-attestations"
 
 [tools.goreleaser."platforms.linux-x64-musl"]
-checksum = "sha256:73322553fcadde34cb79b8f889d97f08065d9eb33d54aa99a14500fd3c3def02"
-url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/goreleaser_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/860397604"
+checksum = "sha256:64e922d54505a8ac65e01b8d494833092c28310c49f4601a41a9d5bc7cda8553"
+url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.7/goreleaser_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/922914614"
 provenance = "github-attestations"
 
 [tools.goreleaser."platforms.macos-arm64"]
-checksum = "sha256:626cb204a85e69f8863fc46379a741b6ac95316280a275a36c11003ca742a1ad"
-url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/goreleaser_Darwin_all.tar.gz"
-url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/860397800"
+checksum = "sha256:d7cc3bf388f7e9cd5646fb5b24b3f16c88a830f59801195a9bad3a667ebf93ce"
+url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.7/goreleaser_Darwin_all.tar.gz"
+url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/922914655"
 provenance = "github-attestations"
 
 [tools.goreleaser."platforms.macos-x64"]
-checksum = "sha256:626cb204a85e69f8863fc46379a741b6ac95316280a275a36c11003ca742a1ad"
-url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/goreleaser_Darwin_all.tar.gz"
-url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/860397800"
+checksum = "sha256:d7cc3bf388f7e9cd5646fb5b24b3f16c88a830f59801195a9bad3a667ebf93ce"
+url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.7/goreleaser_Darwin_all.tar.gz"
+url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/922914655"
 provenance = "github-attestations"
 
 [tools.goreleaser."platforms.windows-x64"]
-checksum = "sha256:1c0a7e20eda1e5c03218fc115b4da21044f1657281b1b459dc36fa2fd5b787b2"
-url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/goreleaser_Windows_x86_64.zip"
-url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/860398016"
+checksum = "sha256:7c8eec455ecc93437efc4ce64c17d5f59a90f290f6b6c9b98cd91c94954d0c92"
+url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.7/goreleaser_Windows_x86_64.zip"
+url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/922914167"
 provenance = "github-attestations"
 
 [[tools.gotestsum]]
@@ -227,51 +227,51 @@ url = "https://github.com/gotestyourself/gotestsum/releases/download/v1.13.0/got
 url_api = "https://api.github.com/repos/gotestyourself/gotestsum/releases/assets/291996823"
 
 [[tools.hugo]]
-version = "0.172.3"
+version = "0.172.4"
 backend = "aqua:gohugoio/hugo"
-specifiers = ["0.172.3"]
+specifiers = ["0.172.4"]
 
 [tools.hugo."platforms.linux-arm64"]
-checksum = "sha256:a8b0618de7db91fddc5f865ad85a45e50722452a09b988a6b74c569ac6b5b931"
+checksum = "sha256:71d0878bd8bc87d4e7ea287286cba5d2d12bb54a81f58a630323fe425eb8c0a6"
 checksum_source = "mise-versions"
-url = "https://github.com/gohugoio/hugo/releases/download/v0.172.3/hugo_0.172.3_linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/880151848"
+url = "https://github.com/gohugoio/hugo/releases/download/v0.172.4/hugo_0.172.4_linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/901585372"
 
 [tools.hugo."platforms.linux-arm64-musl"]
-checksum = "sha256:a8b0618de7db91fddc5f865ad85a45e50722452a09b988a6b74c569ac6b5b931"
+checksum = "sha256:71d0878bd8bc87d4e7ea287286cba5d2d12bb54a81f58a630323fe425eb8c0a6"
 checksum_source = "mise-versions"
-url = "https://github.com/gohugoio/hugo/releases/download/v0.172.3/hugo_0.172.3_linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/880151848"
+url = "https://github.com/gohugoio/hugo/releases/download/v0.172.4/hugo_0.172.4_linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/901585372"
 
 [tools.hugo."platforms.linux-x64"]
-checksum = "sha256:b05a8b1bb32e36b4e87e83b9f3ea26ccb1376c52385b9e9b919ddcf4832ad57f"
+checksum = "sha256:e7a5c3373338eea0dad89f13a612ea2885cf60b25d72f33ce772f4a6f9a82a14"
 checksum_source = "mise-versions"
-url = "https://github.com/gohugoio/hugo/releases/download/v0.172.3/hugo_0.172.3_linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/880151846"
+url = "https://github.com/gohugoio/hugo/releases/download/v0.172.4/hugo_0.172.4_linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/901585379"
 
 [tools.hugo."platforms.linux-x64-musl"]
-checksum = "sha256:b05a8b1bb32e36b4e87e83b9f3ea26ccb1376c52385b9e9b919ddcf4832ad57f"
+checksum = "sha256:e7a5c3373338eea0dad89f13a612ea2885cf60b25d72f33ce772f4a6f9a82a14"
 checksum_source = "mise-versions"
-url = "https://github.com/gohugoio/hugo/releases/download/v0.172.3/hugo_0.172.3_linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/880151846"
+url = "https://github.com/gohugoio/hugo/releases/download/v0.172.4/hugo_0.172.4_linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/901585379"
 
 [tools.hugo."platforms.macos-arm64"]
-checksum = "sha256:c6134da911965a3c6dbddb12be0cc49c8ed778a8768744336a7d693d7d15e10b"
+checksum = "sha256:d32965a69a149b006b2ae404092cf992e02f37e00e7aa1b01f889dda4e90cd22"
 checksum_source = "mise-versions"
-url = "https://github.com/gohugoio/hugo/releases/download/v0.172.3/hugo_0.172.3_darwin-universal.pkg"
-url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/880152174"
+url = "https://github.com/gohugoio/hugo/releases/download/v0.172.4/hugo_0.172.4_darwin-universal.pkg"
+url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/901585625"
 
 [tools.hugo."platforms.macos-x64"]
-checksum = "sha256:c6134da911965a3c6dbddb12be0cc49c8ed778a8768744336a7d693d7d15e10b"
+checksum = "sha256:d32965a69a149b006b2ae404092cf992e02f37e00e7aa1b01f889dda4e90cd22"
 checksum_source = "mise-versions"
-url = "https://github.com/gohugoio/hugo/releases/download/v0.172.3/hugo_0.172.3_darwin-universal.pkg"
-url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/880152174"
+url = "https://github.com/gohugoio/hugo/releases/download/v0.172.4/hugo_0.172.4_darwin-universal.pkg"
+url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/901585625"
 
 [tools.hugo."platforms.windows-x64"]
-checksum = "sha256:93acad50b61426b30fbf09c39033a17f263696076d5c3103ab573473dd123b20"
+checksum = "sha256:6f4c8a341bad6dde90ecd449d2e1af2a9e4f04ec5f1eb2e991b340d5052414fe"
 checksum_source = "mise-versions"
-url = "https://github.com/gohugoio/hugo/releases/download/v0.172.3/hugo_0.172.3_windows-amd64.zip"
-url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/880152288"
+url = "https://github.com/gohugoio/hugo/releases/download/v0.172.4/hugo_0.172.4_windows-amd64.zip"
+url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/901585721"
 
 [[tools.lychee]]
 version = "0.24.2"
@@ -314,10 +314,10 @@ url = "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/ly
 url_api = "https://api.github.com/repos/lycheeverse/lychee/releases/assets/409959491"
 
 [[tools.markdownlint-cli2]]
-version = "0.24.2"
-aube = { path = ".mise/locks/markdownlint-cli2/0.24.2", digest = "sha256:db093e2bac71e1c526358d67e3105d4d68674de1f8a7ab8d2150ca4489f89451" }
+version = "0.25.0"
+aube = { path = ".mise/locks/markdownlint-cli2/0.25.0", digest = "sha256:190148a2d83bce0a37503a44e4b20065e36988d45cebd10369d40474d9addb33" }
 backend = "npm:markdownlint-cli2"
-specifiers = ["0.24.2"]
+specifiers = ["0.25.0"]
 
 [[tools.minisign]]
 version = "0.12"
@@ -429,51 +429,51 @@ url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellche
 url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569174"
 
 [[tools.vale]]
-version = "3.32.0"
+version = "3.33.1"
 backend = "aqua:vale-cli/vale"
-specifiers = ["3.32.0"]
+specifiers = ["3.33.1"]
 
 [tools.vale."platforms.linux-arm64"]
-checksum = "sha256:5c51964e2cdac552a960603a66f08a9bc117843761dbafc579aa701390bfe7f3"
+checksum = "sha256:5b1f5264c0062dbeda43b1e8ed05d7217089082c1789117652f5804775eb0e7b"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.32.0/vale_3.32.0_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/887422969"
+url = "https://github.com/vale-cli/vale/releases/download/v3.33.1/vale_3.33.1_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/924166055"
 
 [tools.vale."platforms.linux-arm64-musl"]
-checksum = "sha256:5c51964e2cdac552a960603a66f08a9bc117843761dbafc579aa701390bfe7f3"
+checksum = "sha256:5b1f5264c0062dbeda43b1e8ed05d7217089082c1789117652f5804775eb0e7b"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.32.0/vale_3.32.0_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/887422969"
+url = "https://github.com/vale-cli/vale/releases/download/v3.33.1/vale_3.33.1_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/924166055"
 
 [tools.vale."platforms.linux-x64"]
-checksum = "sha256:2ef171fe912ba94b3d0c41460920140484704c78d5fcb21207b7279938124252"
+checksum = "sha256:72ea3b5b3fd73a06c036e30327feba0d0f90b76bb0921164be389f3feeea6bf1"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.32.0/vale_3.32.0_Linux_64-bit.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/887423066"
+url = "https://github.com/vale-cli/vale/releases/download/v3.33.1/vale_3.33.1_Linux_64-bit.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/924165903"
 
 [tools.vale."platforms.linux-x64-musl"]
-checksum = "sha256:2ef171fe912ba94b3d0c41460920140484704c78d5fcb21207b7279938124252"
+checksum = "sha256:72ea3b5b3fd73a06c036e30327feba0d0f90b76bb0921164be389f3feeea6bf1"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.32.0/vale_3.32.0_Linux_64-bit.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/887423066"
+url = "https://github.com/vale-cli/vale/releases/download/v3.33.1/vale_3.33.1_Linux_64-bit.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/924165903"
 
 [tools.vale."platforms.macos-arm64"]
-checksum = "sha256:890a9d03d22e3552f5086f456f6f9e87dd4d50ffb77619a113fe3410c32be260"
+checksum = "sha256:1fb26df729afdce1c932b22bcbaea08bedbec8d81d45dbf7760ffe371f8366c8"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.32.0/vale_3.32.0_macOS_arm64.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/887422966"
+url = "https://github.com/vale-cli/vale/releases/download/v3.33.1/vale_3.33.1_macOS_arm64.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/924166132"
 
 [tools.vale."platforms.macos-x64"]
-checksum = "sha256:5d4532d2b4c8afa52631c51b4609683a64f4eef6d5890db809cc0d3dc8d650f5"
+checksum = "sha256:c82f9397090f03bb37576cca4230a83a993921df443622169518501cc5d83b4d"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.32.0/vale_3.32.0_macOS_64-bit.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/887422967"
+url = "https://github.com/vale-cli/vale/releases/download/v3.33.1/vale_3.33.1_macOS_64-bit.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/924165905"
 
 [tools.vale."platforms.windows-x64"]
-checksum = "sha256:7d2015ac2e57b0b603b9d2ff36f4b8c6dbca082196902885cb4b926a29a93cb7"
+checksum = "sha256:ba70a64e565e384a9dd7a6c9089a0fb1dd0081c5bf312b1dcf9dfaacd63b5c50"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.32.0/vale_3.32.0_Windows_64-bit.zip"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/887423075"
+url = "https://github.com/vale-cli/vale/releases/download/v3.33.1/vale_3.33.1_Windows_64-bit.zip"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/924165916"
 
 [[tools.zizmor]]
 version = "1.33.1"

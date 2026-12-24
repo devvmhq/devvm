@@ -30,15 +30,15 @@ import (
 
 // The mise devvm resolves the tools lock with, on the host: pinned, and
 // checked against its checksum before it runs.
-const miseVersion = "2026.12.11"
+const miseVersion = "2026.12.16"
 
 // miseSHA256 are the SHA-256s of mise's .tar.gz for each host, which is a
 // third of its binary's size.
 var miseSHA256 = map[string]string{
-	"macos-arm64": "b3fc7c3d638c57dbf6890080f8e1369818eea3487bf82d2df6324cdeadb2d6b2",
-	"macos-x64":   "cb4ffbbbfd194cf207640b04292619adc07239d4d72925de33be34322e487b12",
-	"linux-arm64": "18223fcfbae4602e8c3a79c15a35fbe45d289a5fb6a931406b95930b9715f231",
-	"linux-x64":   "d3e04d6c7681f02447d917a2a008b323c0d4aaee9997d2549e49820bd05d229f",
+	"macos-arm64": "3ec9e272d3ece7deaa1170ffd962bea577cd5ed48ee26dcc1b7f7e821549824b",
+	"macos-x64":   "934b31d4a875680fc4e1c5fb18b7328912c37f96e91473371e51a1f7bf0a9494",
+	"linux-arm64": "884853a17131ca2ea2de6c418d5ac1c7307ac298203d18cb2e3444226ea297fc",
+	"linux-x64":   "93ceecf987ea3d09a4fc609ffca05e1d9ec2e368f2e6615c85003d9cb1bdc041",
 }
 
 const miseURL = "https://github.com/jdx/mise/releases/download/v%[1]s/mise-v%[1]s-%[2]s.tar.gz"
@@ -53,8 +53,9 @@ const downloadTimeout = 10 * time.Minute
 // a failure that may pass.
 const downloadRetries = 3
 
-// miseCap caps mise's download and its binary: both are far less.
-const miseCap = 256 << 20
+// miseCap caps mise's download and its binary at about twice the largest
+// so far, 2026.12.16's linux-x64 binary, 259 MiB.
+const miseCap = 512 << 20
 
 // newClient is the client mise is downloaded with: redirects to https
 // only, and no mirror from config.toml's [mirrors], as it also fetches

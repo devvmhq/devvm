@@ -88,7 +88,7 @@ die() { echo "release: $*" >&2; exit 1; }
 # index's digest (scripts/bump.sh release-image), so git, which writes the source tarball, and awk,
 # tar and gzip are the same everywhere. A build reads it from the built commit's copy of this script,
 # and the modules' download from this checkout's.
-release_image=docker.io/library/buildpack-deps:trixie-scm@sha256:23479f0336f9f8dca3bc45bb0d5ad61c47993892cc31248455e08f43117fb682
+release_image=docker.io/library/buildpack-deps:trixie-scm@sha256:89616a31658cb4824ce7265ae639c9240d91662ac28a88538e644b5ae277e02f
 
 # sha256 FILE: its SHA-256, with sha256sum (coreutils) or shasum (macOS's).
 sha256() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -c1-64; }

@@ -382,7 +382,9 @@ grep 'deadcode@v0\.999\.0 ' repo/mise.toml
 grep '^go get github\.com/imfing/hextra@v0\.999\.0$' go.calls
 grep '^mise exec -- hugo mod tidy$' mise.calls
 
-# dev-tools: a minor through the host mise's mise lock, Node held on its major.
+# dev-tools: a minor through the host mise's mise lock, Node held on its major,
+# and hugo held below a minor, its newest within its major too, but taking the
+# newest release below the hold: not 0.173.x, a prerelease or another major.
 exec bash repo.sh
 exec bash host-mise.sh
 exec repo/scripts/bump.sh mise
@@ -390,8 +392,12 @@ rm host-mise.calls
 exec repo/scripts/bump.sh dev-tools
 stdout '^  vale +[0-9.]+ +-> 3\.999\.0 \(minor\)$'
 stdout '^  node +[0-9.]+ +held below 25 \(newest 999\.0\.0\)$'
+stdout '^  hugo +0\.172\.[0-9]+ +held below 0\.173 \(newest 0\.999\.0\)$'
+stdout '^  hugo +0\.172\.[0-9]+ +-> 0\.172\.999 \(patch\)$'
+grep '^mise ls-remote hugo$' mise.calls
+grep '^hugo = "0\.172\.999"$' repo/mise.toml
 grep '^vale = "3\.999\.0"$' repo/mise.toml
-grep '^host mise lock go:go\.uber\.org/nilaway/cmd/nilaway vale$' host-mise.calls
+grep '^host mise lock go:go\.uber\.org/nilaway/cmd/nilaway hugo vale$' host-mise.calls
 ! grep '^mise lock' mise.calls
 
 # nilaway, pinned to a pseudo-version, which mise latest prints nothing
@@ -479,6 +485,9 @@ cp docs-go.mod.fixture repo/docs/go.mod
 mkdir up/latest
 echo 3.999.0 > up/latest/vale
 echo 999.0.0 > up/latest/node
+echo 0.999.0 > up/latest/hugo
+mkdir up/remote
+printf '%s\n' 0.171.9 0.172.3 0.172.999 0.172.1000-rc.1 0.173 0.173.0 0.173.5 0.999.0 1.0.0 > up/remote/hugo
 echo 0.12 > up/latest/minisign
 echo 0.12 > up/latest/minisign_0
 # mise latest prints nothing for a go: tool pinned to a pseudo-version.
@@ -543,12 +552,14 @@ esac; done
 exit 22
 -- bin/mise --
 #!/bin/bash
-# mise latest from $WORK/up/latest/, else mise.toml's own version; lock,
-# exec and run succeed. Every call goes in $WORK/mise.calls.
+# mise latest from $WORK/up/latest/ and mise ls-remote from $WORK/up/remote/,
+# else mise.toml's own version; lock, exec and run succeed. Every call goes in
+# $WORK/mise.calls.
 echo "mise $*" >> "$WORK/mise.calls"
 case $1 in
-  latest)
-    f=$WORK/up/latest/${2//[@\/:]/_}
+  latest | ls-remote)
+    d=latest; [[ $1 == latest ]] || d=remote
+    f=$WORK/up/$d/${2//[@\/:]/_}
     if [[ -f $f ]]; then cat "$f"; exit; fi
     awk -F' = ' -v k="${2%@*}" '{ g = $1; gsub(/"/, "", g) } g == k { v = $2; gsub(/"/, "", v); print v; exit }' "$WORK/repo/mise.toml" ;;
   lock | exec | run) ;;

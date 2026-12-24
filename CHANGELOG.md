@@ -164,7 +164,7 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 - The published base's and a kernel's downloads now give their size in MB of a million bytes, as the docs do, where they gave MiB labelled MB ([details](https://devvm.dev/docs/releases/0.2.2/#the-downloads-size-in-mb), [29d63aa](https://github.com/devvmhq/devvm/commit/29d63aacfb713c5d8a5c973a0461f691b10bd1d4)).
 - A VM that you gave more disks and shared folders than it has room for, 20 on an Apple silicon Mac and 24 on Linux, is now refused with a message that says so ([limits](https://devvm.dev/docs/backends/lima/#limits), [details](https://devvm.dev/docs/releases/0.2.2/#a-vm-with-too-many-disks-and-shared-folders), [f7b28f0](https://github.com/devvmhq/devvm/commit/f7b28f0efb3a1a286dd6e2ec544059896178e84e)).
 - The shared tools' daily check in the background now stops after 30 minutes, keeping the versions it found last, and holds its log to 1 MiB while it runs ([details](https://devvm.dev/docs/releases/0.2.2/#the-daily-tools-checks-limits), [4179cd5](https://github.com/devvmhq/devvm/commit/4179cd52cf6b1010cdcdd9ef283b34bebe21ac87)).
-- devvm now uses mise 2026.12.11, in base and on this machine, so each shared tool that mise installs builds again once, at its next use ([details](https://devvm.dev/docs/releases/0.2.2/#pins), [ecfbc3e](https://github.com/devvmhq/devvm/commit/ecfbc3e11953fb615368c1bd0bf9beb94fdbcc2b)).
+- devvm now uses mise 2026.12.16, in base and on this machine, so each shared tool that mise installs builds again once, at its next use ([details](https://devvm.dev/docs/releases/0.2.2/#pins), [ecfbc3e](https://github.com/devvmhq/devvm/commit/ecfbc3e11953fb615368c1bd0bf9beb94fdbcc2b)).
 
 </details>
 

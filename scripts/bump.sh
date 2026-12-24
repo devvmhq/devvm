@@ -43,7 +43,11 @@
 # Holds: a pin that never moves past a version. Go modules and actions take Dependabot's ignore
 # list (.github/dependabot.yml: pflag stays below 1.1.0, whose help prints every boolean flag with
 # [=true|false]); the rest are holds below.
-holds="node 25" # NAME BOUND...: node stays on its major, 24, which is an LTS release
+# NAME BOUND...: node stays on its major, 24, which is an LTS release; hugo stays below 0.173, whose
+# templates may no longer read .FileInfo.Meta, which Hextra v0.13.0's toc.html does: the docs build
+# fails. Once a Hextra release builds with it, drop hugo's pair here, then run scripts/bump.sh
+# hextra dev-tools and build the site (mise run docs).
+holds="node 25 hugo 0.173"
 # The shared tools themselves (node, claude, ...) and Ubuntu's cloud image aren't pinned for users:
 # devvm resolves them per user. Only e2e pins them, so its cached images stay valid between runs.
 # Left as they are, on purpose:
@@ -290,6 +294,11 @@ newest_of() {
   { grep -E '^v?[0-9]+(\.[0-9]+)*$' || true; } | awk -v m="${1:-}" '{ v = $0; sub(/^v/, "", v); split(v, p, ".") } m == "" || p[1] == m' |
     sed 's/^v\(.*\)/\1 v/' | sort -V | tail -1 | awk '{ print $2 $1 }'
 }
+# below BOUND: the versions on stdin below BOUND, oldest first (a leading v kept).
+below() {
+  awk -v b="$1" '{ print } END { print b }' | sed 's/^v\(.*\)/\1 v/' | sort -V |
+    awk -v b="${1#v}" '$1 == b { exit } { print $2 $1 }'
+}
 
 # choose NAME CURRENT NEWEST WITHIN: report the bump to NEWEST, or when it's a major the run doesn't
 # apply or a held one, to WITHIN (the newest that is neither) and NEWEST's line beside it. Sets
@@ -305,7 +314,8 @@ choose() {
     if report "$1" "$2" "$3"; then target=$3; fi
     [[ -n $target ]]; return
   fi
-  if [[ -n $4 && $4 != "$2" ]] && report "$1" "$2" "$4"; then target=$4; fi
+  # The callers give WITHIN below a held NEWEST's hold; one at or past it is never taken.
+  if [[ -n $4 && $4 != "$2" ]] && ! held "$1" "$4" >/dev/null && report "$1" "$2" "$4"; then target=$4; fi
   [[ -n $target ]]
 }
 
@@ -824,8 +834,7 @@ mod_bump() {
   newest=$(newest_of <<<"$list")
   within=$newest
   if b=$(held "$2" "$newest"); then
-    within=$(awk -v b="$b" '{ print } END { print b }' <<<"$list" | sed 's/^v\(.*\)/\1 v/' | sort -V |
-      awk -v b="${b#v}" '$1 == b { exit } { print $2 $1 }' | tail -1)
+    within=$(below "$b" <<<"$list" | tail -1)
   fi
   choose "$1" "$3" "${newest:-$3}" "$within" || true
   major=${3#v}; major=${major%%.*}; (( major >= 1 )) || major=1
@@ -895,12 +904,13 @@ mise_tools() {
 }
 
 # mise.toml's dev tools, go aside (bump_go): mise's newest of each, a major or a held one only
-# reported, then mise lock, so mise.lock keeps their checksums. A go: tool pinned to a pseudo-version
-# (nilaway, which has no releases), which mise latest prints nothing for, takes the module proxy's
-# newest commit's. No newest version is an error, never a change.
+# reported and the newest within the major, below any hold, taken instead, then mise lock, so
+# mise.lock keeps their checksums. A go: tool pinned to a pseudo-version (nilaway, which has no
+# releases), which mise latest prints nothing for, takes the module proxy's newest commit's. No
+# newest version is an error, never a change.
 bump_dev-tools() {
   need mise
-  local key spec newest within line
+  local key spec newest within line b
   while IFS=$'\t' read -r key spec; do
     [[ $key != go ]] || continue
     if [[ $key == go:* && $spec =~ ^v?[0-9]+\.[0-9]+\.[0-9]+-([0-9A-Za-z.]+\.)?[0-9]{14}-[0-9a-f]{12}$ ]]; then
@@ -909,7 +919,13 @@ bump_dev-tools() {
       within=""
     else
       newest=$(mise latest "$key" 2>/dev/null) || { echo "bump: mise latest $key failed" >&2; exit 1; }
-      within=$(mise latest "$key@${spec%%.*}" 2>/dev/null) || within=""
+      # A held newest: within is the newest below the hold in the current major, so a hold below a
+      # minor (hugo's) still takes the patches below it.
+      if b=$(held "$key" "$newest"); then
+        within=$( { mise ls-remote "$key" 2>/dev/null || true; } | below "$b" | newest_of "${spec%%.*}")
+      else
+        within=$(mise latest "$key@${spec%%.*}" 2>/dev/null) || within=""
+      fi
     fi
     [[ -n $newest ]] || { echo "bump: no newest version of $key" >&2; exit 1; }
     choose "$key" "$spec" "$newest" "$within" || continue
