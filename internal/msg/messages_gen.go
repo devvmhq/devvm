@@ -5233,12 +5233,12 @@ func RemakeCarriedChanged(command string, dir string, size string, vm vmname.VM)
 	return M{id: "remake_carried_changed", vals: []val{{"command", command}, {"dir", dir}, {"size", size}, {"vm", string(vm)}}}
 }
 
-// RemakeCarriedFailed is [remake_carried_failed]: "Saving the files that updates kept for you in {{.dir}} failed, so devvm kept {{.vm}} as it was. Run {{.command}} again to retry."
+// RemakeCarriedFailed is [remake_carried_failed]: "Saving your files in {{.dir}} failed, so devvm kept {{.vm}} as it was. Run {{.command}} again to retry."
 func RemakeCarriedFailed(command string, dir string, vm vmname.VM) M {
 	return M{id: "remake_carried_failed", vals: []val{{"command", command}, {"dir", dir}, {"vm", string(vm)}}}
 }
 
-// RemakeCarriedLost is [remake_carried_lost]: "The saved copy of {{.dir}} is gone, so {{.vm}}'s new disk has none of the files that updates kept for you there."
+// RemakeCarriedLost is [remake_carried_lost]: "The saved copy of {{.dir}} is gone, so {{.vm}}'s new disk has none of your files from there."
 func RemakeCarriedLost(dir string, vm vmname.VM) M {
 	return M{id: "remake_carried_lost", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
 }
@@ -5248,7 +5248,7 @@ func RemakeCarriedRestoreFailed(dir string, vm vmname.VM) M {
 	return M{id: "remake_carried_restore_failed", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
 }
 
-// RemakeCarriedUnread is [remake_carried_unread]: "{{.vm}} has to start so devvm can copy the files that updates kept for you in {{.dir}}, so devvm kept the VM as it was. To give up those files with the VM, run devvm rm, then devvm."
+// RemakeCarriedUnread is [remake_carried_unread]: "{{.vm}} has to start so devvm can copy your files in {{.dir}}, so devvm kept the VM as it was. To give up those files with the VM, run devvm rm, then devvm."
 func RemakeCarriedUnread(dir string, vm vmname.VM) M {
 	return M{id: "remake_carried_unread", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
 }

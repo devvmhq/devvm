@@ -631,7 +631,7 @@ other = "{{.vm}}'s home folder takes more than the {{.room}} GiB this machine's 
 other = "Some files in {{.vm}}'s home folder lost an extended attribute on the way to its new disk, and the run log names each one."
 
 [saving_carried]
-description = "dir is /var/lib/devvm/carried, the folder in the VM that holds the files updates carried over for the user"
+description = "dir is /var/lib/devvm/carried, the folder in the VM that devvm keeps whole for the user's files outside the home folder"
 other = "saving {{.dir}} from {{.vm}}"
 
 [restoring_carried]
@@ -639,16 +639,16 @@ description = "dir is /var/lib/devvm/carried"
 other = "copying {{.dir}} onto {{.vm}}'s new disk"
 
 [remake_carried_failed]
-description = "command is the command as typed, such as devvm update; dir is /var/lib/devvm/carried, which holds files updates carried over for the user"
-other = "Saving the files that updates kept for you in {{.dir}} failed, so devvm kept {{.vm}} as it was. Run {{.command}} again to retry."
+description = "command is the command as typed, such as devvm update; dir is /var/lib/devvm/carried, the folder in the VM that devvm keeps whole for the user's files outside the home folder"
+other = "Saving your files in {{.dir}} failed, so devvm kept {{.vm}} as it was. Run {{.command}} again to retry."
 
 [remake_carried_changed]
 description = "command is the command as typed; dir is /var/lib/devvm/carried; size is the number of bytes the VM counted"
 other = "{{.vm}} sent a copy of {{.dir}} that wasn't the {{.size}} bytes it counted, because the folder changed meanwhile or the VM miscounted, so devvm kept the VM as it was. Run {{.command}} again to count it afresh."
 
 [remake_carried_unread]
-description = "dir is /var/lib/devvm/carried, which may hold files updates carried over for the user; the start's own error follows"
-other = "{{.vm}} has to start so devvm can copy the files that updates kept for you in {{.dir}}, so devvm kept the VM as it was. To give up those files with the VM, run devvm rm, then devvm."
+description = "dir is /var/lib/devvm/carried, the folder in the VM that devvm keeps whole for the user's files outside the home folder, which may have files in it; the start's own error follows"
+other = "{{.vm}} has to start so devvm can copy your files in {{.dir}}, so devvm kept the VM as it was. To give up those files with the VM, run devvm rm, then devvm."
 
 [remake_carried_restore_failed]
 description = "dir is /var/lib/devvm/carried"
@@ -656,7 +656,7 @@ other = "Copying {{.dir}} onto {{.vm}}'s new disk failed."
 
 [remake_carried_lost]
 description = "dir is /var/lib/devvm/carried"
-other = "The saved copy of {{.dir}} is gone, so {{.vm}}'s new disk has none of the files that updates kept for you there."
+other = "The saved copy of {{.dir}} is gone, so {{.vm}}'s new disk has none of your files from there."
 
 [remade]
 description = "image is the image the VM was made again from: docker+desktop"
