@@ -1,8 +1,10 @@
 package gitrepo
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -57,6 +59,26 @@ func fetchMirror(t *testing.T, dir, vm string) error {
 	return m.Apply(t.Context())
 }
 
+// freeObjectDir is the name of a loose objects' folder that none of the
+// repos' objects is in, whatever their hashes are, so one planted there
+// is in the way of nothing the fetch writes from them.
+func freeObjectDir(t *testing.T, repos ...string) string {
+	t.Helper()
+	used := map[string]bool{}
+	for _, d := range repos {
+		for _, id := range strings.Fields(git(t, d, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)")) {
+			used[id[:2]] = true
+		}
+	}
+	for i := range 256 {
+		if name := fmt.Sprintf("%02x", i); !used[name] {
+			return name
+		}
+	}
+	t.Fatal("every loose objects' folder has an object")
+	return ""
+}
+
 // A fetch through the mirror brings the VM's commits into the repo as
 // remote-tracking branches, as git fetch into the repo would, its
 // objects loose and each a real one, and leaves the repo's own refs
@@ -101,6 +123,7 @@ func TestMirrorHostileRepo(t *testing.T) {
 	vm := t.TempDir()
 	git(t, vm, "clone", "-q", dir, ".")
 	git(t, vm, "commit", "-q", "--allow-empty", "-m", "in the VM")
+	free := freeObjectDir(t, dir, vm) // read while the test's git can still read the repo
 	outside := t.TempDir()
 	secret := filepath.Join(outside, "secret")
 	if err := os.WriteFile(secret, []byte("kept\n"), 0o600); err != nil {
@@ -125,7 +148,7 @@ func TestMirrorHostileRepo(t *testing.T) {
 	if err := syscall.Mkfifo(filepath.Join(g, "fifo"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Mkfifo(filepath.Join(g, "objects", "ab"), 0o600); err != nil {
+	if err := syscall.Mkfifo(filepath.Join(g, "objects", free), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(secret, filepath.Join(g, "objects", "pack", "pack-0000000000000000000000000000000000000000.pack")); err != nil {
