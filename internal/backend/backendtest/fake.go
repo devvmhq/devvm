@@ -52,7 +52,7 @@ type Fake struct {
 	ImageDisks   map[string]float64 // ImageDisk's answers, by key: 0 for one it lacks
 	Built        backend.Built      // BuildImage's answer
 	Target       backend.SSHTarget  // SSH's answer, for a running VM
-	ShellCmd     backend.Command    // Shell's answer
+	HostKey      string             // Exec's answer to a read of a VM's ssh host keys, unless ExecFunc answers; "" for none
 	Unconfined   bool               // Running's Confined is false (else: true, or for a VM Start started, whether with NetProxy)
 	LifelineFile string             // Running's Lifeline
 	LogFiles     []string           // Running's Logs
@@ -156,6 +156,14 @@ func (f *Fake) Methods() []string {
 		ms = append(ms, c.Method)
 	}
 	return ms
+}
+
+// Mark notes a step of the test's own among the calls, such as the
+// shell devvm runs in its place, which no method of the backend's runs.
+func (f *Fake) Mark(step string, args ...any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, Call{step, args})
 }
 
 // record notes a call and returns the error preset for its method. The
@@ -667,6 +675,9 @@ func (f *machines) Exec(_ context.Context, vm vmname.VM, argv []string, o backen
 		answer = "devvm-mounted\n"
 	case len(argv) == 6 && argv[3] == "devvm-carried" && argv[4] == "measure" && o.Stdout != nil:
 		answer = "0\n"
+	// And a read of its ssh host keys (vmssh.PinHostKeys), with HostKey.
+	case len(argv) == 3 && strings.Contains(argv[2], "ssh_host_") && o.Stdout != nil && f.HostKey != "":
+		answer = f.HostKey + "\n"
 	}
 	if f.ExecFunc == nil {
 		if answer != "" {
@@ -731,16 +742,6 @@ func (f *machines) ProxyURL(c backend.Confinement) string {
 		return ""
 	}
 	return backend.ProxyURL("proxy.test", c.ProxyPort, c.ProxyPassword)
-}
-
-// Shell records the call and returns ShellCmd.
-func (f *machines) Shell(_ context.Context, vm vmname.VM, o backend.ShellOpts) (backend.Command, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.record("Shell", vm, o); err != nil {
-		return backend.Command{}, err
-	}
-	return f.ShellCmd, nil
 }
 
 // SSH records the call and returns Target for a running instance.

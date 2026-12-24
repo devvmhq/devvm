@@ -161,7 +161,7 @@ func TestLookupOtherBackend(t *testing.T) {
 	}
 	e.Dir = long
 	other := backendtest.New("other", allNative())
-	other.ShellCmd = f.ShellCmd
+	other.Target, other.HostKey = f.Target, f.HostKey
 	reg, err := backend.NewRegistry(f, other)
 	if err != nil {
 		t.Fatal(err)

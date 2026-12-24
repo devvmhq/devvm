@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os/exec"
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/project"
+	"github.com/devvmhq/devvm/internal/shell"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmssh"
 )
@@ -146,10 +148,48 @@ func (t *target) exec(ctx context.Context, argv []string, o backend.ExecOpts) er
 }
 
 // shell is the command that opens a shell in the running VM, in the
-// folder it opens in (shellDir), its connection carrying the VM's agent,
-// with the host terminal's COLORTERM (colorTerm).
+// folder it opens in (shellDir): the VM's login shell, over a session of
+// devvm's own ssh (session).
 func (t *target) shell(ctx context.Context) (backend.Command, error) {
-	return t.b.Shell(ctx, t.f.Name, backend.ShellOpts{Dir: t.shellDir(ctx, t.e.vmLog()), Agent: t.agent, ColorTerm: colorTerm(t.e.Getenv)})
+	return t.session(ctx, t.shellDir(ctx, t.e.vmLog()), `exec "$SHELL" --login`)
+}
+
+// attach runs argv in the running VM, in /, over a session of devvm's own
+// ssh (session) with o's streams, which may be this terminal, as an
+// agent's login is (Env.Attach).
+func (t *target) attach(ctx context.Context, argv []string, o backend.ExecOpts) error {
+	s, err := t.session(ctx, "/", "exec "+shell.QuoteJoin(argv))
+	if err != nil {
+		return err
+	}
+	return t.e.Attach(ctx, s, o)
+}
+
+// session is the host command that runs command in the running VM, in
+// dir, on this terminal when devvm's input is one: devvm's own ssh to it
+// (vmssh.Checked, its host keys pinned for its current start), a
+// connection of its own carrying the VM's agent, with the host terminal's
+// COLORTERM (colorTerm), and the environment devvm started with. Never
+// the backend's shell, whose connection a process of the VM's sandbox may
+// hold, which would get the terminal.
+func (t *target) session(ctx context.Context, dir, command string) (backend.Command, error) {
+	stop := t.e.Status(msg.CheckingVM(t.f.Name))
+	reach, err := vmssh.Checked(ctx, t.e.Dirs, t.e.Registry.Review, t.b, t.f.Name, vmssh.PinKeys)
+	stop()
+	if errors.Is(err, vmssh.ErrNoHostKeys) {
+		return backend.Command{}, msg.ShellNoHostKeys(t.f.Name).Because(err)
+	} else if err != nil {
+		return backend.Command{}, err
+	}
+	path, err := exec.LookPath("ssh")
+	if err != nil {
+		return backend.Command{}, msg.ProgramMissing("OpenSSH", "ssh")
+	}
+	if v := colorTerm(t.e.Getenv); v != "" {
+		command = "export COLORTERM=" + shell.Quote(v) + " && " + command
+	}
+	command = "cd " + shell.Quote(dir) + " && " + command
+	return backend.Command{Path: path, Args: append([]string{"ssh"}, reach.SSH.SessionArgs(command, t.agent, reach.Options)...), Env: t.e.Environ}, nil
 }
 
 // colorTerm is the host terminal's COLORTERM, as getenv has it, that a

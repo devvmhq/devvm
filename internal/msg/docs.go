@@ -165,6 +165,7 @@ var docs = map[string]string{ //nolint:gosec // message IDs and pages, not crede
 	"qemu_pins_invalid":                "safety/git-protection#linux-hosts",
 	"qemu_pins_failed":                 "safety/git-protection#linux-hosts",
 	"start_no_ssh":                     "using/troubleshooting#a-vm-wont-boot",
+	"shell_no_host_keys":               "using/vms#opening-a-vm",
 	"lima_log_unredacted":              "using/troubleshooting#a-command-fails",
 	"no_ubuntu_image":                  "using/troubleshooting#base-cant-build-on-lima",
 	"no_ubuntu_release":                "using/troubleshooting#base-cant-build-on-lima",

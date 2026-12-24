@@ -82,10 +82,12 @@ catg $IMG_dir/run/known_hosts
 ! stdout AAAAold
 stdout '^devvm-img-foo-[0-9a-f]{14} ssh-ed25519 '
 
-# A VM that doesn't show its host keys gets no entry: ssh couldn't check it.
+# A VM that doesn't show its host keys gets no entry, and no shell: ssh
+# couldn't check it.
 exec sh -c ': > "$STUB_DIR/hostkeys-fails"'
 project nokeys
-exec devvm --network open --no-git-protect
+! exec devvm --network open --no-git-protect
+stderr '^devvm: shell_no_host_keys vm=devvm-nokeys-[0-9a-f]{14}$'
 vm_name NOKEYS nokeys
 catg $DATA/ssh_config
 ! stdout devvm-nokeys

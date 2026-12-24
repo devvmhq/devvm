@@ -657,6 +657,32 @@ func (o SSH) CommandArgs(command string) []string {
 	return slices.Concat([]string{"-F", "none", "-T"}, o.connArgs(), []string{command})
 }
 
+// SessionArgs are ssh's arguments for a session in the VM that runs
+// command, on a terminal when ssh's own input is one (-t; without one, ssh
+// runs it without and, at connArgs' log level, says nothing), forwarding
+// the agent at agent ("" for none), with opts, the backend's other login
+// options (Reach.Options): no ssh config (-F none), and a connection of
+// its own, never a shared one (ControlMaster=no, ControlPath=none), so the
+// terminal and the streams it's given reach no other process, such as one
+// in the VM's sandbox that holds the backend's shared connection, then
+// connArgs, whose ForwardAgent and IdentityAgent the agent's come before,
+// then opts. OpenSSH takes an option's first value, so no option of the
+// backend's changes one of connArgs', such as its host key checks.
+func (o SSH) SessionArgs(command, agent string, opts []backend.SSHOption) []string {
+	args := []string{"-F", "none", "-t", "-o", "ControlMaster=no", "-o", "ControlPath=none"}
+	if agent != "" {
+		// OpenSSH forwards a socket only when it sees an agent of its own:
+		// the same one, as an editor's entry in devvm's ssh config has it.
+		q := `"` + agent + `"`
+		args = append(args, "-o", "ForwardAgent="+q, "-o", "IdentityAgent="+q)
+	}
+	args = append(args, o.connArgs()...)
+	for _, opt := range opts {
+		args = append(args, "-o", opt.Key+"="+opt.Value)
+	}
+	return append(args, command)
+}
+
 // masterArgs are ssh's arguments for the master connection, ports.sh run
 // in its session.
 func (o SSH) masterArgs() []string {

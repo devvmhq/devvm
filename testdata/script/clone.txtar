@@ -61,7 +61,7 @@ stub_calls
 stdout '^limactl clone --tty=false devvm-img-[0-9a-f]{12} devvm-web-[0-9a-f]{14} --mount-none --set \.mounts = \[\{"location":"[^"]*/data/devvm/tools","mountPoint":"/mnt/devvm-tools","writable":false\}\] '
 ! stdout 'git-receive-pack'
 ! stdout elsewhere
-stdout '^limactl shell --start=false --workdir /\S*/web devvm-web-[0-9a-f]{14}\n\z'
+stdout '^ssh -F none -t -o ControlMaster=no -o ControlPath=none .* -o HostKeyAlias=devvm-web-[0-9a-f]{14} .* cd ''/\S*/web'' && exec "\$SHELL" --login\n\z'
 ! stdout chflags
 stub_reset
 exec devvm clone fetch
@@ -90,7 +90,7 @@ stub_reset
 exec devvm --clone
 ! stdout 'copying_branches|clone_ready'
 stub_calls
-! stdout '^ssh '
+! stdout '^ssh .* git '
 
 # rm: nothing unfetched, and the one uncommitted change is the copied
 # one, still as it came, though it's undone here since: deleted, and the

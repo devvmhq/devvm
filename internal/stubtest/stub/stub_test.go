@@ -812,6 +812,38 @@ func TestSSH(t *testing.T) {
 	s.fails(255, "ssh", "vm", "git-receive-pack '/w'")
 }
 
+// A session of devvm's own ssh is a shell in the guest of the VM its host
+// key names: it records the agent it forwards, by ssh's first value, and
+// answers as limactl shell's does, waiting while shell-waits-on says so.
+func TestSSHSession(t *testing.T) {
+	s := newSandbox(t)
+	session := func(opts ...string) []string {
+		return append(append([]string{"-F", "none", "-t", "-o", "ControlMaster=no", "-o", "ControlPath=none"}, opts...),
+			"-o", "ForwardAgent=no", "-o", "HostKeyAlias=vm", "-o", "HostKeyAlias=other", "-p", "60022", "127.0.0.1", "cd '/' && exec 'sh' '-c' 'cat /etc/ssh/ssh_host_*_key.pub'")
+	}
+	if out := s.ok("", "ssh", session()...); !strings.HasPrefix(out, hostKey("vm")+"\n") {
+		t.Errorf("the guest's answer %q", out)
+	}
+	if got := s.read("shell-agent"); got != "unset\n" {
+		t.Errorf("no agent: shell-agent %q", got)
+	}
+	s.ok("", "ssh", session("-o", `ForwardAgent="/r/relay.sock"`, "-o", `IdentityAgent="/r/relay.sock"`)...)
+	if got := s.read("shell-agent"); got != "/r/relay.sock\n" {
+		t.Errorf("an agent: shell-agent %q", got)
+	}
+	s.write("shell-waits-on", "ssh_host_")
+	s.onSleep = func() { _ = os.Remove(filepath.Join(s.dir, "shell-waits-on")) }
+	s.ok("", "ssh", session()...)
+	s.onSleep = nil
+	if _, err := os.Stat(filepath.Join(s.dir, "waiting")); err != nil {
+		t.Errorf("waiting: %v", err)
+	}
+	s.touch("shell-fails")
+	shell := session()
+	shell[len(shell)-1] = `cd '/p' && exec "$SHELL" --login`
+	s.fails(1, "ssh", shell...)
+}
+
 // ssh-agent runs an agent; ssh-add adds, lists and deletes its keys on
 // that agent alone, from a file or its input, and takes only a key that
 // stub key prints.

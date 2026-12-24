@@ -172,7 +172,7 @@ stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.mounts = \S.*/a
 ! stdout '(?s)limactl edit .*limactl edit'
 ! stdout 'limactl (create|clone|delete|disk)'
 [darwin] stdout '^chflags -R -P uchg \S*/home/src/app/\.git/config$'
-stdout '^limactl shell --start=false --workdir \S*/home/src/app devvm-app-[0-9a-f]{14}$'
+stdout '^ssh -F none -t -o ControlMaster=no -o ControlPath=none .* -o HostKeyAlias=devvm-app-[0-9a-f]{14} .* cd ''\S*/home/src/app'' && exec "\$SHELL" --login$'
 # Transparent mode stays off, as 0.2.0-rc.1 set it.
 exec tar -xOf $STUB_DIR/sync.tar vm
 ! stdout 'DEVVM_TRANSPARENT_ADDR=''198'

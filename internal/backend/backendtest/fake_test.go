@@ -65,7 +65,6 @@ func TestFakeMountCheck(t *testing.T) {
 func TestFakeRecordsAndAnswers(t *testing.T) {
 	ctx := t.Context()
 	f := New("fake", backend.Caps{backend.FeatureClone: backend.Native})
-	f.ShellCmd = backend.Command{Path: "/bin/true", Args: []string{"true"}}
 
 	if _, err := f.BuildImage(ctx, backend.ImageSpec{Image: "base", Key: "k1"}); err != nil {
 		t.Fatal(err)
@@ -88,9 +87,6 @@ func TestFakeRecordsAndAnswers(t *testing.T) {
 	if in.Status != backend.StatusRunning || in.Size != (backend.Size{CPUs: 2, MemoryGiB: 4, DiskGiB: 4}) || !slices.Equal(in.AgentDirs, []string{"/h/.claude"}) {
 		t.Errorf("instance: %+v", in)
 	}
-	if c, err := f.Shell(ctx, "v", backend.ShellOpts{Dir: "/p"}); err != nil || c.Path != "/bin/true" {
-		t.Errorf("Shell: %+v, %v", c, err)
-	}
 	if err := f.Delete(ctx, "v"); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +96,7 @@ func TestFakeRecordsAndAnswers(t *testing.T) {
 	if err := f.Stop(ctx, "v"); !errors.Is(err, backend.ErrNotFound) {
 		t.Errorf("Stop after Delete: %v", err)
 	}
-	want := []string{"BuildImage", "CreateVM", "Start", "Start", "Inspect", "Shell", "Delete", "Inspect", "Stop"}
+	want := []string{"BuildImage", "CreateVM", "Start", "Start", "Inspect", "Delete", "Inspect", "Stop"}
 	if got := f.Methods(); !slices.Equal(got, want) {
 		t.Errorf("calls: %q, want %q", got, want)
 	}

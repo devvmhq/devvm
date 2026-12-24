@@ -77,7 +77,6 @@ func upEnv(t *testing.T, caps backend.Caps) (*Env, *backendtest.Fake, *[]backend
 		t.Fatal(err)
 	}
 	f := backendtest.New("fake", caps)
-	f.ShellCmd = backend.Command{Path: "/bin/shell", Args: []string{"shell", dir}}
 	reg, err := backend.NewRegistry(f)
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +94,13 @@ func upEnv(t *testing.T, caps backend.Caps) (*Env, *backendtest.Fake, *[]backend
 			// As macOS, the Env's OS.
 			return gitprotect.New(dir, d.Home, gitprotect.Flags{Chflags: func(context.Context, string, string) error { return nil }}, &msg.Fake{})
 		},
-		Exec:        func(c backend.Command) error { execs = append(execs, c); return nil },
+		// The shell, and a session of devvm's own ssh, noted among the
+		// backend's calls as "Shell" and "Attach".
+		Exec: func(c backend.Command) error { execs = append(execs, c); f.Mark("Shell", c.Args); return nil },
+		Attach: func(ctx context.Context, c backend.Command, o backend.ExecOpts) error {
+			f.Mark("Attach", c.Args, o)
+			return ctx.Err()
+		},
 		Getenv:      func(string) string { return "" },
 		HostTZ:      func() string { return "Europe/Paris" },
 		GitIdentity: func(context.Context, string) GitUser { return GitUser{Name: "A User", Email: "a@example.com"} },
@@ -315,13 +320,8 @@ func testForwarders(t *testing.T, e *Env, f *backendtest.Fake) *[][]string {
 	}
 	e.Forwarders = fw
 	f.Target = backend.SSHTarget{Host: "127.0.0.1", Port: 60022, User: "u", Key: "/k"}
-	f.ExecFunc = func(_ vmname.VM, argv []string, o backend.ExecOpts) error {
-		if len(argv) == 3 && strings.Contains(argv[2], "ssh_host_") && o.Stdout != nil {
-			_, err := io.WriteString(o.Stdout, testHostKey+"\n")
-			return err
-		}
-		return nil
-	}
+	// Every VM shows testHostKey, whatever ExecFunc a test sets.
+	f.HostKey = testHostKey
 	return starts
 }
 

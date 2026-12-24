@@ -160,7 +160,7 @@ func (e AgentLogin) login(ctx context.Context, t *target, o AgentLoginOptions) e
 			e.endLogin(ctx, t)
 		}
 	})
-	err := t.exec(ctx, argv, opts)
+	err := t.attach(ctx, argv, opts)
 	if ctx.Err() != nil {
 		// The cleanup stays: past the run's grace, this endLogin may not
 		// finish, and the cleanup's, which the run waits for, ends the

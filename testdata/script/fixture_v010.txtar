@@ -186,7 +186,7 @@ stdout '^limactl edit --tty=false devvm-app-[0-9a-f]{14} --set \.mounts = \S.*/a
 # A legacy VM has no disks of a slim VM's to make again.
 ! stdout 'limactl disk'
 [darwin] stdout '^chflags -R -P uchg \S*/home/src/app/\.git/config$'
-stdout '^limactl shell --start=false --workdir \S*/home/src/app devvm-app-[0-9a-f]{14}$'
+stdout '^ssh -F none -t -o ControlMaster=no -o ControlPath=none .* -o HostKeyAlias=devvm-app-[0-9a-f]{14} .* cd ''\S*/home/src/app'' && exec "\$SHELL" --login$'
 
 # The launch kept every field 0.1.0 wrote, but the start it records and
 # its ssh port, now one of the sandbox's list.

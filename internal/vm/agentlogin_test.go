@@ -17,6 +17,7 @@ import (
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/redact"
 	"github.com/devvmhq/devvm/internal/secrets"
+	"github.com/devvmhq/devvm/internal/shell"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
 
@@ -169,8 +170,9 @@ func TestAgentLoginTerminal(t *testing.T) {
 		calls := f.Calls()
 		for i := len(calls) - 1; i >= 0; i-- {
 			c := calls[i]
-			if argv, ok := c.Args[1].([]string); c.Method == "Exec" && ok && len(argv) > 2 && argv[2] == loginScript {
-				o, _ := c.Args[2].(backend.ExecOpts)
+			// devvm's own ssh, its command the login's.
+			if args, ok := c.Args[0].([]string); c.Method == "Attach" && ok && strings.Contains(args[len(args)-1], shell.Quote(loginScript)) {
+				o, _ := c.Args[1].(backend.ExecOpts)
 				return o
 			}
 		}

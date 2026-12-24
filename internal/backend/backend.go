@@ -193,9 +193,6 @@ type Machines interface {
 
 	// Exec runs argv in a running VM and waits for it.
 	Exec(ctx context.Context, vm vmname.VM, argv []string, o ExecOpts) error
-	// Shell returns the command that opens an interactive shell in a
-	// running VM, as o says. The caller runs it in place of devvm.
-	Shell(ctx context.Context, vm vmname.VM, o ShellOpts) (Command, error)
 	// SSH says how ssh, editors, links and devvm's port forwarder reach
 	// a running VM.
 	SSH(ctx context.Context, vm vmname.VM) (SSHTarget, error)
@@ -1007,14 +1004,6 @@ type ExecOpts struct {
 	// backend's own short grace, which is also all it gets once the
 	// caller's context ends. Past it, the command fails.
 	Drain time.Duration
-}
-
-// ShellOpts is where an interactive shell in a VM opens, the ssh-agent
-// its connection carries and the COLORTERM it gets, as ExecOpts has them.
-type ShellOpts struct {
-	Dir       string // the folder in the VM
-	Agent     string // the ssh-agent socket; "" for none
-	ColorTerm string // the COLORTERM; "" for none
 }
 
 // Command is a host command to run: Path with Args (Args[0] included), in

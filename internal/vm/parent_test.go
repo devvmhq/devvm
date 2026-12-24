@@ -425,7 +425,7 @@ func vmNames(t *testing.T, e *Env) []vmname.VM {
 // new VM, and --parent opens the parent's past the subfolder's own.
 func TestUpInSubfolder(t *testing.T) {
 	t.Parallel()
-	e, f, _ := upEnv(t, allNative())
+	e, _, execs := upEnv(t, allNative())
 	web := e.Dir
 	existingVM(t, e, Options{Network: "open"})
 	var infos msg.Recorder
@@ -435,8 +435,8 @@ func TestUpInSubfolder(t *testing.T) {
 		t.Fatal(msg.NamesOf(err))
 	}
 	vm := vmName(t, e)
-	if c := call(f, "Shell"); c.Args[0] != vm || shellOpts(c).Dir != src {
-		t.Errorf("Shell = %v, want %s in %s", c.Args, vm, src)
+	if in, dir := shellIn(t, execs); in != vm || dir != src {
+		t.Errorf("the shell: %s in %s, want %s in %s", in, dir, vm, src)
 	}
 	if !slices.Contains(infos.Names(), "using_parent_vm dir="+web+" vm="+vm.String()) {
 		t.Errorf("infos = %q", infos.Names())
@@ -471,8 +471,8 @@ func TestUpInSubfolder(t *testing.T) {
 	if err := (Launch{e}).Up(t.Context(), Options{}); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	if c := call(f, "Shell"); c.Args[0] != vm || shellOpts(c).Dir != docs || len(vmNames(t, e)) != 2 {
-		t.Errorf("--parent: Shell = %v, %d VMs", c.Args, len(vmNames(t, e)))
+	if in, dir := shellIn(t, execs); in != vm || dir != docs || len(vmNames(t, e)) != 2 {
+		t.Errorf("--parent: the shell %s in %s, %d VMs", in, dir, len(vmNames(t, e)))
 	}
 	// --parent where no folder above has one: refused, nothing made.
 	e.Dir = web
@@ -707,7 +707,7 @@ func policyHas(t *testing.T, e *Env, vm vmname.VM, rule string) bool {
 // asking nothing, unless --parent, which takes the parent's.
 func TestSubfolderRepo(t *testing.T) {
 	t.Parallel()
-	e, f, _ := upEnv(t, allNative())
+	e, f, execs := upEnv(t, allNative())
 	web := e.Dir
 	existingVM(t, e, Options{Network: "open"})
 	vm := vmName(t, e)
@@ -743,8 +743,8 @@ func TestSubfolderRepo(t *testing.T) {
 	if err := (Launch{e}).Up(t.Context(), Options{}); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
-	if c := call(f, "Shell"); c.Args[0] != vm || shellOpts(c).Dir != src || len(vmNames(t, e)) != 1 {
-		t.Errorf("--parent: Shell = %v, %d VMs", c.Args, len(vmNames(t, e)))
+	if in, dir := shellIn(t, execs); in != vm || dir != src || len(vmNames(t, e)) != 1 {
+		t.Errorf("--parent: the shell %s in %s, %d VMs", in, dir, len(vmNames(t, e)))
 	}
 	// Without it, a new VM, nothing asked, in a terminal or not.
 	e.Folder = FolderAuto

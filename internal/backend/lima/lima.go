@@ -981,23 +981,6 @@ func (l *machines) Exec(ctx context.Context, vm vmname.VM, argv []string, o back
 	return inGuest(ctx, l, vm, "cd "+shell.Quote(dir)+" && "+colorTerm(o.ColorTerm)+"exec "+shell.QuoteJoin(argv), o)
 }
 
-// Shell returns limactl shell in o.Dir, carrying o.Agent, for the caller
-// to run in its place. With o.ColorTerm, it runs the VM's login shell
-// itself, as limactl shell does without a command, after setting
-// COLORTERM.
-func (l *machines) Shell(ctx context.Context, vm vmname.VM, o backend.ShellOpts) (backend.Command, error) {
-	args := []string{"shell", "--workdir", o.Dir, vm.String()}
-	if o.ColorTerm != "" {
-		args = append(args, "sh", "-c", colorTerm(o.ColorTerm)+`exec "$SHELL" --login`)
-	}
-	cmd := l.limactl(ctx, args...)
-	withAgent(cmd, o.Agent)
-	if cmd.Err != nil {
-		return backend.Command{}, cmd.Err
-	}
-	return backend.Command{Path: cmd.Path, Args: cmd.Args, Env: cmd.Env, Dir: cmd.Dir}, nil
-}
-
 // colorTerm is the guest shell's command that sets COLORTERM to v, quoted,
 // before what follows it: nothing for "". limactl shell asks ssh to send
 // the host's COLORTERM (SendEnv), but its session rides Lima's shared ssh

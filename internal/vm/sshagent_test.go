@@ -18,10 +18,55 @@ import (
 	"github.com/devvmhq/devvm/internal/vmname"
 )
 
-// shellOpts is a recorded Shell call's options.
-func shellOpts(c backendtest.Call) backend.ShellOpts {
-	o, _ := c.Args[1].(backend.ShellOpts)
-	return o
+// shellArgs are the arguments of the last shell devvm ran in its place,
+// which is devvm's own ssh, on a connection of its own.
+func shellArgs(t *testing.T, execs *[]backend.Command) []string {
+	t.Helper()
+	if len(*execs) == 0 {
+		t.Fatal("no shell")
+	}
+	args := (*execs)[len(*execs)-1].Args
+	if len(args) == 0 || args[0] != "ssh" || !slices.Contains(args, "ControlPath=none") {
+		t.Fatalf("the shell isn't devvm's own ssh: %q", args)
+	}
+	return args
+}
+
+// shellCommand is the command the last shell runs in the VM.
+func shellCommand(t *testing.T, execs *[]backend.Command) string {
+	t.Helper()
+	args := shellArgs(t, execs)
+	return args[len(args)-1]
+}
+
+// shellIn is the VM the last shell reaches, by the host key it checks,
+// and the folder it opens in.
+func shellIn(t *testing.T, execs *[]backend.Command) (vmname.VM, string) {
+	t.Helper()
+	var vm vmname.VM
+	for _, a := range shellArgs(t, execs) {
+		if v, ok := strings.CutPrefix(a, "HostKeyAlias="); ok {
+			vm = vmname.VM(v)
+		}
+	}
+	dir, _, _ := strings.Cut(strings.TrimPrefix(shellCommand(t, execs), "cd "), " && ")
+	return vm, strings.Trim(dir, "'")
+}
+
+// shellAgent is the agent the last shell devvm ran in its place forwards,
+// devvm's own ssh's ForwardAgent: "" for none.
+func shellAgent(t *testing.T, execs *[]backend.Command) string {
+	t.Helper()
+	// The first value, as ssh takes it.
+	for _, a := range shellArgs(t, execs) {
+		if v, ok := strings.CutPrefix(a, "ForwardAgent="); ok {
+			if v == "no" {
+				return ""
+			}
+			return strings.Trim(v, `"`)
+		}
+	}
+	return ""
 }
 
 // execAgents returns the agent each Exec call from calls on vm carried,
@@ -71,7 +116,7 @@ func relayed(t *testing.T, e *Env, vm vmname.VM) string {
 func TestUpSSHAgent(t *testing.T) {
 	userAgent(t)
 	for _, on := range []bool{true, false} {
-		e, f, _ := upEnv(t, allNative())
+		e, f, execs := upEnv(t, allNative())
 		var adds []string
 		e.SSHAdd = func(_ context.Context, args ...string) int { adds = append(adds, strings.Join(args, " ")); return 0 }
 		st := existingVM(t, e, Options{Network: "open", SSHAgent: on})
@@ -86,7 +131,7 @@ func TestUpSSHAgent(t *testing.T) {
 		if spec.AgentForwarding != on || get(st, keyAgent) != mode {
 			t.Errorf("--ssh-agent %v: forwarding %v, state %q", on, spec.AgentForwarding, get(st, keyAgent))
 		}
-		if got := shellOpts(call(f, "Shell")).Agent; got != sock {
+		if got := shellAgent(t, execs); got != sock {
 			t.Errorf("--ssh-agent %v: shell's agent %q, want %q", on, got, sock)
 		}
 		if got := execAgents(f.Calls(), st.Name()); !sameAgent(got, sock) {
@@ -221,7 +266,7 @@ func TestOpenAgentNetworkPolicy(t *testing.T) {
 // next start. --ssh-agent on an existing VM is ignored.
 func TestOpenAgent(t *testing.T) {
 	userAgent(t)
-	e, f, _ := upEnv(t, allNative())
+	e, f, execs := upEnv(t, allNative())
 	agent := &agentCalls{}
 	e.Agent.Run = agent.run
 	st := existingVM(t, e, Options{Network: "open"})
@@ -255,7 +300,7 @@ func TestOpenAgent(t *testing.T) {
 	if !slices.Contains(agent.calls, "ssh-add -l") {
 		t.Errorf("devvm's agent wasn't checked: %q", agent.calls)
 	}
-	if got := shellOpts(call(f, "Shell")).Agent; got != relay {
+	if got := shellAgent(t, execs); got != relay {
 		t.Errorf("shell's agent %q", got)
 	}
 	// Running: its agent is checked again; a change waits.
@@ -282,7 +327,7 @@ func TestOpenAgent(t *testing.T) {
 	if got := execAgents(f.Calls()[before:], vm); !sameAgent(got, relay) {
 		t.Errorf("running, turned off: Exec agents %q, want %q", got, relay)
 	}
-	if got := shellOpts(call(f, "Shell")).Agent; got != relay {
+	if got := shellAgent(t, execs); got != relay {
 		t.Errorf("running, turned off: shell's agent %q, want %q", got, relay)
 	}
 	if got := relayed(t, e, vm); got != e.Agent.Socket() {
@@ -385,7 +430,7 @@ func olderStart(t *testing.T, st *state.VM) {
 // the relay's socket, where nothing listens, and not its ssh entry.
 func TestAgentOnWithoutSocket(t *testing.T) {
 	t.Parallel()
-	e, f, _ := upEnv(t, allNative())
+	e, f, execs := upEnv(t, allNative())
 	st := existingVM(t, e, Options{Network: "open"})
 	vm := st.Name()
 	if err := set(t, st, keyAgent, sshagent.On); err != nil {
@@ -416,7 +461,7 @@ func TestAgentOnWithoutSocket(t *testing.T) {
 			break
 		}
 	}
-	if got := shellOpts(call(f, "Shell")).Agent; got == "/user/agent" {
+	if got := shellAgent(t, execs); got == "/user/agent" {
 		t.Errorf("the shell's agent is your agent's own socket")
 	}
 	conf, err := os.ReadFile(e.Dirs.SSHConfig())

@@ -65,7 +65,7 @@ stub_reset
 stderr '^devvm: agent_login_not_saved agent=codex vm=devvm-agents-[0-9a-f]{14}$'
 stub_calls
 stdout '''bash'' ''-lc'' ''[^'']*devvm-login\.pid" && exec "\$@"'' ''devvm'' ''codex'' ''-c'' ''cli_auth_credentials_store="file"'' ''login'' ''--device-auth''$'
-! stdout ssh
+! stdout '^ssh .* -W '
 stub_reset
 ! exec devvm agent login opencode --device-code
 stderr '^devvm: agent_login_not_saved agent=opencode vm=devvm-agents-[0-9a-f]{14}$'
@@ -251,7 +251,7 @@ stdout '^==> agent_login_paste display=Claude Code$'
 stderr '^devvm: agent_login_not_saved agent=claude vm=devvm-claude-[0-9a-f]{14}$'
 stub_calls
 stdout '''devvm'' ''env'' ''-u'' ''CLAUDE_CODE_OAUTH_TOKEN'' ''claude'' ''auth'' ''login'' ''--claudeai''$'
-! stdout ssh
+! stdout '^ssh .* -W '
 
 # A login the VM's proxy saves while it runs: the VM is set up again, and
 # gets the OAuth login's copy with placeholders, and no token.

@@ -147,6 +147,34 @@ func (l *lima) shell() int {
 	return g.answer()
 }
 
+// session is a session of devvm's own ssh in the guest (ssh.go): the VM
+// its host key names, the agent it forwards written to shell-agent, and
+// its command answered as limactl shell's is (answer), shell-waits-on
+// included.
+func (g *guest) session() int {
+	// As ssh reads them: each option's first value.
+	agent, forward := "unset", false
+	for _, a := range g.args {
+		if v, ok := strings.CutPrefix(a, "ForwardAgent="); ok && !forward {
+			forward = true
+			if v != "no" {
+				agent = strings.Trim(v, `"`)
+			}
+		}
+		if v, ok := strings.CutPrefix(a, "HostKeyAlias="); ok && g.vm == "" {
+			g.vm = v
+		}
+	}
+	_ = g.put("shell-agent", []byte(agent+"\n"))
+	if g.mentions("shell-waits-on") {
+		g.touch("waiting")
+		for g.on("shell-waits-on") {
+			g.sleep(100 * time.Millisecond)
+		}
+	}
+	return g.answer()
+}
+
 // cloneGit reports whether line is a --clone VM's git: git -C DIR, the
 // script that makes its clone's repos, the one that clears what a copy
 // cut short left (clear_cut), the seed's that applies its pack

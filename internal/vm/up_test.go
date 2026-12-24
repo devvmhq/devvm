@@ -17,6 +17,7 @@ import (
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/project"
 	"github.com/devvmhq/devvm/internal/settings"
+	"github.com/devvmhq/devvm/internal/shell"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/tools"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -34,8 +35,9 @@ func TestUp(t *testing.T) {
 	// (Exec) once it runs; its host keys for its start, though it forwards
 	// no port (asked which start, read, then asked again); its setup
 	// (Exec), then its disk's free space (Exec); the ssh config's entry:
-	// how to reach it, its host keys found pinned for this start.
-	want := []string{"Problems", "Inspect", "PinOrigin", "Images", "BuildImage", "ImageDisk", "CreateVM", "Running", "Start", "Running", "Exec", "Running", "Exec", "Running", "Exec", "Exec", "List", "SSH", "Running", "Shell"}
+	// how to reach it, its host keys found pinned for this start, and
+	// the shell's own ssh, the same.
+	want := []string{"Problems", "Inspect", "PinOrigin", "Images", "BuildImage", "ImageDisk", "CreateVM", "Running", "Start", "Running", "Exec", "Running", "Exec", "Running", "Exec", "Exec", "List", "SSH", "Running", "SSH", "Running", "Shell"}
 	if !slices.Equal(ms, want) {
 		t.Errorf("calls = %q, want %q", ms, want)
 	}
@@ -72,7 +74,9 @@ func TestUp(t *testing.T) {
 	if got["toolchain-env"] != string(toolchainEnv()) || got["version-files.toml"] != string(versionFiles()) {
 		t.Errorf("staged toolchain-env = %q, version-files.toml = %q", got["toolchain-env"], got["version-files.toml"])
 	}
-	if len(*execs) != 1 || (*execs)[0].Path != "/bin/shell" {
+	// The shell: devvm's own ssh, a connection of its own, in the folder.
+	if len(*execs) != 1 || (*execs)[0].Args[0] != "ssh" || !slices.Contains((*execs)[0].Args, "ControlPath=none") ||
+		(*execs)[0].Args[len((*execs)[0].Args)-1] != "cd "+shell.Quote(e.Dir)+` && exec "$SHELL" --login` {
 		t.Errorf("exec = %+v", *execs)
 	}
 	st, err := state.ReadVM(e.Dirs, spec.Name)
@@ -168,13 +172,7 @@ func TestUpNetworkPolicy(t *testing.T) {
 	e, f, execs := upEnv(t, allNative())
 	f.LifelineFile = filepath.Join(e.Dirs.Lima, "vm", "ha.pid")
 	starts := testForwarders(t, e, f)
-	hostKeys := f.ExecFunc
-	f.ExecFunc = func(vm vmname.VM, argv []string, o backend.ExecOpts) error {
-		if err := noDirect(vm, argv, o); err != nil {
-			return err
-		}
-		return hostKeys(vm, argv, o)
-	}
+	f.ExecFunc = noDirect // its host keys: the fake's own answer (HostKey)
 	if err := (Launch{e}).Up(t.Context(), Options{Network: "allowlist"}); err != nil {
 		t.Fatal(msg.NamesOf(err))
 	}
@@ -186,7 +184,7 @@ func TestUpNetworkPolicy(t *testing.T) {
 	// self-check, the start's own pin, the setup and its disk's free space,
 	// and the ssh config's entry, each of which finds them pinned for this
 	// start.
-	want := []string{"Problems", "Inspect", "PinOrigin", "Images", "BuildImage", "ImageDisk", "CreateVM", "Running", "Start", "SSH", "Running", "Exec", "Running", "Running", "Running", "Running", "Exec", "Running", "Exec", "Exec", "List", "SSH", "Running", "Shell"}
+	want := []string{"Problems", "Inspect", "PinOrigin", "Images", "BuildImage", "ImageDisk", "CreateVM", "Running", "Start", "SSH", "Running", "Exec", "Running", "Running", "Running", "Running", "Exec", "Running", "Exec", "Exec", "List", "SSH", "Running", "SSH", "Running", "Shell"}
 	if ms := f.Methods(); !slices.Equal(ms, want) {
 		t.Errorf("calls = %q, want %q", ms, want)
 	}
@@ -310,7 +308,7 @@ func TestUpTools(t *testing.T) {
 	}
 	// A tools build for each of node, pnpm, bun and claude, after the list
 	// of the running VMs whose memory the host keeps for them.
-	if ms := f.Methods(); !slices.Equal(ms, []string{"Problems", "Inspect", "PinOrigin", "Images", "BuildImage", "Images", "List", "BuildTools", "BuildTools", "BuildTools", "BuildTools", "ImageDisk", "CreateVM", "Running", "Start", "SSH", "Running", "Exec", "Running", "Running", "Running", "Exec", "Running", "Exec", "Exec", "List", "SSH", "Running", "Shell"}) {
+	if ms := f.Methods(); !slices.Equal(ms, []string{"Problems", "Inspect", "PinOrigin", "Images", "BuildImage", "Images", "List", "BuildTools", "BuildTools", "BuildTools", "BuildTools", "ImageDisk", "CreateVM", "Running", "Start", "SSH", "Running", "Exec", "Running", "Running", "Running", "Exec", "Running", "Exec", "Exec", "List", "SSH", "Running", "SSH", "Running", "Shell"}) {
 		t.Errorf("calls = %q", ms)
 	}
 	data, err := os.ReadFile(e.Dirs.ToolLock())
@@ -718,13 +716,7 @@ func TestUpCustomize(t *testing.T) {
 			if _, err := settings.Save(e.Dirs, v); err != nil {
 				t.Fatal(err)
 			}
-			hostKeys := f.ExecFunc
-			f.ExecFunc = func(vm vmname.VM, argv []string, o backend.ExecOpts) error {
-				if err := noDirect(vm, argv, o); err != nil {
-					return err
-				}
-				return hostKeys(vm, argv, o)
-			}
+			f.ExecFunc = noDirect // its host keys: the fake's own answer (HostKey)
 			var asked []string
 			var says msg.Recorder
 			fk := fake(e)

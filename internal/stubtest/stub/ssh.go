@@ -42,7 +42,11 @@ func listenOnce(path string) (int, error) {
 // process that started it, as ssh's does, for 5 minutes (TestScript
 // stops its sandbox's; a forwarder's ends once $STUB_DIR is gone). Host
 // git fetching from a --clone VM, or a test's own git push to it, runs
-// its git-upload-pack or git-receive-pack on the guest's files.
+// its git-upload-pack or git-receive-pack on the guest's files. A
+// session of devvm's own (-t, ControlPath=none: a VM's shell, an agent's
+// login) is a shell in the guest, as limactl shell's is: it writes the
+// agent it forwards (ForwardAgent=, else "unset") to $STUB_DIR/shell-agent
+// and runs as the guest answers its command.
 // With $STUB_DIR/ssh-fails, or for anything else, it fails as ssh does
 // (255).
 func ssh(c *call) int {
@@ -74,6 +78,8 @@ func ssh(c *call) int {
 		return 0
 	case c.has("-M"):
 		return g.ports()
+	case c.has("-t") && c.has("ControlPath=none"):
+		return g.session()
 	}
 	if cmd := c.last(); strings.HasPrefix(cmd, "git-receive-pack ") || strings.HasPrefix(cmd, "git-upload-pack ") ||
 		strings.HasPrefix(cmd, "git -c ") && (strings.Contains(cmd, " upload-pack ") || strings.Contains(cmd, " receive-pack ")) {

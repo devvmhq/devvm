@@ -56,6 +56,9 @@ type Env struct {
 	Protector func(dir string) *gitprotect.Protector
 	// Exec runs the shell in devvm's place; it returns only on failure.
 	Exec func(backend.Command) error
+	// Attach runs a session of devvm's own ssh in a VM, such as an agent's
+	// login, with o's streams, until it or ctx ends (attachSession).
+	Attach func(ctx context.Context, cmd backend.Command, o backend.ExecOpts) error
 	// Terminal returns devvm's stdout and stderr as the files they are
 	// when devvm runs on a terminal, its input and output both terminals
 	// (ui.Terminal), and nil files otherwise: what an agent's login in the
@@ -223,7 +226,7 @@ func NewEnv(d paths.Dirs, assets fs.FS, self, version string, reg *backend.Regis
 		Dirs: d, Assets: assets, Registry: reg, Tools: tl,
 		Proxy: netpolicy.NewProxy(d, assets, self, store, r),
 		OS:    runtime.GOOS, Version: version, Layout: state.SlimLayout,
-		Host: func() (Host, error) { return ThisHost(reg.Host) }, Exec: execShell, OpenURL: openURL, Environ: os.Environ(),
+		Host: func() (Host, error) { return ThisHost(reg.Host) }, Exec: execShell, Attach: attachSession, OpenURL: openURL, Environ: os.Environ(),
 		ReadClip: platform.Clipboard{}.ReadClip, CopyText: platform.Clipboard{}.CopyText,
 		Getenv: os.Getenv, HostTZ: hostTZ, GitIdentity: gitIdentity,
 		SSHAdd:    func(ctx context.Context, args ...string) int { return sshAdd(ctx, r.Stderr(), args...) },
@@ -277,6 +280,14 @@ func execShell(cmd backend.Command) error {
 		}
 	}
 	return platform.Exec(cmd.Path, cmd.Args, cmd.Env)
+}
+
+// attachSession runs cmd with o's streams: its ssh ends a second after
+// ctx does, or after it ends itself, whatever it left holding them.
+func attachSession(ctx context.Context, cmd backend.Command, o backend.ExecOpts) error {
+	c := exec.CommandContext(ctx, cmd.Path, cmd.Args[1:]...) //nolint:gosec // devvm's own ssh, with its own arguments
+	c.Env, c.Stdin, c.Stdout, c.Stderr, c.WaitDelay = cmd.Env, o.Stdin, o.Stdout, o.Stderr, time.Second
+	return c.Run()
 }
 
 // openURL opens url with macOS's open.

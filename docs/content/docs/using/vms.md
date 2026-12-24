@@ -26,7 +26,7 @@ flowchart TD
   running ~~~ outdated
 ```
 
-The shell, and an agent's login with `devvm agent login`, get your terminal's `COLORTERM` when it's `truecolor` or `24bit`, so programs in the VM, such as coding agents, show 24-bit color as they do on this machine ([how](../internals/lima.md#a-shells-colors)).
+The shell, and an agent's login with `devvm agent login`, get your terminal's `COLORTERM` when it's `truecolor` or `24bit`, so programs in the VM, such as coding agents, show 24-bit color as they do on this machine. Both run over an ssh connection of devvm's own, which checks the VM's host keys, so your terminal itself reaches no process of the VM's Lima, and a VM that doesn't show its host keys gets no shell ([how](../internals/lima.md#a-shells-terminal)).
 
 ## Restarting and stopping
 

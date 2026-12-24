@@ -2,10 +2,12 @@ package vm
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/shell"
 )
 
 // A target holds its VM as the backend answered the finder, and each
@@ -58,7 +60,7 @@ func TestTargetAfterStartAndStop(t *testing.T) {
 // is.
 func TestColorTerm(t *testing.T) {
 	t.Parallel()
-	e, f, _ := upEnv(t, allNative())
+	e, _, execs := upEnv(t, allNative())
 	existingVM(t, e, Options{Network: "open"})
 	for host, want := range map[string]string{
 		"truecolor": "truecolor", "24bit": "24bit", "": "",
@@ -68,8 +70,9 @@ func TestColorTerm(t *testing.T) {
 		if err := (Launch{e}).Up(t.Context(), Options{}); err != nil {
 			t.Fatal(msg.NamesOf(err))
 		}
-		if got := shellOpts(call(f, "Shell")).ColorTerm; got != want {
-			t.Errorf("COLORTERM=%q: the shell's %q, want %q", host, got, want)
+		set := "export COLORTERM=" + shell.Quote(want) + " && "
+		if got := shellCommand(t, execs); strings.Contains(got, "COLORTERM") != (want != "") || want != "" && !strings.Contains(got, set) {
+			t.Errorf("COLORTERM=%q: the shell's command %q, want COLORTERM %q", host, got, want)
 		}
 		if o, _ := (AgentLogin{e}).loginOpts(); o.ColorTerm != want {
 			t.Errorf("COLORTERM=%q: an agent's login's %q, want %q", host, o.ColorTerm, want)

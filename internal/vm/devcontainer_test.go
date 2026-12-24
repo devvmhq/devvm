@@ -138,12 +138,12 @@ func TestUpDevcontainer(t *testing.T) {
 // opened all the same.
 func TestUpDevcontainerCommandFails(t *testing.T) {
 	e, f, warned := devcontainerTestEnv(t, `{"onCreateCommand": "false", "postCreateCommand": "true", "postStartCommand": "echo hi"}`)
-	hostKeys := f.ExecFunc // the forwarder's
-	f.ExecFunc = func(vm vmname.VM, argv []string, o backend.ExecOpts) error {
+	// The VM's host keys are the fake's own answer (HostKey).
+	f.ExecFunc = func(_ vmname.VM, argv []string, _ backend.ExecOpts) error {
 		if slices.Contains(argv, "false") {
 			return errors.New("exit status 1")
 		}
-		return hostKeys(vm, argv, o)
+		return nil
 	}
 	st := existingVM(t, e, Options{Network: "open"})
 	if want := "devcontainer_command_failed command=onCreateCommand vm=" + st.Name().String(); !slices.Equal(warned.Names(), []string{want}) {

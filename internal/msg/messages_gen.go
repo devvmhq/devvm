@@ -5743,6 +5743,11 @@ func ShareWaiting(dir string) M {
 	return M{id: "share_waiting", vals: []val{{"dir", dir}}}
 }
 
+// ShellNoHostKeys is [shell_no_host_keys]: "devvm can't open a shell or an agent's login in {{.vm}}, because the VM doesn't show its ssh host keys, so devvm can't check that it reaches that VM. Run devvm restart in its folder."
+func ShellNoHostKeys(vm vmname.VM) M {
+	return M{id: "shell_no_host_keys", vals: []val{{"vm", string(vm)}}}
+}
+
 // SizeCpusPrompt is [size_cpus_prompt]: "CPUs for new VMs [{{.cpus}}]:"
 func SizeCpusPrompt(cpus string) M {
 	return M{id: "size_cpus_prompt", vals: []val{{"cpus", cpus}}}
@@ -8182,6 +8187,7 @@ var specs = map[string]spec{
 	"setup_in_config":                  {fields: []string{"file", "key"}},
 	"setup_token_no_terminal":          {fields: []string{"agent"}},
 	"share_waiting":                    {fields: []string{"dir"}},
+	"shell_no_host_keys":               {fields: []string{"vm"}},
 	"size_cpus_prompt":                 {fields: []string{"cpus"}},
 	"size_defaults":                    {fields: []string{"size"}},
 	"size_disk_prompt":                 {fields: []string{"disk"}},

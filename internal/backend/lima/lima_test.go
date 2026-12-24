@@ -1225,10 +1225,10 @@ func TestSSH(t *testing.T) {
 	}
 }
 
-// Exec quotes the folder and each argument for the guest's shell. Exec
-// and Shell carry the agent they're given, or none: never devvm's own
-// SSH_AUTH_SOCK, which no other limactl command gets either.
-func TestExecAndShell(t *testing.T) {
+// Exec quotes the folder and each argument for the guest's shell, and
+// carries the agent it's given, or none: never devvm's own SSH_AUTH_SOCK,
+// which no other limactl command gets either.
+func TestExecAgent(t *testing.T) {
 	l, f, _ := testLima(t, "darwin")
 	t.Setenv("SSH_AUTH_SOCK", "/user/agent")
 	if err := l.Exec(t.Context(), "v", []string{"echo", "it's $HOME"}, backend.ExecOpts{Dir: "/my dir"}); err != nil {
@@ -1253,26 +1253,9 @@ func TestExecAndShell(t *testing.T) {
 	if v, ok := envOf(f.calls[2], "SSH_AUTH_SOCK"); ok {
 		t.Errorf("limactl list: SSH_AUTH_SOCK=%q", v)
 	}
-	c, err := l.Shell(t.Context(), "v", backend.ShellOpts{Dir: "/p", Agent: "/d/agent.sock"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !filepath.IsAbs(c.Path) || !slices.Equal(c.Args[1:], []string{"shell", "--start=false", "--workdir", "/p", "v"}) ||
-		c.Dir != l.Dirs.Data || !slices.Contains(c.Env, "LIMA_HOME="+l.Dirs.Lima) {
-		t.Errorf("Shell: %+v", c)
-	}
-	if v, _ := envOf(call{env: c.Env}, "SSH_AUTH_SOCK"); v != "/d/agent.sock" {
-		t.Errorf("Shell with devvm's agent: SSH_AUTH_SOCK=%q", v)
-	}
-	if c, err = l.Shell(t.Context(), "v", backend.ShellOpts{Dir: "/p"}); err != nil {
-		t.Fatal(err)
-	}
-	if v, ok := envOf(call{env: c.Env}, "SSH_AUTH_SOCK"); ok {
-		t.Errorf("Shell without an agent: SSH_AUTH_SOCK=%q", v)
-	}
 }
 
-// Every limactl shell devvm runs, Exec's, Shell's and the builds' alike,
+// Every limactl shell devvm runs, Exec's and the builds' alike,
 // says --start=false, so limactl never asks in a terminal to start a
 // stopped VM itself (its default is yes), which would start it past
 // devvm's checks: unconfined, and mounting a project folder that's gone
@@ -1282,13 +1265,8 @@ func TestShellNeverStarts(t *testing.T) {
 	if err := l.Exec(t.Context(), "v", []string{"true"}, backend.ExecOpts{}); err != nil {
 		t.Fatal(err)
 	}
-	c, err := l.Shell(t.Context(), "v", backend.ShellOpts{Dir: "/p"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	for name, args := range map[string][]string{
 		"Exec":    f.calls[0].argv[1:],
-		"Shell":   c.Args[1:],
 		"limactl": l.limactl(t.Context(), "shell", "--workdir", "/", "v", "sync").Args[1:],
 	} {
 		if len(args) < 2 || args[0] != "shell" || args[1] != "--start=false" {
@@ -1333,20 +1311,18 @@ func TestExecHeldOutput(t *testing.T) {
 	}
 }
 
-// Exec and Shell set the COLORTERM they're given in the guest's shell,
-// quoted, before the command or the login shell, which limactl shell's
-// own SendEnv doesn't (lima-vm/lima#2208); with none, they're as they
-// were, and Shell leaves the login shell to limactl shell.
-func TestExecAndShellColorTerm(t *testing.T) {
+// Exec sets the COLORTERM it's given in the guest's shell, quoted, before
+// the command, which limactl shell's own SendEnv doesn't
+// (lima-vm/lima#2208); with none, it's as it was.
+func TestExecColorTerm(t *testing.T) {
 	for _, c := range []struct {
 		colorTerm string
 		exec      string
-		shell     []string
 	}{
-		{"", `cd '/p' && exec 'tput' 'colors'`, nil},
-		{"truecolor", `cd '/p' && export COLORTERM='truecolor' && exec 'tput' 'colors'`, []string{"sh", "-c", `export COLORTERM='truecolor' && exec "$SHELL" --login`}},
-		{"24bit", `cd '/p' && export COLORTERM='24bit' && exec 'tput' 'colors'`, []string{"sh", "-c", `export COLORTERM='24bit' && exec "$SHELL" --login`}},
-		{"it's", `cd '/p' && export COLORTERM='it'\''s' && exec 'tput' 'colors'`, []string{"sh", "-c", `export COLORTERM='it'\''s' && exec "$SHELL" --login`}},
+		{"", `cd '/p' && exec 'tput' 'colors'`},
+		{"truecolor", `cd '/p' && export COLORTERM='truecolor' && exec 'tput' 'colors'`},
+		{"24bit", `cd '/p' && export COLORTERM='24bit' && exec 'tput' 'colors'`},
+		{"it's", `cd '/p' && export COLORTERM='it'\''s' && exec 'tput' 'colors'`},
 	} {
 		l, f, _ := testLima(t, "darwin")
 		if err := l.Exec(t.Context(), "v", []string{"tput", "colors"}, backend.ExecOpts{Dir: "/p", ColorTerm: c.colorTerm}); err != nil {
@@ -1355,13 +1331,6 @@ func TestExecAndShellColorTerm(t *testing.T) {
 		want := []string{"limactl", "shell", "--start=false", "--workdir", "/", "v", "sh", "-c", c.exec}
 		if got := f.calls[0].argv; !slices.Equal(got, want) {
 			t.Errorf("Exec with COLORTERM %q ran %q, want %q", c.colorTerm, got, want)
-		}
-		cmd, err := l.Shell(t.Context(), "v", backend.ShellOpts{Dir: "/p", ColorTerm: c.colorTerm})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want := append([]string{"shell", "--start=false", "--workdir", "/p", "v"}, c.shell...); !slices.Equal(cmd.Args[1:], want) {
-			t.Errorf("Shell with COLORTERM %q ran %q, want %q", c.colorTerm, cmd.Args[1:], want)
 		}
 	}
 }

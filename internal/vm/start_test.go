@@ -414,13 +414,8 @@ func startEnv(t *testing.T, caps backend.Caps) (*Env, *backendtest.Fake) {
 	t.Helper()
 	e, f, _ := upEnv(t, caps)
 	f.LifelineFile = filepath.Join(e.Dirs.Lima, "vm", "ha.pid")
-	hostKeys := f.ExecFunc
-	f.ExecFunc = func(vm vmname.VM, argv []string, o backend.ExecOpts) error {
-		if err := noDirect(vm, argv, o); err != nil {
-			return err
-		}
-		return hostKeys(vm, argv, o)
-	}
+	// The VM's host keys are the fake's own answer (HostKey).
+	f.ExecFunc = noDirect
 	return e, f
 }
 

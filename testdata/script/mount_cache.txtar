@@ -120,7 +120,7 @@ stub_reset
 ! exec devvm
 stderr '^devvm: mount_cache_unmounted vm=devvm-web-[0-9a-f]{14}$'
 stub_calls
-! stdout '^limactl shell --start=false --workdir \S*/web devvm-web'
+! stdout '^ssh -F none -t .* cd ''\S*/web'' && exec "\$SHELL" --login'
 stdout '(?s)sudo sh -c umount .*\nlimactl stop devvm-web-[0-9a-f]{14}\n(.*\n)*limactl start --tty=false devvm-web-[0-9a-f]{14}\n(.*\n)*limactl stop devvm-web-[0-9a-f]{14}\n'
 ! stdout '(?s)sudo sh -c umount .*sudo sh -c umount '
 ! stdout '(?s)(limactl start --tty=false devvm-web.*){3}'
@@ -144,7 +144,7 @@ exec devvm
 stderr -count=1 '^devvm: policy_not_rule file=\S*/policy line=\d+ rule=example\.com:x$'
 exec sh -c 'grep -v "example.com:x" "$CFG/policy" > "$WORK/p"; cat "$WORK/p" > "$CFG/policy"'
 stub_calls
-stdout '(?s)sudo sh -c umount .*\nlimactl stop devvm-web-[0-9a-f]{14}\n(.*\n)*limactl start --tty=false devvm-web-[0-9a-f]{14}\n(.*\n)*limactl shell --start=false --workdir \S*/web devvm-web-[0-9a-f]{14}\n'
+stdout '(?s)sudo sh -c umount .*\nlimactl stop devvm-web-[0-9a-f]{14}\n(.*\n)*limactl start --tty=false devvm-web-[0-9a-f]{14}\n(.*\n)*ssh -F none -t [^\n]* -o HostKeyAlias=devvm-web-[0-9a-f]{14} [^\n]* cd ''\S*/web'' && exec "\$SHELL" --login\n'
 ! stdout '(?s)sudo sh -c umount .*sudo sh -c umount '
 exec sh -c 'cat "$DATA"/logs/runs/*.log'
 stdout 'devvm: devvm-web-[0-9a-f]{14}''s project folder after its remount: it isn''t mounted; restarting the VM$'
@@ -162,7 +162,7 @@ stub_reset
 ! exec devvm
 stderr '^devvm: project_unmounted vm=devvm-web-[0-9a-f]{14}$'
 stub_calls
-! stdout '^limactl shell --start=false --workdir \S*/web devvm-web'
+! stdout '^ssh -F none -t .* cd ''\S*/web'' && exec "\$SHELL" --login'
 
 # What the VM's ~/.profile prints, the check's own good answer included,
 # is never taken for its answer: the launch is still refused, and once the
@@ -175,7 +175,7 @@ stub_reset
 exec devvm
 ! stderr 'project_un'
 stub_calls
-stdout '^limactl shell --start=false --workdir \S*/web devvm-web'
+stdout '^ssh -F none -t .* cd ''\S*/web'' && exec "\$SHELL" --login'
 rm $STUB_DIR/guest-profile
 
 # A stored mmap, as a build of devvm before none alone wrote, is none

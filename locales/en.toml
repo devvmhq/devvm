@@ -469,6 +469,10 @@ other = "Taking proxy passwords out of Lima's log {{.file}} failed: {{.reason}}.
 description = "console is a glob of the VM's console logs"
 other = "{{.vm}} didn't start because it doesn't answer over ssh. Check its console logs, {{.console}}."
 
+[shell_no_host_keys]
+description = "a shell or an agent's login in a VM over devvm's own ssh, which checks the VM's host keys"
+other = "devvm can't open a shell or an agent's login in {{.vm}}, because the VM doesn't show its ssh host keys, so devvm can't check that it reaches that VM. Run devvm restart in its folder."
+
 [started_with_warnings]
 other = "{{.vm}} started with warnings, and devvm carries on."
 
