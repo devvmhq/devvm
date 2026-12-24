@@ -60,7 +60,7 @@ func seedInto(t *testing.T, dir, vm string) (string, error) {
 // working tree, nil for none.
 func seedTreeInto(t *testing.T, dir, vm string) (string, *seedTree, error) {
 	t.Helper()
-	s, err := planSeed(t.Context(), ".", dir)
+	s, err := planSeed(t.Context(), ".", dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +464,7 @@ func TestSeedCutAtEnd(t *testing.T) {
 // data, its tar and its pack.
 func stagedSeed(t *testing.T, dir, vm string) (data seedData, tarball, pack []byte) {
 	t.Helper()
-	s, err := planSeed(t.Context(), ".", dir)
+	s, err := planSeed(t.Context(), ".", dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

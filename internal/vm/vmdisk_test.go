@@ -567,7 +567,7 @@ func TestSeedDiskFull(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "repo")
 	gitIn(t, filepath.Dir(repo), "init", "-q", "-b", "main", repo)
 	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "one")
-	s, err := planSeed(t.Context(), ".", repo)
+	s, err := planSeed(t.Context(), ".", repo, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

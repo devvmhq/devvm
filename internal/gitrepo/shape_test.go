@@ -126,9 +126,6 @@ func TestRemotesListed(t *testing.T) {
 	git(t, dir, "remote", "add", "a", "x:/a")
 	git(t, dir, "config", "remote.a.url", "x:/a2", "--add")
 	r := openRepo(t, dir)
-	if got, err := r.AllRemoteURLs(t.Context()); err != nil || !slices.Equal(got["a"], []string{"x:/a", "x:/a2"}) || !slices.Equal(got["b"], []string{"x:/b"}) || len(got) != 2 {
-		t.Errorf("remotes %q, %v", got, err)
-	}
 	if got, err := r.RemoteURLs(t.Context(), "a"); err != nil || !slices.Equal(got, []string{"x:/a", "x:/a2"}) {
 		t.Errorf("a's urls %q, %v", got, err)
 	}
@@ -146,10 +143,6 @@ func TestRemotesListed(t *testing.T) {
 	}
 	if err := r.RemoveRemote(t.Context(), "a.b"); err == nil {
 		t.Error("removed a remote whose name has a dot")
-	}
-	empty := openRepo(t, repo(t))
-	if got, err := empty.AllRemoteURLs(t.Context()); err != nil || got != nil {
-		t.Errorf("no remotes: %q, %v", got, err)
 	}
 }
 

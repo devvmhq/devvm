@@ -304,18 +304,22 @@ type repoSeed struct {
 	// landed: the VM has the repo seeded already, by an earlier copy
 	// (initRepos), so only its remote is left to add.
 	landed bool
+	// remotes are the repo's remotes as the plan read them, whose refs
+	// and URLs that reach a devvm VM stay out (seedTips, readConfig).
+	remotes *remoteSet
 }
 
 // planSeed is how the repo at dir, path in the project folder, is copied,
 // once it's checked: what it has checked out (headOf), its object format,
-// and the refs it sends (seedTips).
-func planSeed(ctx context.Context, path, dir string) (repoSeed, error) {
-	return planSeedOf(ctx, path, dir, false)
+// and the refs it sends (seedTips), its remotes' URLs resolved within
+// budget, the copy's (target.urlBudget).
+func planSeed(ctx context.Context, path, dir string, budget *urlBudget) (repoSeed, error) {
+	return planSeedOf(ctx, path, dir, false, budget)
 }
 
 // planSeedOf is planSeed, of a submodule of a --clone repo when sub
 // (repoSource).
-func planSeedOf(ctx context.Context, path, dir string, sub bool) (repoSeed, error) {
+func planSeedOf(ctx context.Context, path, dir string, sub bool, budget *urlBudget) (repoSeed, error) {
 	worktree, err := repoSource(ctx, dir, sub)
 	if err != nil {
 		return repoSeed{}, err
@@ -324,7 +328,12 @@ func planSeedOf(ctx context.Context, path, dir string, sub bool) (repoSeed, erro
 	if s.format, err = objectFormat(ctx, dir); err != nil {
 		return repoSeed{}, err
 	}
-	if s.refs, err = seedTips(ctx, dir, s.head, worktree); err != nil {
+	recs, err := configRecords(ctx, dir)
+	if err != nil {
+		return repoSeed{}, err
+	}
+	s.remotes = newRemoteSet(ctx, recs, budget)
+	if s.refs, err = seedTips(ctx, dir, s.head, worktree, s.remotes); err != nil {
 		return repoSeed{}, err
 	}
 	return s, nil
@@ -342,7 +351,7 @@ func (e seeder) prepareSeed(ctx context.Context, t *target, rel string) (repoSee
 	if _, err := freeRemote(ctx, t.f, dir); err != nil {
 		return repoSeed{}, err
 	}
-	return planSeed(ctx, rel, dir)
+	return planSeed(ctx, rel, dir, t.urlBudget())
 }
 
 // sayHow says, with info, what's particular about how s is copied: a

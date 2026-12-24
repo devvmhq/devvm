@@ -139,6 +139,17 @@ func (r *Repo) Close() error { return errors.Join(r.git.Close(), r.common.Close(
 // alone (linked).
 func (r *Repo) Config() ([]byte, error) { return r.readLinked("config", configMax) }
 
+// WorktreeConfig is the repo's worktree's config.worktree, in its git
+// dir, as it is: empty when there's none. It's read through no link, only
+// when it's a regular file of at most configMax.
+func (r *Repo) WorktreeConfig() ([]byte, error) {
+	b, err := r.readFile(true, "config.worktree", configMax)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return b, err
+}
+
 // Exclude is the repo's info/exclude, as Config reads its config.
 func (r *Repo) Exclude() ([]byte, error) {
 	return r.readLinked(filepath.Join("info", "exclude"), configMax)

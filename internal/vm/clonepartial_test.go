@@ -62,7 +62,7 @@ func TestReadConfigPartialExtension(t *testing.T) {
 	gitIn(t, dir, "remote", "add", "origin", "https://github.com/x/y.git")
 	gitIn(t, dir, "config", "core.repositoryformatversion", "1")
 	gitIn(t, dir, "config", "extensions.partialClone", "origin")
-	c, err := readConfig(t.Context(), dir, branchRefs("main"))
+	c, err := readConfig(t.Context(), dir, branchRefs("main"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestReadConfigPromisorBool(t *testing.T) {
 	gitIn(t, dir, "config", "remote.a.promisor", "yes")
 	gitIn(t, dir, "config", "remote.b.promisor", "1")
 	appendConfig(t, dir, "[remote \"c\"]\n\tpromisor\n")
-	c, err := readConfig(t.Context(), dir, branchRefs("main"))
+	c, err := readConfig(t.Context(), dir, branchRefs("main"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestReadConfigPromisorBool(t *testing.T) {
 func TestSeedPartialPromisors(t *testing.T) {
 	t.Parallel()
 	dir, _ := partialRepo(t, "blob:none", false)
-	s, err := planSeed(t.Context(), ".", dir)
+	s, err := planSeed(t.Context(), ".", dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestSeedPartialMissingRef(t *testing.T) {
 	t.Parallel()
 	dir, missing := partialRepo(t, "blob:none", false)
 	writeIn(t, dir, ".git/refs/tags/blob", missing+"\n")
-	s, err := planSeed(t.Context(), ".", dir)
+	s, err := planSeed(t.Context(), ".", dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestSeedPartialMissingRef(t *testing.T) {
 	// A repo that isn't partial with such a ref is broken: named.
 	broken := safetyRepo(t, map[string]string{"a": "a\n"})
 	writeIn(t, broken, ".git/refs/tags/blob", missing+"\n")
-	if s, err = planSeed(t.Context(), ".", broken); err != nil {
+	if s, err = planSeed(t.Context(), ".", broken, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, err = readSeedState(t.Context(), s)
@@ -291,7 +291,7 @@ func TestPackPartialPackDiesEarly(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("fast-import: %v\n%s", err, out)
 	}
-	s, err := planSeed(t.Context(), ".", dir)
+	s, err := planSeed(t.Context(), ".", dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestPackPartialListFails(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, ".git", "objects", blob[:2], blob[2:])); err != nil {
 		t.Fatal(err)
 	}
-	s, err := planSeed(t.Context(), ".", dir)
+	s, err := planSeed(t.Context(), ".", dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

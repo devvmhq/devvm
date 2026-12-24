@@ -1563,7 +1563,7 @@ func CloneUrlsKept(count int, dir string, remotes string) M {
 	return M{id: "clone_urls_kept", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"dir", dir}, {"remotes", remotes}}}
 }
 
-// CloneUrlsUnread is [clone_urls_unread]: "git couldn't give the URLs of {{.count}} remotes in {{.dir}}, such as {{.remotes}}, so its clone in the VM doesn't have them."
+// CloneUrlsUnread is [clone_urls_unread]: "devvm couldn't read the URLs of {{.count}} remotes in {{.dir}}, such as {{.remotes}}, or the repo has more than it reads, so its clone in the VM doesn't have them."
 func CloneUrlsUnread(count int, dir string, remotes string) M {
 	return M{id: "clone_urls_unread", plural: true, count: count, vals: []val{{"count", strconv.Itoa(count)}, {"dir", dir}, {"remotes", remotes}}}
 }

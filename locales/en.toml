@@ -3455,8 +3455,8 @@ other = "URLs of {{.count}} remotes in {{.dir}}, such as {{.remotes}}, stay on t
 
 [clone_urls_unread]
 description = "remotes is a space-separated list of at most 20 quoted remotes, and count how many there are in all"
-one = "git couldn't give the URLs of the remote {{.remotes}} in {{.dir}}, so its clone in the VM doesn't have that remote."
-other = "git couldn't give the URLs of {{.count}} remotes in {{.dir}}, such as {{.remotes}}, so its clone in the VM doesn't have them."
+one = "devvm couldn't read the URLs of the remote {{.remotes}} in {{.dir}}, or the repo has more than it reads, so its clone in the VM doesn't have that remote."
+other = "devvm couldn't read the URLs of {{.count}} remotes in {{.dir}}, such as {{.remotes}}, or the repo has more than it reads, so its clone in the VM doesn't have them."
 
 [clone_push_urls_kept]
 description = "remotes is a space-separated list of at most 20 quoted remotes, and count how many there are in all"

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"maps"
 	"net/url"
 	"os"
 	"os/exec"
@@ -20,7 +19,6 @@ import (
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/gitprotect"
-	"github.com/devvmhq/devvm/internal/hostgit"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/redact"
 	"github.com/devvmhq/devvm/internal/safefile"
@@ -605,13 +603,14 @@ func headOf(ctx context.Context, dir string) string {
 // the repo's default branch (defaultBranchOf), every remote-tracking
 // branch and every tag, and not the repo's other local branches, which
 // are other worktrees' work. Neither sends a devvm VM's remote-tracking
-// branches (vmRemotes).
-func seedTips(ctx context.Context, dir, head string, worktree bool) ([]refPair, error) {
+// branches, nor those of a remote whose URLs can't be read (remotes'
+// vms).
+func seedTips(ctx context.Context, dir, head string, worktree bool, remotes *remoteSet) ([]refPair, error) {
 	out, err := gitOut(ctx, seedGit(ctx, dir), append([]string{"for-each-ref", "--format=%(refname)"}, seedNamespaces()...)...)
 	if err != nil {
 		return nil, err
 	}
-	vms := vmRemotes(ctx, dir)
+	vms := remotes.vms(ctx)
 	var refs []refPair
 	seen := map[string]bool{}
 	// Every pair, a worktree's upstream and default branch included, comes
@@ -641,50 +640,6 @@ func seedTips(ctx context.Context, dir, head string, worktree bool) ([]refPair, 
 	}
 	return refs, nil
 }
-
-// vmRemotes are the remote-tracking namespaces ("refs/remotes/NAME/") of
-// the repo at dir's remotes any of whose URLs, as git resolves them
-// (hostgit.ResolvedURLs, insteadOf applied), reaches a devvm VM (vmHost): another
-// VM's work, which no seed sends. devvm reads the repo's config itself
-// (repoConfig), so git opens none of its files.
-func vmRemotes(ctx context.Context, dir string) []string {
-	r, err := openRepo(ctx, dir)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = r.Close() }()
-	cfg, err := r.Config()
-	if err != nil {
-		return nil
-	}
-	all, _ := r.AllRemoteURLs(ctx)
-	// Every URL resolved in one call (hostgit.ResolvedURLs, a git each),
-	// at most remoteURLsMax of them: a remote
-	// past those counts as a VM's, so its branches stay out, as a VM can
-	// write a config that names any number.
-	var urls []string
-	var owner []string
-	var vms []string
-	for _, name := range slices.Sorted(maps.Keys(all)) {
-		if len(urls)+len(all[name]) > remoteURLsMax {
-			vms = append(vms, "refs/remotes/"+name+"/")
-			continue
-		}
-		for _, u := range all[name] {
-			urls, owner = append(urls, u), append(owner, name)
-		}
-	}
-	for i, u := range hostgit.ResolvedURLs(ctx, cfg, urls) {
-		if vmHost(urlHost(u)) && !slices.Contains(vms, "refs/remotes/"+owner[i]+"/") {
-			vms = append(vms, "refs/remotes/"+owner[i]+"/")
-		}
-	}
-	return vms
-}
-
-// remoteURLsMax is the most remote URLs vmRemotes resolves, each one git
-// command.
-const remoteURLsMax = 1000
 
 // urlHost is the host a git URL names, lower case: an ssh://,
 // git+ssh:// or ssh+git:// URL's, or a scp-like [user@]host:path's; ""
@@ -835,7 +790,7 @@ func readSeedState(ctx context.Context, s repoSeed) (seedData, error) {
 	if data.state, err = readRepoState(ctx, s.dir, s.worktree); err != nil {
 		return seedData{}, err
 	}
-	if data.config, err = readConfig(ctx, s.dir, data.refs); err != nil {
+	if data.config, err = readConfig(ctx, s.dir, data.refs, s.remotes); err != nil {
 		return seedData{}, err
 	}
 	if data.partial {

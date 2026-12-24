@@ -247,7 +247,7 @@ func (e seeder) seedSubmodule(ctx context.Context, t *target, rel, sub string) (
 	if err := e.stillRepo(ctx, t, full, true); err != nil {
 		return kept(err)
 	}
-	s, err := planSeedOf(ctx, full, dir, true)
+	s, err := planSeedOf(ctx, full, dir, true, t.urlBudget())
 	if err != nil {
 		return kept(err)
 	}

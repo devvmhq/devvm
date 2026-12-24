@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -76,6 +77,88 @@ func TestUpCloneSubmoduleFailedKeepsRecord(t *testing.T) {
 	}
 	if len(*asked) == 0 || (*asked)[0] != "fetch_before_delete_repos count=1" {
 		t.Errorf("asked %q", *asked)
+	}
+}
+
+// Every copy of one command spends its target's budget of URLs to
+// resolve: the clone's plan (seedClone), a submodule's (seedSubmodule)
+// and a workspace repo's (prepareSeed), so a VM that writes each repo's
+// config can't give each one a budget of its own.
+func TestCopiesSpendTargetsBudget(t *testing.T) {
+	t.Parallel()
+	e, _, _ := cloneEnv(t)
+	submoduleRepos(t, t.TempDir(), e.Dir)
+	gitIn(t, e.Dir, "remote", "add", "o", "https://example.com/o")
+	existingVM(t, e, Options{Network: "open", Clone: true})
+	sd := seeder{clones{e}}
+	for _, c := range []struct {
+		name string
+		copy func(*target) error
+	}{
+		{"seedClone", func(tg *target) error { return sd.seedClone(t.Context(), tg) }},
+		{"seedSubmodule", func(tg *target) error {
+			ok, err := sd.seedSubmodule(t.Context(), tg, ".", "lib")
+			if err == nil && !ok {
+				err = errors.New("lib not copied")
+			}
+			return err
+		}},
+		{"prepareSeed", func(tg *target) error { _, err := sd.prepareSeed(t.Context(), tg, "."); return err }},
+	} {
+		tg, err := (finder{e}).target(t.Context(), need{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		const budget = 10
+		tg.urls = &urlBudget{left: budget}
+		if err := c.copy(tg); err != nil {
+			t.Fatalf("%s: %s", c.name, msg.NamesOf(err))
+		}
+		if tg.urls.left >= budget {
+			t.Errorf("%s spent none of its target's budget: %d left", c.name, tg.urls.left)
+		}
+	}
+}
+
+// A VM that writes the config of each repo of its clone, the folder's and
+// each submodule's, can't make one devvm rm or devvm clone fetch resolve
+// more URLs than a copy may: each read of each repo's remotes, for the
+// base of its LFS objects (lfsBase), spends the command's one budget. Past
+// it, each repo's own remote of the VM is read by its name (remoteURL),
+// one git each. The old code gave each read a budget of its own, past
+// 3,000 gits here.
+func TestLFSBaseSpendsCommandsBudget(t *testing.T) {
+	repos := []string{".git", filepath.Join(".git", "modules", "lib"), filepath.Join(".git", "modules", "lib", "modules", "deep")}
+	var hostile strings.Builder
+	for i := range remoteURLsMax {
+		n := strconv.Itoa(i)
+		hostile.WriteString("[remote \"h" + n + "\"]\n\turl = https://example.com/h" + n + "\n")
+	}
+	for _, cmd := range []string{"rm", "clone fetch"} {
+		t.Run(cmd, func(t *testing.T) {
+			e, _, _ := cloneEnv(t)
+			submoduleRepos(t, t.TempDir(), e.Dir)
+			existingVM(t, e, Options{Network: "open", Clone: true})
+			for _, d := range repos {
+				appendGitConfig(t, filepath.Join(e.Dir, d, "config"), hostile.String())
+			}
+			resolves := gitsRunning(t, "ls-remote")
+			answers(t, e, true)
+			var err error
+			if cmd == "rm" {
+				err = (Lifecycle{e}).Rm(t.Context(), RmOptions{Force: true})
+			} else {
+				_, err = (Clone{e}).Fetch(t.Context())
+			}
+			if err != nil {
+				t.Fatal(msg.NamesOf(err))
+			}
+			n := resolves()
+			t.Logf("%d gits resolved URLs", n)
+			if most := remoteURLsMax + len(repos); n > most {
+				t.Errorf("%d gits resolved URLs, past the command's %d and the repos' own remotes", n, most)
+			}
+		})
 	}
 }
 
@@ -343,7 +426,7 @@ func TestCloneSubmoduleFolderRefused(t *testing.T) {
 			t.Errorf("%s: %v", lib, msg.NamesOf(err))
 		}
 	}
-	if _, err := planSeedOf(t.Context(), "lib", filepath.Join(dir, "lib"), true); err != nil {
+	if _, err := planSeedOf(t.Context(), "lib", filepath.Join(dir, "lib"), true, nil); err != nil {
 		t.Errorf("as a submodule: %v", err)
 	}
 }

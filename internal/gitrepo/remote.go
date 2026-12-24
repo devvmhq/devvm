@@ -45,30 +45,6 @@ func (r *Repo) RemoteURLs(ctx context.Context, name string) ([]string, error) {
 	return urls, nil
 }
 
-// AllRemoteURLs are the URLs of each remote the repo's config has one
-// for, by its name (RemoteName), in order, read at once.
-func (r *Repo) AllRemoteURLs(ctx context.Context) (map[string][]string, error) {
-	cfg, err := r.Config()
-	if err != nil {
-		return nil, err
-	}
-	out, err := hostgit.ConfigOf(ctx, cfg, "--null", "--get-regexp", `^remote\..*\.url$`)
-	if exitCode(err) == 1 {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	all := map[string][]string{}
-	for rec := range strings.SplitSeq(string(out), "\x00") {
-		key, url, _ := strings.Cut(rec, "\n")
-		if name, ok := strings.CutSuffix(strings.TrimPrefix(key, "remote."), ".url"); ok && RemoteName(name) && url != "" {
-			all[name] = append(all[name], url)
-		}
-	}
-	return all, nil
-}
-
 // RemoteName reports whether git takes name as a remote's: one part of a
 // ref's name (refs/remotes/NAME), with no dot, which a config key's
 // subsection would split on for devvm's own reads.

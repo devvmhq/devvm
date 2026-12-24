@@ -642,6 +642,63 @@ func TestResolvedURLs(t *testing.T) {
 	}
 }
 
+// A Resolver gives the URLs git fetches from and pushes to for each
+// remote, as git remote get-url --all and --push --all do in the repo,
+// from the repo's url.*.insteadOf and pushInsteadOf and your global ones:
+// push URLs with insteadOf applied; else the URLs a pushInsteadOf
+// rewrites, by it alone and those alone; else the URLs, insteadOf applied.
+// A URL that starts as a Resolver marks a rewrite (marked) is no rewrite.
+func TestResolverPushURLs(t *testing.T) {
+	dir := repo(t)
+	home := t.TempDir()
+	global := filepath.Join(home, ".gitconfig")
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	mine := "[url \"ssh://mine-push/\"]\n\tpushInsteadOf = https://mine/\n[url \"ssh://mine/\"]\n\tinsteadOf = me:\n"
+	if err := os.WriteFile(global, []byte(mine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	remotes := map[string][2][]string{
+		"mixed":  {{"https://a/1", "https://b/2"}, nil},
+		"none":   {{"https://b/3", "me:4"}, nil},
+		"push":   {{"https://a/5"}, {"https://b/6", "me:7"}},
+		"yours":  {{"https://mine/8"}, nil},
+		"marked": {{"\x01https://a/9"}, nil},
+	}
+	for name, r := range remotes {
+		for _, u := range r[0] {
+			git(t, dir, "config", "--add", "remote."+name+".url", u)
+		}
+		for _, u := range r[1] {
+			git(t, dir, "config", "--add", "remote."+name+".pushurl", u)
+		}
+	}
+	git(t, dir, "config", "url.ssh://P/.pushInsteadOf", "https://a/")
+	git(t, dir, "config", "url.ssh://F/.insteadOf", "https://b/")
+	res := NewResolver(t.Context(), [][2]string{
+		{"url.ssh://P/.pushinsteadof", "https://a/"}, {"url.ssh://F/.insteadof", "https://b/"}, {"remote.x.url", "https://a/"},
+	})
+	// The test's git reads no global file: it's given yours as its own
+	// settings, which rewrite other prefixes than the repo's.
+	mineArgs := []string{"-c", "url.ssh://mine-push/.pushInsteadOf=https://mine/", "-c", "url.ssh://mine/.insteadOf=me:"}
+	for name, r := range remotes {
+		fetched := res.URLs(t.Context(), r[0])
+		want := strings.Split(git(t, dir, append(mineArgs, "remote", "get-url", "--all", name)...), "\n")
+		if !slices.Equal(fetched, want) {
+			t.Errorf("%s's urls: %q, want %q", name, fetched, want)
+		}
+		got := res.PushURLs(t.Context(), r[0], fetched, r[1])
+		want = strings.Split(git(t, dir, append(mineArgs, "remote", "get-url", "--push", "--all", name)...), "\n")
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+	// With no pushInsteadOf, push URLs are the URLs, with no git run.
+	if got := NewResolver(t.Context(), nil).PushURLs(t.Context(), []string{"https://a/1"}, []string{"x"}, nil); !slices.Equal(got, []string{"x"}) {
+		t.Errorf("no rules: %q", got)
+	}
+}
+
 // Command's git reads none of your config, global or system, and its
 // HOME holds nothing, so a repo's ~/ path reaches none of your files.
 func TestCommandNoUserConfig(t *testing.T) {

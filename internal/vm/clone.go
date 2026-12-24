@@ -286,7 +286,7 @@ func (e seeder) seedClone(ctx context.Context, t *target) error {
 	if err != nil {
 		return err
 	}
-	s, err := planSeed(ctx, ".", dir)
+	s, err := planSeed(ctx, ".", dir, t.urlBudget())
 	if err != nil {
 		return msg.CloneSeedFailed(vm).Because(err)
 	}

@@ -170,7 +170,7 @@ func TestSeedStash(t *testing.T) {
 	writeIn(t, dir, "x.log", "ignored secret\n")
 	writeIn(t, dir, "f", "all\n")
 	gitIn(t, dir, "stash", "push", "-q", "--all", "-m", "all")
-	s, err := planSeed(t.Context(), ".", dir)
+	s, err := planSeed(t.Context(), ".", dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestSeedStashWorktree(t *testing.T) {
 	gitIn(t, dir, "stash", "push", "-q", "-m", "one")
 	wt := filepath.Join(t.TempDir(), "wt")
 	gitIn(t, dir, "worktree", "add", "-q", "-b", "wt", wt)
-	s, err := planSeed(t.Context(), ".", wt)
+	s, err := planSeed(t.Context(), ".", wt, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

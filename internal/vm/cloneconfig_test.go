@@ -3,10 +3,13 @@ package vm
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/hostgit"
@@ -118,7 +121,13 @@ func settingsRepo(t *testing.T) string {
 // git config can't write it, such as a key with no value.
 func appendConfig(t *testing.T, dir, text string) {
 	t.Helper()
-	f, err := os.OpenFile(filepath.Join(dir, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0) //nolint:gosec // the test's own repo
+	appendGitConfig(t, filepath.Join(dir, ".git", "config"), text)
+}
+
+// appendGitConfig adds text to the end of the config file at file.
+func appendGitConfig(t *testing.T, file, text string) {
+	t.Helper()
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0) //nolint:gosec // the test's own repo
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +171,7 @@ func branchRefs(names ...string) []seedRef {
 // regular and in bounds; the link, the folder and the big one named.
 func TestReadConfig(t *testing.T) {
 	dir := settingsRepo(t)
-	c, err := readConfig(t.Context(), dir, branchRefs("main", "local", "gone", "other"))
+	c, err := readConfig(t.Context(), dir, branchRefs("main", "local", "gone", "other"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,11 +220,400 @@ func TestReadConfig(t *testing.T) {
 	}
 }
 
+// The remotes' and submodules' URLs are the repo's own config's alone:
+// none of a file it includes (include.path, includeIf) goes, nor its
+// url.*.insteadOf or pushInsteadOf, which a VM that writes the config
+// could point at another repo's config, so its URLs would reach the VM.
+// Your global url.*.insteadOf and pushInsteadOf apply, as git applies
+// them for you, though host git reads none of your files.
+func TestReadConfigNoIncludes(t *testing.T) {
+	home := t.TempDir()
+	global := filepath.Join(home, ".gitconfig")
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	mine := "[url \"https://mirror.example/\"]\n\tinsteadOf = mine:\n[url \"ssh://git@push.example/\"]\n\tpushInsteadOf = https://up.example/\n"
+	if err := os.WriteFile(global, []byte(mine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "config")
+	secret := "[remote \"origin\"]\n\turl = git@github.com:secret-org/private-repo.git\n\tpushurl = https://github.com/secret-org/push.git\n" +
+		"[remote \"tok\"]\n\turl = https://github.com/secret-org/thing.git\n" +
+		"[url \"ssh://git@internal.corp.example:2222/\"]\n\tinsteadOf = https://example.com/up\n\tinsteadOf = sub:\n" +
+		"[url \"ssh://git@internal.corp.example:2222/push/\"]\n\tpushInsteadOf = https://example.com/\n"
+	if err := os.WriteFile(other, []byte(secret), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := safetyRepo(t, map[string]string{"a": "a\n"})
+	for _, kv := range [][2]string{
+		{"remote.origin.url", "https://example.com/decoy.git"},
+		{"remote.tok.url", "https://example.com/decoy2.git"},
+		{"remote.up.url", "https://example.com/up/foo/bar"},
+		{"remote.g.url", "mine:x/y.git"},
+		{"remote.p.url", "https://up.example/r"},
+		{"submodule.lib.url", "sub:lib"},
+		{"include.path", other},
+		{"includeIf.gitdir:/.path", other},
+	} {
+		gitIn(t, dir, "config", "--add", kv[0], kv[1])
+	}
+	c, err := readConfig(t.Context(), dir, branchRefs("main"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := configPairs(c)
+	want := []string{
+		"remote.origin.url=https://example.com/decoy.git",
+		"remote.tok.url=https://example.com/decoy2.git",
+		"remote.up.url=https://example.com/up/foo/bar",
+		"remote.g.url=https://mirror.example/x/y.git",
+		"remote.p.url=https://up.example/r",
+		"remote.p.pushurl=ssh://git@push.example/r",
+		"submodule.lib.url=sub:lib",
+	}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("pairs:\n%s", strings.Join(got, "\n"))
+	}
+	for _, p := range got {
+		if strings.Contains(p, "secret-org") || strings.Contains(p, "internal.corp") {
+			t.Errorf("an included file's URL went: %s", p)
+		}
+	}
+}
+
+// A remote's name can hold a dot or a slash, as git's can, and a remote,
+// or a rewrite, can be in the worktree's config.worktree: each goes as git
+// gives it.
+func TestReadConfigRemoteNames(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "none"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := safetyRepo(t, map[string]string{"a": "a\n"})
+	gitIn(t, dir, "remote", "add", "my.fork", "https://example.com/fork.git")
+	gitIn(t, dir, "remote", "add", "team/origin", "https://example.com/team.git")
+	gitIn(t, dir, "config", "extensions.worktreeConfig", "true")
+	gitIn(t, dir, "config", "--worktree", "remote.wt.url", "wt:r.git")
+	gitIn(t, dir, "config", "--worktree", "url.https://wt.example/.insteadOf", "wt:")
+	c, err := readConfig(t.Context(), dir, branchRefs("main"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(configPairs(c), "\n")
+	for _, want := range []string{
+		"remote.my.fork.url=https://example.com/fork.git",
+		"remote.team/origin.url=https://example.com/team.git",
+		"remote.wt.url=https://wt.example/r.git",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no %s in:\n%s", want, all)
+		}
+	}
+	if c.urlsUnread != nil {
+		t.Errorf("unread %q", c.urlsUnread)
+	}
+}
+
+// A config that a VM wrote can name any number of URLs, each a git to
+// resolve, so the copy resolves at most remoteURLsMax, every remote's
+// URLs first, as what keeps a VM's refs out needs them, then push URLs: a
+// remote whose push URLs are past them doesn't go, and is named, and a
+// submodule's URL past them stays, named. A URL two remotes share is
+// resolved once.
+func TestReadConfigURLBudget(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "none"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := safetyRepo(t, map[string]string{"a": "a\n"})
+	var b strings.Builder
+	// The four remotes' URLs take three, as two share one; many's push URLs
+	// take the rest, which leaves none for late's or the submodule.
+	b.WriteString("[remote \"first\"]\n\turl = https://example.com/first.git\n[remote \"many\"]\n\turl = https://example.com/m.git\n")
+	for i := range remoteURLsMax - 3 {
+		b.WriteString("\tpushurl = https://example.com/p" + strconv.Itoa(i) + ".git\n")
+	}
+	b.WriteString("[remote \"over\"]\n\turl = https://example.com/first.git\n")
+	b.WriteString("[remote \"late\"]\n\turl = https://example.com/late.git\n\tpushurl = https://example.com/lp.git\n")
+	b.WriteString("[submodule \"s\"]\n\turl = https://example.com/s.git\n")
+	appendConfig(t, dir, b.String())
+	c, err := readConfig(t.Context(), dir, branchRefs("main"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := configPairs(c)
+	for _, want := range []string{
+		"remote.first.url=https://example.com/first.git", "remote.many.pushurl=https://example.com/p0.git",
+		"remote.over.url=https://example.com/first.git",
+	} {
+		if !slices.Contains(all, want) {
+			t.Errorf("no %s", want)
+		}
+	}
+	if slices.ContainsFunc(all, func(p string) bool {
+		return strings.HasPrefix(p, "remote.late.") || strings.HasPrefix(p, "submodule.s.url")
+	}) {
+		t.Errorf("past the bound went: %q", all)
+	}
+	if !slices.Equal(c.urlsUnread, []string{"late"}) || !slices.Contains(c.urlsKept, "submodule.s.url") {
+		t.Errorf("unread %q, kept %q", c.urlsUnread, c.urlsKept)
+	}
+}
+
+// gitCounter puts a git first on PATH that counts each run in a file and
+// runs the real one, and returns how many runs that file has so far.
+func gitCounter(t *testing.T) func() int {
+	t.Helper()
+	return gitsRunning(t, "")
+}
+
+// gitsRunning is gitCounter, counting only the runs whose arguments
+// contain sub ("" for every one). It sets PATH, so its test can't be
+// parallel.
+func gitsRunning(t *testing.T, sub string) func() int {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, count := t.TempDir(), filepath.Join(t.TempDir(), "count")
+	if err := exectest.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho \"x $*\" >> '"+count+"'\nexec '"+git+"' \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func() int {
+		b, _ := os.ReadFile(count) //nolint:gosec // the test's own
+		n := 0
+		for line := range strings.Lines(string(b)) {
+			if strings.HasPrefix(line, "x ") && strings.Contains(line, sub) {
+				n++
+			}
+		}
+		return n
+	}
+}
+
+// A config that a VM wrote can't make a copy run for long: with more of
+// the repo's url.* rules than repoRulesMax, as a VM could write thousands,
+// which each git resolving a URL reads, no URL is resolved, and every
+// remote is named as unread, its refs out; and the most the bounds allow,
+// each remote's URL resolved once for both the plan's refs and the
+// settings, stays quick. The first took over two minutes on the old code,
+// which resolved every URL twice with every rule.
+func TestReadConfigBounded(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		rules    int
+		resolved bool
+	}{
+		{"rules past the bound", 1500, false},
+		{"the most rules", repoRulesMax, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "none"))
+			t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+			dir := safetyRepo(t, map[string]string{"a": "a\n"})
+			var b strings.Builder
+			for i := range remoteURLsMax / 2 {
+				n := strconv.Itoa(i)
+				b.WriteString("[remote \"r" + n + "\"]\n\turl = https://example.com/" + n + "\n\tpushurl = https://example.com/p" + n + "\n")
+			}
+			for i := range 500 {
+				b.WriteString("[submodule \"s" + strconv.Itoa(i) + "\"]\n\turl = https://example.com/s" + strconv.Itoa(i) + "\n")
+			}
+			// Each rule's key and value take up to 158 bytes.
+			base := strings.Repeat("x", repoRulesBytes/repoRulesMax-70)
+			for i := range tc.rules {
+				n := strconv.Itoa(i)
+				b.WriteString("[url \"https://rewrite.example/" + base[:max(0, len(base)-len(n))] + n + "/\"]\n\tinsteadOf = https://nomatch" + n + ".example/\n")
+			}
+			appendConfig(t, dir, b.String())
+			gits := gitCounter(t)
+			start := time.Now()
+			s, err := planSeed(t.Context(), ".", dir, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, err := readConfig(t.Context(), dir, branchRefs("main"), s.remotes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			took, n := time.Since(start), gits()
+			if took > time.Minute {
+				t.Errorf("took %v", took)
+			}
+			t.Logf("%v, %d gits", took, n)
+			// Each remote's URL and push URL once, each submodule's but
+			// those past the bound, and the plan's own few.
+			if n > remoteURLsMax+50 {
+				t.Errorf("ran %d gits", n)
+			}
+			if sent := slices.Contains(configPairs(c), "remote.r0.url=https://example.com/0"); sent != tc.resolved {
+				t.Errorf("r0 went: %v", sent)
+			}
+			if !tc.resolved && (len(c.urlsUnread) != remoteURLsMax/2 || slices.ContainsFunc(s.refs, func(r refPair) bool { return strings.HasPrefix(r.src, "refs/remotes/") })) {
+				t.Errorf("unread %d, refs %q", len(c.urlsUnread), s.refs)
+			}
+		})
+	}
+}
+
+// A copy's repos share one budget of URLs to resolve, its submodules' and
+// a workspace's other repos' included, as a VM can write each one's
+// config: once an earlier repo has spent it, a later one's remotes stay,
+// named, and so do their refs. One command's copies all spend its
+// target's.
+func TestURLBudgetShared(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "none"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	first, later := safetyRepo(t, map[string]string{"a": "a\n"}), safetyRepo(t, map[string]string{"a": "a\n"})
+	appendConfig(t, first, "[remote \"a\"]\n\turl = https://example.com/a\n[remote \"b\"]\n\turl = https://example.com/b\n")
+	appendConfig(t, later, "[remote \"c\"]\n\turl = https://example.com/c\n")
+	gitIn(t, later, "update-ref", "refs/remotes/c/main", gitIn(t, later, "rev-parse", "HEAD"))
+	tg := &target{}
+	budget := tg.urlBudget()
+	if tg.urlBudget() != budget {
+		t.Fatal("a target's copies don't share its budget")
+	}
+	budget.left = 2
+	s1, err := planSeed(t.Context(), ".", first, budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := readConfig(t.Context(), first, branchRefs("main"), s1.remotes); err != nil || len(c.urlsUnread) != 0 {
+		t.Fatalf("first: unread %q, %v", c.urlsUnread, err)
+	}
+	s2, err := planSeed(t.Context(), ".", later, budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(s2.refs, func(r refPair) bool { return strings.HasPrefix(r.src, "refs/remotes/c/") }) {
+		t.Errorf("later's remote's refs went: %q", s2.refs)
+	}
+	c, err := readConfig(t.Context(), later, branchRefs("main"), s2.remotes)
+	if err != nil || !slices.Equal(c.urlsUnread, []string{"c"}) {
+		t.Errorf("later: unread %q, %v", c.urlsUnread, err)
+	}
+}
+
+// What one read of the settings from a plan resolves is the plan's too,
+// while the repo's rules are the same: a remote added since the plan, read
+// again as a copy tried again reads it, spends the budget once.
+func TestReadConfigAgainSpendsOnce(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "none"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := safetyRepo(t, map[string]string{"a": "a\n"})
+	appendConfig(t, dir, "[remote \"a\"]\n\turl = https://example.com/a\n")
+	tg := &target{}
+	s, err := planSeed(t.Context(), ".", dir, tg.urlBudget())
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := tg.urls.left
+	appendConfig(t, dir, "[remote \"b\"]\n\turl = https://example.com/b\n")
+	for i := range 3 {
+		c, err := readConfig(t.Context(), dir, branchRefs("main"), s.remotes)
+		if err != nil || !slices.Contains(configPairs(c), "remote.b.url=https://example.com/b") {
+			t.Fatalf("read %d: %q, %v", i+1, configPairs(c), err)
+		}
+		if tg.urls.left != left-1 {
+			t.Errorf("read %d: %d left, want %d", i+1, tg.urls.left, left-1)
+		}
+	}
+}
+
+// What keeps a VM's refs out and what sends the remotes' URLs read the
+// same remotes, by git's names: a remote named with a dot or a slash, or
+// in config.worktree, whose URL reaches a devvm VM, sends neither its
+// refs nor its URL.
+func TestVMRemotesNames(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "none"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := safetyRepo(t, map[string]string{"a": "a\n"})
+	head := gitIn(t, dir, "rev-parse", "HEAD")
+	appendConfig(t, dir, "[extensions]\n\tworktreeConfig = true\n[remote \"vm.dot\"]\n\turl = devvm-web-0123456789abcd:/p\n"+
+		"[remote \"team/vm\"]\n\turl = vmhost:/p\n[url \"devvm-web-0123456789abcd:\"]\n\tinsteadOf = vmhost:\n[remote \"origin\"]\n\turl = https://example.com/o\n")
+	if err := os.WriteFile(filepath.Join(dir, ".git", "config.worktree"), []byte("[remote \"vmwt\"]\n\turl = devvm-web-0123456789abcd:/p\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []string{"vm.dot", "team/vm", "vmwt", "origin"} {
+		gitIn(t, dir, "update-ref", "refs/remotes/"+r+"/main", head)
+	}
+	s, err := planSeed(t.Context(), ".", dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var remoteRefs []string
+	for _, r := range s.refs {
+		if strings.HasPrefix(r.src, "refs/remotes/") {
+			remoteRefs = append(remoteRefs, r.src)
+		}
+	}
+	if !slices.Equal(remoteRefs, []string{"refs/remotes/origin/main"}) {
+		t.Errorf("the remotes' refs that go: %q", remoteRefs)
+	}
+	c, err := readConfig(t.Context(), dir, branchRefs("main"), s.remotes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range configPairs(c) {
+		if strings.HasPrefix(p, "remote.") && !strings.HasPrefix(p, "remote.origin.") {
+			t.Errorf("went: %s", p)
+		}
+	}
+	if vms := vmRemotes(t.Context(), dir, nil); len(vms) != 3 {
+		t.Errorf("vmRemotes: %q", vms)
+	}
+}
+
+// An empty url or pushurl clears that remote's list so far, as git's docs
+// say and git does, so a config.worktree, or a later line, can replace
+// what came before: the copy sends what git would use.
+func TestReadConfigURLReset(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "none"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := safetyRepo(t, map[string]string{"a": "a\n"})
+	appendConfig(t, dir, "[remote \"o\"]\n\turl = https://example.com/old\n\turl = \"\"\n\turl = https://example.com/new\n"+
+		"[remote \"p\"]\n\turl = https://example.com/u\n\tpushurl = https://example.com/old\n\tpushurl = \"\"\n"+
+		"[remote \"q\"]\n\turl = https://example.com/a\n\turl = \"\"\n")
+	c, err := readConfig(t.Context(), dir, branchRefs("main"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range configPairs(c) {
+		if strings.HasPrefix(p, "remote.") {
+			got = append(got, p)
+		}
+	}
+	want := []string{"remote.o.url=https://example.com/new", "remote.p.url=https://example.com/u"}
+	if !slices.Equal(got, want) || !slices.Equal(c.urlsUnread, []string{"q"}) {
+		t.Errorf("got %q, unread %q", got, c.urlsUnread)
+	}
+	// As git itself has them.
+	for name, w := range map[string][2]string{"o": {"https://example.com/new", "https://example.com/new"}, "p": {"https://example.com/u", "https://example.com/u"}} {
+		if f, p := gitIn(t, dir, "remote", "get-url", "--all", name), gitIn(t, dir, "remote", "get-url", "--push", "--all", name); f != w[0] || p != w[1] {
+			t.Errorf("git's %s: %q, push %q", name, f, p)
+		}
+	}
+}
+
 // A remote whose URLs git can't give doesn't go, and is named.
 func TestReadConfigUnread(t *testing.T) {
 	dir := safetyRepo(t, map[string]string{"a": "a\n"})
 	appendConfig(t, dir, "[remote \"w\"]\n\turl\n")
-	c, err := readConfig(t.Context(), dir, branchRefs("main"))
+	c, err := readConfig(t.Context(), dir, branchRefs("main"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +684,7 @@ func TestReadConfigHooksPath(t *testing.T) {
 		for _, v := range c.values {
 			gitIn(t, dir, "config", "--add", "core.hooksPath", v)
 		}
-		got, err := readConfig(t.Context(), dir, branchRefs("main"))
+		got, err := readConfig(t.Context(), dir, branchRefs("main"), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -301,7 +699,7 @@ func TestReadConfigHooksPath(t *testing.T) {
 	_, _ = plainGit(t, dir, "config", "--unset-all", "core.hooksPath")
 	writeIn(t, dir, ".git/inc", "[core]\n\thooksPath = .githooks\n")
 	gitIn(t, dir, "config", "include.path", "inc")
-	if c, err := readConfig(t.Context(), dir, branchRefs("main")); err != nil || c.hooksPathKept != ".githooks" || len(c.hooks) != 0 || slices.Contains(c.pairs, "core.hookspath") {
+	if c, err := readConfig(t.Context(), dir, branchRefs("main"), nil); err != nil || c.hooksPathKept != ".githooks" || len(c.hooks) != 0 || slices.Contains(c.pairs, "core.hookspath") {
 		t.Errorf("an included core.hooksPath: %+v, %v", c, err)
 	}
 	// The repo's own, then an include after it, which wins, as in git.
@@ -309,7 +707,7 @@ func TestReadConfigHooksPath(t *testing.T) {
 	gitIn(t, dir, "config", "core.hooksPath", ".githooks")
 	writeIn(t, dir, ".git/inc", "[core]\n\thooksPath = /etc/later\n")
 	gitIn(t, dir, "config", "include.path", "inc")
-	if c, err := readConfig(t.Context(), dir, branchRefs("main")); err != nil || c.hooksPathKept != "/etc/later" || slices.Contains(c.pairs, "core.hookspath") {
+	if c, err := readConfig(t.Context(), dir, branchRefs("main"), nil); err != nil || c.hooksPathKept != "/etc/later" || slices.Contains(c.pairs, "core.hookspath") {
 		t.Errorf("an include after the repo's own: %+v, %v", c, err)
 	}
 	_, _ = plainGit(t, dir, "config", "--unset-all", "core.hooksPath")
@@ -317,7 +715,7 @@ func TestReadConfigHooksPath(t *testing.T) {
 	global := filepath.Join(t.TempDir(), "gitconfig")
 	writeIn(t, filepath.Dir(global), "gitconfig", "[core]\n\thooksPath = /opt/hooks\n")
 	t.Setenv("GIT_CONFIG_GLOBAL", global)
-	if c, err := readConfig(t.Context(), dir, branchRefs("main")); err != nil || c.hooksPathKept != "/opt/hooks" || len(c.hooks) != 0 {
+	if c, err := readConfig(t.Context(), dir, branchRefs("main"), nil); err != nil || c.hooksPathKept != "/opt/hooks" || len(c.hooks) != 0 {
 		t.Errorf("a global core.hooksPath: %+v, %v", c, err)
 	}
 }
@@ -330,14 +728,14 @@ func TestReadConfigHooksPathWorktree(t *testing.T) {
 	wt := filepath.Join(filepath.Dir(dir), "wt")
 	gitIn(t, dir, "worktree", "add", "-q", "-b", "wt", wt)
 	gitIn(t, dir, "config", "core.hooksPath", ".git/hooks")
-	c, err := readConfig(t.Context(), wt, branchRefs("wt"))
+	c, err := readConfig(t.Context(), wt, branchRefs("wt"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(c.hooks) != 0 || c.hooksPathKept != "" || slices.Contains(c.pairs, "core.hookspath") {
 		t.Errorf("hooks %v, kept %q, pairs %q", c.hooks, c.hooksPathKept, c.pairs)
 	}
-	if c, err := readConfig(t.Context(), dir, branchRefs("main")); err != nil || len(c.hooks) != 1 {
+	if c, err := readConfig(t.Context(), dir, branchRefs("main"), nil); err != nil || len(c.hooks) != 1 {
 		t.Errorf("the main worktree: hooks %v, %v", c.hooks, err)
 	}
 }
@@ -355,7 +753,7 @@ func TestSeedConfigRetry(t *testing.T) {
 	gitIn(t, vm, "config", "user.name", "VM Person")
 	again := func() {
 		t.Helper()
-		s, err := planSeed(t.Context(), ".", dir)
+		s, err := planSeed(t.Context(), ".", dir, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -420,7 +818,7 @@ func TestReadConfigHooksFolder(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			c, err := readConfig(t.Context(), dir, branchRefs("main"))
+			c, err := readConfig(t.Context(), dir, branchRefs("main"), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

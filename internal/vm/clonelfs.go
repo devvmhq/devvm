@@ -377,10 +377,11 @@ func fetchHead(h *mirrored) []string {
 // history whose LFS objects come back: every ref but the saved branches
 // (refs/heads/saved/) and a devvm VM's remote-tracking branches
 // (vmRemotes), which hold a VM's work, which git fetch devvm fetches
-// without its LFS objects.
-func lfsBase(ctx context.Context, g repoGit) []string {
+// without its LFS objects. Their URLs are resolved within budget, the
+// command's (target.urlBudget).
+func lfsBase(ctx context.Context, g repoGit, budget *urlBudget) []string {
 	out, _ := gitOut(ctx, g, "for-each-ref", "--format=%(objectname) %(refname)")
-	vms := vmRemotes(ctx, g.at())
+	vms := vmRemotes(ctx, g.at(), budget)
 	var base []string
 	for line := range strings.Lines(out) {
 		id, ref, _ := strings.Cut(strings.TrimSpace(line), " ")
@@ -402,10 +403,11 @@ func hasObject(ctx context.Context, g repoGit, id string) bool {
 
 // lfsWanted are the LFS objects that the history of tips, past the
 // repo g reads' own refs (lfsBase), names and the repo lacks (lfsHas),
-// and its common dir. tips the repo hasn't got are left out, and an
-// object a partial clone lacks is passed over (--missing=allow-promisor).
-func lfsWanted(ctx context.Context, g repoGit, tips []string) ([]lfsObject, string, error) {
-	objs, err := lfsHistory(ctx, g, tips, lfsBase(ctx, g))
+// and its common dir, its remotes' URLs resolved within budget, the
+// command's. tips the repo hasn't got are left out, and an object a
+// partial clone lacks is passed over (--missing=allow-promisor).
+func lfsWanted(ctx context.Context, g repoGit, budget *urlBudget, tips []string) ([]lfsObject, string, error) {
+	objs, err := lfsHistory(ctx, g, tips, lfsBase(ctx, g, budget))
 	if err != nil || len(objs) == 0 {
 		return nil, "", err
 	}
@@ -486,7 +488,7 @@ func (v vmLFS) only(ctx context.Context, tips []string) ([]lfsObject, error) {
 	}
 	not := slices.DeleteFunc(seeded, func(id string) bool { return !hasObject(ctx, v.g, id) })
 	if len(not) == 0 {
-		not = lfsBase(ctx, v.g)
+		not = lfsBase(ctx, v.g, v.t.urlBudget())
 	}
 	named, err := lfsHistory(ctx, v.g, tips, not)
 	if err != nil {
@@ -557,7 +559,7 @@ func (e clones) logLFS(dir string, err error) {
 func (e clones) fetchLFS(ctx context.Context, t *target, h *mirrored, tips []string) (lost bool, err error) {
 	dir := h.dir
 	rel, v := repoRel(t, dir), vmLFS{e, t, dir, h}
-	wanted, common, err := lfsWanted(ctx, h, tips)
+	wanted, common, err := lfsWanted(ctx, h, t.urlBudget(), tips)
 	if err == nil {
 		var only []lfsObject
 		only, err = v.only(ctx, tips)
@@ -631,7 +633,7 @@ func (e clones) lfsUnfetched(ctx context.Context, t *target, h *mirrored, path s
 		tips = append(tips, sha)
 	}
 	v := vmLFS{e, t, dir, h}
-	wanted, _, err := lfsWanted(ctx, h, tips)
+	wanted, _, err := lfsWanted(ctx, h, t.urlBudget(), tips)
 	var only []lfsObject
 	if err == nil {
 		only, err = v.only(ctx, tips)

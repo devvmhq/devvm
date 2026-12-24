@@ -830,7 +830,11 @@ func TestSeedTips(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		refs, err := seedTips(t.Context(), dir, headOf(t.Context(), dir), worktree)
+		recs, err := configRecords(t.Context(), dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs, err := seedTips(t.Context(), dir, headOf(t.Context(), dir), worktree, newRemoteSet(t.Context(), recs, nil))
 		if err != nil {
 			t.Fatal(err)
 		}

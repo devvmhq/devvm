@@ -67,6 +67,9 @@ type target struct {
 	cleared bool
 	// seedHeld: this command holds its copy lock (seeder.holdSeed).
 	seedHeld bool
+	// urls is what this command's copies may still resolve of the repos'
+	// URLs (urlBudget); nil until the first.
+	urls *urlBudget
 	// undoing: a remake of it isn't done, so its undo runs as this command
 	// ends, and its remake lock is held until then (remaking.hold).
 	undoing bool

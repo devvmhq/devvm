@@ -71,19 +71,27 @@ type hookFile struct {
 }
 
 // configRec is a key of a config file and its value, "true" for a key
-// with none, which git reads as a boolean's true.
-type configRec struct{ key, value string }
+// with none (bare), which git reads as a boolean's true.
+type configRec struct {
+	key, value string
+	bare       bool
+}
 
 // readConfig reads what the seed of the repo at dir, which sends refs,
 // sends of its settings (seedConfig), leaving out the remotes that reach
-// a devvm VM (vmRemotes), as the refs do.
-func readConfig(ctx context.Context, dir string, refs []seedRef) (seedConfig, error) {
+// a devvm VM, as the refs do (remoteSet.vms). plan is the remotes the
+// copy's plan read, which left out those remotes' refs (planSeedOf), or
+// nil for none: the remotes are read again, as the config may have
+// changed since, and each URL the plan resolved isn't resolved again
+// (remoteSet.reread).
+func readConfig(ctx context.Context, dir string, refs []seedRef, plan *remoteSet) (seedConfig, error) {
 	recs, err := configRecords(ctx, dir)
 	if err != nil {
 		return seedConfig{}, err
 	}
+	remotes := plan.reread(ctx, recs)
 	var c seedConfig
-	sent := c.readRemotes(ctx, dir, recs)
+	sent := c.readRemotes(ctx, remotes)
 	branches := map[string]bool{}
 	for _, r := range refs {
 		if b, ok := strings.CutPrefix(r.name, "refs/heads/"); ok {
@@ -96,7 +104,7 @@ func readConfig(ctx context.Context, dir string, refs []seedRef) (seedConfig, er
 			hooksPath, local = r.value, true // the last one wins, as in git
 			continue
 		}
-		c.setting(ctx, dir, r, sent, branches)
+		c.setting(ctx, remotes, r, sent, branches)
 	}
 	if err := c.readHooks(ctx, dir, hooksPath, local); err != nil {
 		return seedConfig{}, err
@@ -113,13 +121,7 @@ func configRecords(ctx context.Context, dir string) ([]configRec, error) {
 	if err != nil {
 		return nil, err
 	}
-	wt := ""
-	for _, r := range recs {
-		if r.key == "extensions.worktreeconfig" {
-			wt = r.value
-		}
-	}
-	if !gitBool(wt) {
+	if !gitBool(lastValue(recs, "extensions.worktreeconfig")) {
 		return recs, nil
 	}
 	more, err := listConfig(ctx, dir, "--worktree")
@@ -155,7 +157,7 @@ func configList(out []byte, err error) ([]configRec, error) {
 		if !ok {
 			value = "true"
 		}
-		recs = append(recs, configRec{key, value})
+		recs = append(recs, configRec{key: key, value: value, bare: !ok})
 	}
 	return recs, nil
 }
@@ -168,20 +170,21 @@ func gitBool(v string) bool {
 	return ok && b
 }
 
-// readRemotes adds the URLs of the remotes recs name (remoteURLs), but
-// those that reach a devvm VM, and returns the remotes that go: those
-// with a URL that goes.
-func (c *seedConfig) readRemotes(ctx context.Context, dir string, recs []configRec) map[string]bool {
-	vms := vmRemotes(ctx, dir)
-	var remotes []string
-	for _, r := range recs {
-		if section, sub, name, ok := configKey(r.key); ok && section == "remote" && (name == "url" || name == "pushurl") && !slices.Contains(remotes, sub) {
-			remotes = append(remotes, sub)
-		}
-	}
+// readRemotes adds the URLs of remotes' remotes (remoteURLs), but those
+// that reach a devvm VM or can't be read, whose refs stay out too
+// (remoteSet.vms), and returns the remotes that go: those with a URL that
+// goes.
+func (c *seedConfig) readRemotes(ctx context.Context, remotes *remoteSet) map[string]bool {
 	sent := map[string]bool{}
-	for _, name := range remotes {
-		if !slices.Contains(vms, "refs/remotes/"+name+"/") && c.remoteURLs(ctx, dir, name) {
+	vms := remotes.vms(ctx)
+	for _, name := range remotes.names {
+		if slices.Contains(vms, "refs/remotes/"+name+"/") {
+			if _, ok := remotes.fetchURLs(ctx, name); !ok {
+				c.urlsUnread = append(c.urlsUnread, name)
+			}
+			continue
+		}
+		if c.remoteURLs(ctx, remotes, name) {
 			sent[name] = true
 		}
 	}
@@ -193,7 +196,7 @@ func (c *seedConfig) readRemotes(ctx context.Context, dir string, recs []configR
 // sent branch's (branches) upstream, "." (this repo) or on a sent
 // remote, its merge and rebase; a submodule's (submodule); sparse
 // checkout's switches; and the repo's identity.
-func (c *seedConfig) setting(ctx context.Context, dir string, r configRec, sent, branches map[string]bool) {
+func (c *seedConfig) setting(ctx context.Context, remotes *remoteSet, r configRec, sent, branches map[string]bool) {
 	section, sub, name, ok := configKey(r.key)
 	if !ok {
 		return
@@ -214,7 +217,7 @@ func (c *seedConfig) setting(ctx context.Context, dir string, r configRec, sent,
 			c.add(r.key, r.value)
 		}
 	case "submodule":
-		c.submodule(ctx, dir, r.key, name, r.value)
+		c.submodule(ctx, remotes, r.key, name, r.value)
 	case "core":
 		if name == "sparsecheckout" || name == "sparsecheckoutcone" {
 			c.add(r.key, r.value)
@@ -259,17 +262,23 @@ func (c *seedConfig) add(key, value string) {
 	}
 }
 
-// remoteURLs adds the remote name's URLs as git resolves them (remote
-// get-url, insteadOf applied), each cleaned (cleanURL), and, where git
-// pushes elsewhere (get-url --push, a pushurl or pushInsteadOf applied),
-// its push URLs, cleaned too, but one that reaches a devvm VM. A URL of
-// a kind it doesn't send is named; a remote all of whose push URLs stay
-// is named and goes without them, and one git gives no URLs for is
-// named and doesn't go. It reports whether it added any URL.
-func (c *seedConfig) remoteURLs(ctx context.Context, dir, name string) bool {
-	fetch, err := hostGit(ctx, dir, "remote", "get-url", "--all", "--", name)
-	push, perr := hostGit(ctx, dir, "remote", "get-url", "--push", "--all", "--", name)
-	if err != nil || perr != nil {
+// remoteURLs adds the remote name's URLs as git resolves them (remotes'
+// fetchURLs: insteadOf applied, the repo's and yours), each cleaned
+// (cleanURL), and, where git pushes elsewhere (a pushurl, or a
+// pushInsteadOf applied), its push URLs (pushURLs), cleaned too, but one
+// that reaches a devvm VM. A remote whose URL reaches one isn't here: it
+// and its refs stay out (remoteSet.vms). A URL of a kind it doesn't send
+// is named; a remote all of whose push URLs stay is named and goes
+// without them; and one with no URL, one with no value, or one whose push
+// URLs are past what remotes has left to resolve, is named and doesn't
+// go. It reports whether it added any URL.
+func (c *seedConfig) remoteURLs(ctx context.Context, remotes *remoteSet, name string) bool {
+	fetch, ok := remotes.fetchURLs(ctx, name)
+	var push []string
+	if ok {
+		push, ok = remotes.pushURLs(ctx, name, fetch)
+	}
+	if !ok {
 		c.urlsUnread = append(c.urlsUnread, name)
 		return false
 	}
@@ -283,7 +292,7 @@ func (c *seedConfig) remoteURLs(ctx context.Context, dir, name string) bool {
 	for _, u := range urls {
 		c.add("remote."+name+".url", u)
 	}
-	if push == fetch {
+	if slices.Equal(push, fetch) {
 		return true
 	}
 	pushes, refused := cleanURLs(push, true)
@@ -299,12 +308,10 @@ func (c *seedConfig) remoteURLs(ctx context.Context, dir, name string) bool {
 	return true
 }
 
-// cleanURLs are the URLs of out, one a line, that go (cleanURL), each
-// cleaned, but with push one that reaches a devvm VM, and whether any
-// didn't go.
-func cleanURLs(out string, push bool) (urls []string, refused bool) {
-	for u := range strings.Lines(out) {
-		u = strings.TrimSuffix(u, "\n")
+// cleanURLs are the URLs of all that go (cleanURL), each cleaned, but
+// with push one that reaches a devvm VM, and whether any didn't go.
+func cleanURLs(all []string, push bool) (urls []string, refused bool) {
+	for _, u := range all {
 		clean, ok := cleanURL(u)
 		if !ok || push && vmHost(urlHost(u)) {
 			refused = true
@@ -316,16 +323,19 @@ func cleanURLs(out string, push bool) (urls []string, refused bool) {
 }
 
 // submodule adds a submodule's url (as git resolves it, insteadOf
-// applied, then cleaned), active, branch and update, but an update that
-// runs a command (!command).
-func (c *seedConfig) submodule(ctx context.Context, dir, key, name, value string) {
+// applied, the repo's and yours: remotes' resolve, then cleaned), active,
+// branch and update, but an update that runs a command (!command). A url
+// remotes can't resolve, past what it has left or its rules, is named,
+// and stays.
+func (c *seedConfig) submodule(ctx context.Context, remotes *remoteSet, key, name, value string) {
 	switch name {
 	case "url":
-		resolved, err := hostGit(ctx, dir, "ls-remote", "--get-url", "--", value)
-		if err != nil {
-			resolved = value
+		resolved, ok := remotes.resolve(ctx, []string{value})
+		if !ok {
+			c.urlsKept = append(c.urlsKept, key)
+			return
 		}
-		if clean, ok := cleanURL(resolved); ok {
+		if clean, ok := cleanURL(resolved[0]); ok {
 			c.add(key, clean)
 		} else {
 			c.urlsKept = append(c.urlsKept, key)
