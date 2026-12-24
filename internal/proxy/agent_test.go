@@ -139,22 +139,30 @@ func TestAgentRelay(t *testing.T) {
 	pidFile := filepath.Join(dir, "ha.pid")
 	must(t, os.WriteFile(pidFile, []byte(strconv.Itoa(sleep.Process.Pid)), 0o600))
 	errs := &syncBuffer{}
-	done := make(chan error)
+	done := make(chan error, 1)
 	go func() {
 		done <- run(t.Context(), []string{"-config", writeConfig(t, Config{
 			Listen: "127.0.0.1:0", VM: "devvm-x", Password: redact.NewSecret("k3y"), Lifeline: pidFile,
 			Agent: agent.sock, AgentSocket: relay,
 		})}, inProcess(IO{Stdout: io.Discard, Stderr: errs}), tick)
 	}()
-	var c net.Conn
-	if err := retryFor(testStartWait, func() (err error) {
-		c, err = new(net.Dialer).DialContext(t.Context(), "unix", relay)
-		return err
+	// The broker logs that it's listening just before it says it's ready, so the socket's mode is
+	// checked then: a dial alone can come between the relay's listen and its chmod, in the run
+	// folder that devvm makes the user's alone first.
+	if err := retryFor(testStartWait, func() error {
+		if !strings.Contains(errs.String(), "listening on") {
+			return errors.New("not listening")
+		}
+		return nil
 	}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("the proxy: %v: %s", err, errs.String())
 	}
 	if fi, err := os.Stat(relay); err != nil || fi.Mode().Perm() != 0o600 || fi.Mode()&os.ModeSocket == 0 {
 		t.Errorf("the relay's socket: %v, %v", fi.Mode(), err)
+	}
+	c, err := new(net.Dialer).DialContext(t.Context(), "unix", relay)
+	if err != nil {
+		t.Fatal(err)
 	}
 	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
 	passed := [][]byte{{11}, agentExt(agentSessionBind), {13, 1, 2, 3}}
@@ -183,15 +191,6 @@ func TestAgentRelay(t *testing.T) {
 	}
 	if !strings.Contains(errs.String(), "ssh agent: refused a request of type 19") {
 		t.Errorf("stderr = %q", errs.String())
-	}
-	// The relay listens before the broker's child is ready: the hostagent ends once it is.
-	if err := retryFor(testStartWait, func() error {
-		if !strings.Contains(errs.String(), "listening on") {
-			return errors.New("not listening")
-		}
-		return nil
-	}); err != nil {
-		t.Errorf("the proxy: %v: %s", err, errs.String())
 	}
 	_ = sleep.Process.Kill()
 	_ = sleep.Wait()
