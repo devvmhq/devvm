@@ -62,7 +62,8 @@ devvm limactl shell --start devvm-img-<key>
 
 - It runs from devvm's data folder, as devvm's own `limactl` commands do, so give files by their absolute path.
 - It runs without your SSH agent, so a VM never gets your agent through it, whatever its [SSH agent](../using/ssh.md#agent-forwarding) choice says ([why](../internals/security.md)).
-- A VM you start this way, with `devvm limactl start` or `shell --start`, runs unconfined, whatever its tier, and `devvm ls` shows it as `unenforced` ([confinement](../internals/lima.md#confinement)). Start project VMs with devvm.
+- On Linux, a VM you start this way, with `devvm limactl start` or `shell --start`, runs unconfined, whatever its tier, and `devvm ls` shows it as `unenforced` ([confinement](../internals/lima.md#confinement)). Start project VMs with devvm.
+- On macOS it refuses `start`, any command with `--start`, `stop`, `restart`, `factory-reset`, `delete --force`, plugins such as `menu`, and every other command that devvm hasn't checked, because they could signal the processes that the VM's own files name, which the VM's Lima process can change. Use `devvm`, `devvm stop`, `devvm restart` and `devvm rm` instead ([what it runs](../internals/lima.md#the-pid-files)). It gives `shell`, `edit`, `clone` and `rename` `--start=false`, so none of them starts a stopped VM when it asks to in a terminal.
 
 ## File watchers
 

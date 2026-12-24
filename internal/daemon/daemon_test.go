@@ -318,6 +318,43 @@ func TestProcPID(t *testing.T) {
 	}
 }
 
+// Holds takes a pid for the process by its arguments alone, whatever the
+// pid file names, and Kill kills only a pid it holds, through Signal.
+func TestProcHoldsAndKill(t *testing.T) {
+	p, start, ours := proc(t)
+	var signalled []string
+	p.Signal = func(pid int, sig syscall.Signal) error {
+		signalled = append(signalled, strconv.Itoa(pid)+" "+sig.String())
+		return Signal(pid, sig)
+	}
+	pid, err := p.Start(start, Cmd{Path: "sleep", Args: []string{"30"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.PIDFile, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Holds(pid) || p.Holds(os.Getpid()) || p.Holds(0) {
+		t.Errorf("Holds: its own %v, another %v", p.Holds(pid), p.Holds(os.Getpid()))
+	}
+	if p.Kill(os.Getpid()) || len(signalled) != 0 {
+		t.Fatalf("another process was killed: %v", signalled)
+	}
+	if !p.Kill(pid) || !slices.Equal(signalled, []string{strconv.Itoa(pid) + " killed"}) {
+		t.Errorf("killed %v", signalled)
+	}
+	for range 250 {
+		if !Alive(pid) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	delete(ours, pid)
+	if p.Holds(pid) || p.Kill(pid) {
+		t.Error("an ended process held")
+	}
+}
+
 // Stop signals only the process the pid file names while it runs as this
 // one: SIGTERM, then SIGKILL; it removes the pid file once it has stopped
 // it, unless a start since wrote another pid there; one it can't stop is

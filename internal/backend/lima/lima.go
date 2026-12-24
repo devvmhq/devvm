@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
@@ -114,6 +115,23 @@ type Lima struct {
 	// where sandbox-exec runs the stub limactl (a test build's
 	// DEVVM_SANDBOX_OPEN, registry.Overrides). A release opens none.
 	SandboxOpen []string
+	// Processes lists the pids of every running process
+	// (platform.Processes), and ProcessArgs returns one's arguments
+	// (platform.ProcessArgs): how a VM's hostagent is found, never by what
+	// its pid files say (pidfiles.go).
+	Processes   func() ([]int, error)
+	ProcessArgs func(pid int) ([]string, error)
+	// ProcessStart returns when a running process started
+	// (platform.ProcessStart): which of the processes with a VM's
+	// hostagent's arguments its start started (recordStart).
+	ProcessStart func(pid int) (string, error)
+	// ProcessParent returns a running process's parent's pid
+	// (platform.ProcessParent): the hostagent is the child of devvm's own
+	// limactl start (recordStart).
+	ProcessParent func(pid int) (int, error)
+	// Signal sends a process a signal (daemon.Signal): a VM's hostagent
+	// that its pid files can't be written for (vmPIDs.pin).
+	Signal func(pid int, sig syscall.Signal) error
 	// Company is the company proxy builds go through (buildUpstream).
 	Company *settings.CompanyProxy
 	// Ports chooses a build VM's ssh port (ports.Allocator.Build), which
@@ -208,7 +226,7 @@ func New(d paths.Dirs, assets fs.FS, r msg.Reporter, host platform.Host, ubuntuU
 		Dirs: d, Runner: logRunner{r.LoggedCmd}, OS: runtime.GOOS, Arch: runtime.GOARCH, Company: cp, Ports: ports.Allocator{Dirs: d, Listening: ports.Listening},
 		Self: self, Spawn: daemon.Spawn, Tick: 500 * time.Millisecond, Assets: assets, SSHTimeout: sshTimeout, DriverWait: driverWait, ForceWait: forceWait, Getenv: os.Getenv,
 		Ubuntu: finder, UbuntuURL: ubuntuURL, Memory: host.Memory, CPUs: host.CPUs, FreeSpace: host.FreeSpace,
-		MacOS: platform.MacOSVersion, KVM: "/dev/kvm",
+		MacOS: platform.MacOSVersion, KVM: "/dev/kvm", Processes: platform.Processes, ProcessArgs: platform.ProcessArgs, ProcessStart: platform.ProcessStart, ProcessParent: platform.ProcessParent, Signal: daemon.Signal,
 		DockerRunning: from.DockerRunning,
 		User:          user.Current,
 		Templates:     limaTemplates,
@@ -783,12 +801,10 @@ func (l *machines) settled(ctx context.Context, vm vmname.VM) (instance, error) 
 	}
 }
 
+// stop stops vm with limactl stop and opts, as Stopping, with its pid
+// files pinned (vmPIDs).
 func (l *Lima) stop(ctx context.Context, vm vmname.VM, opts ...string) error {
-	args := slices.Concat([]string{"stop"}, opts, []string{vm.String()})
-	if err := l.Runner.Run(ctx, msg.Stopping(vm), l.limactl(ctx, args...)); err != nil {
-		return backend.Logged(msg.StopFailed(vm))
-	}
-	return nil
+	return vmPIDs{l, vm}.stop(ctx, msg.Stopping(vm), opts...)
 }
 
 // Delete deletes a VM, stopping it first, and the disks a slim VM boots

@@ -50,3 +50,46 @@ func TestLockedFile(t *testing.T) {
 		t.Errorf("unlocked: %v", err)
 	}
 }
+
+// Lock keeps a file from being written, renamed over or deleted, its
+// other flags kept, until Unlock.
+func TestLock(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "ha.pid")
+	if err := os.WriteFile(p, []byte("42\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Chflags(p, unix.UF_NODUMP); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = unix.Chflags(p, 0) })
+	f, err := os.Open(p) //nolint:gosec // the test's own file
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if err := Lock(f); err != nil {
+		t.Fatal(err)
+	}
+	var st unix.Stat_t
+	if err := unix.Lstat(p, &st); err != nil || st.Flags != userImmutable|unix.UF_NODUMP {
+		t.Fatalf("flags %#x, %v", st.Flags, err)
+	}
+	other := filepath.Join(dir, "other")
+	if err := os.WriteFile(other, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for what, err := range map[string]error{
+		"written": os.WriteFile(p, []byte("1\n"), 0o600), "renamed over": os.Rename(other, p), "deleted": os.Remove(p),
+	} {
+		if err == nil {
+			t.Errorf("locked, it was %s", what)
+		}
+	}
+	if err := Unlock(f); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Errorf("unlocked: %v", err)
+	}
+}

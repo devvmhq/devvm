@@ -295,11 +295,11 @@ func slimLife(t *testing.T, goos string, uses limaUses) {
 // list's own.
 type limaUses map[string]bool
 
-func (u limaUses) Run(_ context.Context, _ msg.M, cmd *exec.Cmd) error {
+func (u limaUses) Run(ctx context.Context, step msg.M, cmd *exec.Cmd) error {
 	if err := u.read(cmd); err != nil {
 		return err
 	}
-	return cmd.Run()
+	return stubtest.ExecRunner{}.Run(ctx, step, cmd)
 }
 
 func (u limaUses) Output(cmd *exec.Cmd) ([]byte, error) {
@@ -316,12 +316,14 @@ func (u limaUses) Attach(cmd *exec.Cmd) error {
 	return cmd.Run()
 }
 
-// read adds what cmd gives Lima.
+// read adds what cmd gives Lima, an open start's under sandbox-exec's
+// signalsOnly profile too (unwrapped).
 func (u limaUses) read(cmd *exec.Cmd) error {
-	if len(cmd.Args) < 2 || !strings.HasSuffix(cmd.Args[0], "limactl") || cmd.Args[1] == "--version" {
+	all := unwrapped(cmd)
+	if len(all) < 2 || !strings.HasSuffix(all[0], "limactl") || all[1] == "--version" {
 		return nil
 	}
-	args := cmd.Args[1:]
+	args := all[1:]
 	name := "limactl " + args[0]
 	if args[0] == "disk" {
 		name, args = name+" "+args[1], args[1:]

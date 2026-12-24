@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -44,9 +45,21 @@ type call struct {
 	stdin string // what a script fed on its input got
 	// stdout and stderr are the command's own, as given.
 	stdout, stderr io.Writer
+	// signalsOnly is whether it ran under sandbox-exec's signalsOnly
+	// profile, an open start's on macOS, which argv leaves out.
+	signalsOnly bool
 }
 
 func (c call) line() string { return strings.Join(c.argv, " ") }
+
+// unwrapped is cmd's arguments without sandbox-exec's signalsOnly
+// profile, an open start's on macOS, before them.
+func unwrapped(cmd *exec.Cmd) []string {
+	if a := cmd.Args; len(a) > 3 && filepath.Base(a[0]) == "sandbox-exec" && a[1] == "-p" && a[2] == signalsOnly {
+		return a[3:]
+	}
+	return cmd.Args
+}
 
 // fakeRunner runs nothing: it records each command and answers Output from
 // out, by command line ("limactl list --json"). Commands whose line starts
@@ -102,7 +115,13 @@ func (f *fakeRunner) record(cmd *exec.Cmd) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	argv := append([]string{filepath.Base(cmd.Path)}, cmd.Args[1:]...)
-	if has := len(cmd.ExtraFiles) > 0; f.t != nil && has != writesInstance(argv) {
+	signalsOnly := len(argv) > 3 && argv[0] == "sandbox-exec" && argv[1] == "-p" && argv[2] == signalsOnly
+	if signalsOnly {
+		argv = append([]string{filepath.Base(argv[3])}, argv[4:]...)
+	}
+	// limactl stop holds the VM's pid lock on macOS alone (vmPIDs.lock).
+	stop := argv[0] == "limactl" && len(argv) > 1 && argv[1] == "stop"
+	if has := len(cmd.ExtraFiles) > 0; f.t != nil && !stop && has != writesInstance(argv) {
 		f.t.Errorf("%q has an instance's lock: %v", argv, has)
 	}
 	// A command whose output devvm reads prints its mark first, which the
@@ -114,7 +133,7 @@ func (f *fakeRunner) record(cmd *exec.Cmd) error {
 		argv[len(argv)-1] = rest
 		_, _ = io.WriteString(cmd.Stdout, mark+"\n")
 	}
-	c := call{argv: argv, env: cmd.Env, dir: cmd.Dir, stdout: cmd.Stdout, stderr: cmd.Stderr}
+	c := call{argv: argv, env: cmd.Env, dir: cmd.Dir, stdout: cmd.Stdout, stderr: cmd.Stderr, signalsOnly: signalsOnly}
 	if cmd.Stdin != nil {
 		b, _ := io.ReadAll(cmd.Stdin)
 		c.stdin = string(b)
@@ -148,7 +167,7 @@ func (f *fakeRunner) Run(_ context.Context, step msg.M, cmd *exec.Cmd) error {
 		if f.steps == nil {
 			f.steps = map[string]string{}
 		}
-		f.steps[strings.Join(cmd.Args, " ")] = msg.NamesOf(step)
+		f.steps[strings.Join(unwrapped(cmd), " ")] = msg.NamesOf(step)
 		f.mu.Unlock()
 	}
 	return f.record(cmd)
@@ -236,6 +255,13 @@ func limaOn(t *testing.T, goos string) (*Lima, *fakeRunner, *msg.Recorder, *stub
 	// The stub limactl's state, which it reads and writes under
 	// sandbox-exec.
 	l.SandboxOpen = []string{stubs.Dir}
+	// No process is a VM's hostagent here, unless a test says so of this
+	// one, the one process listed.
+	l.Processes = func() ([]int, error) { return []int{os.Getpid()}, nil }
+	l.ProcessArgs = func(int) ([]string, error) { return nil, errors.New("no hostagent here") }
+	l.ProcessStart = func(pid int) (string, error) { return strconv.Itoa(pid) + ".000000", nil }
+	l.ProcessParent = func(int) (int, error) { return 1, nil }
+	l.Signal = func(int, syscall.Signal) error { return errors.New("no signal here") }
 	l.Getenv = func(string) string { return "" }
 	l.Spawn = func(daemon.Cmd) (*daemon.Handle, error) { return nil, errors.New("no build proxy here") }
 	l.Tick = time.Millisecond

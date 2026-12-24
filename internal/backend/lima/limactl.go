@@ -12,7 +12,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/devvmhq/devvm/internal/backend"
@@ -83,8 +85,20 @@ func (l *Lima) limactl(ctx context.Context, args ...string) *exec.Cmd {
 // in devvm's place, so its input, output, terminal and exit code are the
 // user's. It runs in devvm's data folder, as devvm's own limactl commands
 // do. It carries no SSH agent (limactlEnv). It returns only when it can't
-// run limactl.
+// run limactl. On macOS it runs only the commands that signal nothing a
+// VM's pid files name (signalsPIDs), as devvm's own do only with them
+// pinned (vmPIDs), after taking out what a sandbox could have Lima's
+// signal or devvm's stops misread (forLimactl).
 func Limactl(d paths.Dirs, args []string) error {
+	if runtime.GOOS == "darwin" {
+		if cmd, ok := signalsPIDs(args); ok {
+			return msg.LimactlSignalsRefused(cmd)
+		}
+		if err := forLimactl(d); err != nil {
+			return err
+		}
+		args = noStart(args)
+	}
 	path, err := exec.LookPath("limactl")
 	if err != nil {
 		return limaMissing()
@@ -97,6 +111,143 @@ func Limactl(d paths.Dirs, args []string) error {
 	}
 	argv := append([]string{"limactl"}, args...)
 	return platform.Exec(path, argv, limactlEnv(os.Environ(), d))
+}
+
+// passthrough reports whether devvm limactl runs the limactl command cmd
+// on macOS, as it signals nothing a VM's pid files name: delete only
+// without --force, none with --start, and edit and delete once forLimactl
+// has taken out every *.drv.pid, which they SIGKILL the pid of. Any other
+// is refused: start, which SIGKILLs what vz.pid names when ha.pid's
+// process has gone, as a decoy showed on Lima 2.3.0, stop and restart,
+// which stop a VM, factory-reset, which kills what ha.pid names, delete
+// --force, and those devvm hasn't checked, such as snapshot,
+// start-at-login and plugins such as menu, which stops VMs. "" is none,
+// as for --version.
+func passthrough(cmd string) bool {
+	switch cmd {
+	case "", "list", "ls", "shell", "info", "show-ssh", "copy", "cp", "disk", "edit", "delete", "rm", "remove",
+		"clone", "create", "rename", "template", "validate", "help", "completion", "protect",
+		"unprotect", "prune", "sudoers", "tunnel", "watch":
+		return true
+	}
+	return false
+}
+
+// signalsPIDs reports whether args, devvm limactl's, run a limactl
+// command that isn't one passthrough has, delete with --force, or any
+// with --start (shell's, edit's, clone's), which starts the VM as start
+// does; a --start among the words a shell runs in the VM counts too. cmd
+// is the command, its first word that isn't an option, as Lima's global
+// options (--log-level, --log-format) may come first, and cobra takes a
+// command's options before its name too. One asking for help (-h, --help)
+// runs nothing.
+func signalsPIDs(args []string) (cmd string, ok bool) {
+	force, start, help := false, false, false
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--":
+			i = len(args)
+		case a == "--log-level" || a == "--log-format":
+			i++
+		case a == "-h" || a == "--help":
+			help = true
+		case a == "--start" || strings.HasPrefix(a, "--start="):
+			b, err := strconv.ParseBool(strings.TrimPrefix(a, "--start="))
+			start = start || a == "--start" || err != nil || b
+		case strings.HasPrefix(a, "--force="):
+			b, err := strconv.ParseBool(strings.TrimPrefix(a, "--force="))
+			force = force || err != nil || b
+		case a == "--force" || strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.ContainsRune(a, 'f'):
+			force = true
+		case !strings.HasPrefix(a, "-") && cmd == "":
+			cmd = a
+		}
+	}
+	switch {
+	case help:
+		return cmd, false
+	case !passthrough(cmd) || start:
+		return cmd, true
+	}
+	return cmd, force && (cmd == "delete" || cmd == "rm" || cmd == "remove")
+}
+
+// noStart is args with --start=false after the command, for the limactl
+// commands that, in a terminal, ask whether to start a stopped VM, yes by
+// default, and would start it as limactl start does (passthrough): shell,
+// edit, clone and rename. signalsPIDs has refused any --start of the
+// user's already.
+func noStart(args []string) []string {
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--":
+			return args
+		case a == "--log-level" || a == "--log-format":
+			i++
+		case strings.HasPrefix(a, "-"):
+		case a == "shell" || a == "edit" || a == "clone" || a == "rename":
+			return slices.Concat(args[:i+1], []string{"--start=false"}, args[i+1:])
+		default:
+			return args
+		}
+	}
+	return args
+}
+
+// forLimactl readies devvm's Lima home on macOS for a limactl command of
+// the user's (Limactl): in each VM's folder whose pid lock no devvm holds
+// (vmPIDs.lock), it removes every *.drv.pid (isDriverPID). A VM whose
+// lock is held is another devvm's to act on. Start records stay: one
+// whose hostagent has gone says none runs (vmPIDs.find), and devvm
+// limactl starts no VM.
+func forLimactl(d paths.Dirs) error {
+	entries, err := os.ReadDir(d.Lima)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		vm, err := vmname.ParseListed(e.Name())
+		if err != nil || !e.IsDir() || strings.HasPrefix(e.Name(), "_") {
+			continue
+		}
+		if err := forLimactlVM(d, vm); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// forLimactlVM is forLimactl for the VM vm.
+func forLimactlVM(d paths.Dirs, vm vmname.VM) error {
+	lock := paths.PIDsLock(d, vm)
+	if _, err := os.Stat(d.Run()); errors.Is(err, os.ErrNotExist) {
+		lock = "" // no devvm has run a VM here, so none holds it
+	}
+	if lock != "" {
+		unlock, ok, err := platform.TryLockFile(lock)
+		if err != nil || !ok {
+			return err
+		}
+		defer func() {
+			_ = os.Remove(lock)
+			unlock()
+		}()
+	}
+	dir := d.LimaVM(vm)
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		if isDriverPID(f.Name()) && !f.IsDir() {
+			if err := unpinFile(filepath.Join(dir, f.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // limactlEnv is devvm limactl's environment: env on devvm's Lima home,
@@ -132,10 +283,11 @@ func setEnv(env []string, kvs ...string) []string {
 	return out
 }
 
-// edit changes a stopped VM's Lima config, with limactl edit's options.
+// edit changes a stopped VM's Lima config, with limactl edit's options,
+// under its pid lock and its instance lock (vmPIDs.edit).
 func (l *Lima) edit(ctx context.Context, vm vmname.VM, opts ...string) error {
 	args := append([]string{"edit", "--tty=false", vm.String()}, opts...)
-	return instanceLock{l, vm}.run(ctx, msg.Configuring(shown(ctx, vm)), l.limactl(ctx, args...), msg.LimaEditFailed(vm))
+	return vmPIDs{l, vm}.edit(ctx, msg.Configuring(shown(ctx, vm)), l.limactl(ctx, args...), msg.LimaEditFailed(vm))
 }
 
 // instance is a VM as limactl list --json has it: the fields devvm reads.
@@ -159,6 +311,10 @@ type instance struct {
 	// lists one whose lima.yaml it can't load: list gives it an empty one,
 	// so nothing devvm reads of it can be told from one devvm didn't set.
 	unreadable bool
+	// recorded is set, on macOS, for an instance Lima didn't list as
+	// running whose hostagent devvm's start recorded still runs
+	// (vmPIDs.recorded): list gives it statusBroken.
+	recorded bool
 }
 
 // config is the parts of a VM's Lima config devvm reads.
@@ -530,8 +686,20 @@ func (l *Lima) list(ctx context.Context) ([]instance, error) {
 		if in.Config == nil {
 			in.Config, in.unreadable = &config{}, true
 		}
-		ins = append(ins, in)
+		ins = append(ins, recordedRuns(l, in))
 	}
+}
+
+// recordedRuns is in as list gives it: on macOS, a VM Lima doesn't list
+// as running whose hostagent devvm's start recorded still runs
+// (vmPIDs.recorded), whatever the files Lima goes by, which the hostagent
+// writes, make Lima say, is Broken, and recorded, so every stop of it is
+// a forced one, pinned.
+func recordedRuns(l *Lima, in instance) instance {
+	if l.OS == "darwin" && backend.Status(in.Status) != backend.StatusRunning && (vmPIDs{l, in.Name}).recorded() {
+		in.Status, in.recorded = string(statusBroken), true
+	}
+	return in
 }
 
 // inspect returns one instance, or an error matching backend.ErrNotFound.

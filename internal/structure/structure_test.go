@@ -417,6 +417,7 @@ func devvmGoroutineSites() map[string]string {
 		"internal/vmlog/rotate.go: Keep":                    "Keep's wg.Wait, each log's look ending with ctx",
 		"internal/backend/steps.go: SendPackages":           "SendPackages, on sent, once the build's tar has stopped reading and the pipe is closed",
 		"internal/backend/steps.go: takeOut":                "takeOut, on taken, once the build's tar has ended and the pipe is closed, or drain after the take or the command ends, or at once when the take refuses or ctx ends (the AfterFunc, which takeOut's deferred stop ends)",
+		"internal/backend/lima/pidfiles.go: vmPIDs.watch":   "got, which startPinned reads once limactl start has ended and it has closed done: the watch sends on it once, buffered, and ends",
 		"internal/backend/lima/answer.go: drained":          "drained, on copied, once the command and its children let go of the pipes, or their read deadline passes: drain after the command ends, or its WaitDelay after ctx does (the AfterFunc, which drained's deferred stop ends)",
 		"internal/backend/lima/qemu.go: Connect":            detached + "QEMU's side to the connection, which ends as Connect closes it; devvm _qemu connect exits once Connect returns",
 		"internal/cli/release.go: releaseNotice":            detached + "the release check's refresh, which the run waits for up to releaseWait and then leaves: the run's context and the fetch client's timeout bound it",

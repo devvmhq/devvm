@@ -805,24 +805,31 @@ func (l *lima) resize(st *stubstate.State) error {
 }
 
 // delete forgets each VM and its folder, then fails with delete-fails;
-// with delete-refused it fails first.
+// with delete-refused it fails first. A folder it can't remove whole, as
+// Lima can't one that holds a locked file, fails it there, the VM
+// forgotten and the rest of its folder gone, as Lima removes the folder
+// last and goes no further.
 func (l *lima) delete() error {
 	if l.on("delete-refused") {
 		return errStatus(1)
 	}
+	var left error
 	err := l.update(func(st *stubstate.State) error {
 		for _, n := range l.names {
 			delete(st.Instances, n)
-			if err := os.RemoveAll(l.vmDir(n)); err != nil {
-				return err
-			}
+			left = errors.Join(left, os.RemoveAll(l.vmDir(n)))
 		}
 		return nil
 	})
-	if err == nil && l.on("delete-fails") {
+	switch {
+	case err != nil:
+		return err
+	case left != nil:
+		return left
+	case l.on("delete-fails"):
 		return errStatus(1)
 	}
-	return err
+	return nil
 }
 
 // listed is an instance as list --json shows it.

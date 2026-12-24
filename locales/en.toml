@@ -469,6 +469,14 @@ other = "Taking proxy passwords out of Lima's log {{.file}} failed: {{.reason}}.
 description = "console is a glob of the VM's console logs"
 other = "{{.vm}} didn't start because it doesn't answer over ssh. Check its console logs, {{.console}}."
 
+[pid_files_contested]
+description = "dir is the VM's folder in devvm's Lima home, where a process of the VM's sandbox keeps replacing its pid files"
+other = "devvm couldn't write {{.vm}}'s pid files in {{.dir}}, because a process in the VM's sandbox keeps replacing them, so it ended the VM's Lima process itself instead of running Lima's stop. Restart this Mac to end that process too."
+
+[pid_files_contested_running]
+description = "pid_files_contested, when devvm couldn't end the VM's Lima process, or found none to end; dir is the VM's folder in devvm's Lima home"
+other = "devvm couldn't write {{.vm}}'s pid files in {{.dir}}, because a process in the VM's sandbox keeps replacing them, and it couldn't end the VM's Lima process, so the VM may still run. Restart this Mac to end it."
+
 [shell_no_host_keys]
 description = "a shell or an agent's login in a VM over devvm's own ssh, which checks the VM's host keys"
 other = "devvm can't open a shell or an agent's login in {{.vm}}, because the VM doesn't show its ssh host keys, so devvm can't check that it reaches that VM. Run devvm restart in its folder."
@@ -3167,6 +3175,10 @@ other = "{{.setting}} isn't a folder devvm paste can use. Set it as an absolute 
 [limactl_failed]
 description = "reason is an error from the system, in English"
 other = "Running limactl failed: {{.reason}}."
+
+[limactl_signals_refused]
+description = "devvm limactl refuses, on macOS, a limactl command that signals or could signal the processes a VM's pid files name (start, any command with --start, stop, restart, factory-reset, delete --force, and any command devvm hasn't checked, a plugin's included), as the VM's sandbox can write those files; command is the limactl command as given, its first word"
+other = "On macOS devvm doesn't run limactl {{.command}}, because it could signal processes that a VM's own files name, which the VM can change. Use devvm stop, devvm restart or devvm rm instead."
 
 [no_ssh_agent]
 other = "No SSH agent is running, so git over SSH won't work in the VM."

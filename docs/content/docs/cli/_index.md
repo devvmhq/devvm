@@ -36,7 +36,7 @@ Every devvm command, with its arguments and flags. `devvm <command> --help` prin
 - [devvm layer add](devvm_layer_add.md): Make this folder's VM again with more layers, then open a shell in it
 - [devvm layer new](devvm_layer_new.md): Start a layer of your own
 - [devvm layer rm](devvm_layer_rm.md): Make this folder's VM again without some of its layers, then open a shell in it
-- [devvm limactl](devvm_limactl.md): Run Lima's limactl for debugging, which starts VMs unconfined, whatever their tier
+- [devvm limactl](devvm_limactl.md): Run Lima's limactl for debugging, on devvm's own Lima home
 - [devvm link](devvm_link.md): List this folder's VM's links to your other VMs
 - [devvm link add](devvm_link_add.md): Link this folder's VM to a port of another VM
 - [devvm link publish](devvm_link_publish.md): Show or add the ports this folder's VM offers to links

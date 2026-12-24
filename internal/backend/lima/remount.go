@@ -110,12 +110,12 @@ func remountProject(ctx context.Context, l *machines, vm vmname.VM, w backend.Wa
 // stop that failed, the VM maybe still running.
 func restartToMount(ctx context.Context, l *machines, vm vmname.VM, why string, fail msg.M, mounted bool) error {
 	_, _ = io.WriteString(l.LogWriter(), "devvm: "+vm.String()+"'s project folder after its remount: "+why+"; restarting the VM\n")
-	if err := l.Runner.Run(ctx, msg.RemountRestarting(vm), l.limactl(ctx, "stop", vm.String())); err != nil {
+	if err := (vmPIDs{l.Lima, vm}).stop(ctx, msg.RemountRestarting(vm)); err != nil {
 		if mounted {
 			l.Warn(fail)
 			return nil
 		}
-		return backend.Logged(msg.StopFailed(vm))
+		return err
 	}
 	return &backend.RemountError{Msg: fail}
 }

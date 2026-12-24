@@ -89,7 +89,9 @@ type profile struct {
 // other files, devvm's folders (the VM's run folder with its proxy's
 // password, other VMs' disks) included, and writes nowhere else. It never
 // writes the VM's config in LimaDir, nor removes or replaces the folders
-// it opens but the mounts (Fixed), nor changes a file's flags, ACL or
+// it opens but the mounts (Fixed), nor makes a file in LimaDir whose name
+// ends in .drv.pid, in any case, which Lima's forced stop, delete and edit
+// SIGKILL the pid of (driverPIDFiles), nor changes a file's flags, ACL or
 // set-id bits, which keeps .git protection's locks (chflags uchg) on the
 // project's files, in rules last, so no folder it mounts opens them again.
 // The look of any path (its metadata) stays, as a lookup through the
@@ -154,6 +156,7 @@ var profileTmpl = template.Must(template.New("sb").Funcs(template.FuncMap{"sb": 
 (allow file-read* file-write* (subpath {{sb .}}))
 {{- end}}
 (deny file-write*{{range .Fixed}} (literal {{sb .}}){{end}})
+(deny file-write* (require-all (subpath {{sb .LimaDir}}) (regex #"\.[dD][rR][vV]\.[pP][iI][dD]$")))
 (deny file-write-flags file-write-acl file-write-setugid)
 `))
 

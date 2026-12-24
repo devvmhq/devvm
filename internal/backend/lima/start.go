@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -115,9 +116,16 @@ func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k bac
 	}
 	// A driver left running without its hostagent (a start cut short
 	// on a slow host) holds the VM's disk, so a new one can't start:
-	// it's stopped with --force first.
+	// it's stopped with --force first. So is a VM on macOS whose ha.pid
+	// names a process that isn't its hostagent (pidfiles.go), such as one
+	// given the pid of a hostagent that ended with its files locked: Lima
+	// takes it for a hostagent that doesn't answer and its start refuses
+	// the VM, and the stop signals nothing then, only taking them off. So
+	// is one whose recorded hostagent runs though Lima took it for stopped
+	// (instance.recorded), whose stop kills that hostagent.
 	stopped := backend.Status(in.Status) == backend.StatusStopped
-	if backend.Status(in.Status) == statusBroken && in.DriverPID != 0 && in.HostAgentPID == 0 {
+	broken := backend.Status(in.Status) == statusBroken
+	if broken && (in.recorded || in.DriverPID != 0 && in.HostAgentPID == 0 || in.HostAgentPID != 0 && (vmPIDs{l.Lima, vm}).none()) {
 		if err := l.stop(ctx, vm, "--force"); err != nil {
 			return err
 		}
@@ -177,10 +185,6 @@ func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k bac
 	if err != nil {
 		return err
 	}
-	// The record of its last start: "<hostagent's pid> <net>".
-	if err := os.Remove(l.Dirs.VM(vm).Started()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
 	if len(wrap) > 0 {
 		// sandbox-exec runs limactl by its path.
 		cmd.Args = append(slices.Clone(wrap), append([]string{cmd.Path}, cmd.Args[1:]...)...)
@@ -195,18 +199,59 @@ func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k bac
 		step = msg.StartingDkms(shown(ctx, vm))
 	}
 	started := time.Now()
-	if err := l.Runner.Run(ctx, step, cmd); err != nil {
+	ran, err := l.startPinned(ctx, vm, step, cmd, c.Net, started)
+	if err != nil {
+		return err
+	}
+	if ran != nil {
 		if err := l.degraded(ctx, in, c.AgentSocket, started); err != nil {
 			return err
 		}
-	}
-	if err := l.recordStart(vm, c.Net); err != nil {
-		return err
 	}
 	if check {
 		return remountProject(ctx, l, vm, *w, remount)
 	}
 	return nil
+}
+
+// startPinned runs cmd, the VM's limactl start, as step, under its pid
+// lock (vmPIDs.lock), which limactl doesn't get, as its hostagent runs on:
+// first its pid files are taken off (vmPIDs.clear), the hostagent that
+// limactl starts is watched for as its child while it runs
+// (vmPIDs.watch), and once it has ended that hostagent is recorded
+// (recordStart), whether it started fully or not, as a VM that started
+// degraded runs on. No other devvm's pin, stop or clear comes between.
+// ran is limactl's error, and err the lock's, the clear's, or the
+// record's after a start that didn't fail, as one that did is its
+// caller's to explain. since is when it started.
+func (l *machines) startPinned(ctx context.Context, vm vmname.VM, step msg.M, cmd *exec.Cmd, n backend.Net, since time.Time) (ran, err error) {
+	p := vmPIDs{l.Lima, vm}
+	release, err := p.lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	// Another devvm's start, which held the lock first, may have started
+	// it on the hostagent it recorded: its record stays, and limactl start,
+	// which would start none, isn't run.
+	if p.recorded() {
+		return nil, nil
+	}
+	// The record of its last start: "<hostagent's pid> <net>".
+	if err := os.Remove(l.Dirs.VM(vm).Started()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if err := p.clear(); err != nil {
+		return nil, err
+	}
+	done := make(chan struct{})
+	got := p.watch(since, done)
+	ran = l.Runner.Run(ctx, step, cmd)
+	close(done)
+	if err := l.recordStart(vm, n, <-got); err != nil && ran == nil {
+		return nil, err
+	}
+	return ran, nil
 }
 
 // redactLog takes proxy passwords out of the VM's hostagent log and its
@@ -275,7 +320,7 @@ func (l *machines) degraded(ctx context.Context, was instance, agent string, sta
 		if l.OS == "darwin" && slim {
 			err = slimDisks{l.Lima}.stopVM(ctx, was, true)
 		} else {
-			err = l.Runner.Run(ctx, msg.Stopping(vm), l.limactl(ctx, "stop", "--force", vm.String()))
+			err = l.stop(ctx, vm, "--force")
 		}
 		m := msg.StartNoSSH(filepath.Join(l.Dirs.LimaVM(vm), "serial*.log"), vm)
 		if err != nil {
@@ -287,6 +332,11 @@ func (l *machines) degraded(ctx context.Context, was instance, agent string, sta
 	l.Warn(msg.StartedWithWarnings(vm))
 	return nil
 }
+
+// signalsOnly is the profile an open VM's limactl start runs under on
+// macOS: everything but a signal to any process but its own and its
+// children, which Lima's start logs and goes on past.
+const signalsOnly = "(version 1)(allow default)(deny signal)(allow signal (target self))(allow signal (target children))"
 
 // confine returns how limactl start runs confined: the command it runs
 // under (sandbox-exec and its profile, which opens s's to it; none), and
@@ -311,10 +361,13 @@ func (l *machines) confine(vm vmname.VM, c backend.Confinement, sshPort int, for
 	switch l.OS {
 	case "darwin":
 		if c.Net == backend.NetDirect {
-			// Unconfined, an open VM's included: no profile. Its guest
-			// reaches devvm's proxy on host loopback as Lima's network has
-			// it (proxyURL).
-			return nil, env, nil
+			// Unconfined, an open VM's included: a profile that limits only
+			// signals (signalsOnly), so Lima's start, which SIGKILLs what
+			// vz.pid names when ha.pid's process has gone, signals nothing
+			// a process an earlier confined run left in its sandbox puts
+			// there (pidfiles.go). Its guest reaches devvm's proxy on host
+			// loopback as Lima's network has it (proxyURL).
+			return []string{seatbelt.Exec, "-p", signalsOnly}, env, nil
 		}
 		// Its own temp folder, emptied of an earlier start's: the
 		// sandbox opens it alone of the run folder.
@@ -549,14 +602,58 @@ func (l *machines) proxyURL(c backend.Confinement) string {
 
 // recordStart notes the hostagent Lima started for the VM, which a
 // confined start started confined (a process can't leave its sandbox).
-func (l *machines) recordStart(vm vmname.VM, n backend.Net) error {
-	pid, err := os.ReadFile(l.haPIDFile(vm))
+// On macOS it's spawned, the child of devvm's own limactl start that the
+// start's watch found, by its pid and start, never what ha.pid says.
+// Elsewhere, and on macOS when the watch found none, it's the pid ha.pid
+// names (readPIDFile), which on macOS only Running goes by (unverified).
+// Its caller holds the VM's pid lock (vmPIDs.lock).
+func (l *machines) recordStart(vm vmname.VM, n backend.Net, spawned [2]string) error {
+	if l.OS == "darwin" && spawned[0] != "" {
+		return state.WriteFile(l.Dirs.VM(vm).Started(), fmt.Appendf(nil, "%s %d %s\n", spawned[0], n, spawned[1]))
+	}
+	b, _, err := readPIDFile(l.haPIDFile(vm))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil // no hostagent to record: Running says it's not confined
 	} else if err != nil {
 		return err
 	}
-	return state.WriteFile(l.Dirs.VM(vm).Started(), fmt.Appendf(nil, "%s %d\n", strings.TrimSpace(string(pid)), n))
+	rec := fmt.Appendf(nil, "%s %d", strings.TrimSpace(string(b)), n)
+	if l.OS == "darwin" {
+		// The watch found no hostagent: ha.pid's pid, for Running alone,
+		// " -" saying no stop goes by it (vmPIDs.find).
+		rec = append(rec, " -"...)
+	}
+	return state.WriteFile(l.Dirs.VM(vm).Started(), append(rec, '\n'))
+}
+
+// startRecord is what the VM's last start recorded (recordStart), in its
+// run folder, which no sandbox opens: "<pid> <net>", and on macOS
+// " <its start>" (start), the hostagent devvm's start started, by which
+// it's found (vmPIDs.find), or " -" when the start's watch found none and
+// the pid is ha.pid's, which only Running goes by (unverified).
+type startRecord struct {
+	pid, net, start string
+	unverified      bool
+}
+
+// pidOf is the pid the record names.
+func (r startRecord) pidOf() (int, bool) {
+	n, err := strconv.Atoi(r.pid)
+	return n, err == nil && n > 0 && strconv.Itoa(n) == r.pid
+}
+
+// readStartRecord reads the start record at path, a VM's
+// (paths.VM.Started); os.ErrNotExist when there's none.
+func readStartRecord(path string) (startRecord, error) {
+	b, err := os.ReadFile(path) //nolint:gosec // devvm's own record, in the VM's run folder, which no sandbox opens
+	if err != nil {
+		return startRecord{}, err
+	}
+	f := append(strings.Fields(string(b)), "", "", "")
+	if f[2] == "-" {
+		return startRecord{pid: f[0], net: f[1], unverified: true}, nil
+	}
+	return startRecord{pid: f[0], net: f[1], start: f[2]}, nil
 }
 
 // Running reads the VM's hostagent's pid file, its lifeline: the process
@@ -565,17 +662,14 @@ func (l *machines) recordStart(vm vmname.VM, n backend.Net) error {
 // are the start's ID. The VM is confined when it runs on the hostagent
 // Start started with NetProxy (recordStart): anything else (limactl
 // start) is a new hostagent, unconfined.
+//
+// ha.pid is the sandbox's to write, so it's read never through a link,
+// never waiting on a FIFO, and only when it's short (readPIDFile).
 func (l *machines) Running(_ context.Context, vm vmname.VM) (backend.Run, error) {
 	r := backend.Run{Lifeline: l.haPIDFile(vm), Logs: l.vmLogs(vm)}
-	fi, err := os.Stat(r.Lifeline)
+	ha, fi, err := readPIDFile(r.Lifeline)
 	if errors.Is(err, os.ErrNotExist) {
 		return r, nil
-	} else if err != nil {
-		return r, err
-	}
-	ha, err := os.ReadFile(r.Lifeline)
-	if errors.Is(err, os.ErrNotExist) {
-		return r, nil // stopped since
 	} else if err != nil {
 		return r, err
 	}
@@ -584,15 +678,14 @@ func (l *machines) Running(_ context.Context, vm vmname.VM) (backend.Run, error)
 	if l.OS == "linux" {
 		r.ReadOnly, r.Mounted = qemuMounts(filepath.Join(l.Dirs.LimaVM(vm), "qemu.pid"))
 	}
-	rec, err := os.ReadFile(l.Dirs.VM(vm).Started())
+	rec, err := readStartRecord(l.Dirs.VM(vm).Started())
 	if errors.Is(err, os.ErrNotExist) {
 		return r, nil
 	} else if err != nil {
 		return r, err
 	}
-	want, n, _ := strings.Cut(strings.TrimSpace(string(rec)), " ")
 	p, err := strconv.Atoi(pid)
-	if err != nil || strconv.Itoa(p) != want || n != strconv.Itoa(int(backend.NetProxy)) {
+	if err != nil || strconv.Itoa(p) != rec.pid || rec.net != strconv.Itoa(int(backend.NetProxy)) {
 		return r, nil //nolint:nilerr // an unreadable pid is no hostagent of devvm's
 	}
 	r.Confined = daemon.Alive(p)

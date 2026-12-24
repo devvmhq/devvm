@@ -154,6 +154,7 @@ func TestFiles(t *testing.T) {
 		{d.Run(), "/d/run"},
 		{d.ClaimsLock(), "/d/run/claims.lock"},
 		{InstanceLock(d, "devvm-p-0123456789abcd"), "/d/run/instance-devvm-p-0123456789abcd.lock"},
+		{PIDsLock(d, "devvm-p-0123456789abcd"), "/d/run/pids-devvm-p-0123456789abcd.lock"},
 		{d.Logs(), "/d/logs"},
 		{d.RunLogs(), "/d/logs/runs"},
 		{d.Tools(), "/d/tools"},

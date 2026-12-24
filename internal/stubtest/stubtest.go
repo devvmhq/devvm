@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -317,11 +318,25 @@ func (s *Stubs) Keychain(t testing.TB, account string) (string, bool) {
 }
 
 // ExecRunner runs commands as they are, here the stubs: it's a backend's
-// runner (Run, Output, Attach) with no run log or status line.
+// runner (Run, Output, Attach) with no run log or status line. Off macOS,
+// a command a test of macOS's backend wraps in sandbox-exec, which only
+// macOS has, runs without it (unsandboxed).
 type ExecRunner struct{}
 
 // Run runs cmd; step goes nowhere.
-func (ExecRunner) Run(_ context.Context, _ msg.M, cmd *exec.Cmd) error { return cmd.Run() }
+func (ExecRunner) Run(_ context.Context, _ msg.M, cmd *exec.Cmd) error {
+	return unsandboxed(cmd).Run()
+}
+
+// unsandboxed is cmd without sandbox-exec and its profile (-p PROFILE or
+// -f FILE) before the program it runs, off macOS.
+func unsandboxed(cmd *exec.Cmd) *exec.Cmd {
+	if runtime.GOOS == "darwin" || filepath.Base(cmd.Path) != "sandbox-exec" || len(cmd.Args) < 4 {
+		return cmd
+	}
+	cmd.Path, cmd.Args = cmd.Args[3], cmd.Args[3:]
+	return cmd
+}
 
 // Output runs cmd and returns its standard output.
 func (ExecRunner) Output(cmd *exec.Cmd) ([]byte, error) { return cmd.Output() }

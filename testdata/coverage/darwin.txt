@@ -15,7 +15,7 @@ internal/cli 92.1
 internal/cli/docgen 86.5
 internal/cosign 89.1
 internal/daemon 98.3
-internal/desktop 79.6
+internal/desktop 82.3
 internal/devcontainer 96.8
 internal/exectest 100.0
 internal/fetch 97.2
@@ -24,7 +24,7 @@ internal/from 91.5
 internal/gitprotect 94.8
 internal/gitrepo 85.9
 internal/hostgit 100.0
-internal/hostsafety 95.9
+internal/hostsafety 96.1
 internal/image 99.4
 internal/jsonc 97.1
 internal/kernel 95.9
@@ -36,10 +36,10 @@ internal/msg 78.0
 internal/msg/gen 93.9
 internal/netpolicy 92.5
 internal/paths 98.4
-internal/pinned 90.0
+internal/pinned 92.9
 internal/platform 91.1
 internal/ports 92.6
-internal/project 98.7
+internal/project 98.8
 internal/proxy 93.6
 internal/redact 99.1
 internal/safefile 97.8
@@ -65,5 +65,5 @@ internal/upgrade/upgradetest 99.0
 internal/vm 90.0
 internal/vmlog 97.6
 internal/vmname 100.0
-internal/vmssh 92.9
+internal/vmssh 93.0
 packaging 100.0

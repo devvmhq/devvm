@@ -60,6 +60,29 @@ func (p Proc) PID() (int, bool) {
 	return pid, true
 }
 
+// Holds reports whether pid runs as this process: its arguments say so,
+// whatever the pid file names.
+func (p Proc) Holds(pid int) bool {
+	if !p.alive(pid) {
+		return false
+	}
+	args, err := p.Args(pid)
+	return err == nil && p.Is(args)
+}
+
+// Kill sends pid SIGKILL, through Signal (SignalGroup when it's nil), only
+// while it runs as this process (Holds), and reports whether it did.
+func (p Proc) Kill(pid int) bool {
+	if !p.Holds(pid) {
+		return false
+	}
+	signal := p.Signal
+	if signal == nil {
+		signal = SignalGroup
+	}
+	return signal(pid, syscall.SIGKILL) == nil
+}
+
 // Running reports whether the process runs.
 func (p Proc) Running() bool {
 	_, ok := p.PID()

@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -206,7 +207,17 @@ func TestSlimVMBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	stubs.VM(t, slimVMName.String(), "Broken")
-	stubs.PIDs(t, slimVMName.String(), 4242, 0)
+	// Its hostagent: this test's process, by its arguments too.
+	stubs.PIDs(t, slimVMName.String(), os.Getpid(), 0)
+	if err := os.WriteFile(l.haPIDFile(slimVMName), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l.ProcessArgs = func(pid int) ([]string, error) {
+		if pid != os.Getpid() {
+			return nil, errors.New("no such process")
+		}
+		return hostagentArgs(l, slimVMName), nil
+	}
 	l.DriverWait = 0
 	stubs.Reset(t)
 	err := l.Start(t.Context(), slimVMName, backend.Want{}, backend.Confinement{})
@@ -215,6 +226,31 @@ func TestSlimVMBusy(t *testing.T) {
 	}
 	if got := stubCalls(t, stubs); len(got) != 0 {
 		t.Errorf("ran %q", got)
+	}
+}
+
+// A slim VM on macOS that Lima takes for broken, its ha.pid naming a
+// process that isn't its hostagent (one given a pid that a hostagent whose
+// files were locked had), is stopped with --force first, which signals
+// nothing, and then started.
+func TestSlimVMNoHostagent(t *testing.T) {
+	l, stubs := slimStub(t, "darwin")
+	if err := l.CreateVM(t.Context(), slimKey, slimVMSpec(slimVMName)); err != nil {
+		t.Fatal(err)
+	}
+	stubs.VM(t, slimVMName.String(), "Broken")
+	stubs.PIDs(t, slimVMName.String(), os.Getpid(), 0)
+	if err := os.WriteFile(l.haPIDFile(slimVMName), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l.DriverWait = 0
+	stubs.Reset(t)
+	if err := l.Start(t.Context(), slimVMName, backend.Want{}, backend.Confinement{}); err != nil {
+		t.Fatal(err)
+	}
+	got := stubCalls(t, stubs)
+	if len(got) < 2 || got[0] != "limactl stop --force "+slimVMName.String() || !slices.Contains(got, "limactl start --tty=false "+slimVMName.String()) {
+		t.Errorf("calls %q, want a forced stop, then the start", got)
 	}
 }
 
@@ -608,7 +644,7 @@ type stepsOf struct {
 }
 
 func (r *stepsOf) Run(ctx context.Context, step msg.M, cmd *exec.Cmd) error {
-	if len(cmd.Args) > 1 && cmd.Args[1] == "start" {
+	if args := unwrapped(cmd); len(args) > 1 && args[1] == "start" {
 		r.started = step
 	}
 	return r.ExecRunner.Run(ctx, step, cmd)
@@ -1072,8 +1108,8 @@ type stopAfterStart struct {
 
 func (r stopAfterStart) Run(ctx context.Context, step msg.M, cmd *exec.Cmd) error {
 	err := r.ExecRunner.Run(ctx, step, cmd)
-	if len(cmd.Args) > 2 && cmd.Args[1] == "start" {
-		r.stubs.VM(r.t, cmd.Args[len(cmd.Args)-1], "Stopped")
+	if args := unwrapped(cmd); len(args) > 2 && args[1] == "start" {
+		r.stubs.VM(r.t, args[len(args)-1], "Stopped")
 		if r.console != "" {
 			writeTestFile(r.t, r.console, r.text)
 		}

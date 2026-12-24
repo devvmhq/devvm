@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -346,7 +347,8 @@ func stoppedWithYAML(t *testing.T, l *Lima, f *fakeRunner) string {
 	if err := os.MkdirAll(l.Dirs.LimaVM("v"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(l.haPIDFile("v"), []byte("12345\n"), 0o600); err != nil {
+	// A pid no system hands out, so no process runs as it.
+	if err := os.WriteFile(l.haPIDFile("v"), []byte("999999999\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return editWritesYAML(t, l, f)
@@ -427,6 +429,11 @@ func checkStartCall(t *testing.T, l *Lima, s call, wrapped bool) {
 	if (s.argv[0] == "sandbox-exec") != wrapped {
 		t.Errorf("under sandbox-exec: %q", s.argv)
 		return
+	}
+	// Unconfined on macOS, it still runs under the profile that limits its
+	// signals alone (signalsOnly), and on Linux under none.
+	if s.signalsOnly != (!wrapped && l.OS == "darwin") {
+		t.Errorf("under the signals' profile %v: %q", s.signalsOnly, s.argv)
 	}
 	if wrapped {
 		lc := s.argv[3]
@@ -991,7 +998,7 @@ func TestProfileFiles(t *testing.T) {
 	// The VM's config in its Lima folder stays devvm's, after every rule
 	// that opens a folder.
 	vm1 := resolved("lima/vm1")
-	if last := got[len(got)-3]; !strings.HasPrefix(last, `(deny file-write* (literal "`+vm1+`/lima.yaml") (literal "`+vm1+`/kernel") (literal "`+vm1+`/initrd") (literal "`+vm1+`/kernel.cmdline")`) ||
+	if last := got[len(got)-4]; !strings.HasPrefix(last, `(deny file-write* (literal "`+vm1+`/lima.yaml") (literal "`+vm1+`/kernel") (literal "`+vm1+`/initrd") (literal "`+vm1+`/kernel.cmdline")`) ||
 		!strings.Contains(last, `(literal "`+resolved("lima/_disks/d1")+`")`) {
 		t.Errorf("last file rule %s", last)
 	}
@@ -1093,10 +1100,11 @@ func TestProfileHardening(t *testing.T) {
 		}
 		want := []string{
 			`(deny file-write* (literal "/l/vm/lima.yaml") (literal "/l/vm/kernel") (literal "/l/vm/initrd") (literal "/l/vm/kernel.cmdline") (literal "/l/vm") (literal "/r/t") (literal "/l/_disks/d"))`,
+			`(deny file-write* (require-all (subpath "/l/vm") (regex #"\.[dD][rR][vV]\.[pP][iI][dD]$")))`,
 			"(deny file-write-flags file-write-acl file-write-setugid)",
 		}
-		if !slices.Equal(got[len(got)-2:], want) {
-			t.Errorf("internet %v: last rules\n%s\nwant\n%s", internet, strings.Join(got[len(got)-2:], "\n"), strings.Join(want, "\n"))
+		if !slices.Equal(got[len(got)-3:], want) {
+			t.Errorf("internet %v: last rules\n%s\nwant\n%s", internet, strings.Join(got[len(got)-3:], "\n"), strings.Join(want, "\n"))
 		}
 		sockets := slices.Contains(got, "(deny network-outbound (remote unix-socket))") &&
 			slices.Contains(got, `(allow network-outbound (remote unix-socket (subpath "/l/vm")))`) &&
@@ -1328,10 +1336,40 @@ func TestRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid := strconv.Itoa(os.Getpid())
-	if err := os.WriteFile(ha, []byte(pid+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	editWritesYAML(t, l, f)
+	// The start's hostagent is this process, a child of the limactl start
+	// (101) devvm ran, until it ends.
+	var ended atomic.Bool
+	l.Processes = func() ([]int, error) { return []int{101, os.Getpid()}, nil }
+	l.ProcessParent = func(p int) (int, error) {
+		if p == 101 {
+			return os.Getpid(), nil
+		}
+		return 101, nil
+	}
+	l.ProcessArgs = func(p int) ([]string, error) {
+		if p == 101 {
+			return []string{"limactl", "start", "--tty=false", "v"}, nil
+		}
+		return hostagentArgs(l, "v"), nil
+	}
+	l.ProcessStart = func(int) (string, error) {
+		if ended.Load() {
+			return "", errors.New("ended")
+		}
+		return "4000000000.000000", nil // after the start began
+	}
+	// Each start's hostagent writes its pid file, which the start found
+	// gone, as it takes off what a stop cut short left (pidfiles.go).
+	edit := f.do
+	f.do = func(c call) {
+		edit(c)
+		if strings.Contains(c.line(), "limactl start ") {
+			if err := os.WriteFile(ha, []byte(pid+"\n"), 0o600); err != nil {
+				t.Error(err)
+			}
+		}
+	}
 	if err := l.start(t.Context(), "v", nil, backend.Confinement{Net: backend.NetProxy, ProxyPort: 1, ProxyPassword: redact.NewSecret("pw"), SSHPort: 2}); err != nil {
 		t.Fatal(err)
 	}
@@ -1339,6 +1377,7 @@ func TestRunning(t *testing.T) {
 	if !r.Confined || r.Lifeline != ha || !strings.HasPrefix(r.ID, pid+" ") || err != nil {
 		t.Errorf("after Start: %+v, %v", r, err)
 	}
+	ended.Store(true)
 	// Started again some other way: a new hostagent, a new start.
 	if err := os.WriteFile(ha, []byte("1\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -1347,9 +1386,6 @@ func TestRunning(t *testing.T) {
 		t.Errorf("another hostagent: %+v, %v", again, err)
 	}
 	// Started by Start, but without its proxy (network policy off then).
-	if err := os.WriteFile(ha, []byte(pid+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	if err := l.start(t.Context(), "v", nil, backend.Confinement{Net: backend.NetDirect}); err != nil {
 		t.Fatal(err)
 	}

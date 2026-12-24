@@ -2746,6 +2746,8 @@ func sandboxTitles() []string {
 		"with Lima's own forwards on, the sandbox refuses the hostagent a VM server's port, TCP or UDP",
 		"... and the VM works: ssh, devvm's forwarder (on loopback alone), the proxy, the self-check",
 		"the next start puts Lima's ignore rules back",
+		"the VM's ha.pid and vz.pid name its hostagent, and its profile can't write, replace, remove or unlock a pid file devvm locked",
+		"pid files made to name a decoy: devvm stop, and a forced stop of a VM whose hostagent doesn't answer, signal the decoy nothing and stop the VM",
 	}
 }
 
@@ -2917,6 +2919,129 @@ func netSandbox(n *netRun) {
 		}
 		return nil
 	})
+	s.Check(titles[5], func() error { return netPIDFilesLocked(n, lvm) })
+	s.Check(titles[6], func() error { return netPIDFilesDecoy(n, lvm) })
+}
+
+// netPIDFilesLocked: the running VM's ha.pid and vz.pid each name its
+// hostagent (limactl hostagent --pidfile its ha.pid), and in its Lima
+// folder a file locked as devvm pins them can't be written, renamed over,
+// removed or unlocked under its profile, the file as it was after.
+func netPIDFilesLocked(n *netRun, lvm string) error {
+	s := n.s
+	ha, vz := filepath.Join(lvm, "ha.pid"), filepath.Join(lvm, "vz.pid")
+	pid := strings.TrimSpace(readText(ha))
+	physical, _ := filepath.EvalSymlinks(lvm)
+	r, _ := s.Run(Cmd{Args: []string{"ps", "-ww", "-o", "command=", "-p", pid}})
+	switch {
+	case !strings.Contains(r.Stdout, " hostagent --pidfile "+filepath.Join(physical, "ha.pid")+" "):
+		return fmt.Errorf("ha.pid names %s, not the hostagent: %q", pid, r.Stdout)
+	case readText(vz) != readText(ha):
+		return fmt.Errorf("vz.pid holds %q, ha.pid %q", readText(vz), readText(ha))
+	}
+	// A file there locked as devvm pins them, from outside the sandbox.
+	f, other := filepath.Join(lvm, "pid-pinned"), filepath.Join(lvm, "pid-probe")
+	madeFile(s.sb, f)
+	madeFile(s.sb, other)
+	if err := os.WriteFile(f, []byte(pid+"\n"), 0o600); err != nil {
+		return err
+	}
+	if _, err := s.Run(Cmd{Args: []string{"chflags", "uchg", f}}); err != nil {
+		return err
+	}
+	defer func() {
+		_, _ = s.Run(Cmd{Args: []string{"chflags", "nouchg", f}})
+		_ = os.Remove(f)
+		_ = os.Remove(other)
+	}()
+	sbf := filepath.Join(n.vmd, "run", "sandbox.sb")
+	for _, refused := range []string{
+		"echo 1 > " + shell.Quote(f),
+		"echo 1 > " + shell.Quote(other) + " && /bin/mv -f " + shell.Quote(other) + " " + shell.Quote(f),
+		"/bin/rm -f " + shell.Quote(f),
+		"/usr/bin/chflags nouchg " + shell.Quote(f),
+	} {
+		if _, err := s.Run(Cmd{Args: []string{"/usr/bin/sandbox-exec", "-f", sbf, "/bin/sh", "-c", refused}}); err == nil {
+			return errors.New("the profile let the hostagent run " + refused)
+		}
+		if strings.TrimSpace(readText(f)) != pid {
+			return fmt.Errorf("%s holds %q after %s", f, readText(f), refused)
+		}
+	}
+	return nil
+}
+
+// netPIDFilesDecoy: a decoy of the sandbox's, which notes each signal it
+// can catch, and the VM's pid files made to name it from outside the
+// sandbox, as code that took the hostagent over would have them. devvm
+// stop stops the VM and signals the decoy nothing; nor does the forced
+// stop of a VM whose hostagent no longer answers (its ha.sock gone, so
+// Lima calls it broken), which kills that hostagent. The VM runs again
+// after, for the checks that follow.
+func netPIDFilesDecoy(n *netRun, lvm string) error {
+	s, vm := n.s, n.vm
+	decoy, err := s.Start(Cmd{Args: []string{"/bin/sh", "-c", `for sig in HUP INT QUIT TERM USR1 USR2; do trap "echo $sig" $sig; done; while :; do /bin/sleep 1; done`}})
+	if err != nil {
+		return err
+	}
+	defer decoy.Stop()
+	dp := strconv.Itoa(decoy.PID())
+	forge := func() error {
+		for _, f := range []string{"ha.pid", "vz.pid"} {
+			p := filepath.Join(lvm, f)
+			if _, err := s.Run(Cmd{Args: []string{"chflags", "nouchg", p}}); err != nil {
+				return err
+			}
+			if err := os.WriteFile(p, []byte(dp+"\n"), 0o600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	spared := func(how string) error {
+		switch {
+		case !decoy.Running():
+			return errors.New(how + " killed the decoy")
+		case strings.TrimSpace(decoy.Out()) != "":
+			return fmt.Errorf("%s signalled the decoy: %q", how, decoy.Out())
+		case s.Status(vm) != "Stopped":
+			return fmt.Errorf("after %s the VM is %s", how, s.Status(vm))
+		}
+		return nil
+	}
+	if err := forge(); err != nil {
+		return err
+	}
+	if _, err := n.dv("", n.home(), "stop"); err != nil {
+		return err
+	}
+	if err := spared("devvm stop"); err != nil {
+		return err
+	}
+	if _, err := n.dv("exit\n", n.home()); err != nil {
+		return err
+	}
+	hostagent := strings.TrimSpace(readText(filepath.Join(lvm, "ha.pid")))
+	if err := forge(); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(lvm, "ha.sock")); err != nil {
+		return err
+	}
+	if st := s.Status(vm); st != "Broken" {
+		return fmt.Errorf("without its ha.sock the VM is %s, not Broken", st)
+	}
+	if _, err := n.dv("", n.home(), "stop"); err != nil {
+		return err
+	}
+	if err := spared("a forced stop"); err != nil {
+		return err
+	}
+	if r, _ := s.Run(Cmd{Args: []string{"ps", "-o", "pid=", "-p", hostagent}}); strings.TrimSpace(r.Stdout) != "" {
+		return errors.New("the forced stop left the hostagent " + hostagent + " running")
+	}
+	_, err = n.dv("exit\n", n.home())
+	return err
 }
 
 // hostResolverOff is whether lima.yaml's hostResolver says enabled: false,

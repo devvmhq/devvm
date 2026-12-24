@@ -3548,6 +3548,11 @@ func LimactlFailed(reason string) M {
 	return M{id: "limactl_failed", vals: []val{{"reason", reason}}}
 }
 
+// LimactlSignalsRefused is [limactl_signals_refused]: "On macOS devvm doesn't run limactl {{.command}}, because it could signal processes that a VM's own files name, which the VM can change. Use devvm stop, devvm restart or devvm rm instead."
+func LimactlSignalsRefused(command string) M {
+	return M{id: "limactl_signals_refused", vals: []val{{"command", command}}}
+}
+
 // LinkAdded is [link_added]: "{{.vm}} reaches {{.target}}'s port {{.port}} as {{.name}}:{{.port}} and {{.name}}.devvm.internal:{{.port}}."
 func LinkAdded(name string, port string, target string, vm vmname.VM) M {
 	return M{id: "link_added", vals: []val{{"name", name}, {"port", port}, {"target", target}, {"vm", string(vm)}}}
@@ -4821,6 +4826,16 @@ func PickToolchains() M {
 // PickVMHelp is [pick_vm_help]: "Choose {{.vm}}'s shared tools. Its layers are greyed out, and devvm layer add and devvm layer rm change them. Use up and down to move, space to toggle and enter to confirm."
 func PickVMHelp(vm vmname.VM) M {
 	return M{id: "pick_vm_help", vals: []val{{"vm", string(vm)}}}
+}
+
+// PIDFilesContested is [pid_files_contested]: "devvm couldn't write {{.vm}}'s pid files in {{.dir}}, because a process in the VM's sandbox keeps replacing them, so it ended the VM's Lima process itself instead of running Lima's stop. Restart this Mac to end that process too."
+func PIDFilesContested(dir string, vm vmname.VM) M {
+	return M{id: "pid_files_contested", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
+}
+
+// PIDFilesContestedRunning is [pid_files_contested_running]: "devvm couldn't write {{.vm}}'s pid files in {{.dir}}, because a process in the VM's sandbox keeps replacing them, and it couldn't end the VM's Lima process, so the VM may still run. Restart this Mac to end it."
+func PIDFilesContestedRunning(dir string, vm vmname.VM) M {
+	return M{id: "pid_files_contested_running", vals: []val{{"dir", dir}, {"vm", string(vm)}}}
 }
 
 // PolicyBrokenDeny is [policy_broken_deny]: "Line {{.line}} of {{.file}}, {{.rule}}, reads as a deny but isn't a rule, so every VM whose proxy reads that file denies everything until it's fixed. Fix the line or remove it."
@@ -7748,6 +7763,7 @@ var specs = map[string]spec{
 	"lima_host_unsupported":            {fields: []string{"os"}},
 	"lima_log_unredacted":              {fields: []string{"file", "reason"}},
 	"limactl_failed":                   {fields: []string{"reason"}},
+	"limactl_signals_refused":          {fields: []string{"command"}},
 	"link_added":                       {fields: []string{"name", "port", "target", "vm"}},
 	"link_exists":                      {fields: []string{"name", "port", "vm"}},
 	"link_failed":                      {fields: []string{"reason"}},
@@ -8003,6 +8019,8 @@ var specs = map[string]spec{
 	"pick_too_small":                   {fields: []string{"lines"}},
 	"pick_toolchains":                  {},
 	"pick_vm_help":                     {fields: []string{"vm"}},
+	"pid_files_contested":              {fields: []string{"dir", "vm"}},
+	"pid_files_contested_running":      {fields: []string{"dir", "vm"}},
 	"policy_broken_deny":               {fields: []string{"file", "line", "rule"}},
 	"policy_failed":                    {fields: []string{"reason"}},
 	"policy_not_rule":                  {fields: []string{"file", "line", "rule"}},

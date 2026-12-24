@@ -82,12 +82,12 @@ func TestUpCreateLock(t *testing.T) {
 }
 
 // A VM's teardown deletes its folder's creation lock and its machine's
-// that a killed devvm left, and keeps one that's held.
+// and its pid files' that a killed devvm left, and keeps one that's held.
 func TestTeardownDropsLocks(t *testing.T) {
 	e, _, _ := upEnv(t, allNative())
 	vm := existingVM(t, e, newOpts()).Name()
 	h, _ := vm.Hash()
-	for _, lock := range []string{e.Dirs.CreateLock(h), paths.InstanceLock(e.Dirs, vm)} {
+	for _, lock := range []string{e.Dirs.CreateLock(h), paths.InstanceLock(e.Dirs, vm), paths.PIDsLock(e.Dirs, vm)} {
 		if err := state.WriteFile(lock, nil); err != nil {
 			t.Fatal(err)
 		}

@@ -359,6 +359,15 @@ func InstanceLock(d Dirs, vm vmname.VM) string {
 	return filepath.Join(d.Run(), "instance-"+vm.String()+".lock")
 }
 
+// PIDsLock is held on macOS while devvm writes the pid files of the VM
+// vm, runs a limactl command that signals what they name, and takes them
+// off, and while it takes off what a stop left before a start and that
+// start runs, so no two of those overlap. A limactl stop or delete holds
+// it too, so one that outlives a killed devvm still holds it.
+func PIDsLock(d Dirs, vm vmname.VM) string {
+	return filepath.Join(d.Run(), "pids-"+vm.String()+".lock")
+}
+
 // QEMUWrapper is the folder of the wrapper a confined start on a Linux
 // host gives Lima as QEMU, which runs QEMU with the VM's network.
 func (d Dirs) QEMUWrapper() string { return filepath.Join(d.Run(), "qemu") }

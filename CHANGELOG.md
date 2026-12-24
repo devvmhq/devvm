@@ -43,6 +43,7 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 - devvm now asks for Lima 2.3 or newer, which new VMs need, where 0.2.1 accepted Lima 2.2 and then refused to start the VMs it made ([details](https://devvm.dev/docs/releases/0.2.2/#lima-23-or-newer)).
 - On an Intel Mac, Lima's ssh should now get into a VM on devvm's own base, where 0.2.1's VMs refused it and never started. devvm still hasn't been tested on one ([details](https://devvm.dev/docs/releases/0.2.2/#vms-that-refused-limas-ssh), [#74](https://github.com/devvmhq/devvm/issues/74)).
 - On macOS, Lima's process for a confined VM or a build now reaches only the VM's own files, Lima's and the system's, so code that got out of a VM no longer reaches yours ([confinement](https://devvm.dev/docs/internals/lima/#confinement), [details](https://devvm.dev/docs/releases/0.2.2/#limas-sandbox-on-macos)).
+- On macOS, code that got out of a VM into Lima's process can no longer have a stop or delete signal another of your programs, or make devvm say the VM stopped while running ([the pid files](https://devvm.dev/docs/internals/lima/#the-pid-files), [details](https://devvm.dev/docs/releases/0.2.2/#limas-pid-files-on-macos)).
 - A VM's shell and an agent's login now run over devvm's own ssh, so on macOS code that got out of the VM can no longer read your terminal through Lima's shared connection ([a shell's terminal](https://devvm.dev/docs/internals/lima/#a-shells-terminal), [details](https://devvm.dev/docs/releases/0.2.2/#a-shells-own-ssh)).
 - `devvm build --from` now converts a large image that only Docker has, such as one with Flutter or a JDK, where the build VM ran out of space. Thanks to @johnnyggalt for the report ([details](https://devvm.dev/docs/releases/0.2.2/#a-large-image-only-docker-has), [#91](https://github.com/devvmhq/devvm/issues/91), [281099c](https://github.com/devvmhq/devvm/commit/281099ccc4fb1c1096d457fc97c7c83af239d200)).
 - A `--disk` smaller than its image's is now refused before anything builds, where the message named a VM that didn't exist yet, and `devvm size -g` refuses a disk below 4 GiB ([details](https://devvm.dev/docs/releases/0.2.2/#a-new-vms-disk-below-its-images), [29d63aa](https://github.com/devvmhq/devvm/commit/29d63aacfb713c5d8a5c973a0461f691b10bd1d4)).
@@ -120,6 +121,12 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 <details><summary>If you use release candidates</summary>
 
 - A devvm from Homebrew's `devvm-rc` no longer offers a release before it's published, and `devvm upgrade --to` says when a version has no published release, before it asks ([details](https://devvm.dev/docs/releases/0.2.2/#a-release-that-isnt-published-yet), [c6a8184](https://github.com/devvmhq/devvm/commit/c6a8184abb642a1e3a91b50443474cafc7730ab1)).
+
+</details>
+
+<details><summary>If you use devvm limactl</summary>
+
+- On macOS, `devvm limactl` now refuses `start`, `--start`, `stop`, `restart`, `factory-reset`, `delete --force` and the commands devvm hasn't checked, such as plugins, so use `devvm stop`, `devvm restart` and `devvm rm` instead ([running limactl](https://devvm.dev/docs/backends/lima/#running-limactl), [details](https://devvm.dev/docs/releases/0.2.2/#limas-pid-files-on-macos)).
 
 </details>
 

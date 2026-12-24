@@ -69,6 +69,9 @@ func (p *Proc) Running() bool {
 	}
 }
 
+// PID is its process's pid.
+func (p *Proc) PID() int { return p.cmd.Process.Pid }
+
 // Out is what it printed so far, output and errors as they came.
 func (p *Proc) Out() string { return p.out.String() }
 

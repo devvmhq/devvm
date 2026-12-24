@@ -72,7 +72,7 @@ devvm [flags]
 - [devvm host](devvm_host.md): Get this folder's VM, or the VM you name, ready for ssh and editors, and show its host name
 - [devvm images](devvm_images.md): List the images and the shared tools
 - [devvm layer](devvm_layer.md): Make image layers of your own, or change this folder's VM's layers
-- [devvm limactl](devvm_limactl.md): Run Lima's limactl for debugging, which starts VMs unconfined, whatever their tier
+- [devvm limactl](devvm_limactl.md): Run Lima's limactl for debugging, on devvm's own Lima home
 - [devvm link](devvm_link.md): List this folder's VM's links to your other VMs
 - [devvm ls](devvm_ls.md): List the project VMs
 - [devvm mount-cache](devvm_mount-cache.md): Show or change how this folder's VM caches its project folder

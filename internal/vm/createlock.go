@@ -55,10 +55,10 @@ func createLock(e *Env, vm vmname.VM) (string, error) {
 
 // dropLocks deletes the locks outside vm's folder that a devvm killed
 // while it held them left, the creation lock of its project folder and its
-// machine's (paths.InstanceLock), for the VM's teardown; one that's held
-// stays.
+// machine's (paths.InstanceLock) and its pid files' (paths.PIDsLock), for
+// the VM's teardown; one that's held stays.
 func dropLocks(e *Env, vm vmname.VM) {
-	locks := []string{paths.InstanceLock(e.Dirs, vm)}
+	locks := []string{paths.InstanceLock(e.Dirs, vm), paths.PIDsLock(e.Dirs, vm)}
 	if path, err := createLock(e, vm); err == nil {
 		locks = append(locks, path)
 	}

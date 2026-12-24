@@ -71,7 +71,9 @@ exec sh -c 'ls "$DEVVM_LIMA_HOME"/_disks | wc -l'
 stdout '^ *0$'
 
 # A Lima delete that fails after deleting: devvm rm goes on, deleting the
-# VM's disks with what devvm kept.
+# VM's disks with what devvm kept. On macOS the pid files devvm locked
+# for the delete stop Lima at the VM's folder, before it fails, so devvm
+# removes the folder and the delete goes on as one that worked.
 exec devvm --network open
 vm_name APP app
 exec touch $STUB_DIR/delete-fails
@@ -79,7 +81,8 @@ stub_reset
 exec devvm rm --force --no-export
 rm $STUB_DIR/delete-fails
 stub_calls
-stdout '^limactl disk delete --tty=false --force devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods devvm-[0-9a-f]{14}-[0-9a-f]{8}-root$'
+[!darwin] stdout '^limactl disk delete --tty=false --force devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods devvm-[0-9a-f]{14}-[0-9a-f]{8}-root$'
+[darwin] stdout '^limactl disk delete --tty=false --force devvm-[0-9a-f]{14}-[0-9a-f]{8}-root devvm-[0-9a-f]{14}-[0-9a-f]{8}-mods$'
 ! exists $APP_dir/vm.json
 exec sh -c 'ls "$DEVVM_LIMA_HOME"/_disks | wc -l'
 stdout '^ *0$'

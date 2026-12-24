@@ -14,13 +14,34 @@ stdout '^cwd=\S*/data/devvm LIMA_HOME=\S*/lima$'
 chmod 0755 $WORK/bin/limactl
 env PATH=$WORK/bin${:}$PATH
 stdin input
-! exec devvm limactl shell --start --workdir / devvm-web-x bash -s
-cmpenv stdout got
+[!darwin] ! exec devvm limactl shell --start --workdir / devvm-web-x bash -s
+[!darwin] cmpenv stdout got
+# On macOS a shell, an edit, a clone and a rename get --start=false, and
+# any --start is refused.
+[darwin] stdin input
+[darwin] ! exec devvm limactl shell --workdir / devvm-web-x bash -s
+[darwin] stdout '^args=shell --start=false --workdir / devvm-web-x bash -s$'
+[darwin] ! exec devvm limactl shell --start devvm-web-x
+[darwin] stderr '^devvm: limactl_signals_refused command=shell$'
 exec sh -c 'devvm limactl --version </dev/null; echo "rc=$?"'
 stdout '^args=--version$'
 stdout '^rc=7$'
 ! exec devvm limactl --help
 stdout '^args=--help$'
+
+# On macOS a command that signals what a VM's pid files name is refused,
+# running nothing; elsewhere, and with --help, it runs.
+[darwin] ! exec devvm limactl stop -f devvm-web-x
+[darwin] stderr '^devvm: limactl_signals_refused command=stop$'
+[darwin] ! stdout .
+[darwin] ! exec devvm limactl --log-level debug delete --force devvm-web-x
+[darwin] stderr '^devvm: limactl_signals_refused command=delete$'
+[!darwin] ! exec devvm limactl stop devvm-web-x
+[!darwin] stdout '^args=stop devvm-web-x$'
+! exec devvm limactl stop --help
+stdout '^args=stop --help$'
+! exec devvm limactl delete devvm-web-x
+stdout '^args=delete devvm-web-x$'
 
 # Without DEVVM_LIMA_HOME, devvm's Lima home is in its data folder.
 env DEVVM_LIMA_HOME=

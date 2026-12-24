@@ -16,10 +16,14 @@ func newLimactlCmd(a *app) *cobra.Command {
 			docs: "backends/lima#running-limactl", group: groupMachine,
 			noJSON: "it runs limactl, whose output is limactl's",
 		}.annotations(),
-		Short: "Run Lima's limactl for debugging, which starts VMs unconfined, whatever their tier",
+		Short: "Run Lima's limactl for debugging, on devvm's own Lima home",
 		Long: "Run limactl with ARGS on devvm's own Lima home, where the lima backend's VMs and images live, " +
 			"passing on every argument, --help included. " +
-			"A VM started this way runs unconfined, whatever its tier, so start VMs with devvm.",
+			"On Linux a VM started this way runs unconfined, whatever its tier, so start VMs with devvm. " +
+			"On macOS it refuses start and any command with --start, stop, restart, factory-reset, delete --force " +
+			"and the commands devvm hasn't checked, plugins included, " +
+			"which could signal what a VM's own files name: " +
+			"use devvm stop, devvm restart and devvm rm.",
 		Example: examples(
 			"devvm limactl list", "list the lima backend's VMs and images",
 			"devvm limactl shell devvm-website-71a99b1076d92c", "open a shell in a running VM through Lima",
