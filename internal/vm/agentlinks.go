@@ -163,6 +163,16 @@ func linkPlaces(d paths.Dirs) []string {
 	ps := []string{d.Config, d.Data, d.Lima}
 	for _, rel := range slices.Concat([]string{
 		".ssh", ".gnupg", ".aws", "Library/Keychains", ".config/devvm", ".netrc", ".config/gh", ".docker", ".kube",
+		// gcloud's folder, which holds its Application Default Credentials
+		// and its logins; git's credential store, in both its places; npm's,
+		// PyPI's and Cargo's tokens (credentials, Cargo's older name); the
+		// Azure CLI's folder; pass's store; Terraform's folder, which holds
+		// terraform login's credentials.tfrc.json, and its CLI config, which
+		// can hold credentials blocks; and the 1Password CLI's folder, in
+		// both its places. Each where its tool's docs put it by default.
+		".config/gcloud", ".git-credentials", ".config/git/credentials", ".npmrc", ".pypirc",
+		".cargo/credentials.toml", ".cargo/credentials", ".azure", ".password-store",
+		".terraform.d", ".terraformrc", ".config/op", ".op",
 	}, agents.History(), agents.LoginFiles()) {
 		ps = append(ps, filepath.Join(d.Home, filepath.FromSlash(rel)))
 	}

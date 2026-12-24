@@ -226,6 +226,46 @@ func TestAgentImportRefusedPlaces(t *testing.T) {
 	}
 }
 
+// A link to any of the other tools' credentials, a file or a file in a
+// folder of theirs, is left out with a warning, even with --follow-links.
+func TestAgentImportRefusedCredentials(t *testing.T) {
+	im := newImporter(t)
+	home := im.Dirs.Home
+	im.FollowLinks = true
+	files := map[string]string{
+		"gcloud":      ".config/gcloud/application_default_credentials.json",
+		"gitstore":    ".git-credentials",
+		"gitxdg":      ".config/git/credentials",
+		"npm":         ".npmrc",
+		"pypi":        ".pypirc",
+		"cargo":       ".cargo/credentials.toml",
+		"cargoold":    ".cargo/credentials",
+		"azure":       ".azure/msal_token_cache.json",
+		"pass":        ".password-store/web.gpg",
+		"terraform":   ".terraform.d/credentials.tfrc.json",
+		"terraformrc": ".terraformrc",
+		"op":          ".config/op/config",
+		"opold":       ".op/config",
+	}
+	for name, rel := range files {
+		write(t, home, map[string]string{rel: "secret"})
+		link(t, home, ".claude/skills/"+name, filepath.Join(home, rel))
+	}
+	write(t, home, map[string]string{".claude/settings.json": "{}"})
+	if err := im.Run(t.Context(), []string{"claude"}, false); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	store := filepath.Join(agentShare(im.Dirs, "claude"), ".claude/skills")
+	for name := range files {
+		if _, err := os.Lstat(filepath.Join(store, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s copied: %v", name, err)
+		}
+		if !im.said("agent_import_link_refused", filepath.Join(home, ".claude/skills", name)) {
+			t.Errorf("no warning for %s: %q", name, im.got)
+		}
+	}
+}
+
 // A follow-links folder that is, holds or is in a refused place fails the
 // import, naming it, before anything is copied; one that's fine is
 // followed. config.toml's own check refuses a folder that isn't a path.
