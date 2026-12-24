@@ -713,7 +713,7 @@ The shim copies the new data as it does for a new VM, then renames each folder t
 
 ### Preparing a move
 
-`assets/guest/prepare.sh` writes the `system.next` that [the handover](#stacking-layers-from-one-disk) takes. It runs as root in the VM while its old stack runs, because the old stack's files are gone from the VM's view afterwards, and it's sent on standard input:
+`assets/guest/prepare.sh` writes the `system.next` that [the handover](#stacking-layers-from-one-disk) takes. No command sends it yet, so `devvm update` still makes a VM again ([making a VM again](../internals/overview.md#making-a-vm-again)), and the harness alone runs the script. It runs as root in the VM while its old stack runs, because the old stack's files are gone from the VM's view afterwards, and it's sent on standard input:
 
 ```sh
 unshare --mount bash -s -- base=KEY layers=LIST to='KEY KEY…' seed=BYTES made=SECONDS [drop-previous]
@@ -769,7 +769,7 @@ The VM runs on after that look, until devvm stops it, and Docker could get its f
 
 ### Carrying a VM's own files
 
-`assets/guest/carry.sh` brings what the user had in the old system layer to the new one, once a VM has moved. It reads the old layer at `/var/lib/devvm/previous`, the records that [prepare.sh](#preparing-a-move) made of the old stack, and the new stack without the VM's changes at `/run/devvm/lowers`. It runs as root in the VM, and it's sent on standard input:
+`assets/guest/carry.sh` brings what the user had in the old system layer to the new one, once a VM has moved. Like `prepare.sh`, it's sent by no command yet, so nothing puts files in `/var/lib/devvm/carried`, which a remake keeps whole ([the files a remake saves](../internals/overview.md#the-files-a-remake-saves)). It reads the old layer at `/var/lib/devvm/previous`, the records that [prepare.sh](#preparing-a-move) made of the old stack, and the new stack without the VM's changes at `/run/devvm/lowers`. It runs as root in the VM, and it's sent on standard input:
 
 ```sh
 bash -s -- user=NAME [close]

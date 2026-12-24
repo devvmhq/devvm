@@ -273,7 +273,7 @@ devvm keeps the project folder, which is on this machine, the VM's home folder, 
 - The VM keeps its name, its shared tools, its size, its ports, its network tier and allowlist, its secrets' bindings, its SSH agent choice and its `.git` protection.
 - It keeps its links, group and published ports, its desktop's password and port, and what its `devcontainer.json` gave it. The commands in its `devcontainer.json` that run once, such as `postCreateCommand`, run again on the new disk.
 - It keeps its identity, so [links](links.md#which-vm-a-link-reaches) to it still reach it. It gets new SSH host keys, which devvm pins as it does for any new VM.
-- It keeps `/var/lib/devvm/carried`, the folder in the VM for files of yours that an update couldn't put back where they were, with everything about them. `--clean-home` keeps it too, and only `devvm rm` deletes it.
+- It keeps whatever is in `/var/lib/devvm/carried`, a folder in the VM that devvm copies whole to the new disk, with everything about each file. `--clean-home` keeps it too once a remake has copied files there, and only `devvm rm` deletes it.
 
 devvm reads the home folder as the VM's user before it stops the VM, and copies it onto the new disk before devvm's own setup runs there. `--clean-home` gives the VM the new image's home folder instead. Some of the home folder stays behind:
 
