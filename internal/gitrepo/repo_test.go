@@ -173,9 +173,10 @@ func TestRemotes(t *testing.T) {
 	if urls, err := r.RemoteURLs(t.Context(), "devvm"); err != nil || !slices.Equal(urls, []string{"vm:/p"}) {
 		t.Errorf("urls %q, %v", urls, err)
 	}
-	head := git(t, ours, "rev-parse", "HEAD")
+	// Each repo's remote branch is its own commit: the two repos' commits differ when their
+	// times do.
 	for _, d := range []string{ours, theirs} {
-		git(t, d, "update-ref", "refs/remotes/devvm/main", head)
+		git(t, d, "update-ref", "refs/remotes/devvm/main", git(t, d, "rev-parse", "HEAD"))
 		git(t, d, "symbolic-ref", "refs/remotes/devvm/HEAD", "refs/remotes/devvm/main")
 	}
 	git(t, theirs, "remote", "remove", "devvm")
