@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -93,43 +92,9 @@ func (l *machines) start(ctx context.Context, vm vmname.VM, w *backend.Want, c b
 // writes files of its folder itself (remake), so a killed devvm's limactl
 // edit that still writes there is waited for first.
 func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k backend.Kernel, c backend.Confinement) error {
-	if err := l.checkGlobalConfigs(); err != nil {
+	in, stopped, running, err := ready(ctx, l, vm, w)
+	if err != nil || running {
 		return err
-	}
-	if err := (instanceLock{l.Lima, vm}).settle(ctx); err != nil {
-		return err
-	}
-	in, err := l.inspect(ctx, vm)
-	if err != nil {
-		return err
-	}
-	// devvm never gives a VM a network of its own: one would reach
-	// around the proxy.
-	if len(in.Config.Networks) > 0 {
-		return msg.VMHasNetworks(filepath.Join(l.Dirs.LimaVM(vm), "lima.yaml"), vm)
-	}
-	if backend.Status(in.Status) == backend.StatusRunning {
-		return nil
-	}
-	if err := checkDevices(l.Lima, in, w); err != nil {
-		return err
-	}
-	// A driver left running without its hostagent (a start cut short
-	// on a slow host) holds the VM's disk, so a new one can't start:
-	// it's stopped with --force first. So is a VM on macOS whose ha.pid
-	// names a process that isn't its hostagent (pidfiles.go), such as one
-	// given the pid of a hostagent that ended with its files locked: Lima
-	// takes it for a hostagent that doesn't answer and its start refuses
-	// the VM, and the stop signals nothing then, only taking them off. So
-	// is one whose recorded hostagent runs though Lima took it for stopped
-	// (instance.recorded), whose stop kills that hostagent.
-	stopped := backend.Status(in.Status) == backend.StatusStopped
-	broken := backend.Status(in.Status) == statusBroken
-	if broken && (in.recorded || in.DriverPID != 0 && in.HostAgentPID == 0 || in.HostAgentPID != 0 && (vmPIDs{l.Lima, vm}).none()) {
-		if err := l.stop(ctx, vm, "--force"); err != nil {
-			return err
-		}
-		stopped = true
 	}
 	// A slim VM's root, modules and layers disks, made again from their files
 	// before anything of Lima's reads them, and the kernel it boots.
@@ -199,7 +164,7 @@ func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k bac
 		step = msg.StartingDkms(shown(ctx, vm))
 	}
 	started := time.Now()
-	ran, err := l.startPinned(ctx, vm, step, cmd, c.Net, started)
+	ran, err := l.startPinned(ctx, vm, func() error { return l.Runner.Run(ctx, step, cmd) }, c.Net, started)
 	if err != nil {
 		return err
 	}
@@ -214,8 +179,57 @@ func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k bac
 	return nil
 }
 
-// startPinned runs cmd, the VM's limactl start, as step, under its pid
-// lock (vmPIDs.lock), which limactl doesn't get, as its hostagent runs on:
+// ready readies the VM for a start, as w wants it (nil for a build VM's,
+// or devvm limactl's, which leave its config as it is), before anything of
+// Lima's reads its disks, and returns it as limactl list has it, and
+// whether it's stopped, or running, when there's nothing to start. It
+// waits for a killed devvm's limactl edit that still writes the VM's
+// folder, refuses Lima's global configs, a network of the VM's own and
+// more disks and shared folders than its driver has room for, and stops a
+// broken VM with --force.
+func ready(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want) (in instance, stopped, running bool, err error) {
+	if err := l.checkGlobalConfigs(); err != nil {
+		return in, false, false, err
+	}
+	if err := (instanceLock{l.Lima, vm}).settle(ctx); err != nil {
+		return in, false, false, err
+	}
+	if in, err = l.inspect(ctx, vm); err != nil {
+		return in, false, false, err
+	}
+	// devvm never gives a VM a network of its own: one would reach
+	// around the proxy.
+	if len(in.Config.Networks) > 0 {
+		return in, false, false, msg.VMHasNetworks(filepath.Join(l.Dirs.LimaVM(vm), "lima.yaml"), vm)
+	}
+	if backend.Status(in.Status) == backend.StatusRunning {
+		return in, false, true, nil
+	}
+	if err := checkDevices(l.Lima, in, w); err != nil {
+		return in, false, false, err
+	}
+	// A driver left running without its hostagent (a start cut short
+	// on a slow host) holds the VM's disk, so a new one can't start:
+	// it's stopped with --force first. So is a VM on macOS whose ha.pid
+	// names a process that isn't its hostagent (pidfiles.go), such as one
+	// given the pid of a hostagent that ended with its files locked: Lima
+	// takes it for a hostagent that doesn't answer and its start refuses
+	// the VM, and the stop signals nothing then, only taking them off. So
+	// is one whose recorded hostagent runs though Lima took it for stopped
+	// (instance.recorded), whose stop kills that hostagent.
+	stopped = backend.Status(in.Status) == backend.StatusStopped
+	broken := backend.Status(in.Status) == statusBroken
+	if broken && (in.recorded || in.DriverPID != 0 && in.HostAgentPID == 0 || in.HostAgentPID != 0 && (vmPIDs{l.Lima, vm}).none()) {
+		if err := l.stop(ctx, vm, "--force"); err != nil {
+			return in, false, false, err
+		}
+		stopped = true
+	}
+	return in, stopped, false, nil
+}
+
+// startPinned runs run, the VM's limactl start, under its pid lock
+// (vmPIDs.lock), which limactl doesn't get, as its hostagent runs on:
 // first its pid files are taken off (vmPIDs.clear), the hostagent that
 // limactl starts is watched for as its child while it runs
 // (vmPIDs.watch), and once it has ended that hostagent is recorded
@@ -224,7 +238,7 @@ func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k bac
 // ran is limactl's error, and err the lock's, the clear's, or the
 // record's after a start that didn't fail, as one that did is its
 // caller's to explain. since is when it started.
-func (l *machines) startPinned(ctx context.Context, vm vmname.VM, step msg.M, cmd *exec.Cmd, n backend.Net, since time.Time) (ran, err error) {
+func (l *machines) startPinned(ctx context.Context, vm vmname.VM, run func() error, n backend.Net, since time.Time) (ran, err error) {
 	p := vmPIDs{l.Lima, vm}
 	release, err := p.lock(ctx)
 	if err != nil {
@@ -246,7 +260,7 @@ func (l *machines) startPinned(ctx context.Context, vm vmname.VM, step msg.M, cm
 	}
 	done := make(chan struct{})
 	got := p.watch(since, done)
-	ran = l.Runner.Run(ctx, step, cmd)
+	ran = run()
 	close(done)
 	if err := l.recordStart(vm, n, <-got); err != nil && ran == nil {
 		return nil, err

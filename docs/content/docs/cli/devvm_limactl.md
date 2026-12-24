@@ -7,7 +7,7 @@ Run Lima's limactl for debugging, on devvm's own Lima home
 
 ## Synopsis
 
-Run limactl with ARGS on devvm's own Lima home, where the lima backend's VMs and images live, passing on every argument, --help included. On Linux a VM started this way runs unconfined, whatever its tier, so start VMs with devvm. On macOS it refuses start and any command with --start, stop, restart, factory-reset, delete --force and the commands devvm hasn't checked, plugins included, which could signal what a VM's own files name: use devvm stop, devvm restart and devvm rm.
+Run limactl with ARGS on devvm's own Lima home, where the lima backend's VMs and images live, passing on every argument, --help included. A VM started this way, with start or --start, runs unconfined, whatever its tier, so start VMs with devvm. On macOS it refuses stop, restart, factory-reset, delete --force and the commands devvm hasn't checked, plugins included, which could signal what a VM's own files name: use devvm stop, devvm restart and devvm rm.
 
 ```text
 devvm limactl [ARGS...]

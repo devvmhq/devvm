@@ -213,6 +213,9 @@ func execute(ctx context.Context, u *ui.UI, root *cobra.Command, args []string) 
 	if cmd == nil {
 		cmd = root
 	}
+	if c, ok := errors.AsType[exitCode](err); ok {
+		return int(c)
+	}
 	if e, ok := errors.AsType[ranError](err); ok {
 		showFailure(u, e.err)
 		return 1

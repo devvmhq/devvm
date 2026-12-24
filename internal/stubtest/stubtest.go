@@ -341,5 +341,5 @@ func unsandboxed(cmd *exec.Cmd) *exec.Cmd {
 // Output runs cmd and returns its standard output.
 func (ExecRunner) Output(cmd *exec.Cmd) ([]byte, error) { return cmd.Output() }
 
-// Attach runs cmd on the streams already set on it.
-func (ExecRunner) Attach(cmd *exec.Cmd) error { return cmd.Run() }
+// Attach runs cmd on the streams already set on it, as Run does.
+func (ExecRunner) Attach(cmd *exec.Cmd) error { return unsandboxed(cmd).Run() }

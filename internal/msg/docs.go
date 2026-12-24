@@ -169,6 +169,8 @@ var docs = map[string]string{ //nolint:gosec // message IDs and pages, not crede
 	"pid_files_contested":              "safety/attack-vectors#narrowed-not-closed",
 	"pid_files_contested_running":      "safety/attack-vectors#narrowed-not-closed",
 	"limactl_signals_refused":          "backends/lima#running-limactl",
+	"limactl_start_option_refused":     "backends/lima#running-limactl",
+	"limactl_start_no_vm":              "backends/lima#running-limactl",
 	"lima_log_unredacted":              "using/troubleshooting#a-command-fails",
 	"no_ubuntu_image":                  "using/troubleshooting#base-cant-build-on-lima",
 	"no_ubuntu_release":                "using/troubleshooting#base-cant-build-on-lima",

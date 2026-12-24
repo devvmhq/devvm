@@ -3553,6 +3553,16 @@ func LimactlSignalsRefused(command string) M {
 	return M{id: "limactl_signals_refused", vals: []val{{"command", command}}}
 }
 
+// LimactlStartNoVM is [limactl_start_no_vm]: "On macOS devvm limactl starts only a VM that's already in devvm's Lima home, by the name devvm limactl list shows. Make one with devvm limactl create first."
+func LimactlStartNoVM() M {
+	return M{id: "limactl_start_no_vm"}
+}
+
+// LimactlStartOptionRefused is [limactl_start_option_refused]: "On macOS devvm limactl doesn't take {{.option}} with a start, as it starts a VM only as it is. Change the VM with devvm limactl edit first, then start it."
+func LimactlStartOptionRefused(option string) M {
+	return M{id: "limactl_start_option_refused", vals: []val{{"option", option}}}
+}
+
 // LinkAdded is [link_added]: "{{.vm}} reaches {{.target}}'s port {{.port}} as {{.name}}:{{.port}} and {{.name}}.devvm.internal:{{.port}}."
 func LinkAdded(name string, port string, target string, vm vmname.VM) M {
 	return M{id: "link_added", vals: []val{{"name", name}, {"port", port}, {"target", target}, {"vm", string(vm)}}}
@@ -7764,6 +7774,8 @@ var specs = map[string]spec{
 	"lima_log_unredacted":              {fields: []string{"file", "reason"}},
 	"limactl_failed":                   {fields: []string{"reason"}},
 	"limactl_signals_refused":          {fields: []string{"command"}},
+	"limactl_start_no_vm":              {},
+	"limactl_start_option_refused":     {fields: []string{"option"}},
 	"link_added":                       {fields: []string{"name", "port", "target", "vm"}},
 	"link_exists":                      {fields: []string{"name", "port", "vm"}},
 	"link_failed":                      {fields: []string{"reason"}},

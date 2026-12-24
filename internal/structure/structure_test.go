@@ -532,6 +532,8 @@ func devvmStatusSites() map[string]string {
 	)
 	return map[string]string{
 		"internal/backend/lima/limactl.go: Lima.limactl":          made,
+		"internal/backend/lima/limactl.go: limactlChild":          "devvm limactl's own limactl, which takes the terminal, as limactl in devvm's place would",
+		"internal/backend/lima/limactlstart.go: runOwnStart":      "devvm limactl's edit, clone or rename before its start, which takes the terminal, as limactl in devvm's place would",
 		"internal/backend/lima/lima.go: qemuImg":                  made,
 		"internal/tools/mise.go: Versions.miseCmd":                made,
 		"internal/state/file.go: RemoveTemp":                      "a bounded walk (tempEntries, safefile.MaxDepth) of one folder of temporary work, only when deleting it failed, in devvm gc's delete and a conversion's cleanup",

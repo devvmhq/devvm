@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"errors"
+
 	"github.com/spf13/cobra"
 
+	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/lima"
 	"github.com/devvmhq/devvm/internal/msg"
 )
@@ -19,8 +22,8 @@ func newLimactlCmd(a *app) *cobra.Command {
 		Short: "Run Lima's limactl for debugging, on devvm's own Lima home",
 		Long: "Run limactl with ARGS on devvm's own Lima home, where the lima backend's VMs and images live, " +
 			"passing on every argument, --help included. " +
-			"On Linux a VM started this way runs unconfined, whatever its tier, so start VMs with devvm. " +
-			"On macOS it refuses start and any command with --start, stop, restart, factory-reset, delete --force " +
+			"A VM started this way, with start or --start, runs unconfined, whatever its tier, so start VMs with devvm. " +
+			"On macOS it refuses stop, restart, factory-reset, delete --force " +
 			"and the commands devvm hasn't checked, plugins included, " +
 			"which could signal what a VM's own files name: " +
 			"use devvm stop, devvm restart and devvm rm.",
@@ -30,10 +33,13 @@ func newLimactlCmd(a *app) *cobra.Command {
 		),
 		DisableFlagParsing:    true,
 		DisableFlagsInUseLine: true,
-		RunE: func(_ *cobra.Command, args []string) error {
-			d, err := a.dirs()
+		RunE: func(cmd *cobra.Command, args []string) error {
+			l, err := limaOf(a)
 			if err == nil {
-				err = lima.Limactl(d, args)
+				err = lima.Limactl(cmd.Context(), l, args)
+			}
+			if e, ok := errors.AsType[*lima.ExitedError](err); ok {
+				return exitCode(e.Code)
 			}
 			return failed(err, msg.LimactlFailed)
 		},
@@ -42,4 +48,18 @@ func newLimactlCmd(a *app) *cobra.Command {
 	c.Flags().BoolP("help", "h", false, "")
 	_ = c.Flags().MarkHidden("help")
 	return c
+}
+
+// limaOf is the run's lima backend, from its registry.
+func limaOf(a *app) (*lima.Lima, error) {
+	reg, err := a.registry()
+	if err != nil {
+		return nil, err
+	}
+	if b, ok := reg.Lookup(lima.Name); ok {
+		if l, ok := backend.As[*lima.Lima](b); ok {
+			return l, nil
+		}
+	}
+	return nil, errors.New("devvm has no lima backend")
 }

@@ -411,6 +411,28 @@ func (d slimDisks) remake(ctx context.Context, in instance, stopped bool, k back
 	return nil
 }
 
+// asIs readies a slim VM, in, for a start that leaves its disks and the
+// kernel it boots as they are, devvm limactl's (runOwnStart), where remake
+// makes them again: only once it's stopped, it checks the VM's main disk
+// (checkHead) and on macOS zeroes the first bytes of the copies of its
+// other disks that the VM wrote (zeroHeads), so Lima's start, which
+// converts an additional disk in place that isn't raw, reads no header
+// the VM put there. It refuses a slim VM whose config names other disks
+// (of). Nothing for any other VM.
+func (d slimDisks) asIs(in instance, stopped bool) error {
+	s, ok, err := d.of(in, backend.Kernel{})
+	if err != nil || !ok {
+		return err
+	}
+	if !stopped {
+		return msg.SlimVMBusy(in.Name)
+	}
+	if err := d.checkHead(in.Name); err != nil {
+		return err
+	}
+	return d.zeroHeads(s.names)
+}
+
 // warnCopied says once a start on macOS, where Lima makes each of vm's
 // disks from its file, that they're full copies, and why: the volume
 // devvm's images are on makes no clones (slimStacks.warnNoClones), or

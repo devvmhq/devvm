@@ -126,7 +126,7 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 
 <details><summary>If you use devvm limactl</summary>
 
-- On macOS, `devvm limactl` now refuses `start`, `--start`, `stop`, `restart`, `factory-reset`, `delete --force` and the commands devvm hasn't checked, such as plugins, so use `devvm stop`, `devvm restart` and `devvm rm` instead ([running limactl](https://devvm.dev/docs/backends/lima/#running-limactl), [details](https://devvm.dev/docs/releases/0.2.2/#limas-pid-files-on-macos)).
+- On macOS, `devvm limactl` now refuses `stop`, `restart`, `factory-reset`, `delete --force` and the commands devvm hasn't checked, so use `devvm stop`, `devvm restart` and `devvm rm`, and starts only VMs in devvm's Lima home ([running limactl](https://devvm.dev/docs/backends/lima/#running-limactl), [details](https://devvm.dev/docs/releases/0.2.2/#limas-pid-files-on-macos)).
 
 </details>
 

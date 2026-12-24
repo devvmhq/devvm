@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +20,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/seatbelt"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
 
@@ -81,24 +81,46 @@ func (l *Lima) limactl(ctx context.Context, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// Limactl is devvm limactl: limactl with args, on devvm's own Lima home,
-// in devvm's place, so its input, output, terminal and exit code are the
+// Limactl is devvm limactl: limactl with args, on l's Lima home, in
+// devvm's place, so its input, output, terminal and exit code are the
 // user's. It runs in devvm's data folder, as devvm's own limactl commands
 // do. It carries no SSH agent (limactlEnv). It returns only when it can't
-// run limactl. On macOS it runs only the commands that signal nothing a
-// VM's pid files name (signalsPIDs), as devvm's own do only with them
-// pinned (vmPIDs), after taking out what a sandbox could have Lima's
-// signal or devvm's stops misread (forLimactl).
-func Limactl(d paths.Dirs, args []string) error {
-	if runtime.GOOS == "darwin" {
+// run limactl, or, for a start it ran itself, once that has ended, an
+// ExitedError for one that failed. On macOS it runs only the commands that
+// signal nothing a VM's pid files name (signalsPIDs), as devvm's own do
+// only with them pinned (vmPIDs), after taking out what a sandbox could
+// have Lima's signal or devvm's stops misread (forLimactl), and a start
+// of a VM, limactl start's or another command's --start, as devvm's own
+// start runs an open VM's (runOwnStart).
+func Limactl(ctx context.Context, l *Lima, args []string) error {
+	d := l.Dirs
+	if l.OS == "darwin" {
 		if cmd, ok := signalsPIDs(args); ok {
 			return msg.LimactlSignalsRefused(cmd)
 		}
 		if err := forLimactl(d); err != nil {
 			return err
 		}
+		p, ok, err := planStart(d, args)
+		if err != nil {
+			return err
+		} else if ok {
+			return runOwnStart(ctx, l, p)
+		}
 		args = noStart(args)
 	}
+	return execLimactl(d, args, l.OS == "darwin")
+}
+
+// execLimactl runs limactl with args in devvm's place, in devvm's data
+// folder, on d's Lima home (limactlEnv), under the profile that limits
+// only its signals (signalsOnly) when signals is set: on macOS, every
+// limactl devvm limactl runs, so whatever its arguments make it do, it
+// signals no process but its own and its children, and what the VM's pid
+// files name is never one. The allow list (signalsPIDs) and the start's
+// plan (planStart) choose only what devvm refuses, and what it runs as
+// its own start. It returns only when it can't.
+func execLimactl(d paths.Dirs, args []string, signals bool) error {
 	path, err := exec.LookPath("limactl")
 	if err != nil {
 		return limaMissing()
@@ -110,23 +132,45 @@ func Limactl(d paths.Dirs, args []string) error {
 		return err
 	}
 	argv := append([]string{"limactl"}, args...)
+	if signals {
+		argv = append([]string{seatbelt.Exec, "-p", signalsOnly, path}, args...)
+		path = seatbelt.Exec
+	}
 	return platform.Exec(path, argv, limactlEnv(os.Environ(), d))
+}
+
+// limactlChild is limactl with args as devvm limactl runs it as its own child,
+// in devvm's terminal (runOwnStart): on d's Lima home, in devvm's data
+// folder, with the user's environment but the SSH agent (limactlEnv), no
+// input, and under the profile that limits only its signals (signalsOnly),
+// as every limactl devvm limactl runs on macOS (execLimactl).
+func limactlChild(ctx context.Context, d paths.Dirs, args []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "limactl", args...) //nolint:gosec // the user's own arguments, as devvm limactl passes them on
+	cmd.Args = append([]string{seatbelt.Exec, "-p", signalsOnly, cmd.Path}, cmd.Args[1:]...)
+	cmd.Path = seatbelt.Exec
+	cmd.Env = limactlEnv(os.Environ(), d)
+	cmd.Dir = d.Data
+	if err := os.MkdirAll(d.Data, 0o700); err != nil && cmd.Err == nil {
+		cmd.Err = err // the command then fails with it
+	}
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr //nolint:forbidigo // limactl's own output, on devvm's terminal, as in devvm's place
+	return cmd
 }
 
 // passthrough reports whether devvm limactl runs the limactl command cmd
 // on macOS, as it signals nothing a VM's pid files name: delete only
-// without --force, none with --start, and edit and delete once forLimactl
-// has taken out every *.drv.pid, which they SIGKILL the pid of. Any other
-// is refused: start, which SIGKILLs what vz.pid names when ha.pid's
-// process has gone, as a decoy showed on Lima 2.3.0, stop and restart,
-// which stop a VM, factory-reset, which kills what ha.pid names, delete
-// --force, and those devvm hasn't checked, such as snapshot,
-// start-at-login and plugins such as menu, which stops VMs. "" is none,
-// as for --version.
+// without --force, start and a --start only as devvm's own start of an
+// open VM runs (runOwnStart), under a profile that keeps it from signalling
+// anything but its own processes, and edit and delete once forLimactl has
+// taken out every *.drv.pid, which they SIGKILL the pid of. Any other is
+// refused: stop and restart, which stop a VM, factory-reset, which kills
+// what ha.pid names, delete --force, and those devvm hasn't checked, such
+// as snapshot, start-at-login and plugins such as menu, which stops VMs.
+// "" is none, as for --version.
 func passthrough(cmd string) bool {
 	switch cmd {
-	case "", "list", "ls", "shell", "info", "show-ssh", "copy", "cp", "disk", "edit", "delete", "rm", "remove",
-		"clone", "create", "rename", "template", "validate", "help", "completion", "protect",
+	case "", "list", "ls", "start", "shell", "info", "show-ssh", "copy", "cp", "disk", "edit", "delete", "rm", "remove",
+		"clone", "create", "rename", "template", "tmpl", "validate", "help", "completion", "protect",
 		"unprotect", "prune", "sudoers", "tunnel", "watch":
 		return true
 	}
@@ -134,23 +178,27 @@ func passthrough(cmd string) bool {
 }
 
 // signalsPIDs reports whether args, devvm limactl's, run a limactl
-// command that isn't one passthrough has, delete with --force, or any
-// with --start (shell's, edit's, clone's), which starts the VM as start
-// does; a --start among the words a shell runs in the VM counts too. cmd
-// is the command, its first word that isn't an option, as Lima's global
-// options (--log-level, --log-format) may come first, and cobra takes a
-// command's options before its name too. One asking for help (-h, --help)
-// runs nothing.
+// command that isn't one passthrough has, delete with --force, or one with
+// --start that doesn't start a VM as devvm limactl does (startsAt), as
+// any --start starts the VM as start does, and any with an option before
+// the command that isn't the root's own (rootOption), whose value could
+// be the word devvm would take for the command. cmd is the command, its
+// first word that isn't an option, as Lima's global options (--log-level,
+// --log-format) may come first; cobra takes a command's options after its
+// name anywhere. A -h or --help exempts nothing, as it may be another
+// option's value.
 func signalsPIDs(args []string) (cmd string, ok bool) {
-	force, start, help := false, false, false
+	force, start := false, false
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == "--":
 			i = len(args)
 		case a == "--log-level" || a == "--log-format":
 			i++
-		case a == "-h" || a == "--help":
-			help = true
+		case cmd == "" && strings.HasPrefix(a, "-") && !rootOption(a):
+			// cobra finds the command by the root's options alone, so one
+			// that isn't the root's could take the next word as its value.
+			return a, true
 		case a == "--start" || strings.HasPrefix(a, "--start="):
 			b, err := strconv.ParseBool(strings.TrimPrefix(a, "--start="))
 			start = start || a == "--start" || err != nil || b
@@ -163,13 +211,26 @@ func signalsPIDs(args []string) (cmd string, ok bool) {
 			cmd = a
 		}
 	}
-	switch {
-	case help:
-		return cmd, false
-	case !passthrough(cmd) || start:
+	_, starts := startsAt(cmd)
+	if !passthrough(cmd) || start && !starts {
 		return cmd, true
 	}
 	return cmd, force && (cmd == "delete" || cmd == "rm" || cmd == "remove")
+}
+
+// rootOption reports whether a, an option before limactl's command, is
+// one of Lima 2.3's root command's own: --log-level and --log-format,
+// which take a value (with = here, signalsPIDs skips the next word's),
+// and --debug, --tty, --yes, --help and --version, each with an optional
+// =value, and -y, -h and -v.
+func rootOption(a string) bool {
+	switch name, _, _ := strings.Cut(a, "="); name {
+	case "--log-level", "--log-format", "--debug", "--tty", "--yes", "--help", "--version":
+		return true
+	case "-y", "-h", "-v":
+		return name == a
+	}
+	return false
 }
 
 // noStart is args with --start=false after the command, for the limactl

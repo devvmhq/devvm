@@ -2748,6 +2748,7 @@ func sandboxTitles() []string {
 		"the next start puts Lima's ignore rules back",
 		"the VM's ha.pid and vz.pid name its hostagent, and its profile can't write, replace, remove or unlock a pid file devvm locked",
 		"pid files made to name a decoy: devvm stop, and a forced stop of a VM whose hostagent doesn't answer, signal the decoy nothing and stop the VM",
+		"devvm limactl shell --start of the stopped VM, its vz.pid naming a decoy: the shell opens, the start is recorded, and neither it nor devvm stop signals the decoy; started so again, it's recorded unconfined, unenforced, and devvm's next launch stops it and the one after starts it confined",
 	}
 }
 
@@ -2921,6 +2922,7 @@ func netSandbox(n *netRun) {
 	})
 	s.Check(titles[5], func() error { return netPIDFilesLocked(n, lvm) })
 	s.Check(titles[6], func() error { return netPIDFilesDecoy(n, lvm) })
+	s.Check(titles[7], func() error { return netLimactlStart(n, lvm) })
 }
 
 // netPIDFilesLocked: the running VM's ha.pid and vz.pid each name its
@@ -3042,6 +3044,116 @@ func netPIDFilesDecoy(n *netRun, lvm string) error {
 	}
 	_, err = n.dv("exit\n", n.home())
 	return err
+}
+
+// netLimactlStart: the VM stopped, with its ha.pid naming a process that
+// has gone and its vz.pid a decoy, as code that took the hostagent over
+// would leave them, devvm limactl shell --start starts it and opens the
+// shell, signalling the decoy nothing, and records the hostagent it
+// started, by its pid and start, as devvm's own start does; devvm stop
+// then stops it, still signalling the decoy nothing. The VM runs again
+// after, for the checks that follow.
+func netLimactlStart(n *netRun, lvm string) error {
+	s, vm := n.s, n.vm
+	decoy, err := s.Start(Cmd{Args: []string{"/bin/sh", "-c", `for sig in HUP INT QUIT TERM USR1 USR2; do trap "echo $sig" $sig; done; while :; do /bin/sleep 1; done`}})
+	if err != nil {
+		return err
+	}
+	defer decoy.Stop()
+	gone, err := s.Start(Cmd{Args: []string{"/usr/bin/true"}})
+	if err != nil {
+		return err
+	}
+	dead := strconv.Itoa(gone.PID())
+	for end := time.Now().Add(5 * time.Second); gone.Running() && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	gone.Stop()
+	spared := func(how, status string) error {
+		switch {
+		case !decoy.Running():
+			return errors.New(how + " killed the decoy")
+		case strings.TrimSpace(decoy.Out()) != "":
+			return fmt.Errorf("%s signalled the decoy: %q", how, decoy.Out())
+		case s.Status(vm) != status:
+			return fmt.Errorf("after %s the VM is %s", how, s.Status(vm))
+		}
+		return nil
+	}
+	if _, err := n.dv("", n.home(), "stop"); err != nil {
+		return err
+	}
+	for f, pid := range map[string]string{"ha.pid": dead, "vz.pid": strconv.Itoa(decoy.PID())} {
+		if err := os.WriteFile(filepath.Join(lvm, f), []byte(pid+"\n"), 0o600); err != nil {
+			return err
+		}
+	}
+	r, err := n.dv("", n.home(), "limactl", "shell", "--start", vm, "echo", "e2e-shell-opened")
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(r.Stdout, "e2e-shell-opened") {
+		return fmt.Errorf("devvm limactl shell --start opened no shell: %q", r.Stdout)
+	}
+	if err := spared("devvm limactl shell --start", "Running"); err != nil {
+		return err
+	}
+	rec := strings.Fields(readText(filepath.Join(n.vmd, "run", "started")))
+	ha := strings.TrimSpace(readText(filepath.Join(lvm, "ha.pid")))
+	if len(rec) != 3 || rec[0] != ha || rec[1] != "0" {
+		return fmt.Errorf("the start's record %q, with ha.pid %s: not the hostagent by its pid and start, unconfined", rec, ha)
+	}
+	if _, err := n.dv("", n.home(), "stop"); err != nil {
+		return err
+	}
+	if err := spared("devvm stop", "Stopped"); err != nil {
+		return err
+	}
+	if r, _ := s.Run(Cmd{Args: []string{"ps", "-o", "pid=", "-p", ha}}); strings.TrimSpace(r.Stdout) != "" {
+		return errors.New("devvm stop left the hostagent " + ha + " running")
+	}
+	return netLimactlStartUnenforced(n)
+}
+
+// netLimactlStartUnenforced: a VM on a confined tier that devvm limactl
+// start started runs unconfined, which its record says, so devvm ls shows
+// it unenforced and devvm's next launch, without a terminal to ask in,
+// stops it, opening nothing; the launch after starts it confined.
+func netLimactlStartUnenforced(n *netRun) error {
+	s, vm := n.s, n.vm
+	unenforced := func() bool {
+		r, _ := s.Devvm("", "ls")
+		for _, l := range strings.Split(r.Stdout, "\n") {
+			if strings.HasPrefix(l, vm+" ") {
+				return strings.Contains(l, " unenforced ")
+			}
+		}
+		return false
+	}
+	if _, err := n.dv("", n.home(), "limactl", "start", "--tty=false", vm); err != nil {
+		return err
+	}
+	switch rec := strings.Fields(readText(filepath.Join(n.vmd, "run", "started"))); {
+	case len(rec) != 3 || rec[1] != "0":
+		return fmt.Errorf("devvm limactl start's record %q doesn't say it started unconfined", rec)
+	case s.Status(vm) != "Running" || !unenforced():
+		return errors.New("devvm ls doesn't show the VM devvm limactl start started running unenforced")
+	}
+	stopped := FirstLine(s.Msg("net_unenforced_stop", "vm="+vm))
+	r, err := n.dv("echo e2e-opened\n", n.home())
+	switch {
+	case err == nil || !grepF(r.Out, stopped):
+		return errors.New("devvm's launch didn't fail, saying it stopped the unenforced VM")
+	case strings.Contains(r.Out, "e2e-opened") || s.Status(vm) != "Stopped":
+		return errors.New("devvm's launch opened a shell in the unenforced VM, or the VM runs")
+	}
+	if _, err := n.dv("exit\n", n.home()); err != nil {
+		return err
+	}
+	if s.Status(vm) != "Running" || unenforced() {
+		return errors.New("the launch after didn't start the VM confined")
+	}
+	return nil
 }
 
 // hostResolverOff is whether lima.yaml's hostResolver says enabled: false,

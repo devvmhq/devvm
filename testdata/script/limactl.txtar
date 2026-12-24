@@ -10,6 +10,31 @@ exec sh -c 'cat "$STUB_DIR/limactl-env"'
 stdout '^cwd=\S*/data/devvm LIMA_HOME=\S*/lima$'
 ! stdout elsewhere
 
+# On macOS a start, limactl start's or a shell's --start, is devvm's own
+# start of an open VM, the VM left as it is: limactl start under the
+# signals' profile, recorded, then the shell with --start=false.
+[darwin] exec devvm limactl create devvm-web-x
+[darwin] exec devvm limactl shell --start devvm-web-x echo e2e-hi
+[darwin] stub_calls
+[darwin] stdout '^limactl start --tty=false devvm-web-x$'
+[darwin] stdout '^limactl shell --start=false devvm-web-x echo e2e-hi$'
+[darwin] exec sh -c 'cat "$XDG_DATA_HOME/devvm/run/builds/devvm-web-x/run/started"'
+[darwin] stdout '^[0-9]+ 0 -$'
+# limactl start's own failure is its exit code, and devvm says no more.
+[darwin] exec devvm limactl create devvm-web-y
+[darwin] cp $WORK/empty $STUB_DIR/start-fails
+[darwin] exec sh -c 'devvm limactl start devvm-web-y; echo "rc=$?"'
+[darwin] stdout '^rc=1$'
+[darwin] ! stderr 'devvm:'
+[darwin] rm $STUB_DIR/start-fails
+# A start that would change the VM or make one is refused, running nothing.
+[darwin] ! exec devvm limactl start --cpus 2 devvm-web-y
+[darwin] stderr '^devvm: limactl_start_option_refused option=--cpus$'
+[darwin] ! exec devvm limactl start template:docker
+[darwin] stderr '^devvm: limactl_start_no_vm'
+[darwin] ! exec devvm limactl edit --start ./vm.yaml
+[darwin] stderr '^devvm: limactl_start_no_vm'
+
 # A limactl that echoes what it got and exits 7.
 chmod 0755 $WORK/bin/limactl
 env PATH=$WORK/bin${:}$PATH
@@ -17,12 +42,17 @@ stdin input
 [!darwin] ! exec devvm limactl shell --start --workdir / devvm-web-x bash -s
 [!darwin] cmpenv stdout got
 # On macOS a shell, an edit, a clone and a rename get --start=false, and
-# any --start is refused.
+# a --start of a command that doesn't start a VM is refused.
 [darwin] stdin input
 [darwin] ! exec devvm limactl shell --workdir / devvm-web-x bash -s
 [darwin] stdout '^args=shell --start=false --workdir / devvm-web-x bash -s$'
-[darwin] ! exec devvm limactl shell --start devvm-web-x
-[darwin] stderr '^devvm: limactl_signals_refused command=shell$'
+# On macOS every limactl it runs runs under the profile that limits its
+# signals to its own processes.
+[darwin] stdout '^sandboxed=yes$'
+[darwin] ! exec devvm limactl list
+[darwin] stdout '^sandboxed=yes$'
+[darwin] ! exec devvm limactl info --start devvm-web-x
+[darwin] stderr '^devvm: limactl_signals_refused command=info$'
 exec sh -c 'devvm limactl --version </dev/null; echo "rc=$?"'
 stdout '^args=--version$'
 stdout '^rc=7$'
@@ -30,16 +60,24 @@ stdout '^rc=7$'
 stdout '^args=--help$'
 
 # On macOS a command that signals what a VM's pid files name is refused,
-# running nothing; elsewhere, and with --help, it runs.
+# running nothing, --help or not, as a -h can be another option's value,
+# and so is an option before the command that isn't limactl's own;
+# elsewhere it runs.
 [darwin] ! exec devvm limactl stop -f devvm-web-x
 [darwin] stderr '^devvm: limactl_signals_refused command=stop$'
 [darwin] ! stdout .
 [darwin] ! exec devvm limactl --log-level debug delete --force devvm-web-x
 [darwin] stderr '^devvm: limactl_signals_refused command=delete$'
+[darwin] ! exec devvm limactl stop --help
+[darwin] stderr '^devvm: limactl_signals_refused command=stop$'
+[darwin] ! exec devvm limactl --image-variant list start devvm-web-x
+[darwin] stderr '^devvm: limactl_signals_refused command=--image-variant$'
 [!darwin] ! exec devvm limactl stop devvm-web-x
 [!darwin] stdout '^args=stop devvm-web-x$'
-! exec devvm limactl stop --help
-stdout '^args=stop --help$'
+[!darwin] ! exec devvm limactl stop --help
+[!darwin] stdout '^args=stop --help$'
+! exec devvm limactl list --help
+stdout '^args=list --help$'
 ! exec devvm limactl delete devvm-web-x
 stdout '^args=delete devvm-web-x$'
 
@@ -57,6 +95,7 @@ stderr '^devvm: program_missing name=Lima program=limactl$'
 limactl list -q
 -- input --
 echo hi
+-- empty --
 -- got --
 args=shell --start --workdir / devvm-web-x bash -s
 home=$DEVVM_LIMA_HOME
@@ -64,6 +103,10 @@ input=echo hi
 -- bin/limactl --
 #!/bin/sh
 echo "args=$*"
+# On macOS, whether it runs in a sandbox, which refuses one of its own.
+if [ -x /usr/bin/sandbox-exec ]; then
+  if /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>/dev/null; then echo sandboxed=no; else echo sandboxed=yes; fi
+fi
 echo "home=$LIMA_HOME"
 echo "input=$(cat)"
 exit 7

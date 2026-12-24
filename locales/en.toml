@@ -3177,8 +3177,16 @@ description = "reason is an error from the system, in English"
 other = "Running limactl failed: {{.reason}}."
 
 [limactl_signals_refused]
-description = "devvm limactl refuses, on macOS, a limactl command that signals or could signal the processes a VM's pid files name (start, any command with --start, stop, restart, factory-reset, delete --force, and any command devvm hasn't checked, a plugin's included), as the VM's sandbox can write those files; command is the limactl command as given, its first word"
+description = "devvm limactl refuses, on macOS, a limactl command that signals or could signal the processes a VM's pid files name (stop, restart, factory-reset, delete --force, --start with a command that has no start of devvm's, and any command devvm hasn't checked, a plugin's included), as the VM's sandbox can write those files; command is the limactl command as given, its first word, or an option before it that isn't one of limactl's own, which could take the command's place"
 other = "On macOS devvm doesn't run limactl {{.command}}, because it could signal processes that a VM's own files name, which the VM can change. Use devvm stop, devvm restart or devvm rm instead."
+
+[limactl_start_option_refused]
+description = "devvm limactl, on macOS, refuses a limactl start, or a shell, edit, clone or rename with --start, given an option devvm doesn't take with a start: one of limactl start's that changes the VM, or one devvm doesn't know; option is the option as given"
+other = "On macOS devvm limactl doesn't take {{.option}} with a start, as it starts a VM only as it is. Change the VM with devvm limactl edit first, then start it."
+
+[limactl_start_no_vm]
+description = "devvm limactl, on macOS, refuses a limactl start, or a shell or edit with --start, that doesn't name a VM in devvm's Lima home, as one that names a file, a template or none would make a VM"
+other = "On macOS devvm limactl starts only a VM that's already in devvm's Lima home, by the name devvm limactl list shows. Make one with devvm limactl create first."
 
 [no_ssh_agent]
 other = "No SSH agent is running, so git over SSH won't work in the VM."

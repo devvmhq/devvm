@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -55,6 +56,13 @@ type ranError struct{ err error }
 
 func (e ranError) Error() string { return e.err.Error() }
 func (e ranError) Unwrap() error { return e.err }
+
+// exitCode is a failure that has said why itself, as the limactl that
+// devvm limactl ran as its child does (lima.ExitedError): the run exits
+// with it and prints nothing, as it would had limactl taken devvm's place.
+type exitCode int
+
+func (c exitCode) Error() string { return "exit status " + strconv.Itoa(int(c)) }
 
 // checkCommands makes every command under root check its flags and
 // arguments before anything else runs (root's PersistentPreRunE, any VM

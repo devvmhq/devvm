@@ -65,6 +65,13 @@ func pidLima(t *testing.T, goos string) (l *Lima, f *fakeRunner, hostagent *atom
 	return l, f, hostagent
 }
 
+// runOf is startPinned's run of cmd, l's limactl start, through l's
+// runner, as devvm's own start runs it.
+func runOf(t *testing.T, l *Lima, cmd *exec.Cmd) func() error {
+	t.Helper()
+	return func() error { return l.Runner.Run(t.Context(), msg.M{}, cmd) }
+}
+
 // unlockAll takes the lock off the pid files a test left locked, so its
 // folder can go.
 func unlockAll(t *testing.T, dir string) {
@@ -524,7 +531,7 @@ func TestStartWaitsForAStopsPin(t *testing.T) {
 		cmd := l.limactl(t.Context(), "start", "--tty=false", pidVM.String())
 		started := make(chan error, 1)
 		go func() {
-			_, err := l.startPinned(t.Context(), pidVM, msg.M{}, cmd, backend.NetProxy, time.Now())
+			_, err := l.startPinned(t.Context(), pidVM, runOf(t, l, cmd), backend.NetProxy, time.Now())
 			started <- err
 		}()
 		time.Sleep(time.Minute) // the bubble's clock: the start waits on the lock throughout
@@ -606,12 +613,25 @@ func TestSignalsPIDs(t *testing.T) {
 		{[]string{"delete", "--force=1", "vm"}, true},
 		{[]string{"delete", "--force=false", "vm"}, false},
 		{[]string{"delete", "vm"}, false},
-		{[]string{"stop", "--help"}, false},
+		// A -h may be another option's value, so help exempts nothing.
+		{[]string{"stop", "--help"}, true},
+		{[]string{"restart", "--force", "--tty=false", "--mount", "-h", "vm"}, true},
+		{[]string{"help", "stop"}, false},
+		{[]string{"list", "--help"}, false},
+		// An option before the command that isn't the root's could take the
+		// next word as its value, hiding the command.
+		{[]string{"--image-variant", "list", "start", "vm"}, true},
+		{[]string{"--log-level=debug", "--debug", "-y", "--tty=false", "list"}, false},
+		{[]string{"-v"}, false},
 		{[]string{"list"}, false},
 		{[]string{"shell", "vm", "stop"}, false},
-		{[]string{"start", "vm"}, true},
-		{[]string{"shell", "--start", "vm"}, true},
-		{[]string{"clone", "--start=true", "vm", "w"}, true},
+		// A start is devvm limactl's own (planStart), but a --start of a
+		// command that has none of devvm's.
+		{[]string{"start", "vm"}, false},
+		{[]string{"shell", "--start", "vm"}, false},
+		{[]string{"clone", "--start=true", "vm", "w"}, false},
+		{[]string{"info", "--start", "vm"}, true},
+		{[]string{"--start", "list"}, true},
 		{[]string{"edit", "--start=false", "vm"}, false},
 		{[]string{"edit", "vm", "--set", ".cpus = 2"}, false},
 		{[]string{"menu"}, true},
@@ -843,7 +863,7 @@ func TestDriverPIDFiles(t *testing.T) {
 		}},
 		{"start", "limactl start --tty=false " + pidVM.String(), func(t *testing.T, l *Lima) error {
 			cmd := l.limactl(t.Context(), "start", "--tty=false", pidVM.String())
-			_, err := l.startPinned(t.Context(), pidVM, msg.M{}, cmd, backend.NetProxy, time.Now())
+			_, err := l.startPinned(t.Context(), pidVM, runOf(t, l, cmd), backend.NetProxy, time.Now())
 			return err
 		}},
 	} {
@@ -1025,7 +1045,7 @@ func TestSecondStartKeepsTheRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := l.limactl(t.Context(), "start", "--tty=false", pidVM.String())
-	if ran, err := l.startPinned(t.Context(), pidVM, msg.M{}, cmd, backend.NetProxy, time.Now()); ran != nil || err != nil {
+	if ran, err := l.startPinned(t.Context(), pidVM, runOf(t, l, cmd), backend.NetProxy, time.Now()); ran != nil || err != nil {
 		t.Fatal(ran, err)
 	}
 	if slices.Contains(f.lines(), "limactl start --tty=false "+pidVM.String()) {
