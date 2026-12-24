@@ -2,6 +2,9 @@ package vm
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,8 +47,17 @@ func hostile(t *testing.T, dir string) (outside, ran string, plain func()) {
 	if err := os.WriteFile(cfg, append(was, include...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Mkfifo(filepath.Join(g, "objects", "ab"), 0o600); err != nil {
-		t.Fatal(err)
+	// A loose object's folder that no object has, whatever the commits'
+	// hashes are.
+	var fifo string
+	for i := range 256 {
+		fifo = filepath.Join(g, "objects", fmt.Sprintf("%02x", i))
+		err := syscall.Mkfifo(fifo, 0o600)
+		if err == nil {
+			break
+		} else if !errors.Is(err, fs.ErrExist) || i == 255 {
+			t.Fatal(err)
+		}
 	}
 	outside = t.TempDir()
 	if err := os.MkdirAll(filepath.Join(g, "refs"), 0o700); err != nil {
@@ -65,7 +77,7 @@ func hostile(t *testing.T, dir string) (outside, ran string, plain func()) {
 		if err := os.WriteFile(cfg, bytes.ReplaceAll(now, []byte(include), nil), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Remove(filepath.Join(g, "objects", "ab")); err != nil {
+		if err := os.Remove(fifo); err != nil {
 			t.Fatal(err)
 		}
 	}

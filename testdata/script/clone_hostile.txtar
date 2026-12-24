@@ -18,8 +18,11 @@ stdout '^==> clone_ready branch=main remote=devvm$'
 exec sh -c 'git -C "$STUB_DIR/vmfs$(pwd -P)" checkout -q -b agent/x && git -C "$STUB_DIR/vmfs$(pwd -P)" commit -q --allow-empty -m from-vm'
 
 # Made hostile: plain git, the test's own, would wait on the FIFO now.
+# The FIFO takes a loose object's folder that no object of either repo
+# has, whatever the commits' hashes are, its name kept in $WORK/fan.
 exec git config core.fsmonitor $WORK/bin/prog
-exec mkfifo .git/fifo .git/objects/ab
+exec mkfifo .git/fifo
+exec sh -c 'used=$( (git rev-list --objects --all; git -C "$STUB_DIR/vmfs$(pwd -P)" rev-list --objects --all) | cut -c1-2); for p in ab cd ef 01 23 45 67 89; do if ! printf "%s\n" "$used" | grep -qx "$p" && ! [ -e ".git/objects/$p" ]; then mkfifo ".git/objects/$p" && printf "%s\n" "$p" > "$WORK/fan"; exit; fi; done; exit 1'
 exec sh -c 'printf "[include]\n\tpath = fifo\n" >> .git/config'
 exec ln -s $WORK/outside .git/refs/remotes
 
@@ -46,7 +49,7 @@ stdout '^unfetched_commits refs="agent/x"$'
 ! exists $WORK/ran
 
 # Plain again, the test's git sees what devvm wrote.
-exec sh -c 'grep -v "^\[include\]$" .git/config | grep -v "path = fifo" > c && cat c > .git/config && rm c .git/fifo .git/objects/ab'
+exec sh -c 'grep -v "^\[include\]$" .git/config | grep -v "path = fifo" > c && cat c > .git/config && rm c .git/fifo ".git/objects/$(cat "$WORK/fan")"'
 exec git config --unset core.fsmonitor
 exec git log --format=%s -1 devvm/agent/x
 stdout '^from-vm$'
