@@ -14,7 +14,8 @@ import "path/filepath"
 //	logs/     its proxy's decisions and output, its link session's and
 //	          its port forwarder's
 //	home.tar.gz  its home folder, while a remake makes it again
-//	carried.tar  the files updates carried over for the user, meanwhile
+//	carried.tar  the user's files in the folder devvm keeps whole for
+//	          files outside the home folder, meanwhile
 //
 // None of them is a socket, so none has the socket limit (SocketMax):
 // the sockets VMs need are in the run folder, by hash.

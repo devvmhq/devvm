@@ -656,11 +656,12 @@ func (e remaking) remake(ctx context.Context, t *target, p remakeInVM) error {
 }
 
 // save saves on this machine what p's remake of t's VM keeps of its old
-// disk: the files updates carried over (carried), whichever home folder
-// it gets, then its home folder, unless p gives it the image's. The VM
-// runs for it, but with a clean home it's started only when its state
-// says it may have such files (carriedInVM), so one that doesn't boot can
-// still be made again; one that may have some, and doesn't, is kept.
+// disk: the user's files in the folder devvm keeps whole for files
+// outside the home folder (carried), whichever home folder it gets, then
+// its home folder, unless p gives it the image's. The VM runs for it, but
+// with a clean home it's started only when its state says it may have
+// such files (carriedInVM), so one that doesn't boot can still be made
+// again; one that may have some, and doesn't, is kept.
 func (e remaking) save(ctx context.Context, t *target, p *remakeInVM) error {
 	vm := t.f.Name
 	if err := saves(e).drop(vm); err != nil {
