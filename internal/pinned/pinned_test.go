@@ -506,6 +506,11 @@ func TestLinkWhileReplaced(t *testing.T) {
 	if err := put(0); err != nil {
 		t.Fatal(err)
 	}
+	s, err := OpenShare(&msg.Fake{}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
 	// Each puts the file a set number of times, not until the links are done:
 	// macOS keeps a link waiting for as long as its file is being replaced.
 	running := 4
@@ -528,12 +533,12 @@ func TestLinkWhileReplaced(t *testing.T) {
 			}
 		default:
 		}
-		dst := filepath.Join(dir, "dst"+strconv.Itoa(i))
-		if err := linkOrCopy(t.Context(), src, dst); err != nil {
+		name := "dst" + strconv.Itoa(i)
+		if err := s.Link(t.Context(), src, name, sum256("a")); err != nil {
 			t.Errorf("try %d: %v", i, err)
 			break
 		}
-		if b, err := os.ReadFile(dst); err != nil || string(b) != "a" { //nolint:gosec // the test's own folder
+		if b, err := os.ReadFile(filepath.Join(s.Dir, name)); err != nil || string(b) != "a" { //nolint:gosec // the test's own folder
 			t.Errorf("try %d: %q, %v", i, b, err)
 			break
 		}
@@ -543,7 +548,7 @@ func TestLinkWhileReplaced(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if err := linkOrCopy(t.Context(), filepath.Join(dir, "none"), filepath.Join(dir, "x")); !errors.Is(err, fs.ErrNotExist) {
+	if err := s.Link(t.Context(), filepath.Join(dir, "none"), "x", sum256("a")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a file that's gone: %v", err)
 	}
 }

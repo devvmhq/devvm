@@ -50,11 +50,6 @@ func TestConfigEntries(t *testing.T) {
 	if _, err := ConfigEntries(t.Context(), []byte("[x\n")); err == nil {
 		t.Error("a config that doesn't parse")
 	}
-	for v, want := range map[string]bool{"true": true, "yes": true, "1": true, "false": false, "": false, "maybe": false} {
-		if True(v) != want {
-			t.Errorf("True(%q)", v)
-		}
-	}
 	if s := Settings([]byte("a.b 1\na.c\n")); !maps.Equal(s, map[string]string{"a.b": "1", "a.c": "true"}) {
 		t.Errorf("Settings %v", s)
 	}

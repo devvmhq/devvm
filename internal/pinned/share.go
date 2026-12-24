@@ -70,7 +70,10 @@ func errString(err error) string {
 // Link puts src, a cached file, in the share as name, once its bytes are
 // what want says: their checksum, or the bundle of its commit
 // (COMMIT.bundle). src is made readable by anyone, as the share's link is
-// the same file; its folder keeps it the user's. A file that can't be
+// the same file; its folder keeps it the user's. A link that fails, as on
+// a disk with no hard links, or while another build's take puts the same
+// file in its place (Linux links no file whose last name has just gone,
+// but opens it), is a copy instead, unless LinksOnly. A file that can't be
 // linked or checked isn't left in the share.
 func (s *Share) Link(ctx context.Context, src, name, want string) error {
 	// Used now, so gc leaves it while this build may yet record it.

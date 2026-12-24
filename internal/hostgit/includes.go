@@ -126,12 +126,6 @@ func canonicalKey(key string) string {
 	return strings.ToLower(key[:first]) + key[first:last] + strings.ToLower(key[last:])
 }
 
-// True reports whether v is a value git takes for true (Bool).
-func True(v string) bool {
-	b, ok := Bool(v)
-	return ok && b
-}
-
 // Where is what the conditions of your includes look at in a repo, as
 // devvm knows it without reading anything a VM wrote there but the paths
 // it follows within the project folder: nil for no repo, where no

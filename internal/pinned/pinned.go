@@ -186,17 +186,6 @@ func (c Cache) logf(format string, args ...any) {
 	_, _ = io.WriteString(c.LogWriter(), "devvm: "+fmt.Sprintf(format, args...)+"\n")
 }
 
-// linkOrCopy gives dst src's bytes: a hard link to it, or a copy where that
-// fails, as on a disk with no hard links. It fails too, as if src weren't
-// there, while another build's take puts the same file in its place, as
-// Linux links no file whose last name has just gone, but opens it.
-func linkOrCopy(ctx context.Context, src, dst string) error {
-	if os.Link(src, dst) == nil {
-		return nil
-	}
-	return copyFile(ctx, src, dst)
-}
-
 // copyFile gives dst, a new file, src's bytes.
 func copyFile(ctx context.Context, src, dst string) error {
 	in, err := os.Open(src) //nolint:gosec // a file of the cache's, by a checked name
