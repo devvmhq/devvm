@@ -8,7 +8,7 @@
 #   Packages and *.deb  replay: the packages this image's key recorded at its first build, from
 #                       devvm's cache on the host, and nothing else (no network)
 #   pinned              record a slim base's or a kernel bundle's, pinned to lists devvm stored
-#                       (snapshot, or mirror for ubuntu-mirror's own): no source here, as
+#                       (snapshot, the one pin devvm sends): no source here, as
 #                       slim/build.sh sources writes the one source, the pin's, but devvm's cache
 #                       of packages when the build has it (share), and no update; at the end, as
 #                       for mirrors

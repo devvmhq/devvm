@@ -586,7 +586,11 @@ func FuzzRedact(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, isTOML bool, doc []byte, k1, k2, key, around string, how uint8) {
 		// A file that isn't UTF-8 is refused before Redact reads it.
-		if strings.Contains(string(doc), plantedPlain) || strings.Contains(around, plantedPlain) || !utf8.ValidString(k1+k2+key+around) {
+		// Nor are names past maxPath together, which decode refuses by design:
+		// the planted names stay well within it, as a TOML file's quoting and
+		// escapes, and plant's own names, add to them.
+		if strings.Contains(string(doc), plantedPlain) || strings.Contains(around, plantedPlain) || !utf8.ValidString(k1+k2+key+around) ||
+			len(k1)+len(k2)+len(key) > maxPath/8 {
 			return
 		}
 		format := "json"

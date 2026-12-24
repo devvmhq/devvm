@@ -95,7 +95,7 @@ Each VM's proxy reads traffic to the hosts it puts secrets in for with the VM's 
 
 - **The published base and its kernels:** two of the three base keys sign the index, which lists each file's SHA-256. devvm reads one thing from the index before it checks the signatures, its serial, only to find the release to ask for.
 - **Ubuntu's cloud image:** Ubuntu's key signs the `SHA256SUMS` that has its SHA-256.
-- **The snapshot's files and the archive's package lists:** Ubuntu's archive key signs each `InRelease`, which has each list's SHA-256, and devvm holds its date to the snapshot's or to the last week.
+- **The snapshot's files and the archive's package lists:** Ubuntu's archive key signs each `InRelease`, which has each list's SHA-256. In a snapshot, which devvm takes from at most about a day before now, `-updates` and `-security` must be dated within a day before the snapshot's time. On the legacy layout, which takes the archive as it is, they may be up to four days older than the pinned cloud image's release, with no bound against now.
 - **A build's packages and pinned files:** apt checks each package against the SHA-256 that the snapshot's signed lists give it, and `devvm-fetch` each file against the checksum its script pins.
 - **devvm's releases:** two of the three release keys, or the old release key, sign the `SHA256SUMS` that has the archive's SHA-256.
 
@@ -107,7 +107,7 @@ Each VM's proxy reads traffic to the hosts it puts secrets in for with the VM's 
 
 A redirect's whole address goes to the mirror of the host it names, its query included. When a mirror of `release-assets.githubusercontent.com` gets GitHub's redirect, that query is GitHub's own signature for the one public file, which lasts for a while and which GitHub gives to anyone who asks. devvm sends no `Referer`, so no other host learns your mirror's address or such a signed one.
 
-**What a mirror can still do** is hold back what's newer. devvm refuses a published base older than the newest it has accepted on this machine, a release older than the devvm you have, and Ubuntu's update lists that are over a week old. A mirror that stopped a few days ago looks like a quiet few days, so use one that keeps up.
+**What a mirror can still do** is hold back what's newer. devvm refuses a published base older than the newest it has accepted on this machine, a release older than the devvm you have, a snapshot whose update lists are more than a day older than its time, and, on the legacy layout, update lists more than four days older than the cloud image devvm pinned. That image's pin never moves back to an older release, but the first one comes from Ubuntu's list of releases, which isn't signed, so a mirror can make it an older release that Ubuntu signed. On the slim layout, that image runs only base's build VM. A mirror that stopped a few days ago looks like a quiet few days, so use one that keeps up.
 
 ### Set-id files on Linux hosts
 

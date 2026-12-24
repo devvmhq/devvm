@@ -21,7 +21,8 @@ type Exports struct {
 	// for none, which leaves it unset.
 	UbuntuMirror string
 	// UbuntuHosts is whether the build may reach Ubuntu's own hosts,
-	// DEVVM_UBUNTU_HOSTS, yes or no. It's always set, and false is no: a
+	// DEVVM_UBUNTU_HOSTS, yes or no. It's always set: every build's is
+	// true (build's exportsOf), and false, the zero value, is no, so a
 	// build whose exports were left unfilled lists none of Ubuntu's hosts
 	// rather than all of them.
 	UbuntuHosts bool

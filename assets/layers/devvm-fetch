@@ -277,9 +277,10 @@ answers() {
 # places packages come from (type:deb), each tried in turn, in this order: ubuntu-mirror
 # (DEVVM_UBUNTU_MIRROR); the [mirrors] entry of each of Ubuntu's archive hosts for ARCH; Ubuntu's
 # archive pool itself; and for a snapshot pin, SNAPSHOT, the snapshot service at the pin, after its
-# [mirrors] entry. With DEVVM_UBUNTU_HOSTS=no, which config.toml's snapshot = "mirror" sets,
-# Ubuntu's own hosts are left out, whatever the pin: the list then holds your mirrors alone. The
-# host always sets it, yes or no, and a build without it fails, so a lost setting never lists them.
+# [mirrors] entry. With DEVVM_UBUNTU_HOSTS=no, Ubuntu's own hosts are left out, whatever the pin:
+# the list then holds your mirrors alone. The host always sets it, today yes for every build, and
+# no only where its setting was left unfilled, and a build without it fails, so a lost setting
+# never lists them.
 # Each place that doesn't answer (answers) is left out, as apt would try it again for each package,
 # named on the standard error and in LEFT, a line each.
 mirror_list() {
