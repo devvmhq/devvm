@@ -146,6 +146,9 @@ func newSandbox(o options) (*sandbox, error) {
 		"DEVVM_SSH_PORTS": strings.Join(ssh, ","), "DEVVM_PORT_RANGE": fmt.Sprintf("%d-%d", rest.Lo, rest.Hi),
 		// Never checked for newer shared tools but by the tools section.
 		"DEVVM_NO_TOOL_CHECK": "1",
+		// devvm makes oh-my-bash's bundle on this machine, from GitHub, as
+		// a release does.
+		"DEVVM_GIT_REPOS": "own",
 		// The harness's own git commands (commit, tag -a, merge) need an
 		// identity, which a host with no global git config (or none git
 		// can guess) lacks. devvm's own git ignores every GIT_ variable, so

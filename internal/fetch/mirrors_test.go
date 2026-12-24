@@ -851,6 +851,43 @@ func TestBrokenNet(t *testing.T) {
 	}
 }
 
+// Route gives a program the address a client's request would go to: its
+// host's mirror, which then counts as used, or the address itself; and
+// fails for a table that can't be read, or an address that isn't one.
+func TestNetRoute(t *testing.T) {
+	t.Parallel()
+	n := netOf(t, map[string]string{"github.com": "https://mirror.example/gh", "cloud-images.ubuntu.com": "https://mirror.example/u"})
+	for in, want := range map[string]string{
+		"https://github.com/ohmybash/oh-my-bash": "https://mirror.example/gh/ohmybash/oh-my-bash",
+		"https://GitHub.com./x":                  "https://mirror.example/gh/x",
+		"https://example.com/x":                  "https://example.com/x",
+	} {
+		if got, err := n.Route(in); err != nil || got != want {
+			t.Errorf("%s: %s, %v; want %s", in, got, err, want)
+		}
+	}
+	if got := n.Unused(); !slices.Equal(got, []string{"cloud-images.ubuntu.com"}) {
+		t.Errorf("unused %q", got)
+	}
+	if got, err := (Net{}).Route("https://github.com/x"); err != nil || got != "https://github.com/x" {
+		t.Errorf("the zero Net: %s, %v", got, err)
+	}
+	if _, err := BrokenNet(errors.New("bad")).Route("https://github.com/x"); !errors.Is(err, ErrMirror) {
+		t.Errorf("a broken Net: %v", err)
+	}
+	if _, err := n.Route("https://github.com/%zz"); err == nil {
+		t.Error("an address that isn't one")
+	}
+	// At, which failures name, for no client and for an address that
+	// isn't one.
+	if at, mirrored := (*Client)(nil).At("https://github.com/x"); at != "https://github.com/x" || mirrored {
+		t.Errorf("no client: %s, %v", at, mirrored)
+	}
+	if at, mirrored := NewClient(n, time.Minute, HTTPSOnly).At("https://github.com/%zz"); at != "https://github.com/%zz" || mirrored {
+		t.Errorf("not an address: %s, %v", at, mirrored)
+	}
+}
+
 // Nothing is unused before the run asked for anything, so a command that
 // downloads nothing names nothing.
 func TestMirrorUnusedBeforeAny(t *testing.T) {

@@ -1,7 +1,6 @@
 package lima
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/capped"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/shell"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -142,7 +142,7 @@ func mountedCache(ctx context.Context, l *machines, vm vmname.VM, dir string) (s
 	d := shell.Quote(dir)
 	check := "if mountpoint -q " + d + "; then P=" + shell.Quote(mountinfoPath(dir)) + " " + lastMount +
 		" /proc/self/mountinfo; else echo " + notMounted + "; fi"
-	out := &capped{max: maxCheckOutput}
+	out := capped.NewBuffer(maxCheckOutput)
 	if err := inGuest(ctx, l, vm, check, backend.ExecOpts{Stdout: out}); err != nil {
 		return "", err
 	}
@@ -192,23 +192,6 @@ func bounded(cmd *exec.Cmd) *exec.Cmd {
 	cmd.WaitDelay = time.Second
 	return cmd
 }
-
-// capped keeps the first max bytes written to it, and takes the rest
-// without keeping it. Its buffer isn't embedded: io.Copy would use the
-// buffer's own ReadFrom, which keeps everything.
-type capped struct {
-	buf bytes.Buffer
-	max int
-}
-
-func (c *capped) Write(p []byte) (int, error) {
-	if room := c.max - c.buf.Len(); room > 0 {
-		c.buf.Write(p[:min(len(p), room)])
-	}
-	return len(p), nil
-}
-
-func (c *capped) String() string { return c.buf.String() }
 
 // cacheOption finds a 9p mount's cache option in its mount options.
 var cacheOption = regexp.MustCompile(`(?:^|,)cache=([^,]*)`)

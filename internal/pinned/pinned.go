@@ -10,7 +10,9 @@
 // only under the checksum its bytes have, and only when the recipe pins
 // that checksum. devvm-fetch checks each file once more when a build uses
 // it. So neither a changed file here nor another build can change what a
-// build makes.
+// build makes. A git bundle is the one file a build never gives back:
+// devvm makes it on this machine from the repository's server
+// (Cache.Bundle).
 package pinned
 
 import (
@@ -24,11 +26,13 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/hostgit"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 )
@@ -74,6 +78,10 @@ type Cache struct {
 	// Spare is the most that may be written to a folder and leave the host
 	// the room it needs (backend.Space's Spare); nil for no limit.
 	Spare func(dir string) (uint64, error)
+	// Fetch is the git that fetches a repository for its bundle
+	// (Cache.Bundle): nil for hostgit.Public, which only tests change, to
+	// reach a repository on disk.
+	Fetch func(ctx context.Context, args ...string) (*exec.Cmd, *hostgit.Progress)
 }
 
 // NewCache is d's cache for builds on h, which leave h's disk the room
@@ -239,10 +247,12 @@ func hashOf(name string) hash.Hash {
 }
 
 // checkBundle returns an error unless r starts as a git bundle of commit
-// does (gitformat-bundle(5)), as omb.sh makes one: version 2, whole, with
-// no prerequisite, and one reference, refs/heads/pinned, at commit, before
-// its pack. git checks the rest wherever it's cloned, as it works out each
-// object's ID from its bytes, down from the commit's.
+// does (gitformat-bundle(5)), as Cache.Bundle makes one: version 2, whole,
+// with no prerequisite, and one reference, refs/heads/pinned, at commit,
+// before its pack. Only devvm writes one into the cache, so this finds a
+// file that changed or was cut short; git checks the rest wherever it's
+// cloned, as it works out each object's ID from its bytes, down from the
+// commit's.
 func checkBundle(r io.Reader, commit string) error {
 	want := "# v2 git bundle\n" + commit + " refs/heads/pinned\n\nPACK"
 	got := make([]byte, len(want))

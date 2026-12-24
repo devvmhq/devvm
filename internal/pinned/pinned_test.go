@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/state"
@@ -281,7 +282,7 @@ func TestOpenCanceled(t *testing.T) {
 
 // What a build fetched is kept, read-only, under the checksum its recipe
 // pins, and the build's set is what it used of its pins, from both of the
-// VMs that a build can have.
+// VMs that a build can have, a bundle the cache gave it among them.
 func TestTake(t *testing.T) {
 	c := newCache(t)
 	a, b, big, given := sum256("a"), sum256("b"), sum512("big"), sum256("given")
@@ -289,7 +290,6 @@ func TestTake(t *testing.T) {
 	if err := bd.Downloads().Take(bytes.NewReader(stream(t,
 		entry{name: "used", data: a + "\n" + big + "\n" + given + "\n" + sum256("unpinned") + "\n" + commit + ".bundle\n"},
 		entry{name: "out/", kind: tar.TypeDir}, entry{name: "out/" + a, data: "a"}, entry{name: "out/" + big, data: "big"},
-		entry{name: "out/" + commit + ".bundle", data: bundleOf(commit)},
 	))); err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func TestTake(t *testing.T) {
 		t.Fatal(err)
 	}
 	bd.Close()
-	wantFiles(t, "the cache", c.files(), map[string]string{a: "a", b: "b", big: "big", commit + ".bundle": bundleOf(commit)})
+	wantFiles(t, "the cache", c.files(), map[string]string{a: "a", b: "b", big: "big"})
 	fi, err := os.Stat(paths.PinnedDownload(c.Dirs, a))
 	if err != nil || fi.Mode().Perm()&0o222 != 0 {
 		t.Errorf("a kept file can be written: %v, %v", fi.Mode(), err)
@@ -316,10 +316,22 @@ func TestTake(t *testing.T) {
 
 // Root in a build VM gives back what it likes, and none of it is kept but
 // a pinned file whole: nothing the recipe doesn't pin, nothing with
-// other bytes, no bundle of another commit, with another reference or a
-// prerequisite, no link, device or name out of its folder. A file that's
-// cached stays as it is.
+// other bytes, no bundle at all, however good or bad its pack, no link,
+// device or name out of its folder. A file that's cached stays as it is.
 func TestTakeHostile(t *testing.T) {
+	// No git on this machine parses what a build gives back: one that
+	// ran would leave its mark.
+	bin := t.TempDir()
+	ran := filepath.Join(t.TempDir(), "ran")
+	if err := exectest.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho \"$@\" >> "+ran+"\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	defer func() {
+		if b, err := os.ReadFile(ran); err == nil { //nolint:gosec // the test's own
+			t.Errorf("a take ran git: %s", b)
+		}
+	}()
 	a, unpinned, b := sum256("a"), sum256("unpinned"), commit+".bundle"
 	used := entry{name: "used", data: strings.Join([]string{a, unpinned, b, other + ".bundle", "../../x", ""}, "\n")}
 	for _, tc := range []struct {
@@ -335,6 +347,8 @@ func TestTakeHostile(t *testing.T) {
 		{"a second reference", []entry{used, {name: "out/" + b, data: "# v2 git bundle\n" + commit + " refs/heads/pinned\n" + other + " refs/heads/x\n\nPACK"}}},
 		{"a prerequisite", []entry{used, {name: "out/" + b, data: "# v2 git bundle\n-" + other + " x\n" + commit + " refs/heads/pinned\n\nPACK"}}},
 		{"a cut bundle", []entry{used, {name: "out/" + b, data: bundleOf(commit)[:30]}}},
+		// Whatever its pack holds, a delta bomb or unreachable junk.
+		{"a bundle of the pinned commit", []entry{used, {name: "out/" + b, data: bundleOf(commit)}}},
 		{"a link", []entry{used, {name: "out/" + a, kind: tar.TypeSymlink, link: "/etc/passwd"}}},
 		{"a hard link", []entry{used, {name: "out/" + a, kind: tar.TypeLink, link: "/etc/passwd"}}},
 		{"a device", []entry{used, {name: "out/" + a, kind: tar.TypeChar}}},
@@ -363,12 +377,14 @@ func TestTakeHostile(t *testing.T) {
 	t.Run("a cached file", func(t *testing.T) {
 		c := newCache(t)
 		c.has(a, "a")
-		bd := c.open(a)
-		if err := bd.take(bytes.NewReader(stream(t, used, entry{name: "out/" + a, data: "evil"}))); err != nil {
+		c.has(b, bundleOf(commit))
+		bd := c.open(a, b)
+		if err := bd.take(bytes.NewReader(stream(t, used, entry{name: "out/" + a, data: "evil"},
+			entry{name: "out/" + b, data: bundleOf(commit) + "junk"}))); err != nil {
 			t.Fatal(err)
 		}
 		bd.Close()
-		wantFiles(t, "the cache", c.files(), map[string]string{a: "a"})
+		wantFiles(t, "the cache", c.files(), map[string]string{a: "a", b: bundleOf(commit)})
 	})
 }
 

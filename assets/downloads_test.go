@@ -207,7 +207,10 @@ func (r ombRepo) install(t *testing.T, vm, from string) (home, out string, err e
 		t.Fatal("omb.sh pins no commit")
 	}
 	s = strings.Replace(s, "\nomb_commit="+rest[:40], "\nomb_commit="+r.commit, 1)
-	s = strings.Replace(s, "--bare https://github.com/ohmybash/oh-my-bash", "--bare "+shellQuote(from), 1)
+	if !strings.Contains(s, "\nomb_repo=https://github.com/ohmybash/oh-my-bash\n") {
+		t.Fatal("omb.sh names no repository")
+	}
+	s = strings.Replace(s, "\nomb_repo=https://github.com/ohmybash/oh-my-bash\n", "\nomb_repo="+shellQuote(from)+"\n", 1)
 	// Its tries wait on no real clock.
 	s = strings.Replace(s, "sleep ", ": ", 1)
 	home = t.TempDir()
@@ -238,10 +241,13 @@ exec /usr/bin/sed "$@"
 	return dir + string(os.PathListSeparator)
 }
 
-// omb.sh gives back a bundle of its pinned commit, and a later build makes
-// the same clone from it without GitHub. A bundle that's damaged, or that
-// lacks the commit, is passed over for GitHub's repository, and fails the
-// build when that can't be had.
+// omb.sh clones oh-my-bash at its pinned commit from GitHub's repository
+// when devvm gives it no bundle, and gives nothing back, as devvm makes
+// the bundles it keeps on the host. Given the bundle devvm makes, of the
+// pinned commit as refs/heads/pinned, it makes the same clone from it
+// without GitHub, and notes that it used it. A bundle that's damaged, or
+// that lacks the commit, is passed over for GitHub's repository, and fails
+// the build when that can't be had.
 func TestOmbBundle(t *testing.T) {
 	r := newOmbRepo(t)
 	name, gone := r.commit+".bundle", filepath.Join(t.TempDir(), "gone")
@@ -251,12 +257,16 @@ func TestOmbBundle(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 	refs := git(t, filepath.Join(home, ".oh-my-bash"), "for-each-ref")
-	used, back := gaveBack(t, vm)
-	bundle := back[name]
-	if !slices.Equal(used, []string{name}) || len(back) != 1 || !strings.HasPrefix(bundle, "# v2 git bundle\n"+r.commit+" refs/heads/pinned\n\nPACK") {
-		t.Fatalf("used %q, gave back %d files, the bundle %.80q", used, len(back), bundle)
+	if used, back := gaveBack(t, vm); len(used) != 0 || len(back) != 0 {
+		t.Fatalf("from GitHub: used %q, gave back %d files", used, len(back))
 	}
 
+	git(t, r.dir, "branch", "-f", "pinned", r.commit)
+	made := filepath.Join(t.TempDir(), "made")
+	git(t, r.dir, "bundle", "create", "-q", made, "refs/heads/pinned")
+	b, err := os.ReadFile(made) //nolint:gosec // the test's own folder
+	must(t, err)
+	bundle := string(b)
 	vm = buildVM(t, map[string]string{name: bundle})
 	if home, out, err = r.install(t, vm, gone); err != nil || !strings.Contains(out, "is from devvm's cache") {
 		t.Fatalf("from its bundle: %v: %s", err, out)
@@ -281,8 +291,8 @@ func TestOmbBundle(t *testing.T) {
 		if _, out, err := r.install(t, vm, r.dir); err != nil {
 			t.Errorf("%s: %v: %s", what, err, out)
 		}
-		if _, back := gaveBack(t, vm); back[name] != bundle {
-			t.Errorf("%s: gave back %d files, not the bundle", what, len(back))
+		if used, back := gaveBack(t, vm); len(used) != 0 || len(back) != 0 {
+			t.Errorf("%s: used %q, gave back %d files", what, used, len(back))
 		}
 		if _, out, err := r.install(t, buildVM(t, map[string]string{name: bad}), gone); err == nil {
 			t.Errorf("%s, without GitHub: no error: %s", what, out)

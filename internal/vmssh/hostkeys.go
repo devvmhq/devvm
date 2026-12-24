@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/capped"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -108,7 +109,7 @@ func PinHostKeys(ctx context.Context, d paths.Dirs, b backend.Backend, vm vmname
 	}
 	kctx, cancel := context.WithTimeout(ctx, hostKeyTimeout)
 	defer cancel()
-	out := &capped{max: hostKeysMax}
+	out := capped.NewBuffer(hostKeysMax)
 	err = b.Exec(kctx, vm, []string{"sh", "-c", hostKeyScript}, backend.ExecOpts{Stdout: out})
 	if ctx.Err() != nil {
 		return "", ctx.Err()
@@ -189,23 +190,3 @@ func recordedStart(path string) (string, error) {
 	}
 	return start, nil
 }
-
-// capped keeps the first max bytes written to it, and takes the rest
-// without keeping it. Its buffer is a field, not embedded, so it has no
-// ReadFrom, which io.Copy (os/exec's copy of a command's output) would
-// read through without end.
-type capped struct {
-	buf bytes.Buffer
-	max int
-}
-
-func (w *capped) Write(p []byte) (int, error) {
-	if room := w.max - w.buf.Len(); room > 0 {
-		w.buf.Write(p[:min(len(p), room)])
-	}
-	return len(p), nil
-}
-
-// Bytes and String are what it kept.
-func (w *capped) Bytes() []byte  { return w.buf.Bytes() }
-func (w *capped) String() string { return w.buf.String() }

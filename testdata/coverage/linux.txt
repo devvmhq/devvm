@@ -11,6 +11,7 @@ internal/basebuild 86.3
 internal/baseindex 99.4
 internal/build 88.8
 internal/build/buildtest 80.1
+internal/capped 100.0
 internal/cli 92.3
 internal/cli/docgen 86.5
 internal/cosign 88.6

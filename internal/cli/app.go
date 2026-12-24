@@ -235,6 +235,7 @@ func (a *app) vmEnv() (*vm.Env, error) {
 			return shell(cmd)
 		}
 		e.BaseURL, e.BaseKeys = a.testOverrides().baseURL(testbuild.On()), keysOf(minisign.Base, a.testOverrides().BaseKeys)
+		e.GitRepos = !testbuild.On() || a.testOverrides().GitRepos
 		if v := a.testOverrides().Volume; v != "" {
 			e.VolumesOnly = true
 			e.Volumes = func(context.Context, platform.FolderStat) (string, error) {

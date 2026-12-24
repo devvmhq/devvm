@@ -73,6 +73,12 @@ type Env struct {
 	// through config.toml's [mirrors] (settings.Net), or where they are for
 	// the zero Net, as devvm-basebuild reaches them.
 	Net fetch.Net
+	// GitRepos has a build make the bundles of the git repositories that
+	// devvm's own scripts pin, which its recipe pins, on this machine
+	// (ownRepos), from each one's server or through Net: a release's and,
+	// with DEVVM_GIT_REPOS=own, a test build's, so no other test reaches
+	// GitHub. Without it, the build clones them itself.
+	GitRepos bool
 	// ArchiveURL is Ubuntu's live archive, which the daily kernel check
 	// reads (KernelChecker): a test build's DEVVM_ARCHIVE_URL, or "" for
 	// your ubuntu-mirror or Ubuntu's own.
@@ -158,8 +164,8 @@ type Env struct {
 func withReporter(e *Env, r msg.Reporter) *Env {
 	return &Env{
 		Dirs: e.Dirs, Assets: e.Assets, Backend: e.Backend, Review: e.Review, Tools: e.Tools, From: e.From, Layout: e.Layout,
-		Snapshots: e.Snapshots, SnapshotAt: e.SnapshotAt, SnapshotURL: e.SnapshotURL, Net: e.Net, ArchiveURL: e.ArchiveURL, BaseURL: e.BaseURL,
-		Local: e.Local, BaseKeys: e.BaseKeys, Now: e.Now, Version: e.Version, Lookup: e.Lookup, Reporter: r, Pick: e.Pick,
+		Snapshots: e.Snapshots, SnapshotAt: e.SnapshotAt, SnapshotURL: e.SnapshotURL, Net: e.Net, GitRepos: e.GitRepos, ArchiveURL: e.ArchiveURL,
+		BaseURL: e.BaseURL, Local: e.Local, BaseKeys: e.BaseKeys, Now: e.Now, Version: e.Version, Lookup: e.Lookup, Reporter: r, Pick: e.Pick,
 		Force: e.Force, NoShares: e.NoShares, FreeSpace: e.FreeSpace, Building: e.Building, Arch: e.Arch, templateSize: e.templateSize,
 		publishedClient: e.publishedClient, downloadStall: e.downloadStall, downloadDelay: e.downloadDelay,
 	}

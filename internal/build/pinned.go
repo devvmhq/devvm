@@ -29,10 +29,32 @@ func pinsOf(r image.Recipe) pinned.Names {
 	return n
 }
 
+// ownRepos are the git repositories that devvm's own scripts pin
+// (pinned.RepoOf), whose bundles devvm makes on this machine; a layer of
+// yours names none. A script that can't be read names none either, and
+// its build clones what it needs.
+func ownRepos(b *Env) []pinned.Repo {
+	var repos []pinned.Repo
+	_ = fs.WalkDir(b.Assets, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil //nolint:nilerr // a folder that can't be read names none
+		}
+		if data, err := fs.ReadFile(b.Assets, name); err == nil {
+			if r, ok := pinned.RepoOf(data); ok {
+				repos = append(repos, r)
+			}
+		}
+		return nil
+	})
+	return repos
+}
+
 // buildImage has b's backend build spec, with its own variables
 // (exportsOf) and the downloads its recipe pins from devvm's cache of them
-// unless NoShares, and keeps there those that the build fetched. It
-// returns the pinned files the build used too.
+// unless NoShares, and keeps there those that the build fetched. The git
+// bundles among them that devvm's own scripts pin are made on this
+// machine first (pinned.Cache.Bundle). It returns the pinned files the
+// build used too.
 func buildImage(ctx context.Context, b *Env, spec backend.ImageSpec) (made, error) {
 	var err error
 	if spec.Exports, err = exportsOf(b); err != nil {
@@ -43,7 +65,16 @@ func buildImage(ctx context.Context, b *Env, spec backend.ImageSpec) (made, erro
 		return made{Built: out}, err
 	}
 	c := pinned.NewCache(b.Dirs, b.Reporter, backend.Space{Free: b.FreeSpace}, b.Backend)
-	d, err := c.Open(ctx, pinsOf(spec.Recipe))
+	pins := pinsOf(spec.Recipe)
+	for _, r := range ownRepos(b) {
+		if !b.GitRepos || !pins[r.Name()] {
+			continue
+		}
+		if err := c.Bundle(ctx, b.Net, r); err != nil {
+			return made{}, err
+		}
+	}
+	d, err := c.Open(ctx, pins)
 	if err != nil {
 		return made{}, err
 	}

@@ -1,9 +1,33 @@
 package platform
 
 import (
+	"errors"
 	"slices"
 	"testing"
+	"time"
 )
+
+// Each clipboard error says what failed, naming the tool, and several
+// files copied is ErrClipManyFiles with how many.
+func TestClipErrors(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{&ClipManyFiles{N: 3}, "several files on the clipboard"},
+		{&ClipToolMissing{Tool: "xclip"}, "xclip isn't installed"},
+		{&ClipToolFailed{Tool: "wl-paste", Stderr: " no compositor\n"}, "wl-paste failed: no compositor"},
+		{&ClipToolSlow{Tool: "pbpaste", Wait: 30 * time.Second}, "pbpaste didn't finish within 30s"},
+	} {
+		if got := c.err.Error(); got != c.want {
+			t.Errorf("%T: %q, want %q", c.err, got, c.want)
+		}
+	}
+	var many *ClipManyFiles
+	if err := error(&ClipManyFiles{N: 2}); !errors.Is(err, ErrClipManyFiles) || !errors.As(err, &many) || many.N != 2 || errors.Is(err, ErrClipTooLarge) {
+		t.Errorf("several files: %v", err)
+	}
+}
 
 // A clipboard tool's failure is an empty clipboard only when it says so
 // in its own words; anything else, such as a display or a compositor that

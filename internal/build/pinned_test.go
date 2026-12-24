@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/paths"
@@ -99,6 +101,65 @@ func TestBuildPinnedDownloads(t *testing.T) {
 	}
 	if again, err := b.Key("foo"); err != nil || again != key {
 		t.Errorf("without the cache, foo's key is %s, not %s: %v", again, key, err)
+	}
+}
+
+// A build whose recipe pins a repository that devvm's own scripts name
+// (pinned.RepoOf) has devvm make its bundle on this machine first, when
+// GitRepos says so, and goes on when there's none to be had, from a server
+// that doesn't answer; a layer of yours that names one gets none made,
+// and without GitRepos no build does.
+func TestBuildOwnRepos(t *testing.T) {
+	const pin = "94c2977eda06f230aafa9628fcd869123f01896b"
+	lines := "omb_repo=https://127.0.0.1:9/omb\nomb_commit=" + pin + "\n"
+	for _, tc := range []struct {
+		name     string
+		gitRepos bool
+		feature  bool // omb.sh, devvm's own, names it, or else a layer
+		tried    bool
+	}{
+		{"devvm's script", true, true, true},
+		{"without GitRepos", false, true, false},
+		{"a layer of yours", true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, _ := testEnv(t)
+			b.GitRepos = tc.gitRepos
+			var log strings.Builder
+			fake(b).Log = &log
+			target := image.Name("foo")
+			if tc.feature {
+				write(t, filepath.Join(assetsDir(b), "features", "omb.sh"), "#!/bin/bash\n"+lines)
+				write(t, b.Dirs.Settings(), `{"features": ["omb"]}`)
+				target = image.Base
+			} else {
+				write(t, filepath.Join(b.Dirs.Layers(), "foo.sh"), "#!/bin/bash\n"+lines)
+			}
+			if err := (Builds{b}).Build(t.Context(), target); err != nil {
+				t.Fatal(err)
+			}
+			if tried := strings.Contains(log.String(), "so the build clones it"); tried != tc.tried {
+				t.Errorf("made a bundle: %v, want %v\nthe run log: %s", tried, tc.tried, log.String())
+			}
+			if got := namesIn(t, paths.PinnedDownloads(b.Dirs)); len(got) != 0 {
+				t.Errorf("the cache holds %q", got)
+			}
+		})
+	}
+}
+
+// devvm's own scripts name oh-my-bash's repository, at the commit omb.sh
+// pins.
+func TestOwnRepos(t *testing.T) {
+	got := ownRepos(&Env{Assets: assets.FS})
+	data, err := fs.ReadFile(assets.FS, "features/omb.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := pinned.Names{}
+	n.Add(data)
+	if len(got) != 1 || got[0].URL != "https://github.com/ohmybash/oh-my-bash" || !n[got[0].Name()] {
+		t.Errorf("got %+v", got)
 	}
 }
 

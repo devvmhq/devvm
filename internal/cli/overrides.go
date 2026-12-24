@@ -76,6 +76,12 @@ type Overrides struct {
 	// public keys, as ROLE=KEY words, or "none" for no base keys at all
 	// (keysOf).
 	BaseURL, BaseKeys string
+	// GitRepos (DEVVM_GIT_REPOS=own) has a test build make the bundles of
+	// the git repositories that devvm's scripts pin on this machine, from
+	// each repository's own address, as a release does (build.Env's
+	// GitRepos); a test build without it makes none, so its builds clone
+	// them, and no CLI test reaches GitHub.
+	GitRepos bool
 	// LockOrder, in every test build, checks the order the state's
 	// locks are taken in (state.CheckLockOrder), and that every lock's
 	// wait shows (platform.CheckWaiting).
@@ -221,6 +227,7 @@ func readOverrides(getenv func(string) string) (Overrides, error) {
 		ArchiveURL:  getenv("DEVVM_ARCHIVE_URL"),
 		BaseURL:     getenv("DEVVM_BASE_URL"),
 		BaseKeys:    getenv("DEVVM_BASE_KEYS"),
+		GitRepos:    getenv("DEVVM_GIT_REPOS") == "own",
 		LockOrder:   true,
 	}, nil
 }

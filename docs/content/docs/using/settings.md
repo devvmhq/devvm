@@ -150,7 +150,7 @@ ubuntu-mirror = "http://mirror.example.com/ubuntu-ports"   # in ~/.config/devvm/
 
 | Host | What devvm downloads from it |
 | --- | --- |
-| `github.com` | devvm's [published base](images.md#where-base-comes-from) and kernels, and the releases that [devvm upgrade](upgrading.md#upgrading) and [the release check](#the-release-check) read |
+| `github.com` | devvm's [published base](images.md#where-base-comes-from) and kernels, the releases that [devvm upgrade](upgrading.md#upgrading) and [the release check](#the-release-check) read, and oh-my-bash's git repository, which git on this machine fetches once for [devvm's copy](images.md#rebuilding), so your mirror must serve git's own protocol over https for it. A build clones it from GitHub when it can't |
 | `release-assets.githubusercontent.com` | the same files, only when your mirror of `github.com` hands GitHub's redirects back to devvm. Nexus follows them itself |
 | `cloud-images.ubuntu.com` | the Ubuntu cloud image that builds start from, and its signed checksums |
 | `snapshot.ubuntu.com` | the state of Ubuntu's archive that base's packages are pinned to, and the packages of it that a build finds nowhere else |

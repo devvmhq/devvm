@@ -190,14 +190,17 @@ func devvmLayers() []layer {
 			to: []string{"..."},
 		},
 		{
-			name: "leaves import nothing of devvm's",
+			// internal/capped, a leaf too, holds what a program writes to
+			// a cap, which internal/platform's clipboard tools need.
+			name: "leaves import nothing of devvm's but internal/capped",
 			from: []string{
 				"assets", "locales", "packaging", "internal/platform", "internal/msg/gen", "internal/testbuild",
 				"internal/shell", "internal/vmname", "internal/fetch", "internal/jsonc",
 				"internal/redact", "internal/agents", "internal/safefile", "internal/landlock", "internal/leaktest", "internal/memnet", "internal/minisign/...",
-				"internal/baseindex", "internal/exectest",
+				"internal/baseindex", "internal/exectest", "internal/capped",
 			},
-			to: []string{"..."},
+			exceptTo: []string{"internal/capped"},
+			to:       []string{"..."},
 		},
 		{
 			// Agents' logins hold their tokens: the package that reads,
@@ -427,7 +430,7 @@ func devvmGoroutineSites() map[string]string {
 		"internal/tools/tools.go: bounded":                  "bounded's <-kept, the log's keeper (vmlog.Keep) ending with bounded's cancel",
 		"internal/fetch/resume.go: Resumable.try":           detached + "the stall's AfterFunc, which only cancels the try's own context, and which the try's deferred stop ends",
 		"internal/hostgit/limits.go: readLimited":           detached + "a read's time limit, an AfterFunc that only cancels the command's own context and ends at once; a command that ended first leaves it to fire on nothing, as hostgit never sees its end",
-		"internal/hostgit/limits.go: Transfer":              detached + "a transfer's stall limit, an AfterFunc that only cancels the command's own context and ends at once, put off by each read or write of its Progress; a transfer that ended first leaves it to fire on nothing",
+		"internal/hostgit/limits.go: transfer":              detached + "a transfer's stall limit, an AfterFunc that only cancels the command's own context and ends at once, put off by each read or write of its Progress; a transfer that ended first leaves it to fire on nothing",
 		"internal/desktop/relay.go: Relay.Serve":            "Serve's wg.Wait, for each connection's handle; the listener's closer ends with Serve's deferred cancel",
 		"internal/desktop/relay.go: Relay.dialVM":           detached + "the VM's handshake, which ends once dialVM closes the VM's connection at a timeout or ctx's end, its result in a buffered channel",
 		"internal/desktop/relay.go: Relay.carry":            detached + "the closer, which carry's deferred cancel ends, and the copy to the viewer, which ends once the closer closes both connections",
@@ -547,6 +550,7 @@ func devvmStatusSites() map[string]string {
 		"internal/ubuntu/ubuntu.go: Finder.get":                   build,
 		"internal/ubuntu/snapshot.go: Finder.SnapshotList":        "under its caller's status line: a slim build's lists that devvm hasn't kept (snapshot_lists_fetching)",
 		"internal/build/pinned.go: Images.StalePinned":            "walks devvm's own files, which the binary holds, for the pins in them",
+		"internal/build/pinned.go: ownRepos":                      "walks devvm's own files, which the binary holds, for the git repositories they pin",
 		"internal/build/published.go: PublishedBases.fetch":       "under PublishedBases.Newest's status line (base_published_finding)",
 		"internal/build/published.go: newestTag":                  "under PublishedBases.Newest's status line (base_published_finding)",
 		"internal/ubuntu/ubuntu.go: Download":                     "under its caller's status line: Lima's download of the cloud image (downloading_ubuntu)",
@@ -605,6 +609,8 @@ func devvmStatusSites() map[string]string {
 		"internal/vm/cloneconfig.go: repoHooksPath":               clone,
 		"internal/vm/cloneconfig.go: seedConfig.readHooks":        clone,
 		"internal/vm/cloneconfig.go: seedConfig.readHooksFolder":  clone,
+		"internal/pinned/bundle.go: Cache.makeBundle":             build,
+		"internal/pinned/bundle.go: pin":                          build,
 		"internal/vm/cloneremotes.go: remoteSet.reread":           clone,
 		"internal/vm/cloneremotes.go: vmRemotes":                  clone,
 		"internal/vm/clonelfs.go: lfsStorage":                     clone,

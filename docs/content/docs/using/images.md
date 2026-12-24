@@ -353,7 +353,7 @@ devvm rebuild docker         # the docker layer again, on base as it is now
 - **On the slim layout, `devvm rebuild base`** first looks for devvm's newest published base, and when it's from a newer state of Ubuntu's archive than base on this machine, devvm downloads it rather than building one, as on a [first run](#where-base-comes-from).
 - **Otherwise, or with `--local`,** devvm builds base, and without `--local` it says why it didn't download. On Lima it pins the newest cloud image and Ubuntu's archive as it was an hour before, so a slim base rebuilt within that hour builds nothing new, and says so.
 
-- **A file that a script downloads by its checksum,** as `devvm-fetch` does, downloads once. devvm keeps a copy of each one that a build on this machine fetched, and later builds of any image or shared tool that ask for the same file take it from there, so they don't need the server it came from ([the files that builds keep](../internals/images.md#the-files-that-builds-keep)).
+- **A file that a script downloads by its checksum,** as `devvm-fetch` does, downloads once. devvm keeps a copy of each one that a build on this machine fetched, and later builds of any image or shared tool that ask for the same file take it from there, so they don't need the server it came from. oh-my-bash, which its feature clones at a pinned commit, is kept too, as a copy that devvm makes on this machine from oh-my-bash's own repository the first time a build needs it ([the files that builds keep](../internals/images.md#the-files-that-builds-keep)).
 
 [Rebuilding](../internals/images.md#rebuilding) explains how devvm tells which images to build again.
 

@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/capped"
 )
 
 // clipStderrMax is the most of a clipboard tool's stderr devvm keeps.
@@ -60,7 +62,7 @@ func runClipTool(ctx context.Context, tool string, args []string, limit int64, w
 	defer cancel()
 	cmd := exec.CommandContext(run, tool, args...) //nolint:gosec // devvm's own arguments: the tool, its switches and a type it listed
 	out := &clipOut{max: limit, cancel: cancel}
-	stderr := &capped{max: clipStderrMax}
+	stderr := capped.NewBuffer(clipStderrMax)
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = out, stderr, pipesWait
 	err := cmd.Run()
 	switch {
@@ -125,22 +127,3 @@ func (w *clipOut) Write(p []byte) (int, error) {
 	}
 	return w.buf.Write(p)
 }
-
-// capped keeps the first max bytes written to it, and takes the rest
-// without keeping it. Its buffer is a field, not embedded, so it has no
-// ReadFrom, which io.Copy (os/exec's copy of a command's output) would
-// read through without end.
-type capped struct {
-	buf bytes.Buffer
-	max int
-}
-
-func (w *capped) Write(p []byte) (int, error) {
-	if room := w.max - w.buf.Len(); room > 0 {
-		w.buf.Write(p[:min(len(p), room)])
-	}
-	return len(p), nil
-}
-
-// String is what it kept.
-func (w *capped) String() string { return w.buf.String() }

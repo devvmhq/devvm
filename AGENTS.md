@@ -27,6 +27,7 @@ Each package's concerns and identifiers: [The packages](docs/content/docs/contri
 | `internal/redact/` | passwords out of logs; `Secret`, the type of every secret's value |
 | `internal/vmlog/` | every log a VM can drive (but the proxy's own): its rate, its cap while it runs, and the backend's logs, serial consoles' included |
 | `internal/safefile/` | every read of a file a VM can write or swap |
+| `internal/capped/` | what a program writes, held to a cap: passed on (`Writer`) or kept (`Buffer`); stdlib only |
 | `internal/landlock/` | Linux's sandbox for the proxy's child: Landlock and the hand-written seccomp filter (`Self`) |
 | `internal/devcontainer/`, `internal/jsonc/` | a project's devcontainer.json; JSON with comments |
 | `internal/tools/` | the shared tools: the lock, host mise, the daily check, tool image builds, the share |

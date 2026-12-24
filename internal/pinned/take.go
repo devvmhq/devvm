@@ -77,6 +77,12 @@ func (b *Build) takeWithin(r io.Reader, most takeLimits) error {
 			}
 		case !inOut || h.Typeflag != tar.TypeReg:
 			left.out(h.Name, "it isn't a file of the build's downloads")
+		case strings.HasSuffix(file, bundleExt):
+			// A pack is checked only by parsing it, and one that root in
+			// the build VM made can be built to take this machine's
+			// memory as git parses it, so devvm makes its own
+			// (Cache.Bundle).
+			left.out(file, "devvm makes the git bundles it keeps on this machine")
 		case !b.pins[file]:
 			left.out(file, "the build's recipe doesn't pin it")
 		case !b.used[file]:
@@ -151,19 +157,11 @@ func (b *Build) keep(r io.Reader, name string, size int64) (why, err error) {
 // write copies r to f, read-only from then on, and returns an error unless
 // it's what name says.
 func (b *Build) write(f *os.File, r io.Reader, name string) error {
-	commit, bundle := strings.CutSuffix(name, bundleExt)
 	h := hashOf(name)
 	if _, err := io.Copy(io.MultiWriter(f, h), r); err != nil {
 		return err
 	}
-	if bundle {
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return err
-		}
-		if err := checkBundle(f, commit); err != nil {
-			return err
-		}
-	} else if hex.EncodeToString(h.Sum(nil)) != name {
+	if hex.EncodeToString(h.Sum(nil)) != name {
 		return errors.New("its bytes have another checksum")
 	}
 	return f.Chmod(0o444)

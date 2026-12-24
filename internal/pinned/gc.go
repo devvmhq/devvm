@@ -64,7 +64,7 @@ func FindStale(d paths.Dirs, needed Names, gone Gone, now time.Time) (Stale, err
 		case isFile(name, fi) && !needed[name] && !used[name]:
 			s.Paths = append(s.Paths, path)
 			s.Size += fi.Size()
-		case IsShare(name) && !InUse(path):
+		case IsShare(name) && !InUse(path), isTaken(name, fi):
 			s.Paths = append(s.Paths, path)
 		}
 	}
@@ -75,6 +75,12 @@ func FindStale(d paths.Dirs, needed Names, gone Gone, now time.Time) (Stale, err
 // that a build was still writing included.
 func isFile(name string, fi fs.FileInfo) bool {
 	return fi.Mode().IsRegular() && (fileName.MatchString(name) || strings.HasPrefix(name, takenPrefix))
+}
+
+// isTaken reports whether the cache's entry name is the repo that a
+// bundle is made in (Cache.Bundle), which a killed devvm left.
+func isTaken(name string, fi fs.FileInfo) bool {
+	return fi.IsDir() && strings.HasPrefix(name, takenPrefix)
 }
 
 // old reports whether a file or folder of the cache hasn't changed for Age

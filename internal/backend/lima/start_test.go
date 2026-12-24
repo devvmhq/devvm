@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/capped"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/ports"
@@ -852,7 +853,7 @@ func TestRemountBounded(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 	cmd := bounded(exec.CommandContext(ctx, "sh", "-c", "sleep 30 & echo started; sleep 30"))
-	out := &capped{max: 4}
+	out := capped.NewBuffer(4)
 	cmd.Stdout = out
 	start := time.Now()
 	_ = logRunner{}.Attach(cmd)

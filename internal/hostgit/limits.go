@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os/exec"
+	"strconv"
 	"time"
 )
 
@@ -145,8 +146,43 @@ func (r progressReader) Read(b []byte) (int, error) {
 // limit without progress through the streams its caller wraps with the
 // Progress it returns.
 func Transfer(ctx context.Context, args ...string) (*exec.Cmd, *Progress) {
+	return transfer(ctx, nil, args)
+}
+
+// transfer is Transfer with the config pairs extra after hardened's.
+func transfer(ctx context.Context, extra [][2]string, args []string) (*exec.Cmd, *Progress) {
 	limited, cancel := context.WithCancelCause(ctx)
 	l := limitsOf(ctx).Stall
 	p := &Progress{timer: time.AfterFunc(l, func() { cancel(ErrStalled) }), limit: l}
-	return command(limited, withRepoOff(readLimited(ctx), args), args), p
+	return command(limited, append(withRepoOff(readLimited(ctx), args), extra...), args), p
+}
+
+// AllocLimit is the most memory a public fetch's git takes in one
+// allocation (Public): far past any object of a repository that a script
+// of devvm's pins, and far below what a pack built to take a machine's
+// memory asks for at once.
+const AllocLimit = 256 << 20
+
+// Public is Transfer for git that gets a public repository over https,
+// such as one at a commit that devvm's own scripts pin, from its server
+// or your mirror of it. Its git reaches https alone, in place of ssh
+// (GIT_ALLOW_PROTOCOL, which redirects keep to as well), follows no
+// redirect (http.followRedirects), so it reaches only the address its
+// caller gives, sends no login, as it has no credential helper, and
+// checks each object it receives (transfer.fsckObjects). A server can
+// send a pack built to take all of the machine's memory as git resolves
+// it, so git's memory is bounded twice: no allocation of more than
+// AllocLimit (GIT_ALLOC_LIMIT, which git's own allocator reads), and one
+// thread resolving deltas (pack.threads, which index-pack reads when a
+// fetch gives it no --threads), as each thread holds a delta's base and
+// result of its own.
+func Public(ctx context.Context, args ...string) (*exec.Cmd, *Progress) {
+	cmd, p := transfer(ctx, [][2]string{
+		{"http.followRedirects", "false"},
+		{"transfer.fsckObjects", "true"},
+		{"pack.threads", "1"},
+	}, args)
+	// Later than command's, and so the values git gets.
+	cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL=https", "GIT_ALLOC_LIMIT="+strconv.Itoa(AllocLimit))
+	return cmd, p
 }

@@ -12,8 +12,9 @@
 // (filter.*, for git status), no diff programs (diff.external, and each
 // diff driver's textconv and command), no alternates' refs command, no editor,
 // pager, askpass or credential helper, and over no transport but ssh
-// (protocol.allow). Its HOME holds nothing (os.DevNull), and it reads no
-// global or system config (GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM), so
+// (protocol.allow), or https alone for Public's. Its HOME holds nothing
+// (os.DevNull), and it reads no global or system config
+// (GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM), so
 // neither your own config nor a repo's ~/ path reaches it. It ignores the
 // git variables of the environment devvm runs in (GIT_DIR, GIT_CONFIG_*
 // and the rest), which would point it at another repo or config, finds

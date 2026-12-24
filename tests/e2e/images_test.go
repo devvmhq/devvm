@@ -834,6 +834,10 @@ func imagesDownloads(s *S, kb string) {
 		if kb == "" || before == "" || len(names) < 5 {
 			return fmt.Errorf("base's record names %d downloads", len(names))
 		}
+		// oh-my-bash's bundle, which devvm made on this machine.
+		if !slices.ContainsFunc(names, func(n string) bool { return strings.HasSuffix(n, ".bundle") }) {
+			return fmt.Errorf("base's record names no git bundle: %q", names)
+		}
 		for _, n := range names {
 			f := filepath.Join(s.Paths.Devvm, "downloads", n)
 			if got, err := fileSHA256(f); err != nil || len(n) == 64 && got != n {

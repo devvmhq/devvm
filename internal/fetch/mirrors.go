@@ -215,17 +215,55 @@ func plain(req *http.Request) string {
 // At is where a request for address goes first, as failures name it: the
 // mirror's when its host has one (mirrored), and address itself otherwise.
 func (c *Client) At(address string) (at string, mirrored bool) {
-	if c == nil || c.net.m == nil {
+	if c == nil {
+		return address, false
+	}
+	return c.net.at(address)
+}
+
+// at is Client.At's, for n.
+func (n Net) at(address string) (at string, mirrored bool) {
+	if n.m == nil {
 		return address, false
 	}
 	u, err := url.Parse(address)
 	if err != nil {
 		return address, false
 	}
-	if _, to := c.net.m.find(u); to != nil {
+	if _, to := n.m.find(u); to != nil {
 		return to.String(), true
 	}
 	return address, false
+}
+
+// Route is the address that a program devvm runs on this machine, such as
+// git, gets in place of address, as a client's request for it would go:
+// its host's mirror, counted as used (Unused), or address itself. It fails
+// with ErrMirror for a table that can't be read. The program's requests
+// are the caller's to keep free of any login or key, as no client is
+// there to refuse them (plain).
+func (n Net) Route(address string) (string, error) {
+	if err := n.Err(); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrMirror, err)
+	}
+	if n.m == nil {
+		return address, nil
+	}
+	u, err := url.Parse(address)
+	if err != nil {
+		return "", err
+	}
+	name, to := n.m.find(u)
+	n.m.mu.Lock()
+	n.m.asked = true
+	if to != nil {
+		n.m.used[name] = true
+	}
+	n.m.mu.Unlock()
+	if to == nil {
+		return address, nil
+	}
+	return to.String(), nil
 }
 
 // Mirrored reports whether any request of the client's may go through a
