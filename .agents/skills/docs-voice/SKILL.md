@@ -61,6 +61,16 @@ After:
 
 The rest would move to a new The run log section on How it works' Overview, which the after version links to: the 4 MiB cap on a VM command's output and the `devvm: truncated` line, the build proxy's password, a proxy address without a scheme, passwords written in pieces, the VM's setup and a `devcontainer.json`'s commands being covered, `-v` showing the log's own lines with control characters dropped, and Lima's `ha.stderr.log`, where devvm replaces each password with as many `*`, warns when it can't and lets you delete the file.
 
+## Talk about devvm, not the docs
+
+Every page of the site but Contributing's (`docs/content/docs/contributing/`), the home page and the release pages included, tells the reader about devvm and what they do with it. Those pages never describe the project's own rules or process, how the docs are organised or kept current, or how the changelog and the release notes are written. Lines such as "These are the one part of the docs that describes what changed" or "The changelog keeps one or two sentences for each change" belong in Contributing, if anywhere. A link that says where the reader goes next, such as "the full story is on the release's page", is fine.
+
+`scan.sh -p meta FILE` flags candidates, such as "changelog", "release notes", "these pages" and "every other page", on every page but Contributing's. On the Releases page, `TestReleasesIndex` fails on them.
+
+## The Releases page
+
+The Releases section's own page, `docs/content/docs/releases/_index.md`, is a list a reader skims to find the release that matters to them. It has one line that says what each release's page holds, then one entry for each release page, newest first: `- [0.2.2](0.2.2.md):` and the release's biggest change, in one or two sentences of at most 45 words in all. Everything else about a release, its other changes included, goes on its own page. `TestReleasesIndex`, in `mise run lint:docs` and `mise run test`, fails an entry over two sentences or 45 words, a release page with no entry, a second paragraph, and anything else on the page.
+
 ## Scope
 
 All prose in the repo:

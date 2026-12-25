@@ -13,6 +13,9 @@
 # -p long show each with its words. A colon-ended paragraph of 40 words or
 # fewer introduces the block after it, so it doesn't count in a run.
 #
+# meta flags prose about the project's own rules, the docs' organisation or
+# how the changelog is kept, on every page but Contributing's.
+#
 # A .toml file is scanned as messages (locales/en.toml): only the other and
 # one strings, with their {{.fields}} read as code spans. -v shows each hit's
 # message ID, and -m REGEX scans only the messages whose ID matches.
@@ -34,7 +37,7 @@ while [ $# -gt 0 ]; do
 		shift
 		;;
 	-h | --help)
-		sed -n '2,18s/^# \{0,1\}//p' "$0"
+		sed -n '2,21s/^# \{0,1\}//p' "$0"
 		exit 0
 		;;
 	--) shift && break ;;
@@ -80,7 +83,8 @@ hedge	wi	generally|typically|usually|essentially|basically|simply|just|really|ac
 token	wi	token|tokens'
 if [ "$mode" = md ]; then
 	patterns="$patterns
-short	-	(^|[.!?] )(- |[0-9]+\. )?[^ .!?:;#|0-9-][^ .!?:;]*( [^ .!?:;]+){0,5}[.!?]( |\$)"
+short	-	(^|[.!?] )(- |[0-9]+\. )?[^ .!?:;#|0-9-][^ .!?:;]*( [^ .!?:;]+){0,5}[.!?]( |\$)
+meta	wi	every other page|the one part of the docs|these pages|changelog|release notes|the docs are|the docs (describe|cover)|our (policy|rules|process)"
 else
 	patterns="$patterns
 lower	-	^[a-z]
@@ -192,6 +196,15 @@ paras() { # file what
 		END { endblock(); flush() }' "$1"
 }
 
+# meta, prose about the project's own rules, the docs' organisation or how
+# the changelog is kept, is only for Contributing, so it isn't looked for
+# there, and the table shows - for it.
+skipped() { # pattern file
+	[ "$1" = meta ] || return 1
+	case $2 in */contributing/*) return 0 ;; esac
+	return 1
+}
+
 hits() { # flags regex: matching lines (-n) or matches (-o) from stdin
 	local flags=$1 re=$2 mode=$3 opts=-E
 	case $flags in *w*) opts="$opts -w" ;; esac
@@ -214,6 +227,7 @@ for f in "$@"; do
 	if [ "$verbose" = 1 ]; then
 		while IFS='	' read -r name flags re; do
 			[ -z "$only" ] || [ "$only" = "$name" ] || continue
+			! skipped "$name" "$f" || continue
 			printf '%s\n' "$text" | hits "$flags" "$re" -n |
 				while IFS=: read -r n _; do
 					printf '%s:%s: [%s] %s\n' "$f" "$n" "$name" "$(shown "$f" "$n")"
@@ -237,6 +251,10 @@ EOF
 	sents=$(printf '%s\n' "$text" | hits - '[a-z)`][.!?]( |$)' -o | wc -l | tr -d ' ')
 	printf '%-44s %6s %5s' "$f" "$words" "$sents"
 	while IFS='	' read -r name flags re; do
+		if skipped "$name" "$f"; then
+			printf ' %5s' -
+			continue
+		fi
 		printf ' %5s' "$(printf '%s\n' "$text" | hits "$flags" "$re" -o | wc -l | tr -d ' ')"
 	done <<EOF
 $patterns

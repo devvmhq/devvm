@@ -79,6 +79,9 @@ run = [
   # The changelog: each entry from 0.2.0-rc.1 on, and Unreleased, sorted
   # by audience in its groups, one short line each with its links.
   "go test ./internal/cli/docgen -run '^TestChangelog(Shape|Problems)$'",
+  # The Releases page: one line, then each release's biggest change in one
+  # or two sentences, with nothing about the docs or the changelog.
+  "go test ./internal/cli/docgen -run '^TestReleasesIndex(Problems)?$'",
   # The site builds with no warning, a deprecation's included, into a folder
   # the run removes, and its pages and stylesheets load nothing from another
   # host.
