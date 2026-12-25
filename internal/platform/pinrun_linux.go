@@ -60,20 +60,23 @@ func runChild(cmd *exec.Cmd) error {
 // PinAll makes the mounts of the namespace it runs in (RunInNamespace's)
 // private and pins each of pins beneath the folder root, in order, then
 // checks each is pinned. It stops at the first that fails.
-func PinAll(root string, pins []Pin) error {
+func PinAll(root string, pins []Pin) error { return kernelMounts().pinAll(root, pins) }
+
+// pinAll is PinAll with m's calls.
+func (m mounts) pinAll(root string, pins []Pin) error {
 	r, err := OpenRoot(root)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = r.Close() }()
-	if err := PrivateMounts(); err != nil {
+	if err := m.private(); err != nil {
 		return err
 	}
 	for _, p := range pins {
-		if err := PinBeneath(r, p.Path, p.ReadOnly); err != nil {
+		if err := m.pinBeneath(r, p.Path, p.ReadOnly); err != nil {
 			return err
 		}
-		if !Pinned(r, p.Path, p.ReadOnly) {
+		if !m.pinned(r, p.Path, p.ReadOnly) {
 			return &os.PathError{Op: "pin", Path: p.Path, Err: errors.New("not pinned once bound")}
 		}
 	}
@@ -88,6 +91,11 @@ func PinAll(root string, pins []Pin) error {
 // or a watch, that fails stops it before argv runs, so argv never runs
 // unpinned, and never outlives what keeps its pins.
 func RunPinned(root string, pins []Pin, argv []string, every time.Duration, report func(path, what string)) error {
+	return kernelMounts().runPinned(root, pins, argv, every, report)
+}
+
+// runPinned is RunPinned with m's calls.
+func (m mounts) runPinned(root string, pins []Pin, argv []string, every time.Duration, report func(path, what string)) error {
 	r, err := OpenRoot(root)
 	if err != nil {
 		return err
@@ -99,14 +107,14 @@ func RunPinned(root string, pins []Pin, argv []string, every time.Duration, repo
 		return err
 	}
 	defer unwatch()
-	if err := PinAll(root, pins); err != nil {
+	if err := m.pinAll(root, pins); err != nil {
 		return err
 	}
 	cmd := exec.Command(argv[0], argv[1:]...) //nolint:noctx,gosec // devvm itself, which becomes QEMU
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 	done := make(chan error, 1)
 	go func() { done <- runChild(cmd) }()
-	return keep(r, pins, changed, done, every, report)
+	return m.keep(r, pins, changed, done, every, report)
 }
 
 // pinFolders are the folders RunPinned watches: each pin's folder, and
@@ -132,7 +140,7 @@ func pinFolders(root string, pins []Pin) []string {
 // child's end, which it returns. It tells report each pin made again
 // (PinAgain), and once, until it's pinned again, each it can't make again
 // (PinLinked for another name, else PinLost).
-func keep(r *os.File, pins []Pin, changed <-chan struct{}, done <-chan error, every time.Duration, report func(path, what string)) error {
+func (m mounts) keep(r *os.File, pins []Pin, changed <-chan struct{}, done <-chan error, every time.Duration, report func(path, what string)) error {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	lost := map[string]bool{}
@@ -144,12 +152,12 @@ func keep(r *os.File, pins []Pin, changed <-chan struct{}, done <-chan error, ev
 		case <-tick.C:
 		}
 		for _, p := range pins {
-			if Pinned(r, p.Path, p.ReadOnly) {
+			if m.pinned(r, p.Path, p.ReadOnly) {
 				continue
 			}
 			// Gone, a symlink now, or another name: nothing to pin
 			// until it's back.
-			switch err := PinBeneath(r, p.Path, p.ReadOnly); {
+			switch err := m.pinBeneath(r, p.Path, p.ReadOnly); {
 			case err == nil:
 				lost[p.Path] = false
 				report(p.Path, PinAgain)
@@ -201,8 +209,11 @@ func Probe(argv func(dir string) []string, timeout time.Duration) error {
 
 // ProbePin runs in a namespace of its own: it pins dir/f read-only and checks
 // that writing it fails as a read-only file system's does.
-func ProbePin(dir string) error {
-	if err := PinAll(dir, []Pin{{Path: "f", ReadOnly: true}}); err != nil {
+func ProbePin(dir string) error { return kernelMounts().probePin(dir) }
+
+// probePin is ProbePin with m's calls.
+func (m mounts) probePin(dir string) error {
+	if err := m.pinAll(dir, []Pin{{Path: "f", ReadOnly: true}}); err != nil {
 		return err
 	}
 	return readOnlyFS(filepath.Join(dir, "f"))

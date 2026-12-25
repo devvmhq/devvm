@@ -102,6 +102,26 @@ func linked(f *os.File, st *unix.Stat_t) bool {
 	return false
 }
 
+// mounts are the kernel's calls that bind a pin and tell one: the
+// kernel's own (kernelMounts), or a test's, which keeps its binds in
+// memory, so that what pins and keeps them runs on a host whose kernel
+// gives devvm no namespace to bind in (Ubuntu's AppArmor) too.
+type mounts struct {
+	// private makes every mount in this namespace private (PrivateMounts).
+	private func() error
+	// bind binds target, a file or a folder that rel names, over itself,
+	// read-only when readOnly: errMovedAway when it went before the bind.
+	bind func(target *os.File, rel string, readOnly bool) error
+	// bound says whether f is a mount's root, and whether that mount's
+	// file system is read-only.
+	bound func(f *os.File) (root, readOnly bool)
+}
+
+// kernelMounts are the kernel's own mount calls.
+func kernelMounts() mounts {
+	return mounts{private: PrivateMounts, bind: bindOver, bound: mountRoot}
+}
+
 // PinBeneath binds rel, beneath root, over itself, read-only when
 // readOnly: a folder or a file, never a symlink or through one, nor a
 // file with another name (ErrLinked), or a folder holding one. It needs
@@ -109,13 +129,18 @@ func linked(f *os.File, st *unix.Stat_t) bool {
 // over rel as it pins (git config on the host) leaves the bind a target
 // no longer there, which it opens again: what the rename left is pinned.
 func PinBeneath(root *os.File, rel string, readOnly bool) error {
+	return kernelMounts().pinBeneath(root, rel, readOnly)
+}
+
+// pinBeneath is PinBeneath with m's calls.
+func (m mounts) pinBeneath(root *os.File, rel string, readOnly bool) error {
 	for range pinTries - 1 {
-		err := pinOnce(root, rel, readOnly)
+		err := m.pinOnce(root, rel, readOnly)
 		if !errors.Is(err, errMovedAway) {
 			return err
 		}
 	}
-	return pinOnce(root, rel, readOnly)
+	return m.pinOnce(root, rel, readOnly)
 }
 
 // pinTries is how many times PinBeneath opens rel again, each time a
@@ -130,7 +155,7 @@ var errMovedAway = errors.New("moved away as it was pinned")
 
 // pinOnce is PinBeneath's one try, errMovedAway when its target went
 // before the bind.
-func pinOnce(root *os.File, rel string, readOnly bool) error {
+func (m mounts) pinOnce(root *os.File, rel string, readOnly bool) error {
 	target, err := openBeneath(root, rel)
 	if err != nil {
 		return err
@@ -140,12 +165,18 @@ func pinOnce(root *os.File, rel string, readOnly bool) error {
 	if err := unix.Fstat(int(target.Fd()), &st); err != nil {
 		return &os.PathError{Op: "stat", Path: rel, Err: err}
 	}
-	if m := st.Mode & unix.S_IFMT; m != unix.S_IFDIR && m != unix.S_IFREG {
+	if kind := st.Mode & unix.S_IFMT; kind != unix.S_IFDIR && kind != unix.S_IFREG {
 		return &os.PathError{Op: "pin", Path: rel, Err: unix.EINVAL}
 	}
 	if readOnly && linked(target, &st) {
 		return &os.PathError{Op: "pin", Path: rel, Err: ErrLinked}
 	}
+	return m.bind(target, rel, readOnly)
+}
+
+// bindOver is the kernel's bind of target, which rel names, over itself,
+// read-only when readOnly: a clone of its tree, moved onto it.
+func bindOver(target *os.File, rel string, readOnly bool) error {
 	tree, err := unix.OpenTree(int(target.Fd()), "", unix.OPEN_TREE_CLONE|unix.OPEN_TREE_CLOEXEC|unix.AT_EMPTY_PATH)
 	if err != nil {
 		return &os.PathError{Op: "open_tree", Path: rel, Err: err}
@@ -169,23 +200,37 @@ func pinOnce(root *os.File, rel string, readOnly bool) error {
 // it: a mount's root, read-only when readOnly, and then with no other name
 // (ErrLinked). A path that's gone, or that a symlink now stands for, isn't.
 func Pinned(root *os.File, rel string, readOnly bool) bool {
+	return kernelMounts().pinned(root, rel, readOnly)
+}
+
+// pinned is Pinned with m's calls.
+func (m mounts) pinned(root *os.File, rel string, readOnly bool) bool {
 	f, err := openBeneath(root, rel)
 	if err != nil {
 		return false
 	}
 	defer func() { _ = f.Close() }()
-	var sx unix.Statx_t
-	if unix.Statx(int(f.Fd()), "", unix.AT_EMPTY_PATH|unix.AT_SYMLINK_NOFOLLOW, unix.STATX_BASIC_STATS, &sx) != nil ||
-		sx.Attributes_mask&unix.STATX_ATTR_MOUNT_ROOT == 0 || sx.Attributes&unix.STATX_ATTR_MOUNT_ROOT == 0 {
+	isRoot, ro := m.bound(f)
+	if !isRoot {
 		return false
 	}
 	if !readOnly {
 		return true
 	}
-	var fs unix.Statfs_t
 	var st unix.Stat_t
-	return unix.Fstatfs(int(f.Fd()), &fs) == nil && fs.Flags&unix.ST_RDONLY != 0 &&
-		unix.Fstat(int(f.Fd()), &st) == nil && !linked(f, &st)
+	return ro && unix.Fstat(int(f.Fd()), &st) == nil && !linked(f, &st)
+}
+
+// mountRoot is the kernel's word on whether f is a mount's root, and
+// whether that mount's file system is read-only.
+func mountRoot(f *os.File) (root, readOnly bool) {
+	var sx unix.Statx_t
+	if unix.Statx(int(f.Fd()), "", unix.AT_EMPTY_PATH|unix.AT_SYMLINK_NOFOLLOW, unix.STATX_BASIC_STATS, &sx) != nil ||
+		sx.Attributes_mask&unix.STATX_ATTR_MOUNT_ROOT == 0 || sx.Attributes&unix.STATX_ATTR_MOUNT_ROOT == 0 {
+		return false, false
+	}
+	var fs unix.Statfs_t
+	return true, unix.Fstatfs(int(f.Fd()), &fs) == nil && fs.Flags&unix.ST_RDONLY != 0
 }
 
 // ExecUnprivileged replaces devvm with the program at path, as Exec does,

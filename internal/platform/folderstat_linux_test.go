@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,5 +40,9 @@ func TestStatFolder(t *testing.T) {
 	}
 	if _, err := StatFolder(link); err == nil {
 		t.Error("a folder read through a link")
+	}
+	// The volume is StatFolder's alone: Linux has no lookup of it by name.
+	if vol, err := VolumeUUID(t.Context(), s); vol != "" || !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("VolumeUUID = %q, %v", vol, err)
 	}
 }
