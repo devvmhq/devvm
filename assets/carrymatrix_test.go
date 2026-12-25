@@ -89,6 +89,10 @@ type mxPath struct {
 // file's contents bigger than that.
 const mxBig = "1"
 
+// mxParts is how many parts the cases of each run of stops are in, each of
+// them in a shard whole (carryShardEnv).
+const mxParts = 4
+
 func mxPad(s string) string { return s + strings.Repeat("x", 3000) + "\n" }
 
 // mxVM is the matrix's VM, its paths and the packages a, b and c.
@@ -750,14 +754,8 @@ func (m *mxMatrix) collect(t *testing.T) []string {
 	}
 	must(t, os.WriteFile(filepath.Join(m.c.dir, stopsInWrites), nil, 0o600))
 	start := time.Now()
-	stops, _ := stopsLeast(t, m.c, "", 1, more...)
+	stops, _ := stopsOf(t, m.c, "", 1, more...)
 	took := time.Since(start)
-	// In the order that the run came to them.
-	slices.SortFunc(stops, func(a, b string) int {
-		x, _ := strconv.Atoi(filepath.Base(a))
-		y, _ := strconv.Atoi(filepath.Base(b))
-		return x - y
-	})
 	if m.run < 2 && !m.close {
 		end := filepath.Join(m.c.dir, "snaps", "end")
 		mxSnapshot(t, m.c, end)
@@ -778,8 +776,37 @@ func (m *mxMatrix) collect(t *testing.T) []string {
 
 // test goes on from each stop of m's to the carry's end, with what the user
 // and the record do at the stop, each of the combos that pick lets through,
-// and checks the end.
+// and checks the end. The cases go in turn in mxParts parts, each a subtest
+// in a shard whole (carryShard).
 func (m *mxMatrix) test(t *testing.T, stops []string, pick func(stop, combo int) bool) {
+	t.Helper()
+	for p, part := range mxPartNames() {
+		t.Run(part, func(t *testing.T) {
+			t.Parallel()
+			carryShard(t)
+			picked := 0
+			m.cases(t, stops, func(stop, combo int) bool {
+				if !pick(stop, combo) {
+					return false
+				}
+				picked++
+				return (picked-1)%mxParts == p
+			})
+		})
+	}
+}
+
+// mxPartNames are the names of a test's mxParts parts.
+func mxPartNames() []string {
+	var out []string
+	for p := range mxParts {
+		out = append(out, fmt.Sprintf("part%d", p+1))
+	}
+	return out
+}
+
+// cases is test's cases of one part, those that pick lets through.
+func (m *mxMatrix) cases(t *testing.T, stops []string, pick func(stop, combo int) bool) {
 	t.Helper()
 	combos := mxCombos()
 	for j, s := range stops {
@@ -855,6 +882,8 @@ func TestCarryMatrix(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the carry runs in Linux VMs alone. Elsewhere the matrix has no stops before a redirected write, which need /proc, and runs the script with the host's own tools, so a Linux host's gate proves it; a Mac also starts its processes too slowly for it to end within the gate's time")
 	}
+	// Its cases are its runs' parts, each in a shard (mxParts).
+	carryShardsAny(t)
 	full := os.Getenv(carryMatrixEnv) != ""
 	// By default every fourth stop has one of the combos in turn, and a second stop comes after every eighth set
 	// of the carry's marks, every twelfth of them, so the gate stays within its time. In full, every stop has them
@@ -877,8 +906,14 @@ func TestCarryMatrix(t *testing.T) {
 		if mc.close {
 			name += "-close"
 		}
+		seconds := mc.between == "none" && !mc.unrecord && mc.run < 2 && !mc.close
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			// Collecting the stops is much of its time, so it's skipped in a shard with none of its parts, unless
+			// it has second stops, whose names come from its stops.
+			if !seconds {
+				carryShardParts(t, mxPartNames())
+			}
 			vm, paths, debs := mxVM()
 			m := &mxMatrix{vm: vm, paths: paths, debs: debs, c: mxCarrier(t, vm), o: newOracle(paths), run: mc.run, close: mc.close, gate: gate}
 			for r := range mc.run {
@@ -894,7 +929,7 @@ func TestCarryMatrix(t *testing.T) {
 			}
 			stops := m.collect(t)
 			m.test(t, stops, every)
-			if mc.between != "none" || mc.unrecord || mc.run == 2 || mc.close {
+			if !seconds {
 				return
 			}
 			// A second stop, in the run that goes on once the user has written every path at the first.
@@ -904,6 +939,8 @@ func TestCarryMatrix(t *testing.T) {
 				}
 				t.Run("then-"+filepath.Base(s), func(t *testing.T) {
 					t.Parallel()
+					// Collecting its stops is much of its time, so it's skipped in a shard with none of its parts.
+					carryShardParts(t, mxPartNames())
 					n := &mxMatrix{vm: vm, paths: paths, debs: debs, c: mxCarrier(t, vm), o: m.o.clone(), run: mc.run, close: mc.close, gate: gate}
 					mxRestore(t, n.c, m.c, s)
 					if mc.run == 0 {

@@ -1,7 +1,13 @@
 package assets
 
 import (
+	"archive/tar"
 	"cmp"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -10,6 +16,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1079,7 +1086,7 @@ func TestCarryCutShort(t *testing.T) {
 	c := newCarrier(t, movedVM(forest{"opt/a": aFile("a")}))
 	for at := 997; at < len(src)-len(last); at += 997 {
 		cmd := exec.CommandContext(t.Context(), slimBash(t), "-s", "--", "user=me") //nolint:gosec // G204: the harness's own bash
-		cmd.Env = []string{"DEVVM_SLIM_TEST=" + c.dir, "PATH=" + c.bin}
+		cmd.Env = append([]string{"DEVVM_SLIM_TEST=" + c.dir, "PATH=" + c.bin}, c.env...)
 		cmd.Stdin = strings.NewReader(src[:at])
 		out, _ := cmd.CombinedOutput()
 		if strings.Contains(string(out), "devvm-carry ") || c.at(t, "opt/a") != "" || c.read(t, carryMove+"/kinds") != "" {
@@ -1167,8 +1174,10 @@ const stopsInThePlan = "stops.in-the-plan"
 const stopsInWrites = "stops.in-writes"
 
 // stops runs a whole carry and returns a copy of the VM as it was before
-// each command that changes something, once the plan is done, and what puts
-// one back. first is what each such command does before it runs.
+// each command that changes something, once the plan is done, in the order
+// that the run came to them, and what puts one back. Stops whose copies are
+// the same are one (distinctStops). first is what each such command does
+// before it runs.
 func (c *carrier) stops(t *testing.T, first string) (stops []string, restore func(stop string)) {
 	t.Helper()
 	return stopsLeast(t, c, first, 20)
@@ -1180,10 +1189,149 @@ func (c *carrier) stops(t *testing.T, first string) (stops []string, restore fun
 // host's own tools, so a Linux host's gate proves it, while a Mac starts
 // the processes of those many runs too slowly for them to end within the
 // gate's time.
+// On Linux it also skips t unless it's in the shard that carryShardEnv
+// names (carryShard).
 func stopsEverywhereOnLinux(t *testing.T, script string) {
 	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip(script + " runs in Linux VMs alone, and a case that stops it before each command, then goes on from each stop, runs it with the host's own tools, so a Linux host's gate proves it; a Mac starts the processes of those many runs too slowly for them to end within the gate's time")
+	}
+	carryShard(t)
+}
+
+// carryShardEnv splits the cases that stop a script before each command
+// into shards, which CI runs in jobs of their own, as one runner can't run
+// them all within a job's time: i/n runs those in shard i of n, none runs
+// none of them, and unset runs them all, as the gate does. A case's shard is
+// the FNV-1a hash of its full name, modulo n.
+const carryShardEnv = "DEVVM_CARRY_SHARD"
+
+// carryShardNamesEnv names a file that each such case adds a line to, ran
+// or skip and its full name, which scripts/carry-shards.sh reads to check
+// that the shards ran each case once.
+const carryShardNamesEnv = "DEVVM_CARRY_SHARD_NAMES"
+
+// carryShard skips t, a case that stops a script before each command,
+// unless it's in carryShardEnv's shard, after it adds its line to
+// carryShardNamesEnv's file.
+func carryShard(t *testing.T) {
+	t.Helper()
+	in, err := inCarryShard(t.Name(), os.Getenv(carryShardEnv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	carryShardLine(t, t.Name(), in)
+	if !in {
+		t.Skip("in another shard than " + carryShardEnv + "=" + os.Getenv(carryShardEnv))
+	}
+}
+
+// carryShardParts says which of t's cases to come, named parts, each a
+// subtest that calls carryShard, are in carryShardEnv's shard, for a test
+// whose cases need work of its own first, which it skips when none is,
+// after it adds their skip lines to carryShardNamesEnv's file.
+func carryShardParts(t *testing.T, parts []string) []bool {
+	t.Helper()
+	in := make([]bool, len(parts))
+	for i, p := range parts {
+		var err error
+		in[i], err = inCarryShard(t.Name()+"/"+p, os.Getenv(carryShardEnv))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Contains(in, true) {
+		for _, p := range parts {
+			carryShardLine(t, t.Name()+"/"+p, false)
+		}
+		t.Skip("its cases are in other shards than " + carryShardEnv + "=" + os.Getenv(carryShardEnv))
+	}
+	return in
+}
+
+// carryShardLine adds the line of the case name to carryShardNamesEnv's
+// file, if it names one: ran when in is true, skip otherwise.
+func carryShardLine(t *testing.T, name string, in bool) {
+	t.Helper()
+	f := os.Getenv(carryShardNamesEnv)
+	if f == "" {
+		return
+	}
+	line := map[bool]string{true: "ran ", false: "skip "}[in] + name + "\n"
+	w, err := os.OpenFile(f, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // G304: the file that the shard's run names
+	must(t, err)
+	// One write of a short line to a file opened for appending, so the parallel cases' lines never mix.
+	_, err = w.WriteString(line)
+	must(t, errors.Join(err, w.Close()))
+}
+
+// carryShardsAny skips t, a test whose cases are carryShard's, when
+// carryShardEnv is none, so it doesn't set up cases that would all be
+// skipped, after it adds a skip line for it to carryShardNamesEnv's file.
+func carryShardsAny(t *testing.T) {
+	t.Helper()
+	if os.Getenv(carryShardEnv) == "none" {
+		carryShard(t)
+	}
+}
+
+// inCarryShard reports whether the case of the full name name runs under
+// spec, carryShardEnv's value.
+func inCarryShard(name, spec string) (bool, error) {
+	switch spec {
+	case "":
+		return true, nil
+	case "none":
+		return false, nil
+	}
+	a, b, _ := strings.Cut(spec, "/")
+	i, errI := strconv.ParseUint(a, 10, 16)
+	n, errN := strconv.ParseUint(b, 10, 16)
+	if errI != nil || errN != nil || i < 1 || i > n {
+		return false, fmt.Errorf("%s=%q: want i/n, shard i of n, from 1 to n, or none", carryShardEnv, spec)
+	}
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(name)) // a hash's Write never fails
+	return h.Sum64()%n == i-1, nil
+}
+
+// Each case is in one shard of any number of them, in all of them with no
+// shard named and in none with none, and a shard that isn't i/n is refused.
+func TestCarryShards(t *testing.T) {
+	t.Parallel()
+	var names []string
+	for i := range 500 {
+		names = append(names, fmt.Sprintf("TestCarryMatrix/run%d-none/%d-file-%t", i%3, i, i%2 == 0), fmt.Sprintf("TestCarryStopped%d", i))
+	}
+	for n := 1; n <= 12; n++ {
+		count := make([]int, n)
+		for _, name := range names {
+			in := 0
+			for i := 1; i <= n; i++ {
+				ok, err := inCarryShard(name, fmt.Sprintf("%d/%d", i, n))
+				must(t, err)
+				if ok {
+					in++
+					count[i-1]++
+				}
+			}
+			if in != 1 {
+				t.Fatalf("%s is in %d of %d shards", name, in, n)
+			}
+		}
+		if slices.Contains(count, 0) {
+			t.Errorf("of %d shards, one has none of %d cases: %v", n, len(names), count)
+		}
+	}
+	for spec, want := range map[string]bool{"": true, "none": false} {
+		if got, err := inCarryShard(names[0], spec); err != nil || got != want {
+			t.Errorf("under %q: %t, %v, want %t", spec, got, err, want)
+		}
+	}
+	for _, spec := range []string{"0/3", "4/3", "1/0", "3", "/3", "1/", "a/b", "1/2/3", "-1/2", " 1/2", "all"} {
+		if _, err := inCarryShard(names[0], spec); err == nil {
+			t.Errorf("%q isn't refused", spec)
+		}
 	}
 }
 
@@ -1193,6 +1341,13 @@ func stopsEverywhereOnLinux(t *testing.T, script string) {
 func stopsLeast(t *testing.T, c *carrier, first string, least int, more ...string) (stops []string, restore func(stop string)) {
 	t.Helper()
 	stopsEverywhereOnLinux(t, "the carry")
+	return stopsOf(t, c, first, least, more...)
+}
+
+// stopsOf is stopsLeast in every shard, for a test whose cases go on from
+// the stops and are carryShard's themselves, such as the matrix's.
+func stopsOf(t *testing.T, c *carrier, first string, least int, more ...string) (stops []string, restore func(stop string)) {
+	t.Helper()
 	snaps := filepath.Join(c.dir, "snaps")
 	must(t, os.Mkdir(snaps, 0o700))
 	tar, err := exec.LookPath("tar")
@@ -1240,6 +1395,7 @@ exec `+behind[n]+` "$@"`)
 	if len(stops) < least {
 		t.Fatalf("it stopped only %d times", len(stops))
 	}
+	stops = distinctStops(t, stops)
 	for n, real := range behind {
 		must(t, os.Rename(strings.Trim(real, "'"), filepath.Join(c.bin, n)))
 	}
@@ -1251,6 +1407,63 @@ exec `+behind[n]+` "$@"`)
 		}
 		redate(t, c)
 	}
+}
+
+// distinctStops is stops in the order that the run came to them, without
+// those whose copy is the same as an earlier one's, which it deletes. Two
+// copies are the same when every entry of their archives is, with all that
+// tar keeps of it (its times, owner, mode and attributes too), and so are
+// their marks: unpacked, they're the same VM, so a run that goes on from
+// either does the same, and a case checks the same. The one entry that
+// doesn't count is what move/carry/tmp holds, the carry's lists, which every
+// run deletes before it reads any (carry and plan in carry.sh).
+func distinctStops(t *testing.T, stops []string) []string {
+	t.Helper()
+	slices.SortFunc(stops, func(a, b string) int {
+		x, _ := strconv.Atoi(filepath.Base(a))
+		y, _ := strconv.Atoi(filepath.Base(b))
+		return x - y
+	})
+	seen, out := map[string]bool{}, stops[:0]
+	for _, s := range stops {
+		if d := copyOf(t, s); !seen[d] {
+			seen[d] = true
+			out = append(out, s)
+			continue
+		}
+		must(t, os.Remove(s+".tar"))
+	}
+	return out
+}
+
+// copyOf is a digest of a stop's copy: each entry of its archive, but for
+// the carry's lists, as tar has it, and the marks.
+func copyOf(t *testing.T, snap string) string {
+	t.Helper()
+	f, err := os.Open(snap + ".tar") //nolint:gosec // G304: the harness's own file
+	must(t, err)
+	defer func() { must(t, f.Close()) }()
+	h := sha256.New()
+	lists := carryMove + "/carry/tmp"
+	for r := tar.NewReader(f); ; {
+		e, err := r.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		must(t, err)
+		if name := strings.TrimSuffix(strings.TrimPrefix(e.Name, "./"), "/"); name == lists || strings.HasPrefix(name, lists+"/") {
+			continue
+		}
+		fmt.Fprintf(h, "%#v\x00", *e)
+		_, err = io.Copy(h, r) //nolint:gosec // G110: an archive that the harness's own tar made of its own VM
+		must(t, err)
+	}
+	b, err := os.ReadFile(snap + ".marks") //nolint:gosec // G304: the harness's own file
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(h, "\x00marks %t %q", err == nil, b)
+	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
 // unpackStop puts the folders of a stop's copy in place of c's root's own.

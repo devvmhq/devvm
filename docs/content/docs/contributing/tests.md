@@ -163,7 +163,7 @@ docker run --rm --privileged -v /tmp/assets.test:/assets.test:ro ubuntu:26.04 sh
 
 Do the same on `debian:trixie` and on `alpine:3`, whose tools differ. Alpine needs `apk add bash tar findutils coreutils attr acl util-linux sed grep jq e2fsprogs` in place of the `apt-get` line.
 
-The cases that stop the carry before each command that changes something, and then go on from each stop, run on Linux alone, as the carry does. They run the script with the host's own tools, which on a Mac are macOS's bash and awk, so they'd prove less there than a Linux host's gate does, and a Mac starts the processes of their many runs too slowly for them to end within the gate's time. The carry's other cases still run on a Mac. `TestShimHandoverStops`, which stops a slim VM's boot before each of its commands and boots again from each stop, runs on Linux alone for the same reasons, as the boot does, and the handover's other cases still run on a Mac.
+The cases that stop the carry before each command that changes something, and then go on from each stop, run on Linux alone, as the carry does. They run the script with the host's own tools, which on a Mac are macOS's bash and awk, so they'd prove less there than a Linux host's gate does, and a Mac starts the processes of their many runs too slowly for them to end within the gate's time. The carry's other cases still run on a Mac. `TestShimHandoverStops`, which stops a slim VM's boot before each of its commands and boots again from each stop, runs on Linux alone for the same reasons, as the boot does, and the handover's other cases still run on a Mac. CI runs these cases in [shards](#the-stop-cases-shards).
 
 ### The carried folder's copy as root
 
@@ -208,6 +208,18 @@ DEVVM_CARRY_MATRIX=1 go test ./assets -run TestCarryMatrix -parallel 16 -timeout
 ```
 
 Each stop keeps a copy of the VM in one archive, and no more than four runs of stops keep theirs at once, so it needs a few GiB in `TMPDIR`. It runs on the fakes alone, which do what the carry's rules ask of the real tools, so `DEVVM_CARRY_REAL` skips it, and the other cases check the tools.
+
+### The stop cases' shards
+
+The cases that stop a script before each command, and then go on from each stop, are the carry's, the matrix's and `TestShimHandoverStops`'s. A run that stops collects the state before each command, and two stops whose copies of the VM are the same in every byte that tar keeps, and in the fakes' marks, are one, as a run that goes on from either does the same (`distinctStops`). The carry's fakes are links to the test binary, which stands for the command that its link is named after, so no shell starts before each of the many commands that those runs give. `scripts/test.sh` runs `assets`'s tests without the race detector, as that package holds no Go code of devvm's and the race detector makes each start of the test binary as a fake several times slower.
+
+Even so, one of GitHub's runners can't run all of those cases within a job's time, so CI splits them into shards. `DEVVM_CARRY_SHARD=i/n` runs only the cases in shard `i` of `n`, which a case is in by the FNV-1a hash of its full name, such as `TestCarryStopped` or `TestCarryMatrix/run1-none/part2`, modulo `n`, and `DEVVM_CARRY_SHARD=none` runs none of them. With the variable unset, as in `mise run test` and the gate, every case runs. A case is a test that calls `stopsEverywhereOnLinux`, which `stops` does, or a part of the matrix's. The matrix's cases of each run of stops go in turn into four parts (`mxParts`), each a case of its own, because collecting the stops takes much of the run's time and a shard collects them only for a part it has. The two runs that have second stops collect theirs in every shard, as the second stops' names come from them (`carryShardParts`).
+
+CI's `check` jobs run `mise run test` with `none`, and each of its `carry` jobs runs one shard with `scripts/carry-shards.sh shard`, for the tests that its list names, the ones that have such cases, so no shard runs the package's other tests again. Each run adds a line for every case it reaches to the file that `DEVVM_CARRY_SHARD_NAMES` names, saying whether the case ran or was skipped, and the `carry-shards` job checks those files: every shard has the same cases, each case ran in exactly one shard, and the tests whose cases the Linux `check` job skipped are the ones that the shards ran, so a new test that stops the carry can't be left out of the script's list: the job's failure names it. There are 32 shards, as a few cases take much of a shard's time, so more shards would shorten the slowest little. To run every shard on a [Linux host](testing.md#linux-hosts), one after another, and check them the same way, as after a change to which cases shard or how many shards there are:
+
+```sh
+scripts/carry-shards.sh all 32
+```
 
 ## Coverage
 

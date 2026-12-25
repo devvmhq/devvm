@@ -1,6 +1,6 @@
 #!/bin/bash
-# Run the unit and CLI tests with the race detector, then hold each package's coverage to its
-# baseline (scripts/coverage.sh).
+# Run the unit and CLI tests with the race detector (but assets's, below), then hold each package's
+# coverage to its baseline (scripts/coverage.sh).
 #   scripts/test.sh          fail when a package's coverage drops below its baseline (mise run test)
 #   scripts/test.sh --raise  raise the baselines instead (mise run coverage)
 # Tests get a throwaway HOME and XDG folders, so none can reach the real ones, no SSH agent, and
@@ -25,9 +25,21 @@ cov="$home/coverage"
 mkdir -p "$cov/unit" "$cov/cli" "$cov/merged"
 unset SSH_AUTH_SOCK NO_COLOR FORCE_COLOR CLICOLOR_FORCE
 cd "$root"
+# assets runs without the race detector. It holds no Go code but its embedded files, and its tests
+# run the guest scripts, which start the test binary again for each fake command they run, over and
+# over in the cases that stop the carry before each command. The race detector makes each of those
+# starts several times slower, in a process with one goroutine, and in the test's own process it
+# would watch only the harness, where each case works in a folder of its own.
+assets=$(go list ./assets)
+pkgs=()
+while IFS= read -r p; do
+  [ "$p" = "$assets" ] || pkgs+=("$p")
+done < <(go list ./...)
 HOME="$home" XDG_DATA_HOME="$home/.local/share" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" \
   CLI_GOCOVERDIR="$cov/cli" \
-  gotestsum -- -race -cover -timeout 30m ./... -args -test.gocoverdir="$cov/unit"
+  gotestsum -- -race -cover -timeout 30m "${pkgs[@]}" -args -test.gocoverdir="$cov/unit"
+HOME="$home" XDG_DATA_HOME="$home/.local/share" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" \
+  gotestsum -- -cover -timeout 30m ./assets -args -test.gocoverdir="$cov/unit"
 # The end-to-end runner's own tests, which need no VM: tests/e2e builds only with the e2e tag, and
 # its TestE2E, the run itself, is left out.
 HOME="$home" XDG_DATA_HOME="$home/.local/share" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" \

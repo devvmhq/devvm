@@ -191,7 +191,7 @@ A forwarded port and the login's port carry whatever connects to them into the V
 
 ## Why Go
 
-devvm stays in Go, and its own history shows why. None of its first 712 commits fixes a memory-safety bug, and none fixes a data race that got past Go's race detector, which every test run uses. devvm's own code imports `unsafe` only for a few raw system calls on Linux, which confine the proxy's child and set a file's times through its descriptor, and it builds without cgo. Its security and reliability fixes fall mostly into five classes, which a language's types don't prevent:
+devvm stays in Go, and its own history shows why. None of its first 712 commits fixes a memory-safety bug, and none fixes a data race that got past Go's race detector. devvm's own code imports `unsafe` only for a few raw system calls on Linux, which confine the proxy's child and set a file's times through its descriptor, and it builds without cgo. Its security and reliability fixes fall mostly into five classes, which a language's types don't prevent:
 
 - **Lifecycles and resources,** such as a relay that outlived its link, a VM's QEMU left running without its hostagent, and a VM that could make devvm read more than it should.
 - **Policy semantics,** such as a 6to4 address judged by its IPv4 address, and a placeholder swapped only when it's the whole value.

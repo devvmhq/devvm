@@ -16,8 +16,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/devvmhq/devvm/internal/exectest"
 )
 
 // carryRealEnv has the carry's cases run with the machine's own commands,
@@ -319,12 +317,7 @@ shift 3; exec "$@"`)
 		c.fake(t, "tar", `exec unshare --mount /bin/sh -c 'for f in passwd group; do mount --bind "$0/etc/$f" /etc/$f; done; exec '`+c.behind(t, "tar")+`' "$@"' "$R" "$@"`)
 		return
 	}
-	self, err := os.Executable()
-	must(t, err)
-	for _, n := range []string{"sed", "sort", "sha256sum", "md5sum", "find", "stat", "tar", "getfattr", "setfattr", "comm", "mv", "rm", "chown", "chmod", "cp"} {
-		s := "#!/bin/sh\n" + fakeEnv + "=carry-" + n + " " + fakeDirEnv + "=" + shellQuote(c.dir) + " exec " + shellQuote(self) + " \"$@\"\n"
-		must(t, exectest.WriteFile(filepath.Join(c.bin, n), []byte(s), 0o755))
-	}
+	c.fakes(t, "sed", "sort", "sha256sum", "md5sum", "find", "stat", "tar", "getfattr", "setfattr", "comm", "mv", "rm", "chown", "chmod", "cp")
 	c.lend(t, "mkdir")
 	c.fake(t, "sync", "")
 	c.fake(t, "id", `echo "${FAKE_UID-0}"`)
@@ -333,6 +326,23 @@ shift 3; exec "$@"`)
 	c.fake(t, "mount", `[ "$1" = --bind ] && echo "$3 $2" >> "$T/bound"`)
 	c.fake(t, "unshare", `[ "$1" = --mount ] || exit 1
 shift; "$@"; rc=$?; /bin/rm -f "$T/bound"; exit $rc`)
+}
+
+// fakes puts the test binary on the PATH as each of the carry's commands
+// named, by a link of that name, which it stands for (carryFakeName): a
+// shell before each would double what the many runs of the cases that stop
+// the carry start.
+func (c *carrier) fakes(t *testing.T, names ...string) {
+	t.Helper()
+	self, err := os.Executable()
+	must(t, err)
+	if !slices.Contains(c.env, fakeDirEnv+"="+c.dir) {
+		c.env = append(c.env, fakeDirEnv+"="+c.dir)
+	}
+	for _, n := range names {
+		must(t, os.RemoveAll(filepath.Join(c.bin, n)))
+		must(t, os.Symlink(self, filepath.Join(c.bin, n)))
+	}
 }
 
 // records runs prepare.sh's own records over the old stack.

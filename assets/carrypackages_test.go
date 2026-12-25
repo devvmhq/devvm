@@ -318,29 +318,31 @@ func homeIs(t *testing.T, c *carrier, want map[string]string) {
 func TestCarryLinksOutStopped(t *testing.T) {
 	t.Parallel()
 	for _, fails := range []string{"", "configure"} {
-		t.Run(fails, func(t *testing.T) {
-			t.Parallel()
-			d, vm := siteVM("var/lib/sl/", forest{"var/lib/sl": aLink("../../home/me/site")})
-			d.Fails = fails
-			c := newCarrier(t, vm)
-			c.archive(t, d, libsl)
-			stops, restore := c.stops(t, "")
-			for i, s := range stops {
-				restore(s)
-				c.put(t, "home/me/site/index", "newer")
-				c.put(t, "home/me/site/new", "new")
-				if i%2 == 0 {
-					c.whole(t)
-				} else if out, code := c.carry(t, "close"); code != 0 || !strings.HasSuffix(out, "\ndevvm-carry done\n") {
-					t.Fatalf("stopped at %s, exit %d:\n%s", filepath.Base(s), code, out)
-				}
-				for p, want := range map[string]string{"index": "newer", "new": "new", "sub/x": "mine"} {
-					if got := c.read(t, "home/me/site/"+p); got != want {
-						t.Fatalf("stopped at %s, %s in the home is %q, want %q", filepath.Base(s), p, got, want)
+		for _, closing := range []bool{false, true} {
+			t.Run(fails+map[bool]string{false: "-goes-on", true: "-gives-up"}[closing], func(t *testing.T) {
+				t.Parallel()
+				d, vm := siteVM("var/lib/sl/", forest{"var/lib/sl": aLink("../../home/me/site")})
+				d.Fails = fails
+				c := newCarrier(t, vm)
+				c.archive(t, d, libsl)
+				stops, restore := c.stops(t, "")
+				for _, s := range stops {
+					restore(s)
+					c.put(t, "home/me/site/index", "newer")
+					c.put(t, "home/me/site/new", "new")
+					if !closing {
+						c.whole(t)
+					} else if out, code := c.carry(t, "close"); code != 0 || !strings.HasSuffix(out, "\ndevvm-carry done\n") {
+						t.Fatalf("stopped at %s, exit %d:\n%s", filepath.Base(s), code, out)
+					}
+					for p, want := range map[string]string{"index": "newer", "new": "new", "sub/x": "mine"} {
+						if got := c.read(t, "home/me/site/"+p); got != want {
+							t.Fatalf("stopped at %s, %s in the home is %q, want %q", filepath.Base(s), p, got, want)
+						}
 					}
 				}
-			}
-		})
+			})
+		}
 	}
 }
 

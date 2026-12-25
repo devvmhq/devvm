@@ -83,12 +83,7 @@ func (c *carrier) archive(t *testing.T, debs ...deb) {
 // is all that they may change.
 func (c *carrier) packaged(t *testing.T) {
 	t.Helper()
-	self, err := os.Executable()
-	must(t, err)
-	for _, n := range []string{"apt-get", "apt-cache", "apt-mark", "dpkg", "dpkg-deb", "dpkg-query"} {
-		s := "#!/bin/sh\n" + fakeEnv + "=carry-" + n + " " + fakeDirEnv + "=" + shellQuote(c.dir) + " exec " + shellQuote(self) + " \"$@\"\n"
-		must(t, exectest.WriteFile(filepath.Join(c.bin, n), []byte(s), 0o755))
-	}
+	c.fakes(t, "apt-get", "apt-cache", "apt-mark", "dpkg", "dpkg-deb", "dpkg-query")
 	c.fake(t, "timeout", `[ "$1 $2" = "-k 60" ] || exit 1
 shift 3; "$@"; rc=$?
 [ ! -f "$T/hung" ] || { /bin/rm -f "$T/hung"; exit 124; }

@@ -44,12 +44,37 @@ func fakeErr() *os.File { return os.Stderr } //nolint:forbidigo // a fake comman
 // TestMain runs the tests, or, under one of the pack's commands' names,
 // stands for that command.
 func TestMain(m *testing.M) {
+	// Not os.Exit, which in a coverage run warns on standard error that it
+	// has nowhere to write, and the pack fails on any word of tar's.
 	if name := os.Getenv(fakeEnv); name != "" {
-		// Not os.Exit, which in a coverage run warns on standard error that it
-		// has nowhere to write, and the pack fails on any word of tar's.
 		syscall.Exit(packFake(name, os.Getenv(fakeDirEnv), os.Args[1:]))
 	}
+	if name, ok := carryFakeName(); ok {
+		dir := os.Getenv(fakeDirEnv)
+		if dir == "" {
+			fmt.Fprintf(fakeErr(), "%s: the carry's fake has no %s\n", name, fakeDirEnv)
+			syscall.Exit(127)
+		}
+		syscall.Exit(packFake("carry-"+name, dir, os.Args[1:]))
+	}
 	m.Run()
+}
+
+// carryFakeName is the command that the test binary stands for when the
+// carry's harness runs it by a link of that name (carrier.fakes), with no
+// shell in between, as the carry runs them by the thousand. The binary's own
+// path has its links resolved, as macOS gives the link's path where Linux
+// gives the binary's.
+func carryFakeName() (string, bool) {
+	self, err := os.Executable()
+	if err != nil || len(os.Args) == 0 {
+		return "", false
+	}
+	if resolved, err := filepath.EvalSymlinks(self); err == nil {
+		self = resolved
+	}
+	name := filepath.Base(os.Args[0])
+	return name, name != filepath.Base(self)
 }
 
 // fakeMarks are the overlay attributes of each path that has any, by its

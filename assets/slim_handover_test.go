@@ -1206,7 +1206,7 @@ func (h *slimHarness) pin(t *testing.T, paths ...string) {
 // commands, and the boots after each of them give more, until there are
 // no new ones.
 func TestShimHandoverStops(t *testing.T) {
-	stopsEverywhereOnLinux(t, "a slim VM's boot")
+	carryShardsAny(t)
 	moves := nixMoves()
 	for name, m := range dockerMoves() {
 		moves["Docker, "+name] = m
@@ -1218,6 +1218,7 @@ func TestShimHandoverStops(t *testing.T) {
 	for name, m := range moves {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			stopsEverywhereOnLinux(t, "a slim VM's boot")
 			bash := slimBash(t)
 			machine := newMachine(t, rootKey, m.to, true)
 			others := map[string]*aMachine{
