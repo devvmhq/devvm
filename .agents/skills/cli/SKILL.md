@@ -68,6 +68,8 @@ Work through this list for each new command, in order, then run [the review](#re
 
 A rename, a new flag or a changed argument follows the same steps for what changed. Then search the whole repo for the old form and fix every use of it: the docs, `locales/en.toml`, Go strings and comments, `testdata/script/`, `tests/e2e/`, `install.sh`, `README.md`, `AGENTS.md`, the scripts in `assets/` and the skills. `TestCommandLines` fails on most old forms, a command, a flag or a placeholder that's gone, but it reads only a sentence's command and flags, so read the prose around each change too. An old name gets no alias, and the docs describe only the command as it is.
 
+A changed default is a change for the users who already have devvm. That covers a flag's default, the value a setting gives new VMs when nobody set it with `-g`, and the answer a question offers when you press Enter, such as the disk size that the first run and devvm setup ask for. Before you change one, work out what reaches the user who typed a value, the one who accepted the old default with Enter or was never asked, and the one with VMs or state from an older release, and raise it with the maintainer before it's built, as the codebase-standards skill's [standard on defaults](../codebase-standards/standards.md#mind-what-a-changed-default-does-to-existing-users) says. Its line in What to do says who's affected.
+
 ## Reviewing a command
 
 Run the command's help and read the code, then check what the tests can't:
@@ -78,6 +80,7 @@ Run the command's help and read the code, then check what the tests can't:
 - **Arguments:** each positional argument is a thing the command acts on, and nothing that changes how it acts is positional.
 - **Destructive commands:** it asks unless given `--force`, its question answered by `--force` and refused where devvm can't ask, and `--force` never deletes more than the command does without it. Deleting more has its own flag.
 - **Help:** the `Short` names what it acts on, such as this folder's VM, the `Long` says what it does, and the rules and edge cases go on the docs page. The examples start with the common case, and each comment says what that line does.
+- **Defaults:** a changed flag default, `-g` default or question's default answer has the maintainer's decision, with what reaches each kind of existing user, and a What to do line that says who's affected.
 - **Usage errors:** each one names the argument or the values the command expected, as the `Use` shows them.
 - **Status lines:** each slow step shows one whose label says what the user waits for, a caller's status line that `statusSites` names covers the call, and none spans a step that takes the terminal.
 - **The tree:** `devvm --help` still matches [the tree](#the-tree), and the Commands page's tables match `devvm --help`.

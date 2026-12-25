@@ -1,6 +1,6 @@
 ---
 name: codebase-standards
-description: devvm's standards for keeping its code clean and safe, as a short checklist for a commit and a review, drawn from what reviews of devvm's history kept finding (fallbacks that fail open, unbounded or trusted input from a VM, secrets in arguments, hand-rolled parsers, swallowed errors, processes without an owner, runs that a kill or a second devvm breaks, slow work with no status line, copies of an owner, running VMs at an upgrade, overclaims, fixes without a failing test, tests that need one machine), and how new code matches the existing code's style. Use before a commit, when reviewing a change or a branch, and when a review's finding may be one a standard covers.
+description: devvm's standards for keeping its code clean and safe, as a short checklist for a commit and a review, drawn from what reviews of devvm's history kept finding (fallbacks that fail open, unbounded or trusted input from a VM, secrets in arguments, hand-rolled parsers, swallowed errors, processes without an owner, runs that a kill or a second devvm breaks, slow work with no status line, copies of an owner, running VMs at an upgrade, defaults changed under existing users, overclaims, fixes without a failing test, tests that need one machine), and how new code matches the existing code's style. Use before a commit, when reviewing a change or a branch, and when a review's finding may be one a standard covers.
 ---
 
 # devvm's codebase standards
@@ -35,8 +35,9 @@ Changes:
 
 1. **[Extend the owner, and wait for a third copy.](standards.md#extend-the-owner-and-wait-for-a-third-copy)** Find the owner first, and give a judge one owner at once.
 2. **[Mind what's already running and released.](standards.md#mind-whats-already-running-and-released)** The CHANGELOG's What to do says what to run for a running VM, and a change to state runs on every frozen fixture.
-3. **[Claim only what the code does, where precision belongs.](standards.md#claim-only-what-the-code-does-where-precision-belongs)** Precise pages hold every limit, and headline pages keep their short claims.
-4. **[Add the change's changelog line by audience.](../../../docs/content/docs/contributing/maintaining.md#releasing)** A change that someone could notice adds one outcome sentence and its links to Unreleased, in the group of the people who notice it, and its full story to the release page in `releases/`.
+3. **[Mind what a changed default does to existing users.](standards.md#mind-what-a-changed-default-does-to-existing-users)** Before a default, a question's default answer or a behavior installs rely on changes, work out what reaches each existing user: one who typed a value, one who accepted the old default with Enter or was never asked, and one with VMs or state from an older release. Raise it with the maintainer before it's built, and say in What to do who's affected.
+4. **[Claim only what the code does, where precision belongs.](standards.md#claim-only-what-the-code-does-where-precision-belongs)** Precise pages hold every limit, and headline pages keep their short claims.
+5. **[Add the change's changelog line by audience.](../../../docs/content/docs/contributing/maintaining.md#releasing)** A change that someone could notice adds one outcome sentence and its links to Unreleased, in the group of the people who notice it, and its full story to the release page in `releases/`.
 
 Tests:
 
@@ -60,10 +61,11 @@ New code reads like the code around it. Before writing, read a neighbour in the 
 1. **Read the whole diff,** and the code around each change, because a path used twice or a copy of an owner spans more than the lines that changed.
 2. **Check each standard the change touches,** and the style of the code it adds against its neighbours.
 3. **Check the claims** that the change adds or touches, in the docs, the CHANGELOG, comments and the commit message, against the code.
-4. **Prove the fixes:** revert each fix and run its test, which must fail.
-5. **Hand off what another skill owns:** a command to the cli skill's review, prose to the docs-voice skill, and a sandbox or a backend's emulation to the security-audit skill.
-6. **Run the gate,** `mise run fmt && mise run lint && mise run test`, and the end-to-end sections for what changed when the change touches VMs.
-7. **Report each finding** with the standard it breaks, where it is and what would fix it. A finding that no standard covers is fine to report as it is.
+4. **Check each changed default for existing users.** For every default, question's default answer or behavior installs rely on that the change alters, name what reaches the user who typed a value, the one who accepted the old default with Enter or was never asked, and the one with VMs or state from an older release. A changed default that the maintainer hasn't decided on, or whose What to do line doesn't say who's affected, is a finding ([the standard](standards.md#mind-what-a-changed-default-does-to-existing-users)).
+5. **Prove the fixes:** revert each fix and run its test, which must fail.
+6. **Hand off what another skill owns:** a command to the cli skill's review, prose to the docs-voice skill, and a sandbox or a backend's emulation to the security-audit skill.
+7. **Run the gate,** `mise run fmt && mise run lint && mise run test`, and the end-to-end sections for what changed when the change touches VMs.
+8. **Report each finding** with the standard it breaks, where it is and what would fix it. A finding that no standard covers is fine to report as it is.
 
 ## Adding a standard
 

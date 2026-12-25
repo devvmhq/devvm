@@ -194,6 +194,20 @@ The agent relay, the ssh port that moved to one of the ports browsers refuse, an
 
 **Guard:** `TestFixtureScripts` and the `fixture_v*.txtar` scripts run today's commands on each release's state, and `TestV010ProxyConfigsStart` starts a broker and its child from 0.1.0's proxy configs. The CHANGELOG line is review only.
 
+## Mind what a changed default does to existing users
+
+A change to a default is a change for the users who already have devvm, because many of them never chose the old value and still rely on it. Before you change a default, the answer a question offers when you press Enter, or a behavior that existing installs rely on, work out what each kind of existing user gets:
+
+- **Typed a value.** Someone who set the value themselves, with a command or by typing an answer, expects to keep it, and the change says whether they do.
+- **Accepted the old default.** Someone who was never asked, or who pressed Enter at a question that showed the old value and saved nothing, gets the new default without having chosen it, and nothing tells them.
+- **Has VMs or state from an older release.** What's already on disk, such as each VM's own settings and `vm.json`, keeps working, and the change says whether it follows the new default or keeps the old one.
+
+Raise the change with the maintainer as its own decision before it's designed or built, with those three cases and a recommendation. A design or a review of a change like this names it in its summary, and the CHANGELOG's What to do says plainly who's affected and what they run to keep the old behavior.
+
+0.2.2 changed the disk a new VM gets from 100 GiB to 20 GiB for everyone. That included every 0.2.1 user who never set a disk size, because 0.2.1's first run and devvm setup never asked for one, so their next new VM gets 20 GiB without their having chosen it. Nobody weighed those users until the maintainer read the release notes, after the change was built.
+
+**Guard:** review only. The cli skill's [Changing a command](../cli/SKILL.md#changing-a-command) asks the same of a command's flags, settings and questions.
+
 ## Claim only what the code does, where precision belongs
 
 The How it works pages, Staying safe, Contributing, the CHANGELOG, comments, commit messages and messages say what the code does, with its limits. A guarantee with "never", "only", "every" or "no" holds on every path, or it names the paths where it doesn't. Before a commit, check each claim the change makes, and each existing claim about the code it changed, against that code.
