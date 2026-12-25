@@ -797,13 +797,7 @@ func (m *mxMatrix) test(t *testing.T, stops []string, pick func(stop, combo int)
 }
 
 // mxPartNames are the names of a test's mxParts parts.
-func mxPartNames() []string {
-	var out []string
-	for p := range mxParts {
-		out = append(out, fmt.Sprintf("part%d", p+1))
-	}
-	return out
-}
+func mxPartNames() []string { return partNames(mxParts) }
 
 // cases is test's cases of one part, those that pick lets through.
 func (m *mxMatrix) cases(t *testing.T, stops []string, pick func(stop, combo int) bool) {

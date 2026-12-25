@@ -74,15 +74,18 @@ jobs:
   # within a job's time, so each of these jobs runs the shard of them that
   # the hash of each case's name picks, without the race detector, as
   # scripts/test.sh runs assets. A shard's file lists every case, ran or
-  # skipped, for the carry-shards job. There are as many shards as keep the
-  # slowest well within the job's time on a runner a few times slower than
-  # a Linux host of 4 CPUs: a few cases take much of a shard's time, so more
-  # shards would shorten it little.
+  # skipped, for the carry-shards job. A runner here can be up to 16 times
+  # slower than a Linux host's 4 CPUs at these cases, so there are as many
+  # shards as keep the slowest within the job's time on such a runner. The
+  # slowest parts are the matrix's collections of stops, two of which every
+  # shard makes, so more shards would shorten it little. The jobs wait
+  # their turn for the account's runners. Each lists its slowest tests last.
   carry:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+          33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64]
     name: carry (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -90,12 +93,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Only Go, cached apart from the check jobs' full set.
+      # Only Go and gotestsum, which lists the shard's slowest tests,
+      # cached apart from the check jobs' full set.
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: 2026.12.16
-          install_args: go
-          cache_key_prefix: mise-v1-carry
+          install_args: go gotestsum
+          cache_key_prefix: mise-v2-carry
       - run: scripts/carry-shards.sh shard "$SHARD" "$SHARDS" "$RUNNER_TEMP/shard-$SHARD.txt"
         env:
           SHARD: ${{ matrix.shard }}

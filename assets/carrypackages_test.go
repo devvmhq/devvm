@@ -701,21 +701,16 @@ func TestCarryEditWhileStopped(t *testing.T) {
 	c := laterRuns(t, a, b, "v1")
 	unfetched := b
 	unfetched.Unfetched = true
-	stops, restore := c.stops(t, "")
-	st := filepath.Join(c.root, carryMove, "carry")
-	there := func(p string) bool { _, err := os.Lstat(p); return err == nil }
-	tried := 0
-	for _, s := range stops {
-		restore(s)
-		if !there(filepath.Join(st, "later")) || !there(filepath.Join(st, "etc")) || there(filepath.Join(st, "did.installs")) || there(filepath.Join(c.root, carryMove, "carry.done")) {
-			continue
-		}
-		tried++
+	// Each stop with /etc copied and the installs to come.
+	c.stopsWhere(t, func() bool {
+		return c.what("carry/later") && c.what("carry/etc") && !c.what("carry/did.installs") && !c.what("carry.done")
+	}, func(s string) {
 		c.put(t, "etc/x", "v2")
 		c.archive(t, a, unfetched)
 		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-			t.Fatalf("stopped at %s, exit %d:\n%s", filepath.Base(s), code, out)
+			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
 		}
+	}, func(s string) {
 		c.archive(t, a, b)
 		c.whole(t)
 		found := false
@@ -723,12 +718,9 @@ func TestCarryEditWhileStopped(t *testing.T) {
 			found = found || strings.HasSuffix(c.at(t, carryAside+"/etc/x"+n), " v2")
 		}
 		if !found {
-			t.Fatalf("stopped at %s, the user's v2 is gone: /etc/x is %q\n%s", filepath.Base(s), c.read(t, "etc/x"), c.report(t))
+			t.Fatalf("stopped at %s, the user's v2 is gone: /etc/x is %q\n%s", s, c.read(t, "etc/x"), c.report(t))
 		}
-	}
-	if tried == 0 {
-		t.Fatal("no stop with /etc copied and the installs to come")
-	}
+	})
 }
 
 // A package's own /etc/x, which took the place of the user's in a later run
@@ -740,32 +732,22 @@ func TestCarryKeptThenAStopAfterInstalls(t *testing.T) {
 	c := laterRuns(t, a, b, "mine")
 	unfetched := b
 	unfetched.Unfetched = true
-	stops, restore := c.stops(t, "")
-	st := filepath.Join(c.root, carryMove, "carry")
-	there := func(p string) bool { _, err := os.Lstat(p); return err == nil }
-	tried := 0
-	for _, s := range stops {
-		restore(s)
-		if !there(filepath.Join(st, "did.installs")) || there(filepath.Join(c.root, carryMove, "carry.done")) {
-			continue
-		}
-		tried++
+	// Each stop after the installs.
+	c.stopsWhere(t, func() bool { return c.what("carry/did.installs") && !c.what("carry.done") }, func(s string) {
 		c.archive(t, a, unfetched)
 		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-			t.Fatalf("stopped at %s, exit %d:\n%s", filepath.Base(s), code, out)
+			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
 		}
+	}, func(s string) {
 		c.archive(t, a, b)
 		c.whole(t)
 		if got := c.at(t, carryAside+"/etc/x"); !strings.HasSuffix(got, " mine") {
-			t.Errorf("stopped at %s, the user's copy is %q", filepath.Base(s), got)
+			t.Errorf("stopped at %s, the user's copy is %q", s, got)
 		}
 		if got, r := c.at(t, carryAside+"/etc/x.1"), c.report(t); got != "" || strings.Contains(r, "/etc/x.1") {
-			t.Fatalf("stopped at %s, a's own file is aside too, as %q:\n%s", filepath.Base(s), got, r)
+			t.Fatalf("stopped at %s, a's own file is aside too, as %q:\n%s", s, got, r)
 		}
-	}
-	if tried == 0 {
-		t.Fatal("no stop after the installs")
-	}
+	})
 }
 
 // Without a whole record of what /etc held when the last run ended, a file
@@ -824,23 +806,32 @@ func asideAs(t *testing.T, c *carrier, name, want string) bool {
 }
 
 // stopsWhere runs the carry's stops that pass, does what between the stop
-// and the run that goes on, and checks after it. It fails without one.
-func (c *carrier) stopsWhere(t *testing.T, pass func() bool, between, after func(stop string)) {
+// and the run that goes on, and checks after it. It fails without one. The
+// stops are in t's parts (stopsLeast), and it goes on only from those that
+// pass of the parts in this shard, but every shard that has one checks that
+// one passes. It returns whether every stop that passes was gone on from
+// here, for a case that checks something of all of them.
+func (c *carrier) stopsWhere(t *testing.T, pass func() bool, between, after func(stop string)) (all bool) {
 	t.Helper()
-	stops, restore := c.stops(t, "")
-	tried := 0
+	stops, restore, here := stopsLeast(t, c, "", 20)
+	tried, all := 0, true
 	for _, s := range stops {
 		restore(s)
 		if !pass() {
 			continue
 		}
 		tried++
+		if !here(s) {
+			all = false
+			continue
+		}
 		between(filepath.Base(s))
 		after(filepath.Base(s))
 	}
 	if tried == 0 {
 		t.Fatal("no stop where the case is")
 	}
+	return all
 }
 
 // what says whether a file of the carry's own is there.
@@ -1538,7 +1529,7 @@ func TestCarryKeptAgainInALaterRun(t *testing.T) {
 	c.put(t, "etc/x", "v2")
 	c.archive(t, a, b)
 	tried := 0
-	c.stopsWhere(t, func() bool {
+	all := c.stopsWhere(t, func() bool {
 		// Once this run has named v2, or put it aside to name it, it doesn't again.
 		return c.what("carry/later") && c.what("carry/scripts") && c.read(t, "etc/x") == "b" && !strings.Contains(c.read(t, carryMove+"/carry/named.since"), "/etc/x") &&
 			!c.what("carry/keeping") && !c.what("carry/did.installs") && !c.what("carry.done")
@@ -1557,7 +1548,8 @@ func TestCarryKeptAgainInALaterRun(t *testing.T) {
 			t.Fatalf("stopped at %s, the report doesn't say why v2 is aside:\n%s", s, r)
 		}
 	})
-	if tried == 0 {
+	// Only a run that went on from every stop that passes sees them all: a shard has only some.
+	if all && tried == 0 {
 		t.Fatal("no stop where b's script wrote /etc/x again")
 	}
 }
@@ -1768,28 +1760,20 @@ func TestCarryLinkAfterAStoppedLaterRun(t *testing.T) {
 	waitsFor(t, c)
 	must(t, os.Remove(filepath.Join(c.dir, updateFile)))
 	c.archive(t, d, libsl)
-	stops, restore := c.stops(t, "")
-	st := filepath.Join(c.root, carryMove, "carry")
-	tried := 0
-	there := func(p string) bool { _, err := os.Lstat(p); return err == nil }
-	for _, s := range stops {
-		restore(s)
-		if !there(filepath.Join(st, "later")) || there(filepath.Join(c.root, carryMove, "carry.done")) || there(filepath.Join(st, "did.installs")) || there(filepath.Join(st, "installing")) {
-			continue
-		}
-		tried++
+	// Each stop between reopen and the installs.
+	c.stopsWhere(t, func() bool {
+		return c.what("carry/later") && !c.what("carry.done") && !c.what("carry/did.installs") && !c.what("carry/installing")
+	}, func(string) {
 		folder := filepath.Join(c.root, "var/lib/sl")
 		must(t, errors.Join(os.RemoveAll(folder), os.Symlink("../../home/me/site", folder)))
+	}, func(s string) {
 		c.whole(t)
 		homeIs(t, c, map[string]string{"index": "mine", "new": "missing", "sub/x": "mine"})
 		c.say(t, "/var/lib/sl: it leads to files of your own out of the system")
 		if t.Failed() {
-			t.Fatalf("stopped at %s", filepath.Base(s))
+			t.Fatalf("stopped at %s", s)
 		}
-	}
-	if tried == 0 {
-		t.Fatal("no stop between reopen and the installs")
-	}
+	})
 }
 
 // A link that a package of a later run has made is the package's, also when

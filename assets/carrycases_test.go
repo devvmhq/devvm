@@ -1177,27 +1177,78 @@ const stopsInWrites = "stops.in-writes"
 // each command that changes something, once the plan is done, in the order
 // that the run came to them, and what puts one back. Stops whose copies are
 // the same are one (distinctStops). first is what each such command does
-// before it runs.
+// before it runs. It returns only the stops of t's parts in carryShardEnv's
+// shard (stopsLeast's here).
 func (c *carrier) stops(t *testing.T, first string) (stops []string, restore func(stop string)) {
 	t.Helper()
-	return stopsLeast(t, c, first, 20)
+	all, restore, here := stopsLeast(t, c, first, 20)
+	for _, s := range all {
+		if here(s) {
+			stops = append(stops, s)
+		}
+	}
+	return stops, restore
 }
 
 // stopsEverywhereOnLinux skips t, a case that stops script (the carry, a
 // slim VM's boot) before each command, then goes on from each stop, off
-// Linux: script runs in Linux VMs alone, and the case runs it with the
-// host's own tools, so a Linux host's gate proves it, while a Mac starts
-// the processes of those many runs too slowly for them to end within the
-// gate's time.
-// On Linux it also skips t unless it's in the shard that carryShardEnv
-// names (carryShard).
+// Linux (onLinuxAlone), and on Linux unless it's in the shard that
+// carryShardEnv names (carryShard).
 func stopsEverywhereOnLinux(t *testing.T, script string) {
+	t.Helper()
+	onLinuxAlone(t, script)
+	carryShard(t)
+}
+
+// onLinuxAlone skips t, a case that stops script before each command, then
+// goes on from each stop, off Linux: script runs in Linux VMs alone, and the
+// case runs it with the host's own tools, so a Linux host's gate proves it,
+// while a Mac starts the processes of those many runs too slowly for them
+// to end within the gate's time.
+func onLinuxAlone(t *testing.T, script string) {
 	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip(script + " runs in Linux VMs alone, and a case that stops it before each command, then goes on from each stop, runs it with the host's own tools, so a Linux host's gate proves it; a Mac starts the processes of those many runs too slowly for them to end within the gate's time")
 	}
-	carryShard(t)
 }
+
+// stopParts is how many parts the stops of a test that goes on from each of
+// the carry's stops are in, each a case in a shard whole (carryShardEnv), as
+// the matrix's runs' cases are (mxParts): a test that goes on from each of
+// its many stops in turn takes longer than a CI job may, and each shard
+// that has one of its parts collects its stops, which takes a few runs'
+// time.
+const stopParts = 6
+
+// stopsInParts is stopsEverywhereOnLinux for a test whose stops go in turn
+// in stopParts parts, each a case of its own, named for the test and the
+// part, such as TestCarryStopped/part2, which no subtest is: it returns
+// which of the parts are in carryShardEnv's shard, after it adds each
+// part's line to carryShardNamesEnv's file, and it skips t when none is.
+func stopsInParts(t *testing.T, script string) []bool {
+	t.Helper()
+	onLinuxAlone(t, script)
+	names := partNames(stopParts)
+	in := carryShardParts(t, names)
+	for i, p := range names {
+		carryShardLine(t, t.Name()+"/"+p, in[i])
+	}
+	return in
+}
+
+// partNames are the names of n parts: part1 to partn.
+func partNames(n int) []string {
+	out := make([]string, n)
+	for p := range out {
+		out[p] = fmt.Sprintf("part%d", p+1)
+	}
+	return out
+}
+
+// inPart says whether a test's stop numbered k is in one of its parts that
+// in says are in this shard: they go in turn, the stop numbered k in part
+// k%len(in).
+func inPart(in []bool, k int) bool { return in[k%len(in)] }
 
 // carryShardEnv splits the cases that stop a script before each command
 // into shards, which CI runs in jobs of their own, as one runner can't run
@@ -1227,18 +1278,15 @@ func carryShard(t *testing.T) {
 }
 
 // carryShardParts says which of t's cases to come, named parts, each a
-// subtest that calls carryShard, are in carryShardEnv's shard, for a test
-// whose cases need work of its own first, which it skips when none is,
-// after it adds their skip lines to carryShardNamesEnv's file.
+// subtest that calls carryShard or a share of t's stops (stopsInParts),
+// are in carryShardEnv's shard, for a test whose cases need work of its own
+// first, which it skips when none is, after it adds their skip lines to
+// carryShardNamesEnv's file.
 func carryShardParts(t *testing.T, parts []string) []bool {
 	t.Helper()
-	in := make([]bool, len(parts))
-	for i, p := range parts {
-		var err error
-		in[i], err = inCarryShard(t.Name()+"/"+p, os.Getenv(carryShardEnv))
-		if err != nil {
-			t.Fatal(err)
-		}
+	in, err := partsInCarryShard(t.Name(), parts, os.Getenv(carryShardEnv))
+	if err != nil {
+		t.Fatal(err)
 	}
 	if !slices.Contains(in, true) {
 		for _, p := range parts {
@@ -1247,6 +1295,19 @@ func carryShardParts(t *testing.T, parts []string) []bool {
 		t.Skip("its cases are in other shards than " + carryShardEnv + "=" + os.Getenv(carryShardEnv))
 	}
 	return in
+}
+
+// partsInCarryShard reports whether each of the test name's parts, the
+// cases name/part, runs under spec, carryShardEnv's value (inCarryShard).
+func partsInCarryShard(name string, parts []string, spec string) ([]bool, error) {
+	in := make([]bool, len(parts))
+	for i, p := range parts {
+		var err error
+		if in[i], err = inCarryShard(name+"/"+p, spec); err != nil {
+			return nil, err
+		}
+	}
+	return in, nil
 }
 
 // carryShardLine adds the line of the case name to carryShardNamesEnv's
@@ -1303,7 +1364,7 @@ func TestCarryShards(t *testing.T) {
 	for i := range 500 {
 		names = append(names, fmt.Sprintf("TestCarryMatrix/run%d-none/%d-file-%t", i%3, i, i%2 == 0), fmt.Sprintf("TestCarryStopped%d", i))
 	}
-	for n := 1; n <= 12; n++ {
+	for n := 1; n <= 64; n++ {
 		count := make([]int, n)
 		for _, name := range names {
 			in := 0
@@ -1332,16 +1393,111 @@ func TestCarryShards(t *testing.T) {
 		if _, err := inCarryShard(names[0], spec); err == nil {
 			t.Errorf("%q isn't refused", spec)
 		}
+		if _, err := partsInCarryShard(names[0], partNames(stopParts), spec); err == nil {
+			t.Errorf("%q isn't refused for parts", spec)
+		}
+	}
+}
+
+// Each stop of a test whose stops are in parts (stopsInParts) is in one
+// shard of any number of them, as many as CI's and more, and so is each
+// part, which has its share of the stops; with no shard named, every part,
+// and so every stop, is in, and with none, none is.
+func TestCarryShardsStopParts(t *testing.T) {
+	t.Parallel()
+	parts := partNames(stopParts)
+	for p, got := range parts {
+		if want := fmt.Sprintf("part%d", p+1); len(parts) != stopParts || got != want {
+			t.Fatalf("the parts are %q", parts)
+		}
+	}
+	const stops = 500
+	for _, name := range []string{"TestCarryStopped", "TestCarryInstallsStopped/later", "TestCarryLinkKeptOverRuns/stopped"} {
+		for n := 1; n <= 64; n++ {
+			shards := make([]int, stops)
+			partShards := make([]int, stopParts)
+			for i := 1; i <= n; i++ {
+				in, err := partsInCarryShard(name, parts, fmt.Sprintf("%d/%d", i, n))
+				must(t, err)
+				for p, ok := range in {
+					if ok {
+						partShards[p]++
+					}
+				}
+				for k := range stops {
+					if inPart(in, k) {
+						shards[k]++
+					}
+				}
+			}
+			for p, got := range partShards {
+				if got != 1 {
+					t.Fatalf("of %d shards, %s/%s is in %d", n, name, parts[p], got)
+				}
+			}
+			for k, got := range shards {
+				if got != 1 {
+					t.Fatalf("of %d shards, %s's stop %d is in %d", n, name, k, got)
+				}
+			}
+		}
+		for spec, want := range map[string]bool{"": true, "none": false} {
+			in, err := partsInCarryShard(name, parts, spec)
+			must(t, err)
+			for k := range stops {
+				if inPart(in, k) != want {
+					t.Fatalf("under %q, %s's stop %d is in: %t", spec, name, k, !want)
+				}
+			}
+		}
 	}
 }
 
 // stopsLeast is stops, for a carry that stops least times at the least: one
-// that goes on from a stop can have few commands left. more are the carry's
-// arguments after user=.
-func stopsLeast(t *testing.T, c *carrier, first string, least int, more ...string) (stops []string, restore func(stop string)) {
+// that goes on from a stop can have few commands left. It returns every
+// stop, and here, which says whether a stop is in this shard (inPart). A
+// stop's part is its place among every stop the run made, before those that
+// are the same were made one (distinctStops), whose commands all stay in the
+// snaps folder, never its place in the distinct list: copies that differ only
+// in their times are one only when the times fall in the same second, so a
+// slower shard can have a stop more, and a place in that list would move
+// every stop after it into another part. more are the carry's arguments
+// after user=.
+func stopsLeast(t *testing.T, c *carrier, first string, least int, more ...string) (stops []string, restore func(stop string), here func(stop string) bool) {
 	t.Helper()
-	stopsEverywhereOnLinux(t, "the carry")
-	return stopsOf(t, c, first, least, more...)
+	in := stopsInParts(t, "the carry")
+	start := time.Now()
+	stops, restore = stopsOf(t, c, first, least, more...)
+	t.Logf("%d distinct stops, which took %s to collect", len(stops), time.Since(start))
+	place := stopPlaces(t, filepath.Join(c.dir, "snaps"))
+	return stops, restore, func(s string) bool {
+		k, ok := place[filepath.Base(s)]
+		if !ok {
+			t.Fatalf("%s isn't one of the run's stops", s)
+		}
+		return inPart(in, k)
+	}
+}
+
+// stopPlaces is the place of each stop that a run made in the folder snaps,
+// by its number, in the order that the run came to them: each has its
+// command's file there.
+func stopPlaces(t *testing.T, snaps string) map[string]int {
+	t.Helper()
+	commands, err := filepath.Glob(filepath.Join(snaps, "*.command"))
+	must(t, err)
+	nums := make([]int, 0, len(commands))
+	for _, f := range commands {
+		n, err := strconv.Atoi(strings.TrimSuffix(filepath.Base(f), ".command"))
+		must(t, err)
+		nums = append(nums, n)
+	}
+	slices.Sort(nums)
+	place := make(map[string]int, len(nums))
+	for i, n := range nums {
+		place[strconv.Itoa(n)] = i
+	}
+	return place
 }
 
 // stopsOf is stopsLeast in every shard, for a test whose cases go on from

@@ -38,9 +38,20 @@ run="^($(IFS='|'; echo "${stopping[*]}"))\$"
 usage() { echo "usage: scripts/carry-shards.sh shard I N FILE | check DIR | all N | run" >&2; exit 2; }
 die() { echo "carry-shards: $*" >&2; exit 1; }
 
-# tests runs go test for assets with ARGS, with a throwaway HOME and XDG folders, as scripts/test.sh
-# does, and no SSH agent.
-tests() {
+# tests runs go test for assets with ARGS (sandboxed).
+tests() { sandboxed go test -count=1 "$@" ./assets; }
+
+# timed is tests through gotestsum, which prints what go test would, and writes each test's end,
+# with its time, to the file $1.
+timed() {
+  local json=$1
+  shift
+  sandboxed gotestsum --format standard-quiet --hide-summary=skipped --jsonfile-timing-events "$json" -- -count=1 "$@" ./assets
+}
+
+# sandboxed runs the command ARGS in the repository's root with a throwaway HOME and XDG folders,
+# as scripts/test.sh does, and no SSH agent.
+sandboxed() {
   local home rc=0
   home="$(mktemp -d "${TMPDIR:-/tmp}/devvm-carry.XXXXXX")"
   GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)"
@@ -48,19 +59,25 @@ tests() {
   (unset SSH_AUTH_SOCK
     cd "$root"
     HOME="$home" XDG_DATA_HOME="$home/.local/share" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" \
-      go test -count=1 "$@" ./assets) || rc=$?
+      "$@") || rc=$?
   rm -rf "$home"
   return "$rc"
 }
 
-# shard runs shard $1 of $2 into the file $3. go test's timeout comes before a CI job's 30 minutes,
-# so a case that hangs prints where.
+# shard runs shard $1 of $2 into the file $3, then lists the tests that took a minute or more,
+# slowest first, also when one failed, so a run's log says how long its parts take. go test's
+# timeout comes before a CI job's 30 minutes, so a case that hangs prints where.
 shard() {
-  local i=$1 n=$2 file=$3
+  local i=$1 n=$2 file=$3 json rc=0
   [[ $i =~ ^[1-9][0-9]*$ && $n =~ ^[1-9][0-9]*$ ]] || usage
   (( i <= n )) || usage
   printf 'shard %s/%s\n' "$i" "$n" > "$file"
-  DEVVM_CARRY_SHARD="$i/$n" DEVVM_CARRY_SHARD_NAMES="$file" tests -timeout 25m -run "$run"
+  json="$(mktemp "${TMPDIR:-/tmp}/devvm-carry-times.XXXXXX")"
+  DEVVM_CARRY_SHARD="$i/$n" DEVVM_CARRY_SHARD_NAMES="$file" timed "$json" -timeout 25m -run "$run" || rc=$?
+  echo "carry-shards: shard $i/$n's tests that took a minute or more:"
+  gotestsum tool slowest --jsonfile "$json" --threshold 1m || true
+  rm -f "$json"
+  return "$rc"
 }
 
 # names prints the names of the file $1's lines that begin with $2 (ran, skip, or either for ''),
