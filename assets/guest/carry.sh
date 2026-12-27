@@ -1342,12 +1342,16 @@ into() {
   laid=$up
 }
 roots_own() { folder "$1" && [[ $(stat -c %u:%g:%a -- "$1") == 0:0:700 ]]; }
+# spot PATH: the shell stands where a copy of PATH goes below carried, name is its name there, and to its path.
+spot() {
+  into "$1"
+  unused "./${1##*/}"
+  to=$at/${name#./}
+}
 # lay FROM PATH: one copy to its place below carried, a folder with all that's in it.
 lay() {
   local name to
-  into "$2"
-  unused "./${2##*/}"
-  to=$at/${name#./}
+  spot "$2"
   [[ $to == "$C/${2#./}" ]] || note aside "$(shown "$2"): it's $(shown "${to#"$R"/}"), as an earlier one was in its place"
   mv -T "$1" "$name"
 }
@@ -1379,7 +1383,7 @@ lay_all() {
 # folder that's still there as a folder has its attributes from put, and any other one goes aside with
 # all that's in it.
 leftovers() {
-  local p n
+  local p n to
   : >> "$S/late"
   : >> "$S/late.tops"
   [[ -d $G ]] || mkdir -m 700 "$G"
@@ -1402,9 +1406,9 @@ leftovers() {
   leave
   rm -rf "$A" "$G"
   [[ -s $S/late ]] || return 0
-  sort -zu "$S/late.tops" | lines > "$W/late"
-  while IFS= read -r p; do
-    note late "/${p#./}: the new system has made something of its own there since, so yours is in /var/lib/devvm/carried${p#.}"
+  sort -u "$S/late.tops" > "$W/late"
+  while IFS=$'\t' read -r p to; do
+    note late "/${p#./}: the new system has made something of its own there since, so yours is in /var/lib/devvm/carried${to#.}"
   done < "$W/late"
   sort -zu "$S/late" | lines > "$W/late"
   awk -F '\t' -v OFS='\t' 'FILENAME == ARGV[1] { late[$0]; next } $3 in late { $1 = "aside"; $2 = "system" } { print }' "$W/late" "$S/decided" > "$S/decided.new"
@@ -1431,12 +1435,20 @@ stopped_late() {
   lay_late "$p"
   leave
 }
-# lay_late PATH: what late copied is aside from here on.
+# lay_late PATH: what late copied is aside from here on. S/late.tops has a line of PATH and of the copy's place
+# below carried, which the report names. S/late.place has that line before the copy goes there, so a run that
+# goes on after a stop, and finds the copy gone from A, knows where it went.
 lay_late() {
+  local name to
   cat "$S/late.one" >> "$S/late"
-  printf '%s\0' "$1" >> "$S/late.tops"
   rm -rf "${G:?}/$1"
-  ! there "$A/$1" || lay "$A/$1" "$1"
+  if there "$A/$1"; then
+    spot "$1"
+    printf '%s\0%s\0' "$1" "./${to#"$C"/}" | lines | paste - - > "$S/late.place"
+    sync
+    lay "$A/$1" "$1"
+  fi
+  cat "$S/late.place" >> "$S/late.tops"
   sync
   rm -f "$S/late.ready"
 }
@@ -2622,7 +2634,7 @@ trampled() {
   # S/since has it, may have changed by the user's hand or a script's, so it's named so.
   # Of what the plan put in place, a file that both the user and the machine write has the user's lines in it
   # alone, so it's theirs here.
-  local flag k sure=() maybe=() before=() before_maybe=()
+  local flag k n sure=() maybe=() before=() before_maybe=()
   awk -F '\t' 'FILENAME == ARGV[1] { if ($1 == "place" && $2 == "mixed") mixed[$3]; next }
     { if ($1 == "plan" && ($2 in mixed)) $1 = "mixed"; print $1; print $2 }' "$S/decided" "$S/etc.list" | names > "$W/in"
   while IFS= read -r -d '' flag && IFS= read -r -d '' p; do
@@ -2645,9 +2657,11 @@ trampled() {
   [[ ${#maybe[@]} == 0 ]] || keep "$S" "a package's script has changed or deleted it, and it may be yours" < <(printf '%s\0' "${maybe[@]}")
   [[ ${#before[@]} == 0 ]] || keep "$S" "it changed while the carry was stopped, by your hand or a package's script, and what it was before is yours" < <(printf '%s\0' "${before[@]}")
   [[ ${#before_maybe[@]} == 0 ]] || keep "$S" "it changed while the carry was stopped, by your hand or a package's script, and what it was before may be yours" < <(printf '%s\0' "${before_maybe[@]}")
-  # Each copy that a run that stopped made, of a file that a script has changed again.
-  for k in "$S/since"/*; do
-    [[ -d $k && $k != *.tmp ]] || continue
+  # Each copy that a run that stopped made, of a file that a script has changed again, by its number, the order that
+  # they were made in, as keep numbers what it lays in this order. A glob has the tenth before the second.
+  for ((n = 1; ; n++)); do
+    k=$S/since/$n
+    [[ -d $k ]] || break
     # By name, as keep lays and names them in this order.
     (cd "$k" && find -P . '(' -type f -o -type l ')' -print0) | sort -z > "$W/in"
     while IFS= read -r -d '' p; do

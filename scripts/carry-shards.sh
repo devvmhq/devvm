@@ -8,8 +8,8 @@
 #                                                      test's JSON in JSON
 #   scripts/carry-shards.sh check DIR UNITS [JSONDIR]  check the shards' files in DIR, shard-I.txt for each shard,
 #                                                      against the units file UNITS, and check.txt, from a run of
-#                                                      every package's tests with none of the units, if it's there;
-#                                                      with JSONDIR, which has each shard's shard-I.json, list each
+#                                                      every package's tests with none of the units, each of which
+#                                                      has to be there; with JSONDIR, which has each shard's shard-I.json, list each
 #                                                      shard's planned cost beside its time, and each unit that took
 #                                                      more than twice its own, in the job's summary
 #   scripts/carry-shards.sh gate NAMES UNITS           check the names file of an unsharded run, as the gate's on a
@@ -135,15 +135,12 @@ check() {
   got=$(for f in "${files[@]}"; do names "$f" ran; done | LC_ALL=C sort)
   [[ -z $(uniq -d <<< "$got") ]] || die "these units ran in more than one shard: $(uniq -d <<< "$got" | head -20 | paste -sd ' ' -)"
   [[ $got == "$all" ]] || die "these units ran in no shard: $(LC_ALL=C comm -13 <(echo "$got") <(echo "$all") | head -20 | paste -sd ' ' -)"
-  if [[ -f $dir/check.txt ]]; then
-    awk '!/^skip [^ ]+$/ { exit 1 }' "$dir/check.txt" || die "the run with none of them ran a unit, or has a line that isn't skip and a name"
-    got=$(awk '{ print $2 }' "$dir/check.txt" | tops)
-    [[ -n $got ]] || die "the run with none of them skipped no unit"
-    [[ $got == "$(tops <<< "$all")" ]] ||
-      die "the run with none of them skipped the units of other tests than $units names, so it misses some: $(differs "$got" "$(tops <<< "$all")")"
-  else
-    echo "carry-shards: $dir has no check.txt, so the tests with stop units aren't checked against the units file" >&2
-  fi
+  [[ -f $dir/check.txt ]] || die "$dir has no check.txt, the names file of the run with none of them"
+  awk '!/^skip [^ ]+$/ { exit 1 }' "$dir/check.txt" || die "the run with none of them ran a unit, or has a line that isn't skip and a name"
+  got=$(awk '{ print $2 }' "$dir/check.txt" | tops)
+  [[ -n $got ]] || die "the run with none of them skipped no unit"
+  [[ $got == "$(tops <<< "$all")" ]] ||
+    die "the run with none of them skipped the units of other tests than $units names, so it misses some: $(differs "$got" "$(tops <<< "$all")")"
   echo "carry-shards: $n shards ran each of $(wc -l <<< "$all" | tr -d ' ') units once"
   [[ -z $jsons ]] || summary "$dir" "$jsons" "$n"
 }
@@ -242,7 +239,7 @@ case ${1:-} in
     dir="$(mktemp -d "${TMPDIR:-/tmp}/devvm-carry-shards.XXXXXX")"
     trap 'rm -rf "$dir"' EXIT
     n=$(shards_of "$units_file") rc=0
-    # In a zone with DST, as CI's carry jobs and its Linux check run, unless TZ names one.
+    # In a zone with DST, as CI's carry jobs and its check job run, unless TZ names one.
     export TZ="${TZ:-America/Los_Angeles}"
     for (( i = 1; i <= n; i++ )); do
       "$root/scripts/guest-real.sh" ubuntu:26.04 --carry-shard "$i/$n" "$dir/shard-$i.txt" "$dir/shard-$i.json" || rc=1

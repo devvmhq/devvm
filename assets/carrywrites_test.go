@@ -822,6 +822,7 @@ func carryWritesAllowed() carryTables {
 			{"decide", `(S "/flags")`, "planned"},
 			{"accounts", `named`, "did.accounts"},
 			{"late", `"$S/late.one"`, "late.ready"},
+			{"lay_late", `"$S/late.place"`, "late.tops"},
 			{"installs", `"$S/was"`, "scripts"},
 			{"resolve", `"$S/out"`, "resolved"},
 			{"finish", `"$M/report"`, "carry.done"},

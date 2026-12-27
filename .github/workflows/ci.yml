@@ -60,19 +60,18 @@ jobs:
           if grep -qx carry "$RUNNER_TEMP/jobs"; then echo carry=true; else echo carry=false; fi >> "$GITHUB_OUTPUT"
           { echo "## Jobs this range needs, from $base"; sed 's/^/- /' "$RUNNER_TEMP/jobs"; } >> "$GITHUB_STEP_SUMMARY"
 
+  # The tests run on macOS in UTC and on Linux in a zone with DST, so a test
+  # that depends on the zone fails here, not only on a laptop. Lint runs on
+  # both, because golangci-lint checks only the files built for the runner's
+  # OS, such as internal/platform's *_darwin.go or *_linux.go. Each system
+  # has a job of its own, with the same steps, rather than one matrix, so the
+  # carry-shards job, which reads the Linux run's list, never waits for a
+  # macOS runner.
   check:
-    # The tests run on macOS in UTC and on Linux in a zone with DST, so a
-    # test that depends on the zone fails here, not only on a laptop. Lint
-    # runs on both, because golangci-lint checks only the files built for
-    # the runner's OS, such as internal/platform's *_darwin.go or *_linux.go.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, tz: America/Los_Angeles }
-          - { os: macos-latest, tz: UTC }
-    runs-on: ${{ matrix.os }}
-    steps:
+    runs-on: ubuntu-latest
+    env:
+      TESTS_TZ: America/Los_Angeles
+    steps: &check-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -91,19 +90,26 @@ jobs:
       # The cases that stop a script before each command don't run here:
       # the carry jobs run them, when the changes job names carry. This run
       # lists those it skipped, so that the carry-shards job can check that
-      # the carry jobs ran each.
-      - run: mise run test
+      # the carry jobs ran each, also when a test here fails.
+      - id: tests
+        run: mise run test
         env:
-          TZ: ${{ matrix.tz }}
+          TZ: ${{ env.TESTS_TZ }}
           DEVVM_CARRY_SHARD: none
           DEVVM_CARRY_SHARD_NAMES: ${{ runner.temp }}/check.txt
-      - if: runner.os == 'Linux'
+      - if: ${{ !cancelled() && steps.tests.outcome != 'skipped' && runner.os == 'Linux' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: carry-names-check
           path: ${{ runner.temp }}/check.txt
           if-no-files-found: error
           retention-days: 7
+
+  check-macos:
+    runs-on: macos-latest
+    env:
+      TESTS_TZ: UTC
+    steps: *check-steps
 
   # The count of carry jobs: assets/testdata/carry-units.txt's shards line,
   # as the JSON list of their numbers.
@@ -168,7 +174,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
-          # In a zone with DST, as the Linux check job runs the other tests.
+          # In a zone with DST, as the check job runs the other tests.
           TZ: America/Los_Angeles
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -186,11 +192,14 @@ jobs:
           retention-days: 7
 
   # Every unit ran in exactly one carry job, each shard's file is one of
-  # the units file's count, and the check job's Linux run skipped only the
-  # units' tests. The run's summary gets each shard's planned cost beside
-  # its time, and each unit that took more than twice its plan.
+  # the units file's count, and the check job skipped only the units' tests.
+  # It needs only the jobs whose files it reads, and changes, which says
+  # whether it's due. It runs also after one of them failed, and a file that
+  # one didn't leave fails it. The run's summary gets each shard's planned
+  # cost beside its time, and each unit that took more than twice its plan.
   carry-shards:
-    needs: [check, carry]
+    needs: [changes, check, carry]
+    if: ${{ !cancelled() && needs.changes.outputs.carry == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

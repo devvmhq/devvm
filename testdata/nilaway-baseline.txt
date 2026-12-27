@@ -47,6 +47,8 @@ mapkey internal/settings/config.go: - settings/passkeys.go: index of a map of ty
 checked internal/settings/mirror.go: - settings/mirror.go: result 0 of `Parse()` lacking guarding; accessed field `Scheme` via the assignment(s): - `url.Parse(s)` to `u` at settings/mirror.go
 checked internal/settings/mirrors.go: - settings/mirror.go: result 0 of `Parse()` lacking guarding; returned from `serverURL()` in position 0 via the assignment(s): - `url.Parse(s)` to `u` at settings/mirror.go - settings/mirrors.go: result 0 of `serverURL()` accessed field `Scheme` via the assignment(s): - `serverURL(...)` to `u` at settings/mirrors.go
 bounds internal/sshagent/sshagent.go: - sshagent/sshagent.go: read directly from variadic parameter `argv` sliced into
+mapkey internal/testcheck/reach.go: - testcheck/reach.go: deep read from parameter `files` lacking guarding; accessed field `Decls`
+bounds internal/testcheck/reach.go: - testcheck/reach.go: unassigned variable `out` sliced into
 checked internal/tools/mise.go: - tools/mise.go: result 0 of `Lstat()` lacking guarding; called `Mode()` via the assignment(s): - `os.Lstat(...)` to `fi` at tools/mise.go
 bounds internal/tools/mise.go: - tools/mise.go: unassigned variable `vs` sliced into
 bounds internal/tools/tools.go: - tools/tools.go: result 0 of `ParseToolFile()` lacking guarding; returned from `split()` in position 0 via the assignment(s): - `image.ParseToolFile(f)` to `tool` at tools/tools.go, - `append(...)` to `tools` at tools/tools.go - tools/tools.go: result 0 of `split()` sliced into via the assignment(s): - `split(...)` to `tools` at tools/tools.go
