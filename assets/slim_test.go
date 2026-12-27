@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -22,9 +23,13 @@ type slimHarness struct {
 	env            []string // more of the script's environment, NAME=value
 }
 
-// newSlimHarness makes an empty harness in a folder of the test's own.
+// newSlimHarness makes an empty harness in a folder of the test's own. The
+// test skips off Linux: what it runs is a script of a Linux VM's.
 func newSlimHarness(t *testing.T) *slimHarness {
 	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip(onLinuxAlone)
+	}
 	// The path that the kernel says a shell is in, which on a Mac isn't the
 	// one that the test was given.
 	dir, err := filepath.EvalSymlinks(t.TempDir())

@@ -247,8 +247,8 @@ func stopCase(t *testing.T) *stopUnits {
 	return stopCaseOf(t, false)
 }
 
-// onLinuxAlone is why a stop unit skips off Linux.
-const onLinuxAlone = "the carry and a slim VM's boot run in Linux VMs alone, and a case that stops one before each command, then goes on from each stop, runs it with the host's own tools, so a Linux host's gate proves it; a Mac starts the processes of those many runs too slowly for them to end within the gate's time"
+// onLinuxAlone is why a test of a guest's script skips off Linux.
+const onLinuxAlone = "this script runs in Linux VMs alone, so a Linux host proves it, with the tools it runs with: a Mac has another bash, sed and find, and starts processes too slowly for these tests to end within the gate's time"
 
 // stopCaseOf is stopCase, for one of the matrix's tests too, whose units in
 // an unsharded run are what its collected stops give, so a run that the
