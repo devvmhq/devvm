@@ -12,10 +12,10 @@ scripts/test.sh                    carry
 scripts/guest-real.sh              carry
 .github/workflows/ci.yml           carry e2e:project
 # and devvm's binary: its modules and the Go that builds it
-go.mod                             carry e2e:project
-go.sum                             carry e2e:project
-mise.toml                          carry e2e:project
-mise.lock                          carry e2e:project
+go.mod                             carry e2e:project e2e:first-run
+go.sum                             carry e2e:project e2e:first-run
+mise.toml                          carry e2e:project e2e:first-run
+mise.lock                          carry e2e:project e2e:first-run
 # Every package of devvm's own binary is on the path project runs
 deps:./cmd/devvm                   e2e:project
 internal/vm/clone*.go              e2e:clone
@@ -52,10 +52,10 @@ assets/guest/tools.sh              e2e:tools
 internal/proxy/**                  e2e:network
 internal/netpolicy/**              e2e:network
 internal/secrets/**                e2e:network
-internal/trust/**                  e2e:network
+internal/trust/**                  e2e:network e2e:first-run
 internal/landlock/**               e2e:network
 internal/seatbelt/**               e2e:network
-internal/fetch/**                  e2e:network e2e:download e2e:mirrors
+internal/fetch/**                  e2e:network e2e:download e2e:mirrors e2e:first-run
 internal/vm/network.go             e2e:network
 internal/vm/secret.go              e2e:network
 internal/vm/transparent.go         e2e:network
@@ -117,12 +117,18 @@ internal/cli/images.go             e2e:images
 assets/layers/**                   e2e:images e2e:download
 assets/features/**                 e2e:images
 assets/prelude.sh                  e2e:images
-internal/settings/mirrors.go       e2e:mirrors
-internal/upgrade/**                e2e:upgrade
-internal/minisign/**               e2e:upgrade
-internal/cli/upgrade.go            e2e:upgrade
-install.sh                         e2e:upgrade
-packaging/**                       e2e:upgrade
+internal/settings/mirrors.go       e2e:mirrors e2e:first-run
+internal/upgrade/**                e2e:upgrade e2e:first-run
+internal/minisign/**               e2e:upgrade e2e:first-run
+internal/cli/upgrade.go            e2e:upgrade e2e:first-run
+install.sh                         e2e:first-run
+scripts/release.sh                 e2e:first-run
+.goreleaser.yaml                   e2e:first-run
+internal/cli/doctor.go             e2e:first-run
+internal/cli/json.go               e2e:first-run
+internal/backend/lima/check.go     e2e:first-run
+internal/upgrade/upgradetest/**    e2e:mirrors
+packaging/**                       e2e:upgrade e2e:first-run
 cmd/devvm-basebuild/**             e2e:reproduce
 internal/basebuild/**              e2e:reproduce
 scripts/reproduce-base.sh          e2e:reproduce
@@ -156,4 +162,3 @@ scripts/**                         none
 .vale/**                           none
 LICENSE                            none
 skills-lock.json                   none
-.goreleaser.yaml                   e2e:upgrade

@@ -106,6 +106,7 @@ holds="node 25 hugo 0.173"
 # pin tests/e2e:fromUbuntuDigest e2e-from
 # pin tests/e2e:curlImage e2e-curl
 # pin tests/e2e:nexusImage - Nexus's last release that serves without someone accepting a licence agreement
+# pin tests/e2e:frOld - the version first-run gives an older release of its own: any older one works
 # pin tests/e2e:dotnetOther - an SDK other than the shared one for a global.json to ask for: any older one works
 # pin scripts/release.sh:release_image release-image
 # pin scripts/guest-real.sh:ubuntu_26_04_image guest-images
