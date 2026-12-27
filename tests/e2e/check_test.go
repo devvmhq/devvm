@@ -38,6 +38,7 @@ type CheckOpt func(*checkOpts)
 type checkOpts struct {
 	flaky  string
 	builds bool
+	setup  bool
 	tail   int
 	needs  []backend.Feature
 }
@@ -53,6 +54,15 @@ func Flaky(reason string) CheckOpt { return func(c *checkOpts) { c.flaky = reaso
 // it gets at least an hour, however long its cached build took.
 func Builds() CheckOpt { return func(c *checkOpts) { c.builds = true } }
 
+// Setup marks a check that every later check of its section needs, such as
+// the one that builds base: when it fails, the section stops there, as the
+// rest would only fail again, or build it again, for the same reason.
+func Setup() CheckOpt { return func(c *checkOpts) { c.setup = true } }
+
+// sectionStopped is what Check panics with to stop its section at a failed
+// Setup check, which runner.section recovers.
+type sectionStopped struct{}
+
 // Tail shows n lines of a failed check's output, not 5.
 func Tail(n int) CheckOpt { return func(c *checkOpts) { c.tail = n } }
 
@@ -65,7 +75,8 @@ func Needs(fs ...backend.Feature) CheckOpt {
 // Check runs one check, title its label, fn what it checks: it passes when
 // fn returns nil. Its title is its key in the timings, so a changed title
 // starts its times again. A check that fails prints fn's error, then
-// the last lines its commands printed.
+// the last lines its commands printed, then the outage behind it, if there
+// is one (outage).
 func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 	c := checkOpts{needs: slices.Clip(s.needs)}
 	for _, o := range opts {
@@ -76,7 +87,7 @@ func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 	}
 	r := s.r
 	if r.ctx.Err() != nil {
-		return // interrupted: the run ends
+		return // interrupted, or past its deadline: the run ends
 	}
 	if why, ok := r.lacks(c.needs, func() (Res, error) { return s.Devvm("", "doctor", "--json") }); ok {
 		s.Skip(title, why)
@@ -90,9 +101,10 @@ func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 	again := ""
 	if late, ok := timedOut(r.window()); ok {
 		err = fmt.Errorf("%s", late)
-	} else if log, err = r.attempt(lim, fn); err != nil && c.flaky != "" {
+	} else if log, err = r.attempt(lim, fn); err != nil && c.flaky != "" && r.ctx.Err() == nil {
 		again = "retried"
 		r.retried = append(r.retried, title)
+		r.found(false, "retried once", title)
 		r.out.line("  RETRY [%d/%s] %s: its first run failed", r.n+1, r.total, title)
 		r.tail(err, log, c.tail)
 		log, err = r.attempt(lim, fn)
@@ -101,6 +113,12 @@ func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 	r.result(title, err == nil, again)
 	if err != nil {
 		r.tail(err, log, c.tail)
+		r.outage(title)
+	}
+	r.downloads.forget()
+	if err != nil && c.setup {
+		r.out.line("  STOP  the %s section stops here: its other checks need this one", r.cur)
+		panic(sectionStopped{})
 	}
 }
 
@@ -130,6 +148,7 @@ func (r *runner) result(title string, pass bool, again string) {
 		word = "FAIL"
 		r.fail++
 		r.failed = append(r.failed, title)
+		r.found(true, "failed", title)
 	}
 	r.n++
 	now := time.Now()

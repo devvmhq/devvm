@@ -76,6 +76,8 @@ func TestTestInputs(t *testing.T) {
 		"docs/content/docs/_index.md": {jobNone},
 		"VERSION":                     in.every([]string{jobAll}),
 		"internal/cosign/build.go":    {jobNone},
+		".github/workflows/ci.yml":    {jobCarry, "e2e:project"},
+		"internal/stubtest/x.go":      {jobCarry, "e2e:project"},
 	} {
 		js, _ := in.jobsOf(p)
 		if got := in.every(js); !slices.Equal(got, want) {

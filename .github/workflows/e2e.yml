@@ -1,18 +1,20 @@
 name: E2E
 
-# A trial: mise run e2e -- --only project on a Linux runner, whose KVM runs
-# Lima's QEMU VMs. Started by hand (Actions > E2E > Run workflow).
+# The end-to-end tests' project section on a clean x86_64 Linux machine: a
+# fresh GitHub runner with QEMU, KVM, 9p mounts and Ubuntu 24.04's AppArmor
+# defaults, devvm built from this commit, and base built from nothing. It
+# doesn't prove vz, virtiofs, the macOS sandbox, arm64 or any other section,
+# which the release's checks run on machines of our own.
+# CI calls it (ci.yml's e2e job says when), and it runs by hand on any branch
+# of this repository (Actions > E2E > Run workflow). The section runs once:
+# a check that fails fails it, so a flake shows, and so does a server that's
+# down upstream, which the run names.
 on:
+  workflow_call:
   workflow_dispatch:
-  # schedule:
-  #   - cron: "41 5 * * 2"
 
 permissions:
   contents: read
-
-concurrency:
-  group: e2e-${{ github.ref }}
-  cancel-in-progress: false
 
 env:
   LIMA_VERSION: 2.3.2
@@ -23,7 +25,8 @@ env:
 jobs:
   project:
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    # More than the steps' own limits add up to, so a step's ends first.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,16 +34,18 @@ jobs:
       # As Lima's own CI does (hack/install-qemu.sh): QEMU, and /dev/kvm
       # made the runner user's, since a new kvm group needs a new login.
       - name: Install QEMU and enable KVM
+        timeout-minutes: 10
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ovmf qemu-system-x86 qemu-utils ipxe-qemu netcat-openbsd
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ovmf qemu-system-x86 qemu-utils ipxe-qemu netcat-openbsd
           sudo modprobe kvm
           sudo chown "$USER" /dev/kvm
           qemu-system-x86_64 --version
       # As install.sh does, from Lima's release tarball, here at a pinned
       # version and checksum.
       - name: Install Lima
+        timeout-minutes: 5
         run: |
           set -euo pipefail
           f="lima-$LIMA_VERSION-Linux-x86_64.tar.gz"
@@ -50,51 +55,37 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$f" -C "$HOME/.local"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/limactl" --version
+      # Only Go, which builds devvm and runs the tests: the other commands the
+      # section needs are the runner's.
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        timeout-minutes: 5
         with:
           version: 2026.12.16
-      # devvm's image keys are computed while it builds, so the cache key
-      # hashes what goes into them that this checkout fixes: assets/, the
-      # pinned tool lock, e2e's Ubuntu release and Lima's version. A stale
-      # image restored is harmless, as devvm builds again what doesn't match.
-      - id: keys
-        name: Cache keys
+          install_args: go
+          cache_key_prefix: mise-v1-e2e
+      # The run ends itself at its deadline, saying where it was. The step's
+      # limit leaves it time before that, to compile the tests, and after it,
+      # for its cleanup's 5 minutes, and ends a run that can't end itself.
+      - name: Run the project section
+        timeout-minutes: 90
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
         run: |
           set -euo pipefail
-          release=$(sed -n 's/^const e2eUbuntuRelease = "\(.*\)"$/\1/p' tests/e2e/sandbox_test.go)
-          test -n "$release"
-          echo "ubuntu=$release" >> "$GITHUB_OUTPUT"
-      - name: Cache Ubuntu's cloud image
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/lima/download
-          key: e2e-ubuntu-x86_64-${{ steps.keys.outputs.ubuntu }}
-      - name: Cache images
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.lt-e2e-go
-            /tmp/devvm-go-e2e/data/devvm
-            !/tmp/devvm-go-e2e/data/devvm/logs
-            !/tmp/devvm-go-e2e/data/devvm/run
-            !/tmp/devvm-go-e2e/data/devvm/secrets
-            !/tmp/devvm-go-e2e/data/devvm/vms
-          key: e2e-images-x86_64-lima${{ env.LIMA_VERSION }}-${{ steps.keys.outputs.ubuntu }}-${{ hashFiles('assets/**', 'tests/e2e-mise.lock') }}
-      # Up to three attempts, as Lima's CI gives its VM tests.
-      - name: mise run e2e -- --only project
-        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
-        with:
-          timeout_minutes: 60
-          retry_on: error
-          max_attempts: 3
-          command: mise run e2e -- --only project
-      - if: failure()
+          mise run e2e -- --only project --deadline 80m --github 2>&1 | tee "$RUNNER_TEMP/e2e.log"
+      # Not failure(), which leaves out a run that was cancelled, as one past
+      # the job's limit is.
+      - if: ${{ !success() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-logs
           path: |
+            ${{ runner.temp }}/e2e.log
+            /tmp/devvm-go-e2e/kept-logs/
             /tmp/devvm-go-e2e/*.log
             /tmp/devvm-go-e2e/data/devvm/logs/
             ~/.lt-e2e-go/*/serial*.log
             ~/.lt-e2e-go/*/ha.stderr.log
+          include-hidden-files: true # Lima's home, ~/.lt-e2e-go
           if-no-files-found: ignore
+          retention-days: 7

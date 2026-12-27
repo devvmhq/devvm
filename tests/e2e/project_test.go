@@ -66,7 +66,19 @@ func projectBase(s *S) *webVM {
 	// The shell devvm opens reads its commands from devvm's input: these, then it ends. It's
 	// started from a terminal with 24-bit color, which a fresh VM's first shell gets.
 	args := []string{s.sb.devvm, "--network", "open", "--cpus", "2", "--memory", "3", "--disk", "120"}
-	vm, res, _ := s.launch(Cmd{Args: args, Dir: w.p, Stdin: "pwd; echo e2e-shell-ran; echo colorterm=$COLORTERM\n", Env: []string{"COLORTERM=truecolor"}})
+	var vm string
+	var res Res
+	s.Check("base is there or built here, and devvm launches a VM of it", func() error {
+		var err error
+		vm, res, err = s.launch(Cmd{Args: args, Dir: w.p, Stdin: "pwd; echo e2e-shell-ran; echo colorterm=$COLORTERM\n", Env: []string{"COLORTERM=truecolor"}})
+		if err != nil {
+			return err
+		}
+		if vm == "" || s.Status(vm) != "Running" {
+			return errors.New("no running VM")
+		}
+		return nil
+	}, Setup(), Builds(), Tail(40)) // a failed build's log ends in 25 lines, then devvm's message
 	w.vm, w.launch = vm, res.Out
 	// A running VM, as the golden fixtures have it (--golden), and its overlay disk on Linux.
 	if vm != "" {

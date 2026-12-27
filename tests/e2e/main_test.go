@@ -12,7 +12,9 @@ package e2e
 
 import (
 	"context"
+	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
@@ -61,7 +63,8 @@ func TestE2E(t *testing.T) {
 }
 
 // runSlot is one slot's run: its sandbox set up, the chosen sections run,
-// then everything the run made deleted.
+// then everything the run made deleted. Its --deadline, from its start, ends
+// its context as an interrupt does, so whatever stops for one stops then.
 func runSlot(ctx context.Context, out *output, o options) (bool, error) {
 	sb, err := newSandbox(o)
 	if err != nil {
@@ -77,7 +80,15 @@ func runSlot(ctx context.Context, out *output, o options) (bool, error) {
 	// The cleanup outlives the run's context: an interrupted run still
 	// deletes what it made.
 	defer sb.cleanup(context.WithoutCancel(ctx), out)
+	if o.deadline > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeoutCause(ctx, o.deadline, errDeadline)
+		defer cancel()
+	}
 	if err := sb.setup(ctx, out); err != nil {
+		if errors.Is(context.Cause(ctx), errDeadline) {
+			err = fmt.Errorf("%w of %s while it set up: %w", errDeadline, mins(o.deadline), err)
+		}
 		return false, err
 	}
 	if o.newest {
@@ -89,11 +100,6 @@ func runSlot(ctx context.Context, out *output, o options) (bool, error) {
 	}
 	r := newRunner(ctx, out, sb, o)
 	defer r.stop()
-	for _, sec := range sections() {
-		if !o.wants(sec.name) || ctx.Err() != nil {
-			continue
-		}
-		r.section(sec)
-	}
+	r.run(sections()) //nolint:contextcheck // its windows derive from r.ctx, which is ctx
 	return r.finish(time.Now()), nil
 }

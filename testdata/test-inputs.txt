@@ -10,7 +10,7 @@ deps:./assets                      carry
 scripts/carry-shards.sh            carry
 scripts/test.sh                    carry
 scripts/guest-real.sh              carry
-.github/workflows/ci.yml           carry
+.github/workflows/ci.yml           carry e2e:project
 # and devvm's binary: its modules and the Go that builds it
 go.mod                             carry e2e:project
 go.sum                             carry e2e:project
@@ -130,6 +130,8 @@ scripts/base-builder.digest        e2e:reproduce
 # The end-to-end tests themselves: each file triggers the sections whose run reaches it
 tests/e2e/**                       e2e-reach
 tests/e2e-mise.lock                e2e:*
+# and the package their sandbox's environment comes from
+internal/stubtest/**               e2e:project
 .github/workflows/e2e.yml          e2e:*
 VERSION                            all
 # Not devvm's binary, nor a VM's: the gate and check alone
@@ -140,7 +142,6 @@ internal/testcheck/**              none
 internal/cli/docgen/**             none
 internal/msg/gen/**                none
 internal/**/*test/**               none
-internal/stubtest/**               none
 internal/leaktest/**               none
 internal/memnet/**                 none
 internal/exectest/**               none

@@ -27,7 +27,7 @@ concurrency:
 jobs:
   # The jobs this push or pull request needs, from what changed since its base (scripts/base.sh):
   # scripts/changed.sh reads testdata/test-inputs.txt's map of inputs, and prints one job a line.
-  # The carry jobs run only when it names carry. The base's query of CI's runs on main needs
+  # The carry jobs run only when it names carry, and the e2e job e2e:project. The base's query of CI's runs on main needs
   # actions: read, this job's alone.
   changes:
     runs-on: ubuntu-latest
@@ -37,6 +37,7 @@ jobs:
       actions: read
     outputs:
       carry: ${{ steps.jobs.outputs.carry }}
+      e2e: ${{ steps.jobs.outputs.e2e }}
     steps:
       # The whole history, as the base can be any commit since testdata/test-checks-since last changed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,7 +59,19 @@ jobs:
           base=$(scripts/base.sh)
           scripts/changed.sh "$base" | tee "$RUNNER_TEMP/jobs"
           if grep -qx carry "$RUNNER_TEMP/jobs"; then echo carry=true; else echo carry=false; fi >> "$GITHUB_OUTPUT"
+          if grep -qx e2e:project "$RUNNER_TEMP/jobs"; then echo e2e=true; else echo e2e=false; fi >> "$GITHUB_OUTPUT"
           { echo "## Jobs this range needs, from $base"; sed 's/^/- /' "$RUNNER_TEMP/jobs"; } >> "$GITHUB_STEP_SUMMARY"
+
+  # The end-to-end tests' project section on real VMs (e2e.yml says what it
+  # proves), for a push to main or a pull request from a branch of this
+  # repository whose range reaches it. A fork's pull request never runs it.
+  # It's a job of CI's own, so when it fails, the next push's range still
+  # holds what it didn't prove (scripts/base.sh).
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    # zizmor asks for $/ in place of ./, which actionlint doesn't know yet.
+    uses: ./.github/workflows/e2e.yml # zizmor: ignore[self-repository]
 
   # The tests run on macOS in UTC and on Linux in a zone with DST, so a test
   # that depends on the zone fails here, not only on a laptop. Lint runs on

@@ -78,6 +78,7 @@ func (s *S) Run(c Cmd) (Res, error) {
 	}
 	res := Res{Out: all.String(), Stdout: out.String()}
 	if err != nil {
+		s.r.downloads.read(res.Out)
 		err = fmt.Errorf("%s: %w%s", strings.Join(c.Args, " "), err, gitSaid(c.Args[0], errOut.String()))
 	}
 	return res, err
