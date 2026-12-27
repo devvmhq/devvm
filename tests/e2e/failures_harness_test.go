@@ -150,12 +150,15 @@ func TestHarnessPanicFails(t *testing.T) {
 // its own limit says that instead, and the run goes on.
 func TestHarnessDeadline(t *testing.T) {
 	const deadline = 80 * time.Minute
+	// until waits for d or the end of the window it's in, and then for the
+	// line that says the window ended, which a goroutine prints.
 	until := func(d time.Duration) func(s *S) {
 		return func(s *S) {
 			select {
 			case <-s.r.window().ctx.Done():
 			case <-time.After(d):
 			}
+			synctest.Wait()
 		}
 	}
 	for _, tc := range []struct {
