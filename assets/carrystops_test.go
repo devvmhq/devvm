@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // A stop collection runs a whole carry with the test binary on the PATH as
@@ -472,7 +474,7 @@ func digestStop(t *testing.T, snap string) stopDigest {
 func TestStopSnapshotLikeTar(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" {
-		t.Skip("the stop cases run on Linux alone, where tar is GNU's")
+		skiptest.Skip(t, skiptest.NotOS("linux"), "the stop cases run on Linux alone, where tar is GNU's")
 	}
 	c := &carrier{slimHarness: newSlimHarness(t)}
 	long := "opt/" + strings.Repeat("l", 120) + "/" + strings.Repeat("n", 120)

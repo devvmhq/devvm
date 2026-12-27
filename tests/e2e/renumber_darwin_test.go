@@ -128,7 +128,7 @@ func projectRenumbered(s *S) {
 		renumbered, rerr = renumber(before)
 	}
 	if rerr == nil && !renumbered {
-		s.Skip(title, "macOS gave the folder's disk the device number it had, in three tries")
+		s.SkipCheck(title, "macOS gave the folder's disk the device number it had, in three tries")
 		_, _ = s.Devvm(p, "rm", "--force", "--no-export")
 		return
 	}

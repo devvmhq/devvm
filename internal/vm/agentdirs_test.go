@@ -19,6 +19,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 )
 
@@ -683,7 +684,7 @@ func TestRecordedThroughALink(t *testing.T) {
 	d := moverDirs(t)
 	oldStore(t, d)
 	if id, err := platform.FolderID(d.Config); err != nil || strings.Count(id, ":") != 2 {
-		t.Skipf("no birth times here: %q, %v", id, err)
+		skiptest.Skip(t, skiptest.FSLacks("birth-times"), "it knows a folder on a disk numbered anew by its birth time")
 	}
 	to := d.Config + "-real"
 	if err := os.Rename(d.Config, to); err != nil {
@@ -715,7 +716,7 @@ func TestRecordedThroughALink(t *testing.T) {
 // starting and no other folder from going: a launch and gc name it.
 func TestRetireGoesOnPastAnUnreadFolder(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root reads what it can't")
+		skiptest.Skip(t, skiptest.Root(), "it needs a file or a folder it can't read, and root reads any")
 	}
 	d := moverDirs(t)
 	oldStore(t, d)
@@ -753,7 +754,7 @@ func TestRetireGoesOnPastAnUnreadFolder(t *testing.T) {
 // from going, and gc names it.
 func TestRetireGoesOnPastAnUnreadStore(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root reads what it can't")
+		skiptest.Skip(t, skiptest.Root(), "it needs a file or a folder it can't read, and root reads any")
 	}
 	d := moverDirs(t)
 	oldStore(t, d)
@@ -993,7 +994,7 @@ func TestMoveDoesntFollowLinks(t *testing.T) {
 // leaving the store as it was, and only warns for another VM.
 func TestMoveFails(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root reads what it can't")
+		skiptest.Skip(t, skiptest.Root(), "it needs a file or a folder it can't read, and root reads any")
 	}
 	d := moverDirs(t)
 	oldStore(t, d)
@@ -1092,7 +1093,7 @@ func TestRetireKeepsWhatChanged(t *testing.T) {
 // that can't be deleted stays, named, while the others go and gc goes on.
 func TestRetireReadOnlyFolders(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root writes what it can't")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't write in, and root writes in any")
 	}
 	d := moverDirs(t)
 	oldStore(t, d)
@@ -1141,7 +1142,7 @@ func TestRetireReadOnlyFolders(t *testing.T) {
 // starting.
 func TestMoveGoesOnPastALeftover(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root writes what it can't")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't write in, and root writes in any")
 	}
 	d := moverDirs(t)
 	oldStore(t, d)

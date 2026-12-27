@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // What a unit costs on GitHub's runners, per second that it takes on a
@@ -313,7 +315,7 @@ const carryWeighFromEnv = "DEVVM_CARRY_WEIGH_FROM"
 func TestCarryWeigh(t *testing.T) {
 	from := os.Getenv(carryWeighFromEnv)
 	if from == "" {
-		t.Skip("scripts/carry-shards.sh weigh runs it, with " + carryWeighFromEnv)
+		skiptest.Skip(t, skiptest.OwnRun(carryWeighFromEnv), "scripts/carry-shards.sh weigh runs it, on the run it weighed")
 	}
 	b, err := os.ReadFile(from) //nolint:gosec // G304: the run that weigh names
 	must(t, err)

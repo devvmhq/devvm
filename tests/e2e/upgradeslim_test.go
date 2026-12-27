@@ -16,12 +16,12 @@ import (
 	"github.com/devvmhq/devvm/internal/image"
 )
 
-// upgradeFromSlim: an upgrade from slim release r. Its own devvm,
-// downloaded and checked against its pinned SHA-256, downloads devvm's
-// published base, as a user's does, and makes three slim VMs in r's own
-// folders. app has Claude Code, the allowlist tier, a port, and files in
-// its home folder and Claude Code's; web is a --clone VM with work in its
-// clone; scratch is on a layer of the user's own.
+// upgradeFromSlim: an upgrade from slim release r, whose version is from.
+// Its own devvm, downloaded and checked against its pinned SHA-256,
+// downloads devvm's published base, as a user's does, and makes three slim
+// VMs in r's own folders. app has Claude Code, the allowlist tier, a port,
+// and files in its home folder and Claude Code's; web is a --clone VM with
+// work in its clone; scratch is on a layer of the user's own.
 //
 // Today's devvm then goes into app as r's devvm left it running, which
 // keeps reading Claude Code's folders where r kept them, and starts each
@@ -43,9 +43,8 @@ import (
 // 60 days old: past that, r's devvm builds base itself and the first
 // check fails, so r's entry moves to a newer slim release or goes. Every
 // VM goes at the end, with r's folders.
-func upgradeFromSlim(s *S, r oldRelease) {
-	from := r.version
-	u, tag := newUpgrader(s, r)
+func upgradeFromSlim(s *S, from string, r oldRelease) {
+	u, tag := newUpgrader(s, from, r)
 	defer u.cleanup()
 	var old string
 	s.Check("devvm "+from+"'s release, checked against its pinned SHA-256", func() error {
@@ -376,7 +375,7 @@ func (v *slimUpgrade) start() error {
 		case strings.Contains(r.Out, "slim_base_new"):
 			return fmt.Errorf("%s: slim_base_new said:\n%s", m.vm, lastLines(r.Out, 20))
 		case Matches(r.Out, `^==> bashrc_own vm=`+m.vm+`$`) != (m.vm == v.scratch.vm):
-			return fmt.Errorf("%s: bashrc_own said of a ~/.bashrc as %s wrote it, or not of one its user changed:\n%s", m.vm, u.rel.version, lastLines(r.Out, 20))
+			return fmt.Errorf("%s: bashrc_own said of a ~/.bashrc as %s wrote it, or not of one its user changed:\n%s", m.vm, u.from, lastLines(r.Out, 20))
 		case runtime.GOOS == "linux" && m.vm == v.web.vm && !strings.Contains(r.Out, "clone_in_emptied "):
 			return fmt.Errorf("%s: its clone in /var/tmp wasn't warned of:\n%s", m.vm, lastLines(r.Out, 20))
 		case before == "" || m.vm != v.app.vm && readText(config) != before:

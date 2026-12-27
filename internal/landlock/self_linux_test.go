@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // confinedChild, set in the environment to a folder, makes TestSelf the child it starts: it
@@ -28,7 +30,7 @@ func TestArchNumbers(t *testing.T) {
 	t.Parallel()
 	a, ok := archOf(runtime.GOARCH)
 	if !ok {
-		t.Skip("no filter for " + runtime.GOARCH)
+		skiptest.Skip(t, skiptest.NotArch("amd64").And(skiptest.NotArch("arm64")), "devvm has no filter for "+runtime.GOARCH)
 	}
 	if a.socket != syscall.SYS_SOCKET || a.refused[0] != syscall.SYS_SOCKETPAIR || a.refused[1] != syscall.SYS_CONNECT ||
 		a.refused[2] != syscall.SYS_LISTEN || a.flags3[0] != syscall.SYS_SENDTO || a.flags3[1] != sysSendmmsg() ||
@@ -123,7 +125,7 @@ func TestSelf(t *testing.T) {
 		if _, err := Self([]string{t.TempDir()}); !errors.Is(err, ErrUnsupported) {
 			t.Errorf("Self with cgo: %v", err)
 		}
-		t.Skip("a build with cgo, whose threads Go can't reach: run with CGO_ENABLED=0")
+		skiptest.Skip(t, skiptest.Build("cgo"), "it confines every thread, and Go can't reach cgo's: run with CGO_ENABLED=0")
 	}
 	want := expected()
 	dir := t.TempDir()

@@ -15,6 +15,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/project"
 	"github.com/devvmhq/devvm/internal/shell"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
 
@@ -170,7 +171,7 @@ func TestKeepScript(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(shut, 0o700) }) //nolint:gosec // the test's own folder, made removable again
 	if os.Geteuid() == 0 {
-		t.Skip("root lists a folder of mode 0, so there's no path it can't list")
+		skiptest.Skip(t, skiptest.Root(), "its last checks need a path it can't list, and root lists a folder of mode 0")
 	}
 	if out, mount := run(shut); out != hiddenMark || mount != "" {
 		t.Errorf("a path it can't list: printed %q, mounted %q", out, mount)

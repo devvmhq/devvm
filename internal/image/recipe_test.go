@@ -14,6 +14,7 @@ import (
 	"testing/fstest"
 
 	"github.com/devvmhq/devvm/assets"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // OwnScript is the prelude, then the script; without either, an error,
@@ -154,7 +155,7 @@ func TestWithPreludeRuns(t *testing.T) {
 		}
 	}
 	if len(bashes) == 0 {
-		t.Skip("no bash")
+		skiptest.Skip(t, skiptest.NoTool("bash"), "it runs a layer's script with the prelude")
 	}
 	// The prelude's line holds the prelude exactly.
 	prelude, err := fs.ReadFile(assets.FS, preludeFile)

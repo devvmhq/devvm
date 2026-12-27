@@ -22,6 +22,7 @@ import (
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/seatbelt"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
 
@@ -443,7 +444,7 @@ func TestStopWithCopiesOfTheHostagent(t *testing.T) {
 // reads them, so a process of the sandbox's can't put its own there.
 func TestConcurrentStopsTakeTurns(t *testing.T) {
 	if runtime.GOOS != "darwin" {
-		t.Skip("a lock is macOS's")
+		skiptest.Skip(t, skiptest.NotOS("darwin"), "it locks pid files, which devvm does on macOS alone")
 	}
 	l, f, hostagent := pidLima(t, "darwin")
 	ha := filepath.Join(l.Dirs.LimaVM(pidVM), "ha.pid")
@@ -492,7 +493,7 @@ func TestConcurrentStopsTakeTurns(t *testing.T) {
 // another pin has put its own there, they stay.
 func TestUnpinOnlyItsOwn(t *testing.T) {
 	if runtime.GOOS != "darwin" {
-		t.Skip("a lock is macOS's")
+		skiptest.Skip(t, skiptest.NotOS("darwin"), "it locks pid files, which devvm does on macOS alone")
 	}
 	l, _, hostagent := pidLima(t, "darwin")
 	p := vmPIDs{l, pidVM}
@@ -516,7 +517,7 @@ func TestUnpinOnlyItsOwn(t *testing.T) {
 // pid lock, so the clear never takes off that stop's pinned files.
 func TestStartWaitsForAStopsPin(t *testing.T) {
 	if runtime.GOOS != "darwin" {
-		t.Skip("a lock is macOS's")
+		skiptest.Skip(t, skiptest.NotOS("darwin"), "it locks pid files, which devvm does on macOS alone")
 	}
 	synctest.Test(t, func(t *testing.T) {
 		l, f, _ := pidLima(t, "darwin")
@@ -667,7 +668,7 @@ func killRecorder(t *testing.T, l *Lima, hostagent *atomic.Bool) *[]int {
 // unlocked, which another start may be writing, stay; nothing is killed.
 func TestClearPIDs(t *testing.T) {
 	if runtime.GOOS != "darwin" {
-		t.Skip("a lock is macOS's")
+		skiptest.Skip(t, skiptest.NotOS("darwin"), "it locks pid files, which devvm does on macOS alone")
 	}
 	l, _, _ := pidLima(t, "darwin")
 	l.Signal = func(pid int, sig syscall.Signal) error { t.Errorf("signal %v to %d", sig, pid); return nil }
@@ -904,7 +905,7 @@ func TestDriverPIDFiles(t *testing.T) {
 // records stay, a dead one too, which says no hostagent runs.
 func TestForLimactl(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		t.Skip("no process start times here")
+		skiptest.Skip(t, skiptest.NotOS("darwin").And(skiptest.NotOS("linux")), "it needs a process's start time, which devvm reads on macOS and Linux alone")
 	}
 	d := sandboxDirs(t)
 	live, _ := platform.ProcessStart(os.Getpid())

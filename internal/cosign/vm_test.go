@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/exectest"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // TestMain runs the test binary as a stand-in for QEMU or passt when
@@ -183,7 +184,7 @@ func fakeBwrap(t *testing.T, dir string) string {
 // and a pinned file that isn't its SHA-256 never starts it.
 func TestVMRun(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("unix sockets")
+		skiptest.Skip(t, skiptest.OS("windows"), "passt's stand-in listens on a unix socket")
 	}
 	// A short path, as passt's socket goes in it.
 	dir, err := os.MkdirTemp("", "vm")
@@ -330,12 +331,9 @@ func TestQEMUArgs(t *testing.T) {
 // it's given, and no other file of its user's, which the keys' files are
 // to it, nor sees another process.
 func TestSandbox(t *testing.T) {
-	bwrap, err := exec.LookPath("bwrap")
-	if err != nil {
-		t.Skip("no bwrap")
-	}
+	bwrap := skiptest.NeedTool(t, "bwrap")
 	if _, err := os.Stat("/dev/kvm"); err != nil {
-		t.Skip("no /dev/kvm")
+		skiptest.Skip(t, skiptest.HostLacks("kvm"), "the sandbox gives QEMU /dev/kvm")
 	}
 	dir := t.TempDir()
 	given, secret := filepath.Join(dir, "given"), filepath.Join(dir, "secret")

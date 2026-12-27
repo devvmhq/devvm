@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // TestCarryShardsCheck runs scripts/carry-shards.sh check over two shards'
@@ -16,9 +18,7 @@ import (
 // unit ran in one shard and the last run skipped the units' tests, and fails
 // when any of the files is missing or lacks a line.
 func TestCarryShardsCheck(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
+	skiptest.NeedTool(t, "bash")
 	const units = "# the units\nshards 2\nTestA/part1 stop 1\nTestA/part2 stop 1\nTestB case 1\n"
 	whole := map[string]string{
 		"shard-1.txt": "shard 1/2\nplanned 30\nran TestA/part1\nskip TestA/part2\nskip TestB\n",

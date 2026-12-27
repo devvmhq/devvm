@@ -14,6 +14,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/minisign/minisigntest"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // keys is one kind's test keys: CI's and recovery's to sign with, and the
@@ -1114,7 +1115,7 @@ func TestWorkEmptiedInPlace(t *testing.T) {
 // is still emptied, nested ones too, so it can't stop later builds.
 func TestEmptyDirUnreadable(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root reads a mode-000 folder")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't read, and root reads one of mode 000")
 	}
 	dir := t.TempDir()
 	locked := filepath.Join(dir, "vm-1", "a")

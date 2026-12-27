@@ -14,6 +14,7 @@ import (
 
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/image"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/tools"
 )
 
@@ -80,9 +81,7 @@ func shellEnv(t *testing.T, env []string, name string, args ...string) string {
 // BASH_ENV points at it; and a shell inside one of them, whose PATH it leaves as it is.
 func TestToolsShellGolden(t *testing.T) {
 	for _, c := range []string{"sh", "bash", "env"} {
-		if _, err := exec.LookPath(c); err != nil {
-			t.Skip("no " + c)
-		}
+		skiptest.NeedTool(t, c)
 	}
 	script := guestEnvFiles(t, t.TempDir())
 	login := shellEnv(t, nil, "sh", "-c", `. "$0"; env`, script)
@@ -124,9 +123,7 @@ func TestToolchainsOwnTheirEnvironment(t *testing.T) {
 // The settings of the VM's mise, as sync.sh writes them into /etc/mise/config.toml from what a
 // launch stages: the version files mise reads among them.
 func TestMiseSettingsGolden(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
+	skiptest.NeedTool(t, "bash")
 	dir := t.TempDir()
 	aliases, err := tools.Aliases(assets.FS)
 	if err != nil {

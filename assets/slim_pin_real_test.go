@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/exectest"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // pinRealEnv has TestSlimPinReal build with real apt, dpkg and
@@ -61,7 +62,7 @@ const (
 // none of its list.
 func TestSlimPinReal(t *testing.T) {
 	if os.Getenv(pinRealEnv) == "" {
-		t.Skip("real apt runs with " + pinRealEnv + "=1, as root in a throwaway container (contributing/tests.md)")
+		skiptest.Skip(t, skiptest.RealTools(pinRealEnv), "it runs real apt, as root in a throwaway container (contributing/tests.md)")
 	}
 	work := realWork(t)
 	arch := strings.TrimSpace(realOut(t, "dpkg", "--print-architecture"))

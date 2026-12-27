@@ -23,12 +23,53 @@ Every change to devvm's logic comes with a test, and Go tests are table tests ne
 
 ## Goroutine leaks
 
-A goroutine that outlives its test is one that would outlive its command in devvm, such as a tunnel the proxy carries after it has closed, or a goroutine that passes signals on after its child has ended. `internal/leaktest` finds them in every package that starts goroutines: `internal/proxy`, `vmssh`, `daemon`, `desktop`, `ui`, `vm`, `backend/lima`, `platform`, `cli`, `gitprotect`, `vmlog` and `memnet`. It imports only the standard library, so the proxy's and the daemon's tests use it too.
+A goroutine that outlives its test is one that would outlive its command in devvm, such as a tunnel the proxy carries after it has closed, or a goroutine that passes signals on after its child has ended. `internal/leaktest` finds them in every package that starts goroutines: `internal/proxy`, `vmssh`, `daemon`, `desktop`, `ui`, `vm`, `backend/lima`, `platform`, `cli`, `gitprotect`, `vmlog`, `memnet` and `testcheck`. It imports only the standard library, so the proxy's and the daemon's tests use it too.
 
 - **`leaktest.Main(m)`**, in a package's `TestMain`, runs the tests and, once they've passed, reads every goroutine's stack. It gives the goroutines that are still ending, such as a closed listener's accept loop, five seconds, then fails the test binary with the stacks of any still running. It leaves out the standard library's own goroutines that outlive every test and that no test can end, which `allowed` lists with why: `signal.Notify`'s loop and an HTTP client's idle connections. It then reads Go's `goroutineleak` profile, which names each goroutine blocked for good on a channel, a lock or a wait group that nothing still running can reach, and fails on any it names. A `TestMain` that makes the test binary a helper process runs the helper first and calls `leaktest.Main` last.
 - **`leaktest.Check(t)`**, called first in a test, fails that test when a goroutine started while it ran is still running once it has ended, its context cancelled and its cleanups run, after the same five seconds. It counts the goroutines the test started, and theirs, followed through those still running, so a test running in parallel doesn't count. Nor does a goroutine that a server shared between tests starts for the test, such as a server that `TestMain` or a `sync.Once` started. That goroutine leads back to the server's own goroutine, which ran before the test, and `Main` finds such goroutines at the end. `Check`'s failure names the test, where `Main`'s names only the binary, so a test of something that starts and stops goroutines, such as a link session, the port forwarder or the desktop's relay, calls it.
 
 Anything `Main` or `Check` finds is a leak to fix, with a test that fails without the fix. Only a goroutine that the standard library starts and that outlives every test goes in `allowed`. A new package that starts goroutines gets a `main_test.go` that calls `leaktest.Main`, which the structure test checks, and the structure test also lists every goroutine devvm's code starts, with what waits for it to end ([`goroutineSites`](structure.md#the-structure-test)).
+
+## Skips
+
+A test that skips proves nothing where it skips, so each skip names its condition, and `mise run test` fails on a skip that nobody listed. A test skips only through `internal/skiptest`, and the structure test refuses a bare `t.Skip`:
+
+```go
+skiptest.Skip(t, skiptest.NotOS("linux"), "only Linux has pins")
+skiptest.Skip(t, skiptest.OS("darwin").And(skiptest.NotArch("arm64")), "it needs an Apple silicon Mac")
+git := skiptest.NeedTool(t, "git") // its path, or a skip as no-tool:git
+```
+
+`skiptest` checks each condition that it can tell itself, and fails the test when it doesn't hold, so a test can't skip for want of `jq` where there is one. For the others, the test finds out and says so in its reason.
+
+| Condition | Function | It holds when |
+| --- | --- | --- |
+| `os:NAME`, `os:!NAME` | `OS`, `NotOS` | the tests run on that OS, or on any other |
+| `arch:NAME`, `arch:!NAME` | `Arch`, `NotArch` | they're built for that architecture, or for any other |
+| `root`, `not-root` | `Root`, `NotRoot` | they run as root, or don't |
+| `no-tool:NAME` | `NoTool`, `NeedTool` | there's no such program on `PATH` |
+| `short` | `Short` | `go test -short` runs them |
+| `build:cgo` | `Build` | the test binary is built with cgo |
+| `guest-off-linux` | `GuestOffLinux` | a guest script's test runs somewhere other than Linux |
+| `helper:VAR` | `Helper` | `VAR` is unset, because the test runs only as another test's child, which sets it |
+| `real-tools:VAR` | `RealTools` | `VAR` is unset, because the test runs only with the real tools |
+| `replaced-by-real:VAR` | `ReplacedByReal` | `VAR` is set, so a run with the real tools checks what the test does with fakes |
+| `own-run:VAR` | `OwnRun` | `VAR` is unset, because another task runs the test |
+| `e2e:VAR` | `E2E` | `VAR` is unset, because the end-to-end tests run it on a VM of its own |
+| `userns-blocked` | `UsernsBlocked` | the test found that this host keeps devvm out of a user namespace |
+| `tool-lacks:NAME:WHAT` | `ToolLacks` | it found the tool without what it needs of it, such as `tar:gnu` |
+| `fs-lacks:WHAT` | `FSLacks` | it found that its volume lacks something, such as `case-folding` |
+| `host-lacks:WHAT` | `HostLacks` | it found no such device or file on the machine, such as `kvm` |
+| `host-config:WHAT` | `HostConfig` | it found that the machine's own config already sets what it would |
+| `build:WHAT` | `Build` | it found the test binary built another way, such as `test-build` |
+| `backend-lacks:WHAT` | `BackendLacks` | the backend under the conformance suite can't do it here |
+| `carry-shard` | `CarryShard` | this run leaves the unit to [another shard](#the-stop-cases-shards) |
+
+Every skip that a run may report has a line in `testdata/skips.txt`: the package, the test, the condition and why. A `*` in the test's name stands for any characters. When a run skips a test that no line lists, `mise run test` fails and prints the line to add. It also fails on a line whose test is gone, so a change that takes a skip away takes its line out. A line that a run didn't use is fine, because hosts differ. Two hosts' runs can't show every skip, so when you add a skip, add its line in the same commit.
+
+A CLI script skips with testscript's own conditions, which the report reads as the same ones: `[!exec:git] skip` is `no-tool:git`, and `[!darwin] [!linux] skip` is `os:!darwin,os:!linux`. `TestScriptSkips` fails on a script that skips for anything else.
+
+Every run lists its skips with their conditions, in its log and in the summary of CI's run, so a test that stops running on a host shows there by name.
 
 ## Time and lifecycles
 
@@ -304,6 +345,77 @@ The range starts at a base, which `scripts/base.sh` prints. It's the later of tw
 - **The computed base:** `DEVVM_TEST_BASE` when it's set, which must name a commit that's an ancestor of `HEAD`. On GitHub, a pull request's is its merge base with the branch it's for, and a push's is the newest commit that CI passed for a push to `main` in this repository, which `gh api` asks GitHub for, or the merge base of the two after a force-push, or the start when there's no such run or the commit is unknown, so a cancelled run and a force-push fold into the next run's range instead of going unchecked. Elsewhere it's the merge base with `origin/main` when `HEAD` is on `main`, which is what the next push brings, and with `main` otherwise. With none of those, it fails, saying to set `DEVVM_TEST_BASE`.
 
 A run on a [Linux host](testing.md#linux-hosts) of a checkout with no `main`, such as a worktree made for one commit, sets `DEVVM_TEST_BASE` to that commit's merge base with `main`. testcheck's tests set what a command reads through `env`'s fields, on repositories of their own, so no `DEVVM_TEST_BASE` or `GITHUB_*` of the machine running them reaches them.
+
+## Removed tests
+
+A commit that removes or renames a test says so, so a test never goes missing unnoticed. Each one has a line of its own in the commit's message, its ID and then why:
+
+```text
+Removed-tests: internal/vm.TestCloneCut TestCloneCutAnywhere covers each of its cuts
+Removed-tests: script:carried_fixture its checks moved to carried_state
+Removed-tests: e2e:"gc deletes a tool image no VM uses" the check for it is in images
+Removed-tests: internal/cli.TestPortsRows/* its rows moved to TestPortsTable
+```
+
+An ID is a test's folder and name, for a test, a fuzz target, an example or a subtest, `script:` and a CLI script's name, or `e2e:` and an end-to-end check's title in quotes. A `/*` at its end names every subtest below a test. `mise run test` prints the line that's missing.
+
+It lists the tests at the base and in your checkout by parsing them, so it sees another OS's tests too. A test that `mise run test` no longer builds on some system, macOS or Linux, on arm64 or amd64, needs a line as well, as a file's new name, build constraint or tag can stop a test there without a word.
+
+A subtest's name shows only in a run, so the tests whose subtests your change can have changed run once more at the base, in a worktree of their own, and it compares their names. Those are the tests whose own code changed or that reach changed test code, and every test of a package whose `testdata/` changed, that reads a folder of the root's `testdata/` that did, or whose subtests a changed package for tests makes. It doesn't follow devvm's own code, so a subtest named after a list there can go without a line, and so can one that only macOS runs, in a test that Linux builds too, as only the tests that no Linux build has are compared on macOS. The names it compares have to come from the code, so a subtest named after a temporary folder, a port or a time fails.
+
+The gate runs before the commit is made, so it reads your checkout as it stands, committed or not. Until the commit is made, put its lines in the pending file and copy them into the message afterwards. A line there counts only for a removal that isn't committed yet, and the check deletes the file once everything is.
+
+```sh
+echo 'Removed-tests: internal/vm.TestCloneCut why' >> "$(git rev-parse --git-path devvm-removed-tests)"
+```
+
+On a push to `main`, the pull requests that brought the range's commits count too, their descriptions and every commit's message, because a squash merge may keep neither. CI's `changes` job asks GitHub for them and hands them to the `check` jobs, whose tests get no token. On the pull request's own run, only its commits count, so a missing line goes in a new commit.
+
+## Shuffled runs
+
+Every run shuffles each package's tests, so a test that passes only after another one fails sooner or later. The log ends with each package's seed. To run a failure's order again, pass it to `go test` with the run's own flags, and a `-run` that keeps the tests involved keeps their order:
+
+```sh
+go test -race -shuffle=1798390095427671000 ./internal/vm
+```
+
+## The changed tests' stress run
+
+A new test that passes once can still depend on luck or on the machine, so the tests a branch touches run again after the others pass:
+
+- A test whose own code changed runs ten times.
+- A test that reaches changed test code, such as a helper or a table, runs three times, and so does each CLI script that changed.
+- They run shuffled, with umask 002, the C.UTF-8 locale and the time zone Australia/Lord_Howe, whose daylight saving is half an hour.
+- Their temporary files go in `DEVVM_STRESS_TMPDIR`, which should be on another file system than the main run's `TMPDIR`. Without it, they go beside the main run's, and the log says so.
+
+The run plans from the times in the main run and keeps to 15 minutes of tests. Past that, it lowers the costliest tests' counts and then leaves out tests that only reach a change, and it prints what it lowered. A changed test always runs at least once. A failure prints the command that runs it again, in the same order and environment. The packages for tests, such as `internal/stubtest`, are left out as nearly every test reaches them, and `TestScript` runs only the scripts that changed.
+
+## The quarantine
+
+A test that flakes is fixed, not run again until it passes. When a fix has to wait, the maintainer, and nobody else, lists the test in `testdata/quarantine.txt`, with what kind of flake it is, what owns its fix and why it flakes:
+
+```text
+internal/vm TestRemake/clone_on real-clock #123 waits 2 s for a kill, which a loaded host takes longer over
+```
+
+The kind is one of `reused-pids`, `real-clock`, `host-config`, `unique-values`, `fs-order`, `umask-locale`, `tool-path`, `kernel-config`, `randomness`, `test-order`, `upstream-network` and `retry`. The main run leaves a quarantined test out and runs it on its own, and the log says how it did without failing the run. The fix takes the line out, and a release waits for an empty file, which `go run ./internal/testcheck quarantine empty` checks. A stop unit of the carry can't be quarantined, because [every unit has to run](#the-stop-cases-shards).
+
+## Where the range checks run
+
+The checks of removed tests, their subtests and the stress run judge the commits since a base, which `scripts/base.sh --since testdata/range-checks-since` prints. It's [the base of the jobs a change runs](#which-jobs-a-change-runs), but never behind the parent of the last commit that changed `testdata/range-checks-since` either. While that file is new or changed and not committed, the base is `HEAD`. `mise run test` finds the base before it runs anything, so it needs the repository's whole history and either a local `main` or `DEVVM_TEST_BASE`, and says which is missing.
+
+The check of removed tests, scripts and end-to-end checks runs everywhere. The two that run tests again don't:
+
+| Where | Subtests | Stress run |
+| --- | --- | --- |
+| A Linux gate, on a branch | yes | yes |
+| A Linux gate, on `main` | no | no |
+| A macOS gate | only tests that no Linux build has | no |
+| CI on Linux, a pull request | yes | no |
+| CI on macOS, a pull request | only tests that no Linux build has | no |
+| CI, a push | no | no |
+
+A commit on `main` passed both on its branch's gate. `testcheck` tells whether `HEAD` is on `main` by the local `main`, or by `DEVVM_TEST_ON_MAIN`, which is 1 or 0, in a checkout that has none. A checkout of `main` with changes that aren't committed counts as a branch.
 
 ## End-to-end tests
 

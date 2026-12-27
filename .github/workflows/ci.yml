@@ -28,16 +28,19 @@ jobs:
   # The jobs this push or pull request needs, from what changed since its base (scripts/base.sh):
   # scripts/changed.sh reads testdata/test-inputs.txt's map of inputs, and prints one job a line.
   # The carry jobs run only when it names carry, and the e2e job e2e:project. The base's query of CI's runs on main needs
-  # actions: read, this job's alone.
+  # actions: read, and a push's pull requests, whose messages name the tests they removed, need pull-requests: read,
+  # this job's alone: it hands both answers to the check jobs, whose tests get no token.
   changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
       carry: ${{ steps.jobs.outputs.carry }}
       e2e: ${{ steps.jobs.outputs.e2e }}
+      base: ${{ steps.jobs.outputs.base }}
     steps:
       # The whole history, as the base can be any commit since testdata/test-checks-since last changed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,9 +53,10 @@ jobs:
           version: 2026.12.16
           install_args: go
           cache_key_prefix: mise-v1-changes
+      # Only a push asks GitHub's API, so a pull request's code, which this runs, gets no token.
       - id: jobs
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
           MISE_TASK_RUN_AUTO_INSTALL: "false"
         run: |
           set -euo pipefail
@@ -61,6 +65,15 @@ jobs:
           if grep -qx carry "$RUNNER_TEMP/jobs"; then echo carry=true; else echo carry=false; fi >> "$GITHUB_OUTPUT"
           if grep -qx e2e:project "$RUNNER_TEMP/jobs"; then echo e2e=true; else echo e2e=false; fi >> "$GITHUB_OUTPUT"
           { echo "## Jobs this range needs, from $base"; sed 's/^/- /' "$RUNNER_TEMP/jobs"; } >> "$GITHUB_STEP_SUMMARY"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          since=$(scripts/base.sh --since testdata/range-checks-since)
+          go run ./internal/testcheck messages "$since" > "$RUNNER_TEMP/messages.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-messages
+          path: ${{ runner.temp }}/messages.txt
+          if-no-files-found: error
+          retention-days: 7
 
   # The end-to-end tests' project section on real VMs (e2e.yml says what it
   # proves), for a push to main or a pull request from a branch of this
@@ -81,13 +94,20 @@ jobs:
   # carry-shards job, which reads the Linux run's list, never waits for a
   # macOS runner.
   check:
+    needs: changes
     runs-on: ubuntu-latest
     env:
       TESTS_TZ: America/Los_Angeles
     steps: &check-steps
+      # The whole history, as the checks of removed tests read every commit since the base.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-messages
+          path: ${{ runner.temp }}/messages
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: 2026.12.16
@@ -103,13 +123,24 @@ jobs:
       # The cases that stop a script before each command don't run here:
       # the carry jobs run them, when the changes job names carry. This run
       # lists those it skipped, so that the carry-shards job can check that
-      # the carry jobs ran each, also when a test here fails.
+      # the carry jobs ran each, also when a test here fails. The run's summary
+      # lists every test that skipped, with its condition.
       - id: tests
         run: mise run test
         env:
           TZ: ${{ env.TESTS_TZ }}
           DEVVM_CARRY_SHARD: none
           DEVVM_CARRY_SHARD_NAMES: ${{ runner.temp }}/check.txt
+          DEVVM_TEST_BASE: ${{ needs.changes.outputs.base }}
+          DEVVM_TEST_MESSAGES: ${{ runner.temp }}/messages/messages.txt
+          DEVVM_TEST_REPORT: ${{ runner.temp }}/test-report
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-${{ runner.os }}
+          path: ${{ runner.temp }}/test-report
+          if-no-files-found: ignore
+          retention-days: 7
       - if: ${{ !cancelled() && steps.tests.outcome != 'skipped' && runner.os == 'Linux' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -119,6 +150,7 @@ jobs:
           retention-days: 7
 
   check-macos:
+    needs: changes
     runs-on: macos-latest
     env:
       TESTS_TZ: UTC

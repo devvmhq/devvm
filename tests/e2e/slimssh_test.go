@@ -71,7 +71,7 @@ func (sv sshRun) sockets(dir, vm string) {
 	})
 	const early = "Lima reaches a slim VM whose vsock is there before systemd"
 	if runtime.GOOS != "darwin" {
-		s.Skip(early, "Lima sends ssh over vsock only on vz")
+		s.SkipCheck(early, "Lima sends ssh over vsock only on vz")
 		return
 	}
 	s.Check(early, func() error {

@@ -66,9 +66,12 @@ Test in a Lima VM with nested virtualization, which needs an M3 or newer and mac
 
    ```sh
    rm -rf ~/devvm && git clone --branch BRANCH /path/to/your/checkout ~/devvm && cd ~/devvm
+   git branch main origin/main
    ```
 
-   A clone has only what's committed, so commit a change before you test it this way.
+   A clone has only what's committed, so commit a change before you test it this way. It has no `main` of its own, which `mise run test` compares the branch with, hence the last line.
+
+   On a branch, `mise run test` then [runs the changed tests again](tests.md#the-changed-tests-stress-run), with their temporary files in `DEVVM_STRESS_TMPDIR` when it's set. Set it to a folder on another file system than `/tmp`'s: one in your home folder where `/tmp` is in memory, as on Fedora and Debian, or one in `/dev/shm` where `/tmp` is on the disk, as on Ubuntu 26.04.
 
 The [`budget` section](tests.md#end-to-end-tests) needs this host, because it checks how many devices QEMU's arm64 machine has room for ([a VM's disks and shared folders](../internals/lima.md#a-vms-disks-and-shared-folders)), and a Mac runs `vz` while the x86_64 Linux hosts have another machine. Before a release, it's the only section that has to run on Linux on arm64, with `mise run e2e -- --only budget`, and the others run on an arm64 Mac and on x86_64 Linux hosts. A Mac with 16 GB of memory has room for it when you make the VM with `--cpus=4 --memory=8 --disk=60` and run nothing else heavy meanwhile. Don't give it less memory, because devvm then gives base's build VM less than 4 GiB, whose `/tmp` in memory is too small for the kernel's modules.
 
@@ -136,13 +139,13 @@ s.Check("gc deletes a tool image no VM uses, with its record", func() error {
 })
 ```
 
-The check passes when its function returns nil. Its title is its key in the timings, so a changed title starts its times again: give a new check a title that says what it proves. When a check fails, the runner prints its error, each line led by `failed:`, and then the last 5 lines that its commands printed, or as many as `Tail(n)` asks for. It also keeps the logs that say why, in a folder of the check's own in `kept-logs/` in the sandbox's state folder, because the run deletes the VMs and builds that wrote them, and it prints that folder's path. The next run empties `kept-logs/` before its first check. The folder has:
+The check passes when its function returns nil. Its title is its key in the timings, so a changed title starts its times again: give a new check a title that says what it proves. A title is a constant, a parameter that every caller passes a constant, or a field of a table written in the `for` that ranges over it, never a value known at run time, so `mise run test` can tell when a check is removed: a version or a count goes in the check's output. When a check fails, the runner prints its error, each line led by `failed:`, and then the last 5 lines that its commands printed, or as many as `Tail(n)` asks for. It also keeps the logs that say why, in a folder of the check's own in `kept-logs/` in the sandbox's state folder, because the run deletes the VMs and builds that wrote them, and it prints that folder's path. The next run empties `kept-logs/` before its first check. The folder has:
 
 - **Every proxy log** in the sandbox that has lines, each VM's and each build's, those in the data folder of a section with its own, such as `upgrade`, included. The runner prints the last 5 lines of each one written since the previous check ended.
 - **devvm's run logs** in the same data folders written since the previous check ended, which hold what git and ssh printed when a command such as `devvm clone fetch` failed. devvm itself keeps only the newest 20 in each data folder, so a check that runs more commands than that has only its last ones kept.
 - **Lima's logs of each VM** that wrote one since the previous check ended: its hostagent's `ha.stderr.log`, whose last 10 lines the runner prints, and `ha.stdout.log`, and its serial consoles' `serial*.log`. They say why a VM didn't start, and on Linux the hostagent's hold QEMU's errors. The runner holds each log open from soon after it's written, so it keeps the logs of a build VM that devvm deleted before the check failed too. It keeps the last 1 MiB of each of these, with every proxy password replaced as devvm's run log does.
 
-A check that the run has nothing for is `s.Skip(title, why)`, which counts it, so that runs compare their counts.
+A check that the run has nothing for is `s.SkipCheck(title, why)`, which counts it, so that runs compare their counts.
 
 The commands a check runs go through the section, so that they run in the sandbox's environment and within the check's time limit, and their output goes into the check's log:
 
@@ -193,7 +196,7 @@ A helper that more than one section needs goes in the harness's files, beside th
 | `SaidLine(out, msg)`, `FirstLine`, `LastLine`, `tailLines(text, n)`, `Trim` | whether one of output's lines is one of a message's, a message's first or last line, text's last lines, and output without its trailing newlines | `grep -qxF "$(m …)"`, `head -1`, `tail -n`, `$(…)` |
 | `Listed(s, vm)`, `Locked(s, file)`, `Procs(s)`, `Forwarders(s, vm)` | whether `limactl` lists a VM, whether a file has macOS's user immutable flag, every host process's command line, which stays out of the check's log as `WatchProcs`'s samples do, and a VM's port forwarders here | `limactl list -q`, `ls -lOd`, `ps -axww`, `pgrep -f '[_]ports -vm VM '` |
 | `Reaches(s, addr)`, `ReachesWithin`, `Answer(s, addr)`, `Local(port)`, `Local6(port)` | whether something takes a TCP connection on an address, at once or within a time, and what a connection reads before it closes, within 2 seconds | `nc -z`, `nc -w 2` |
-| `transparentRuns(s, vm, dir, title)`, `fromTransparent(s, vm, dir, title, env)` | the checks of [transparent mode](../internals/network.md#tools-that-skip-the-proxy) in a confined VM on any base: its service and listeners, names, curl without proxy settings to an allowed host and a blocked one, another port refused; `fromTransparent` puts a `--from` VM on the allowlist tier for one start first | `in_vm 'curl --noproxy …'` |
+| `transparentRuns(s, vm, dir, title)`, `fromTransparent(s, vm, dir, title, env)`, `transparentStopped(s, vm, title)` | the checks of [transparent mode](../internals/network.md#tools-that-skip-the-proxy) in a confined VM on any base: its service and listeners, names, curl without proxy settings to an allowed host and a blocked one, another port refused; `fromTransparent` puts a `--from` VM on the allowlist tier for one start first, and `transparentStopped` checks after it that nothing answers DNS there while transparent mode is stopped | `in_vm 'curl --noproxy …'` |
 | `withoutTransparent(s, vm, fn)`, `dnsAnswers(sentinel, servers…)` | runs `fn` with the VM's transparent mode stopped, as root could stop it, checked first, then starts it again; a script that asks each server for `example.com` over UDP and TCP and passes when none answers, or, with `sentinel`, when the answer is the stand-in address with TTL 0 | `systemctl stop devvm-transparent`, `python3` |
 | `HostProgram(s, addr, answer)` | a program on this machine that holds a port, every IPv4 address with `:port`, and answers each connection with `host-program` or accepts none | `perl -MIO::Socket::INET` |
 | `LimaServe(s, vm, ports…)`, `VMSay(s, vm, addr, port, word)`, `LimaBoot(s, vm)` | starts servers in a VM, on every address or on one address with a word of their own, and reads the VM's boot's ID | `lima_serve`, `vm_say`, `lima_boot` |

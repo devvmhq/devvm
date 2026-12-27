@@ -14,6 +14,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // The stubs come first on PATH, log their calls to the sandbox's own
@@ -326,10 +327,7 @@ func TestState(t *testing.T) {
 
 // With names, only those stubs are on PATH: the host's others stay.
 func TestOnly(t *testing.T) {
-	host, err := exec.LookPath("uname")
-	if err != nil {
-		t.Skip("no uname here")
-	}
+	host := skiptest.NeedTool(t, "uname")
 	s := New(t, "open")
 	if got, _ := exec.LookPath("open"); got != filepath.Join(s.Dir, "bin", "open") {
 		t.Errorf("open = %q", got)

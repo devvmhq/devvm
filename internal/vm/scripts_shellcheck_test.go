@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/image"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // The scripts devvm builds at run time from the agents' registry pass
@@ -14,10 +15,7 @@ import (
 // alone. The structure test's TestEmbeddedScripts checks every script
 // that's a constant, and lists these there (dynamicScripts).
 func TestBuiltScriptsShellcheck(t *testing.T) {
-	sc, err := exec.LookPath("shellcheck")
-	if err != nil {
-		t.Skip("no shellcheck here")
-	}
+	sc := skiptest.NeedTool(t, "shellcheck")
 	scripts := map[string]string{
 		"agentSaveScript(all)": agentSaveScript(image.Agents),
 		"historyExport":        historyExport(),

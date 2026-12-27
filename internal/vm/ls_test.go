@@ -16,6 +16,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -90,7 +91,7 @@ func TestFolderOf(t *testing.T) {
 	}
 	rec, err := platform.FolderID(id)
 	if err != nil {
-		t.Skip(err)
+		skiptest.Skip(t, skiptest.FSLacks("folder-identity"), "its last check needs a real folder's identity")
 	}
 	if err := os.Remove(id); err != nil {
 		t.Fatal(err)
@@ -229,7 +230,7 @@ func TestListLooksUpVolumesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	if s, err := platform.StatFolder(parent); err != nil || !s.Unique {
-		t.Skipf("no folder identity of its own here: %+v, %v", s, err)
+		skiptest.Skip(t, skiptest.FSLacks("folder-identity"), "it needs folders whose identity no other has")
 	}
 	lima := backendtest.New("lima", nil)
 	for _, name := range []vmname.VM{"devvm-a-0123456789abc4", "devvm-b-0123456789abc3"} {

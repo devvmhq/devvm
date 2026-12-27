@@ -8,6 +8,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
@@ -44,7 +45,7 @@ func TestRecordFolder(t *testing.T) {
 	st := existingVM(t, e, Options{Network: "open"})
 	id := st.Folder()
 	if _, err := platform.StatFolder(st.Dir); err != nil {
-		t.Skipf("the folder can't be read with no link on its path: %v", err)
+		skiptest.Skip(t, skiptest.FSLacks("link-free-path"), "it reads the folder with no link on its path: "+strings.Join(strings.Fields(err.Error()), " "))
 	}
 	if got, want := st.FolderVolume(), platform.VolumeOf("uuid:A", id); got != want || want == "" {
 		t.Fatalf("made: volume %q, want %q", got, want)
@@ -106,7 +107,7 @@ func TestUncheckedOnAnotherVolume(t *testing.T) {
 	st := existingVM(t, e, Options{Network: "open"})
 	id := st.Folder()
 	if _, err := platform.StatFolder(st.Dir); err != nil {
-		t.Skipf("the folder can't be read with no link on its path: %v", err)
+		skiptest.Skip(t, skiptest.FSLacks("link-free-path"), "it reads the folder with no link on its path: "+strings.Join(strings.Fields(err.Error()), " "))
 	}
 	if err := st.Update(t.Context(), func(st *state.VM) error {
 		st.SetFolder(stubtest.Renumbered(id), platform.VolumeOf("uuid:A", id))
@@ -181,7 +182,7 @@ func TestRecordFolderUnderLock(t *testing.T) {
 	st := existingVM(t, e, Options{Network: "open"})
 	id := st.Folder()
 	if _, err := platform.StatFolder(st.Dir); err != nil {
-		t.Skipf("the folder can't be read with no link on its path: %v", err)
+		skiptest.Skip(t, skiptest.FSLacks("link-free-path"), "it reads the folder with no link on its path: "+strings.Join(strings.Fields(err.Error()), " "))
 	}
 	if err := st.Update(t.Context(), func(st *state.VM) error {
 		st.SetFolder(stubtest.Renumbered(id), platform.VolumeOf("uuid:A", id))
@@ -223,7 +224,7 @@ func TestRenumberedOnAnotherVolume(t *testing.T) {
 	st := existingVM(t, e, Options{Network: "open"})
 	id := st.Folder()
 	if _, err := platform.StatFolder(st.Dir); err != nil {
-		t.Skipf("the folder can't be read with no link on its path: %v", err)
+		skiptest.Skip(t, skiptest.FSLacks("link-free-path"), "it reads the folder with no link on its path: "+strings.Join(strings.Fields(err.Error()), " "))
 	}
 	renumbered := stubtest.Renumbered(id)
 	launch := func(answer string, fail error) (*state.VM, error) {

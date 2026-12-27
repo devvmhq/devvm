@@ -5,6 +5,8 @@ package platform
 import (
 	"os"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // Writable is the system's answer: a folder of your own is, / isn't
@@ -12,7 +14,7 @@ import (
 // your write away from.
 func TestWritable(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root writes every folder")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't write, and root writes every one")
 	}
 	dir := t.TempDir()
 	if !Writable(dir) {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"regexp"
@@ -18,6 +17,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/redact"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
 
@@ -148,9 +148,7 @@ func anonymous(s, home, name string) string {
 // size, mounts, agent forwarding, ssh port and networks, and the edits
 // each kind of start would make).
 func TestLimactlStubContract(t *testing.T) {
-	if _, err := exec.LookPath("limactl"); err != nil {
-		t.Skip("limactl isn't on PATH: this test runs real Lima")
-	}
+	skiptest.NeedTool(t, "limactl")
 	var onLima, stub [][]view
 	t.Run("lima", func(t *testing.T) {
 		l, fx := dummyLima(t, sandboxDirs(t), realRunner{t})
@@ -185,9 +183,7 @@ func TestLimactlStubContract(t *testing.T) {
 // deletes that one too. Both run under each common umask, whatever the
 // host's is. Not parallel: the umask is the process's.
 func TestLimactlStubDiskContract(t *testing.T) {
-	if _, err := exec.LookPath("limactl"); err != nil {
-		t.Skip("limactl isn't on PATH: this test runs real Lima")
-	}
+	skiptest.NeedTool(t, "limactl")
 	for _, umask := range []int{0o022, 0o002, 0o077} {
 		t.Run(fmt.Sprintf("umask %03o", umask), func(t *testing.T) {
 			old := syscall.Umask(umask)

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // watchedText is a watched file read as readPrivate reads the bindings, its T its text, counting
@@ -164,7 +166,7 @@ func TestWatchedRefused(t *testing.T) {
 func TestWatchedStatRefused(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
-		t.Skip("root searches any folder")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't search, and root searches any")
 	}
 	dir := filepath.Join(t.TempDir(), "closed")
 	must(t, os.Mkdir(dir, 0o700))

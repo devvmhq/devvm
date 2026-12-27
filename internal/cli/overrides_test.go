@@ -11,6 +11,7 @@ import (
 	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/minisign/minisigntest"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/testbuild"
 	"github.com/devvmhq/devvm/internal/upgrade"
@@ -24,7 +25,7 @@ import (
 // them all (the scripts).
 func TestReleaseReadsNoOverrides(t *testing.T) {
 	if testbuild.On() {
-		t.Skip("a test build")
+		skiptest.Skip(t, skiptest.Build("test-build"), "it checks a release, and a test build reads the overrides")
 	}
 	if o, err := readOverrides(func(string) string { return "/x" }); o != (Overrides{}) || err != nil {
 		t.Errorf("readOverrides = %+v, %v", o, err)

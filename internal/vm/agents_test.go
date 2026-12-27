@@ -22,6 +22,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/shell"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 )
 
@@ -519,10 +520,7 @@ func TestHistoryImportManyNames(t *testing.T) {
 // import: nothing reaches the home folder.
 func TestHistoryImportGrepFails(t *testing.T) {
 	needGNUTar(t)
-	grep, err := exec.LookPath("grep")
-	if err != nil {
-		t.Skip("no grep")
-	}
+	grep := skiptest.NeedTool(t, "grep")
 	bin := t.TempDir()
 	// grep's checks fail as grep fails, with 2; its other uses run it.
 	script := "#!/bin/sh\ncase $1 in -vqE | -qE) exit 2 ;; esac\nexec " + shell.Quote(grep) + " \"$@\"\n"
@@ -598,9 +596,7 @@ func TestClaudeMoved(t *testing.T) {
 // path's own without replacing any of it, leaves links and a file that
 // isn't JSON as they are, and changes nothing run again.
 func TestClaudeProjectMoved(t *testing.T) {
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("no jq")
-	}
+	skiptest.NeedTool(t, "jq")
 	script, err := fs.ReadFile(assets.FS, "guest/claude.sh")
 	if err != nil {
 		t.Fatal(err)

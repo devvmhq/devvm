@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/devvmhq/devvm/internal/leaktest"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // memMounts are mounts whose binds are kept in memory, by each file's
@@ -56,7 +57,7 @@ func birthTimes(t *testing.T, dir string) {
 	}
 	defer func() { _ = f.Close() }()
 	if _, err := inode(f); err != nil {
-		t.Skip(err)
+		skiptest.Skip(t, skiptest.FSLacks("birth-times"), "the mounts in memory tell files apart by their birth times")
 	}
 }
 
@@ -305,8 +306,8 @@ func TestPinnedMountRoot(t *testing.T) {
 // ends, whose end it returns. A folder holding a hook with another name
 // is linked too.
 func TestKeep(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("root's mounts would be this host's")
+	if os.Geteuid() == 0 {
+		skiptest.Skip(t, skiptest.Root(), "it needs a mount to fail, and root's would be this host's")
 	}
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

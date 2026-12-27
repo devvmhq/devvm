@@ -12,6 +12,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/safefile"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 )
 
@@ -665,7 +666,7 @@ func TestAgentImportRefusedOtherCase(t *testing.T) {
 	im.FollowLinks = true
 	write(t, home, map[string]string{".ssh/id_ed25519": "key", ".claude/settings.json": "{}"})
 	if _, err := os.Stat(filepath.Join(home, ".SSH")); err != nil {
-		t.Skip("this file system counts case")
+		skiptest.Skip(t, skiptest.FSLacks("case-folding"), "it names a refused place in another case")
 	}
 	link(t, home, ".claude/skills/k", filepath.Join(home, ".SSH"))
 	if err := im.Run(t.Context(), []string{"claude"}, false); err != nil {
@@ -756,8 +757,8 @@ func TestAgentImportHomeBelowALink(t *testing.T) {
 // can change: / is, on every host; the test's own folders, and a folder
 // root has that others may write, such as /tmp, aren't.
 func TestRootOnly(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("as root, no link is root's alone")
+	if os.Geteuid() == 0 {
+		skiptest.Skip(t, skiptest.Root(), "it needs links that only root can change, and as root, none is root's alone")
 	}
 	for hop, want := range map[string]bool{
 		"/devvm-test-link":                       true,

@@ -13,14 +13,6 @@ import (
 // old blobs a blob:none clone lacks.
 const partialRemote = "https://github.com/octocat/Spoon-Knife.git"
 
-// partialTitles are clonePartial's checks.
-func partialTitles() []string {
-	return []string{
-		"a partial clone's VM fetches a blob it lacks from the repo's origin when it needs it",
-		"fetching back work that needs a blob the VM's partial clone lacks says what to do, and works once the VM has it",
-	}
-}
-
 // clonePartial: a blob:none clone of a public repo, on the internet tier:
 // the VM's clone is a promisor clone, and its git fetches a blob the
 // clone lacks from the repo's origin when a command needs it. Work in the
@@ -29,11 +21,15 @@ func partialTitles() []string {
 // git in the VM has read the blob, it does. Skipped when github.com
 // can't be reached.
 func clonePartial(s *S, g cloneGit) {
+	const (
+		fetches = "a partial clone's VM fetches a blob it lacks from the repo's origin when it needs it"
+		back    = "fetching back work that needs a blob the VM's partial clone lacks says what to do, and works once the VM has it"
+	)
 	d, err := s.NewProject("cloned-partial")
 	if err == nil {
 		if _, cerr := g.git(d, "clone", "-q", "--filter=blob:none", partialRemote, "."); cerr != nil {
-			for _, title := range partialTitles() {
-				s.Skip(title, "github.com can't be reached: "+cerr.Error())
+			for _, title := range []string{fetches, back} {
+				s.SkipCheck(title, "github.com can't be reached: "+cerr.Error())
 			}
 			return
 		}
@@ -56,7 +52,7 @@ func clonePartial(s *S, g cloneGit) {
 		vm = g.made(d)
 	}
 	in := "cd " + shell.Quote(d) + " && "
-	s.Check(partialTitles()[0], func() error {
+	s.Check(fetches, func() error {
 		switch {
 		case err != nil:
 			return err
@@ -71,7 +67,7 @@ func clonePartial(s *S, g cloneGit) {
 		}
 		return nil
 	})
-	s.Check(partialTitles()[1], func() error {
+	s.Check(back, func() error {
 		if err != nil || len(missing) < 2 || vm == "" {
 			return errors.New("no partial clone in a VM")
 		}

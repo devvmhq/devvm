@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 
 	"github.com/devvmhq/devvm/assets"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // bundle is a kernel bundle's input with every field set.
@@ -70,9 +71,7 @@ func TestBundleKeyChanges(t *testing.T) {
 // bundle.sh writes the same manifest as Go does, from devvm's own files,
 // so the key the build gives back is the one devvm works out.
 func TestBundleManifestAgrees(t *testing.T) {
-	if _, err := exec.LookPath("sha256sum"); err != nil {
-		t.Skip("no sha256sum")
-	}
+	skiptest.NeedTool(t, "sha256sum")
 	sub, err := fs.Sub(assets.FS, "slim")
 	if err != nil {
 		t.Fatal(err)

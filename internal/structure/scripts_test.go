@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // shells are the programs devvm runs a script with as "PROGRAM -c
@@ -199,10 +201,7 @@ func TestEmbeddedScripts(t *testing.T) {
 	if len(scripts) < 10 {
 		t.Fatalf("found only %d scripts", len(scripts))
 	}
-	sc, err := exec.LookPath("shellcheck")
-	if err != nil {
-		t.Skip("no shellcheck here")
-	}
+	sc := skiptest.NeedTool(t, "shellcheck")
 	dir := t.TempDir()
 	for i, s := range scripts {
 		file := filepath.Join(dir, "script"+string(rune('a'+i%26))+".sh")

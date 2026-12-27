@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // The packages that a user installed in these cases.
@@ -491,7 +493,7 @@ func TestCarryStateCut(t *testing.T) {
 	vm := installedVM(forest{"var/lib/sl": aDir().mode(0o750), "var/lib/sl/old": aFile("old")}, d, libsl)
 	delete(vm.changed, "var/lib/sl/made")
 	if runtime.GOOS != "linux" {
-		t.Skip("the fake finds the carry to kill in /proc")
+		skiptest.Skip(t, skiptest.NotOS("linux"), "its fake finds the carry to kill in /proc")
 	}
 	c := newCarrier(t, vm)
 	c.archive(t, d, libsl)

@@ -13,6 +13,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
@@ -144,9 +145,7 @@ func symlink(t *testing.T, target, link string) {
 
 func needGit(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+	skiptest.NeedTool(t, "git")
 }
 
 func TestPathsUnderSpaces(t *testing.T) {
@@ -662,7 +661,7 @@ func TestHostLocker(t *testing.T) {
 // config, nor make a hooks folder the repo didn't have.
 func TestRealLocks(t *testing.T) {
 	if !platform.HasImmutableFlag {
-		t.Skip("chflags is macOS's")
+		skiptest.Skip(t, skiptest.NotOS("darwin"), "it sets macOS's flags with chflags")
 	}
 	needGit(t)
 	f := newFixture(t, "p")

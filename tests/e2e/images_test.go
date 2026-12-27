@@ -100,7 +100,7 @@ func imagesBase(s *S) string {
 			return nil
 		})
 	case s.sb.o.every:
-		s.Skip("base ran base.sh, then every feature", "base is cached; from checks the features")
+		s.SkipCheck("base ran base.sh, then every feature", "base is cached; from checks the features")
 	}
 	return kb
 }
@@ -543,8 +543,8 @@ func imagesJava(s *S) {
 			_, _ = s.Devvm(pj, "rm", "--force", "--no-export")
 		}
 	} else {
-		s.Skip("a project VM with Java has the CA in cacerts", "the Java layer didn't build")
-		s.Skip("removed from devvm's CA folder, it's gone from cacerts from the VM's next launch", "the Java layer didn't build")
+		s.SkipCheck("a project VM with Java has the CA in cacerts", "the Java layer didn't build")
+		s.SkipCheck("removed from devvm's CA folder, it's gone from cacerts from the VM's next launch", "the Java layer didn't build")
 	}
 	_ = os.RemoveAll(s.Paths.CAs)
 	_ = os.Remove(lf)

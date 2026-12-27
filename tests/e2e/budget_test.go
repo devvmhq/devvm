@@ -48,7 +48,7 @@ func budgetSection(s *S) {
 	s.Section("budget")
 	b, err := hostBus()
 	if err != nil {
-		s.Skip("budget: the VM's bus", err.Error())
+		s.SkipCheck("budget: the VM's bus", err.Error())
 		return
 	}
 	bg := &budget{s: s, bus: b, disk: "e2e-budget"}
@@ -59,7 +59,7 @@ func budgetSection(s *S) {
 		}
 		return bg.refused()
 	}, Builds())
-	s.Check(fmt.Sprintf("budget: with that folder taken out, the VM boots with all %d of its disks and shared folders", b.room), bg.full)
+	s.Check("budget: with that folder taken out, the VM boots with its bus full, all its disks and shared folders there", bg.full)
 	s.Check("budget: the driver refuses the VM with one disk more", bg.driverRefuses)
 	s.Note("budget: measured on " + bg.version())
 	if bg.dir != "" {

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/exectest"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // The matrix proves the carry's rule for the files below /etc: for every
@@ -878,10 +879,10 @@ func mxSecondStops(t *testing.T, u *stopUnits, count int) []int {
 func TestCarryMatrix(t *testing.T) {
 	t.Parallel()
 	if carryReal() {
-		t.Skip("the matrix proves the carry's rules, which its fakes run as the real tools do; the other cases check the tools")
+		skiptest.Skip(t, skiptest.ReplacedByReal(carryRealEnv), "the matrix proves the carry's rules, which its fakes run as the real tools do; the other cases check the tools")
 	}
 	if runtime.GOOS != "linux" {
-		t.Skip("the carry runs in Linux VMs alone. Elsewhere the matrix has no stops before a redirected write, which need /proc, and runs the script with the host's own tools, so a Linux host's gate proves it; a Mac also starts its processes too slowly for it to end within the gate's time")
+		skiptest.Skip(t, skiptest.GuestOffLinux(), "the carry runs in Linux VMs alone. Elsewhere the matrix has no stops before a redirected write, which need /proc, and runs the script with the host's own tools, so a Linux host's gate proves it; a Mac also starts its processes too slowly for it to end within the gate's time")
 	}
 	// Its units are its runs' parts and their second stops' (mxParts).
 	stopCaseOf(t, true)

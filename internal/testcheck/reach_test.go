@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -118,22 +117,5 @@ func TestReachOfFails(t *testing.T) {
 				t.Error("no error")
 			}
 		})
-	}
-}
-
-// TestEmptyImporter checks the names of the empty packages: a path's last
-// part, past a major version, a dot's suffix and a go- prefix.
-func TestEmptyImporter(t *testing.T) {
-	for p, want := range map[string]string{
-		"os":                 "os",
-		"example.com/x/v2":   "x",
-		"example.com/go-y.z": "y",
-		"gopkg.in/yaml.v3":   "yaml",
-		"example.com/v":      "v",
-	} {
-		pkg, err := emptyImporter{}.Import(p)
-		if err != nil || pkg.Name() != want || !pkg.Complete() || !strings.HasSuffix(pkg.Path(), p) {
-			t.Errorf("%s: %v %v, want %s", p, pkg, err, want)
-		}
 	}
 }

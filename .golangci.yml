@@ -50,6 +50,7 @@ linters:
             - "**/internal/redact/**"
             - "**/internal/memnet/**"
             - "**/internal/exectest/**"
+            - "**/internal/skiptest/**"
           allow:
             - $gostd
             - github.com/devvmhq/devvm/internal/proxy
@@ -61,6 +62,7 @@ linters:
             - github.com/devvmhq/devvm/internal/redact
             - github.com/devvmhq/devvm/internal/memnet
             - github.com/devvmhq/devvm/internal/exectest
+            - github.com/devvmhq/devvm/internal/skiptest
         # The signature checks: the standard library and BLAKE2b alone,
         # and their own test signer.
         minisign:
@@ -109,14 +111,18 @@ linters:
             - $gostd
             - github.com/devvmhq/devvm
         # The repo's own checks, which scripts/ and CI run: the standard
-        # library alone, tests included, so nothing of devvm's decides
-        # which of its checks run.
+        # library, the skips' conditions, which the tests write, and their
+        # own, so nothing of devvm's decides which of its checks run; and
+        # the leak checks, which their tests use.
         testcheck:
           list-mode: strict
           files:
             - "**/internal/testcheck/**"
           allow:
             - $gostd
+            - github.com/devvmhq/devvm/internal/skiptest
+            - github.com/devvmhq/devvm/internal/testcheck/testnames
+            - github.com/devvmhq/devvm/internal/leaktest
         main:
           list-mode: strict
           files:
@@ -137,6 +143,7 @@ linters:
             - "!**/internal/redact/**"
             - "!**/internal/memnet/**"
             - "!**/internal/exectest/**"
+            - "!**/internal/skiptest/**"
           allow:
             - $gostd
             - github.com/devvmhq/devvm
@@ -169,6 +176,7 @@ linters:
             - "!**/internal/redact/**"
             - "!**/internal/memnet/**"
             - "!**/internal/exectest/**"
+            - "!**/internal/skiptest/**"
           allow:
             - $gostd
             - github.com/devvmhq/devvm

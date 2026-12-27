@@ -15,6 +15,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend/backendtest"
 	"github.com/devvmhq/devvm/internal/build"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // tempEntries makes a folder with a file in it and a file in dir, each a
@@ -98,7 +99,7 @@ func TestStaleTemp(t *testing.T) {
 // it can't delete stays, saying why, and keeps it from nothing else.
 func TestRemoveStaleTemp(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root deletes a folder of any mode, in a folder of any mode")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't delete, and root deletes one of any mode, in a folder of any mode")
 	}
 	root := t.TempDir()
 	mode := func(path string, m os.FileMode) {

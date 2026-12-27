@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // The stop cases, the ones that stop the carry, its matrix or a slim VM's
@@ -257,7 +259,7 @@ const onLinuxAlone = "this script runs in Linux VMs alone, so a Linux host prove
 func stopCaseOf(t *testing.T, matrix bool) *stopUnits {
 	t.Helper()
 	if runtime.GOOS != "linux" {
-		t.Skip(onLinuxAlone)
+		skiptest.Skip(t, skiptest.GuestOffLinux(), onLinuxAlone)
 	}
 	r, err := carryRunOnce()
 	if err != nil {
@@ -280,7 +282,7 @@ func stopCaseOf(t *testing.T, matrix bool) *stopUnits {
 		for _, n := range u.listed {
 			carryShardLine(t, n, false)
 		}
-		t.Skip("its units are in other shards than " + carryShardEnv + "=" + r.spec)
+		skiptest.Skip(t, skiptest.CarryShard(), "its units are in other shards than "+carryShardEnv+"="+r.spec)
 	}
 	// A stop test's parts are its units, which no subtest decides for again. A part of another shard has its
 	// skip line now, and one of this run's its ran line when it ends (each).
@@ -480,7 +482,8 @@ func TestRanWhenDone(t *testing.T) {
 	})
 	t.Run("skipped", func(t *testing.T) {
 		ranWhenDone(t, "TestA/part2")
-		t.Skip("no-tool:jq, as c.lend skips")
+		skiptest.NeedTool(t, "devvm-no-such-tool") // as c.lend skips
+		t.Error("devvm-no-such-tool is on PATH")
 	})
 	b, err := os.ReadFile(names) //nolint:gosec // G304: the test's own temporary file
 	must(t, err)

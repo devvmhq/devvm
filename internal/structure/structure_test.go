@@ -44,8 +44,9 @@ func devvm() rules {
 		// devvm's packages but internal/minisign and internal/baseindex:
 		// its git fetches over HTTPS into repositories it makes, which
 		// hostgit refuses. testcheck, the repo's own checks, imports
-		// nothing of devvm's: its git reads its own checkout, and its
-		// tests' fixture repositories go through it too.
+		// none of devvm's code: its git reads its own checkout, and makes
+		// a worktree of its base there, and its tests' fixture
+		// repositories go through it too.
 		commandsFree: map[string]map[string]string{"git": {
 			"internal/cosign/build.go":  "devvm-cosign's git, on repositories it makes from its own checkout and devvm's on GitHub, over HTTPS, with no config but its own",
 			"internal/testcheck/git.go": "testcheck's git, which reads the repository it was run in and makes its tests' fixture repositories, with HOME, GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1 on every call",
@@ -92,7 +93,26 @@ func devvm() rules {
 		envOwners: map[string]string{"HOME": "internal/paths/dirs.go"},
 		vmNames:   devvmVMNames(), hosts: devvmHosts(), secretOwner: "internal/redact", signatureOwner: "internal/minisign", signatureFree: devvmSignatureFree(),
 		tempSites: devvmTempSites(), tempFree: devvmTempFree(), mirrorSites: devvmMirrorSites(), programSites: devvmProgramSites(),
-		layers: devvmLayers(),
+		layers: slices.Concat(devvmLayers(), checksLayers()),
+	}
+}
+
+// checksLayers are which packages may import which among the repo's own
+// checks.
+func checksLayers() []layer {
+	return []layer{
+		{
+			// They read the skips' conditions as the tests write them, and
+			// run none of devvm's own code.
+			name: "internal/testcheck imports only internal/skiptest and its own",
+			from: []string{"internal/testcheck"}, exceptTo: []string{"internal/skiptest", "internal/testcheck/testnames"},
+			to: []string{"..."},
+		},
+		{
+			name: "skiptest is for tests and testcheck",
+			from: []string{"..."}, exceptFrom: []string{"internal/skiptest", "internal/testcheck", "internal/backend/backendtest"},
+			to: []string{"internal/skiptest"},
+		},
 	}
 }
 
@@ -202,7 +222,7 @@ func devvmLayers() []layer {
 				"assets", "locales", "packaging", "internal/platform", "internal/msg/gen", "internal/testbuild",
 				"internal/shell", "internal/vmname", "internal/fetch", "internal/jsonc",
 				"internal/redact", "internal/agents", "internal/safefile", "internal/landlock", "internal/leaktest", "internal/memnet", "internal/minisign/...",
-				"internal/baseindex", "internal/exectest", "internal/capped", "internal/testcheck",
+				"internal/baseindex", "internal/exectest", "internal/capped", "internal/skiptest", "internal/testcheck/testnames",
 			},
 			exceptTo: []string{"internal/capped"},
 			to:       []string{"..."},
@@ -378,6 +398,9 @@ func devvmEnvSettings() map[string]envSetting {
 		"DEVVM_QEMU_PINS":        {[]string{"internal/backend/lima/qemu.go", "internal/backend/lima/pins.go"}, "what devvm gives its own QEMU wrapper, devvm _qemu, and its namespace's pinned and keeper"},
 		"DEVVM_DAEMON_STATUS":    {[]string{"internal/daemon/status.go"}, "what devvm gives its own background processes: where each says it's ready"},
 		"DEVVM_TEST_BASE":        {[]string{"internal/testcheck/env.go"}, "the repo's checks' base, which a test host's run is given (scripts/base.sh): not devvm's"},
+		"DEVVM_TEST_ON_MAIN":     {[]string{"internal/testcheck/env.go"}, "whether the repo's checks' commit is on main, which a test host's run is given: not devvm's"},
+		"DEVVM_TEST_MESSAGES":    {[]string{"internal/testcheck/env.go"}, "the file of a push's pull requests' messages, which CI gives the repo's checks: not devvm's"},
+		"DEVVM_STRESS_TMPDIR":    {[]string{"internal/testcheck/env.go"}, "where the repo's checks' stress run puts its temporary files, which a test host's run is given: not devvm's"},
 	}
 }
 
@@ -395,7 +418,8 @@ func devvmExecSites() map[string]string {
 		"internal/basebuild/plan.go":             "CI's plan: each release's own devvm-basebuild, whose root's key is read, its errors in the plan's",
 		"internal/testcheck/git.go":              "testcheck's git, on the repository it was run in, its output read",
 		"internal/testcheck/golist.go":           "testcheck's go list of the module's packages, its output read",
-		"internal/testcheck/gh.go":               "testcheck's gh api, for CI's runs on main, its output read",
+		"internal/testcheck/gh.go":               "testcheck's gh api, for CI's runs on main and a push's pull requests, its output read",
+		"internal/testcheck/gotest.go":           "testcheck's go test, for the subtests check and the stress run, its output read or printed",
 		"internal/backend/lima/limactl.go":       "limactl's command, which Lima's Runner runs into the run log",
 		"internal/backend/lima/lima.go":          "qemu-img's command, which Lima's Runner runs",
 		"internal/backend/lima/oci.go":           "docker save's command, which Lima's Runner runs",
@@ -428,6 +452,7 @@ func devvmExecSites() map[string]string {
 func devvmGoroutineSites() map[string]string {
 	return map[string]string{
 		"internal/backend/lima/buildproxy.go: keepLogs":       detached + "a build VM's logs' keeper (vmlog.KeepVM), which the build's done and the VM's next build stop and wait for, or the end of its context stops",
+		"internal/testcheck/stress.go: runStress":             "runStress's wg.Wait, each package's go test ending with ctx",
 		"internal/vmlog/rotate.go: Keep":                      "Keep's wg.Wait, each log's look ending with ctx",
 		"internal/backend/steps.go: SendPackages":             "SendPackages, on sent, once the build's tar has stopped reading and the pipe is closed",
 		"internal/backend/steps.go: takeOut":                  "takeOut, on taken, once the build's tar has ended and the pipe is closed, or drain after the take or the command ends, or at once when the take refuses or ctx ends (the AfterFunc, which takeOut's deferred stop ends)",
@@ -496,6 +521,7 @@ func devvmGoroutineSites() map[string]string {
 func devvmUnboundedReads() map[string]string {
 	const stub = "the test stubs' standard input, which devvm under test writes and closes, in a stub run only by the CLI tests"
 	return map[string]string{
+		"internal/testcheck/tree.go: treeAt":                 "a file of one of the repo's own commits, from git archive's tar, already in memory",
 		"internal/ui/status.go: tail":                        "the run's own log, which only this run writes, read from its last size bytes",
 		"internal/stubtest/stub/guest.go: guest.logScript":   stub,
 		"internal/stubtest/stub/guest.go: guest.inputScript": stub,
@@ -765,8 +791,8 @@ func devvmNameFree() map[string]freeName {
 	return map[string]freeName{
 		"internal/vm.CursorCommand":    {"the Cursor editor's command, not its CLI agent's", []string{"internal/vm/ssh.go", "internal/cli/cursor.go"}},
 		"internal/cosign.PushEvent":    {"GitHub Actions' event for a tag's push, not git push", []string{"internal/cosign/release.go"}},
-		"internal/testcheck.pushEvent": {"GitHub Actions' event for a push to main, not git push", []string{"internal/testcheck/base.go"}},
-		"internal/testcheck.goTool":    {"the Go toolchain's command, for go list of the repo's own packages, not the shared tool", []string{"internal/testcheck/golist.go"}},
+		"internal/testcheck.pushEvent": {"GitHub Actions' event for a push to main, not git push", []string{"internal/testcheck/base.go", "internal/testcheck/messages.go"}},
+		"internal/testcheck.goTool":    {"the Go toolchain's command, for go list and go test of the repo's own packages, not the shared tool", []string{"internal/testcheck/golist.go", "internal/testcheck/gotest.go"}},
 	}
 }
 

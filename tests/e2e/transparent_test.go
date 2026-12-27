@@ -427,8 +427,8 @@ sudo docker run -d --name tp443 --user 0 -p 443:443 --entrypoint sh `+curlImage+
 }
 
 // fromTransparent moves vm, a --from VM in dir run open with env, to the
-// allowlist tier for one start, checks transparent mode there as
-// transparentRuns does, and puts it back on open after.
+// allowlist tier and restarts it, for transparentRuns and
+// transparentStopped to check transparent mode there.
 func fromTransparent(s *S, vm, dir, title string, env []string) {
 	s.Check(title+": devvm network allowlist and devvm restart give it transparent mode", func() error {
 		if _, err := s.Run(Cmd{Args: []string{s.sb.devvm, "network", "allowlist"}, Dir: dir, Env: env}); err != nil {
@@ -442,7 +442,11 @@ func fromTransparent(s *S, vm, dir, title string, env []string) {
 		}
 		return nil
 	})
-	transparentRuns(s, vm, dir, title)
+}
+
+// transparentStopped checks that nothing answers DNS in vm, a confined
+// --from VM, title its kind, while its transparent mode is stopped.
+func transparentStopped(s *S, vm, title string) {
 	// Alpine has no python3: busybox's nslookup asks each server itself.
 	asked := `if command -v python3 >/dev/null; then
 ` + dnsAnswers(false, "192.168.5.3", "192.168.5.2", "1.1.1.1") + `

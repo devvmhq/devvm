@@ -17,6 +17,7 @@ import (
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/project"
 	"github.com/devvmhq/devvm/internal/secrets"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/sshagent"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -363,7 +364,7 @@ func TestMountedByUnreadableParent(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(web, 0o700) }) //nolint:gosec // a folder's own mode, back for the cleanup
 	if _, err := platform.StatFolder(web); err == nil {
-		t.Skip("an unreadable folder still opens here, as for root")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't read, and root reads any")
 	}
 	if got := (finder{e}).mountedBy(lib); got != webVM {
 		t.Errorf("mountedBy with the parent unreadable = %q, want %q", got, webVM)
@@ -383,7 +384,7 @@ func TestUnreadableFolder(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(e.Dir, 0o700) }) //nolint:gosec // a folder's own mode, back for the cleanup
 	if _, err := platform.StatFolder(e.Dir); err == nil {
-		t.Skip("an unreadable folder still opens here, as for root")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't read, and root reads any")
 	}
 	// The message names the folder once: why is the system's reason alone.
 	want := "vm_folder_unreadable dir=" + e.Dir + " vm=" + vm.String() + " why=" + syscall.EACCES.Error()

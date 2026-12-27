@@ -263,11 +263,11 @@ func linkPolicy(l *link) {
 		func() error { return lkTiers(l) })
 	s.Check("the rule broken under devvm: the link's next connection is refused, and the client's launch warns and runs on without it", func() error { return lkPolicyBroken(l) })
 	s.Check("the rule restored, the client's next launch has the link again", func() error { return lkPolicyBack(l) })
-	alpine := "a port below 1024 on Lima's Alpine VMs: an Alpine client reaches its link to port 80 on the same port"
+	const alpine = "a port below 1024 on Lima's Alpine VMs: an Alpine client reaches its link to port 80 on the same port"
 	if s.sb.o.wants("from") {
 		s.Check(alpine, func() error { return lkAlpine(l) })
 	} else {
-		s.Skip(alpine, "Alpine's image comes from the from section")
+		s.SkipCheck(alpine, "Alpine's image comes from the from section")
 	}
 	s.Check("a group is on one tier: an open VM is refused by an allowlist group, and an allowlist one by an open group; two on allowlist reach each other through their group's links",
 		func() error { return gpPolicy(l) })

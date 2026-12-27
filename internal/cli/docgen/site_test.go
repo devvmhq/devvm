@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // siteConfigs are the docs site's Hugo configs, whose baseURLs are the
@@ -162,7 +164,7 @@ func pageLoads(html string, own map[string]bool) []string {
 func TestNoThirdPartyLoads(t *testing.T) {
 	site := os.Getenv("DOCS_SITE")
 	if site == "" {
-		t.Skip("DOCS_SITE isn't set: mise run lint:docs builds the site and runs this test on it")
+		skiptest.Skip(t, skiptest.OwnRun("DOCS_SITE"), "mise run lint:docs builds the site and runs this test on it")
 	}
 	own := ownHosts(t)
 	files := 0

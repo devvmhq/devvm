@@ -30,16 +30,14 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/redact"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/stubtest/stubkey"
 )
 
 // keygen runs OpenSSH's own ssh-keygen, and skips the test without one.
 func keygen(t *testing.T, args ...string) string {
 	t.Helper()
-	path, err := exec.LookPath("ssh-keygen")
-	if err != nil {
-		t.Skip("ssh-keygen isn't installed")
-	}
+	path := skiptest.NeedTool(t, "ssh-keygen")
 	out, err := exec.CommandContext(t.Context(), path, args...).CombinedOutput() //nolint:gosec // the test's own keys
 	if err != nil {
 		t.Fatalf("ssh-keygen %q: %v\n%s", args, err, out)

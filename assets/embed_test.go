@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // heredoc is the body of the heredoc that base.sh starts with this line,
@@ -81,9 +83,7 @@ func baseLines(t *testing.T, start, end string) string {
 // installed packages, each file holding "manual" or "auto"; the purge
 // removes the packages named and every automatic one.
 func TestBaseKeepsItsPackages(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
+	skiptest.NeedTool(t, "bash")
 	stubs := `set -euo pipefail
 sudo() { "$@"; }
 systemctl() { :; }

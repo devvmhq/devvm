@@ -24,52 +24,28 @@ import (
 	"github.com/devvmhq/devvm/internal/ports"
 )
 
-// oldRelease is a release whose VMs the upgrade section makes: its
-// version, the SHA-256s of its release archives, as its GitHub release
-// lists them, by OS and architecture, and whether today's devvm moves its
-// VMs' ssh port, the one Lima edit an upgrade from it makes, and whether
-// its VMs need a layer that installs jq, as its base built from today's
-// Ubuntu lacks the jq its setup runs, which its VMs made back then had,
-// and whether its VMs are on the slim layout, on the base it downloads
-// from devvm's published base (upgradeFromSlim).
+// oldRelease is a release whose VMs the upgrade section makes: the
+// SHA-256s of its release archives, as its GitHub release lists them, by
+// OS and architecture, and whether today's devvm moves its VMs' ssh port,
+// the one Lima edit an upgrade from it makes, and whether its VMs need a
+// layer that installs jq, as its base built from today's Ubuntu lacks the
+// jq its setup runs, which its VMs made back then had, and whether its VMs
+// are on the slim layout, on the base it downloads from devvm's published
+// base (upgradeFromSlim).
 type oldRelease struct {
-	version string
 	sums    map[string]string
 	sshMove bool
 	jqLayer bool
 	slim    bool
 }
 
-// upgradeFrom are the releases users upgrade from: 0.1.0, the first
-// release, 0.2.0-rc.1, the release candidate before the slim base, and
-// 0.2.1, the first release on the slim layout. 0.2.1's sums are those of
-// its SHA256SUMS, which two of its three release keys signed.
-func upgradeFrom() []oldRelease {
-	return []oldRelease{
-		{version: "0.1.0", sshMove: true, jqLayer: true, sums: map[string]string{
-			"darwin-amd64": "02bca134c16b0595d7a593b5eaa135fd6de0ccf1e1c3edd04c04a14cac609526",
-			"darwin-arm64": "8a1ac86fa25b7d72399a5fa08b0baf5fac71dd5a0ddd8985d7be0a75c908a855",
-			"linux-amd64":  "fc939a651614917404766c8bf1c7f64aed8c136605e133e0602c55101a82284c",
-			"linux-arm64":  "7f5c4c5c43b2d9a24bc2c394b54d31659ad1782ff0067e5a46fd918883c41440",
-		}},
-		{version: "0.2.0-rc.1", sums: map[string]string{
-			"darwin-amd64": "7fccd612489725198df2ba67a10c27620ac1443a7104d90b0cf7c558d6f4afeb",
-			"darwin-arm64": "de6fd5665778ff59e315cb62b5fc285582ea50d4457b950c049111a4fc3b01ca",
-			"linux-amd64":  "431d7d6fb90e89468ab7ad73f28afdc75aa9ca5223d9ac2688a038b9338ec2d8",
-			"linux-arm64":  "e6bd26e17f4acad7d02e5bfce531156e61fd8719d9926b76c6aa8afcd8f65cfe",
-		}},
-		{version: "0.2.1", slim: true, sums: map[string]string{
-			"darwin-amd64": "d69dd7f55b899d9a384d77614a4b04fe5313be97939f0b8b8f865339f167b957",
-			"darwin-arm64": "187813d68499ffc8fd52744eb360c960fccfdae9d804588db491c2030db5b9eb",
-			"linux-amd64":  "f97497a089ffae9a19a1e8e3a5c25292fa46d45f3cdef14b03638f3cdcb389f2",
-			"linux-arm64":  "add79f76485f990f5a03060dde8c41357aa148a7dd346170555d62da14dc6d88",
-		}},
-	}
-}
-
-// upgradeSection: an upgrade from each release users have (upgradeFrom),
-// one after the other: from a legacy release's VMs (upgradeFromRelease),
-// or a slim one's (upgradeFromSlim).
+// upgradeSection: an upgrade from each release users have, one after the
+// other: from a legacy release's VMs (upgradeFromRelease), or a slim one's
+// (upgradeFromSlim). They're 0.1.0, the first release, 0.2.0-rc.1, the
+// release candidate before the slim base, and 0.2.1, the first release on
+// the slim layout. 0.2.1's sums are those of its SHA256SUMS, which two of
+// its three release keys signed. Each call names its version, as the
+// checks' titles do.
 //
 // A release ignores DEVVM_SSH_PORTS, or today's devvm would have to move
 // its VMs off the ports it chose, so both devvms choose their VMs' ssh
@@ -83,28 +59,45 @@ func upgradeSection(s *S) {
 		return
 	}
 	defer release()
-	for _, r := range upgradeFrom() {
-		if r.slim {
-			upgradeFromSlim(s, r)
-			continue
-		}
-		upgradeFromRelease(s, r)
-	}
+	upgradeFromRelease(s, "0.1.0", oldRelease{sshMove: true, jqLayer: true, sums: map[string]string{
+		"darwin-amd64": "02bca134c16b0595d7a593b5eaa135fd6de0ccf1e1c3edd04c04a14cac609526",
+		"darwin-arm64": "8a1ac86fa25b7d72399a5fa08b0baf5fac71dd5a0ddd8985d7be0a75c908a855",
+		"linux-amd64":  "fc939a651614917404766c8bf1c7f64aed8c136605e133e0602c55101a82284c",
+		"linux-arm64":  "7f5c4c5c43b2d9a24bc2c394b54d31659ad1782ff0067e5a46fd918883c41440",
+	}}, func(c clockVM) {
+		clockBack(c, "a 0.1.0 VM on the legacy layout")
+		agentStopped(c, "a 0.1.0 VM on the legacy layout")
+	})
+	upgradeFromRelease(s, "0.2.0-rc.1", oldRelease{sums: map[string]string{
+		"darwin-amd64": "7fccd612489725198df2ba67a10c27620ac1443a7104d90b0cf7c558d6f4afeb",
+		"darwin-arm64": "de6fd5665778ff59e315cb62b5fc285582ea50d4457b950c049111a4fc3b01ca",
+		"linux-amd64":  "431d7d6fb90e89468ab7ad73f28afdc75aa9ca5223d9ac2688a038b9338ec2d8",
+		"linux-arm64":  "e6bd26e17f4acad7d02e5bfce531156e61fd8719d9926b76c6aa8afcd8f65cfe",
+	}}, func(c clockVM) {
+		clockBack(c, "a 0.2.0-rc.1 VM on the legacy layout")
+		agentStopped(c, "a 0.2.0-rc.1 VM on the legacy layout")
+	})
+	upgradeFromSlim(s, "0.2.1", oldRelease{slim: true, sums: map[string]string{
+		"darwin-amd64": "d69dd7f55b899d9a384d77614a4b04fe5313be97939f0b8b8f865339f167b957",
+		"darwin-arm64": "187813d68499ffc8fd52744eb360c960fccfdae9d804588db491c2030db5b9eb",
+		"linux-amd64":  "f97497a089ffae9a19a1e8e3a5c25292fa46d45f3cdef14b03638f3cdcb389f2",
+		"linux-arm64":  "add79f76485f990f5a03060dde8c41357aa148a7dd346170555d62da14dc6d88",
+	}})
 }
 
-// upgradeFromRelease: an upgrade from release r. Its own devvm, downloaded
-// and checked against its pinned SHA-256, makes two legacy VMs in a data
-// folder, a config folder and a Lima home of r's own, made new each run
-// so it never sees a newer layout. Today's devvm then starts both as
-// they are, without a Lima edit but the ssh port's where r's moves, says
-// once that new VMs get the slim layout, and migrates the data folder,
-// which r's devvm then refuses. devvm update moves one VM to the slim
-// layout with its home folder, and a file outside it is gone, while the
-// other still launches on the legacy layout, where Lima sets its clock
-// (clockVM). Both go at the end, with r's folders.
-func upgradeFromRelease(s *S, r oldRelease) {
-	from := r.version
-	u, tag := newUpgrader(s, r)
+// upgradeFromRelease: an upgrade from release r, whose version is from.
+// Its own devvm, downloaded and checked against its pinned SHA-256, makes
+// two legacy VMs in a data folder, a config folder and a Lima home of r's
+// own, made new each run so it never sees a newer layout. Today's devvm
+// then starts both as they are, without a Lima edit but the ssh port's
+// where r's moves, says once that new VMs get the slim layout, and
+// migrates the data folder, which r's devvm then refuses. devvm update
+// moves one VM to the slim layout with its home folder, and a file outside
+// it is gone, while the other still launches on the legacy layout, where
+// Lima sets its clock (clock, the VM's clock checks). Both go at the end,
+// with r's folders.
+func upgradeFromRelease(s *S, from string, r oldRelease, clock func(clockVM)) {
+	u, tag := newUpgrader(s, from, r)
 	defer u.cleanup()
 	// config is a VM's Lima config, its ssh port left out where r's moves:
 	// r chose it from the whole range, and today's devvm moves it onto the
@@ -241,16 +234,13 @@ func upgradeFromRelease(s *S, r oldRelease) {
 		}
 		return nil
 	})
-	legacy := "a " + from + " VM on the legacy layout"
-	c := clockVM{
+	clock(clockVM{
 		s: s, vm: b,
 		sh: func(script string) (Res, error) {
 			return u.limactl("shell", "--workdir", "/", b, "bash", "-lc", script)
 		},
 		devvm: func(args ...string) (Res, error) { return u.run(s.sb.devvm, bdir, "exit\n", args...) },
-	}
-	c.clockBack(legacy)
-	c.agentStopped(legacy)
+	})
 	for _, d := range []string{adir, bdir} {
 		if d != "" {
 			_, _ = u.run(s.sb.devvm, d, "", "rm", "--force", "--no-export")
@@ -258,23 +248,24 @@ func upgradeFromRelease(s *S, r oldRelease) {
 	}
 }
 
-// upgrader is the upgrade from rel's: its folders, under root, its Lima
-// home, and the environment both devvms run in.
+// upgrader is the upgrade from rel, version from: its folders, under root,
+// its Lima home, and the environment both devvms run in.
 type upgrader struct {
 	s          *S
+	from       string
 	rel        oldRelease
 	root, lima string
 	env        []string
 }
 
-// newUpgrader is the upgrade from r, in folders of r's own, and r's
-// version without its dots, which names them. A slim release's devvm
+// newUpgrader is the upgrade from r, version from, in folders of r's own,
+// and its version without its dots, which names them. A slim release's devvm
 // runs in a home folder of its own, as its VMs get a coding agent, whose
 // settings it reads from there, and today's devvm, a test build, looks
 // for devvm's published base where a release does.
-func newUpgrader(s *S, r oldRelease) (*upgrader, string) {
-	tag := strings.ReplaceAll(r.version, ".", "")
-	u := &upgrader{s: s, rel: r, root: filepath.Join(s.sb.work, "upgrade-"+tag), lima: s.sb.lima + "-up" + tag}
+func newUpgrader(s *S, from string, r oldRelease) (*upgrader, string) {
+	tag := strings.ReplaceAll(from, ".", "")
+	u := &upgrader{s: s, from: from, rel: r, root: filepath.Join(s.sb.work, "upgrade-"+tag), lima: s.sb.lima + "-up" + tag}
 	u.env = []string{
 		"XDG_DATA_HOME=" + filepath.Join(u.root, "data"), "XDG_CONFIG_HOME=" + filepath.Join(u.root, "config"),
 		"DEVVM_LIMA_HOME=" + u.lima, "LIMA_HOME=" + u.lima, "DEVVM_SECRET_SERVICE=" + s.sb.service + "-up",
@@ -406,7 +397,7 @@ func (u *upgrader) cleanup() {
 // outside is the section's folder outside /tmp, for project folders a
 // VM's restart mustn't empty, by the sandbox's slot.
 func (u *upgrader) outside() string {
-	return fmt.Sprintf("/var/tmp/devvm-e2e%d-up%s", u.s.sb.o.slot, strings.ReplaceAll(u.rel.version, ".", ""))
+	return fmt.Sprintf("/var/tmp/devvm-e2e%d-up%s", u.s.sb.o.slot, strings.ReplaceAll(u.from, ".", ""))
 }
 
 // release is the path of rel's devvm for this machine, from its release
@@ -414,7 +405,7 @@ func (u *upgrader) outside() string {
 // checks against rel's pinned SHA-256 before each use.
 func (u *upgrader) release() (string, error) {
 	plat := runtime.GOOS + "-" + runtime.GOARCH
-	v := u.rel.version
+	v := u.from
 	want, ok := u.rel.sums[plat]
 	if !ok {
 		return "", errors.New("no release of devvm " + v + " for " + plat)

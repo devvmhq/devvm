@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // What only the user made comes back at its path with all that it had, an
@@ -820,7 +822,7 @@ func TestCarryLeavesWhatThePackLeaves(t *testing.T) {
 // another number now, and a hole.
 func TestCarryRealAttributes(t *testing.T) {
 	if !carryReal() {
-		t.Skip("only as root, with " + carryRealEnv)
+		skiptest.Skip(t, skiptest.RealTools(carryRealEnv), "it sets what only root on Linux can, with the machine's own commands")
 	}
 	c := newCarrier(t, movedVM(forest{"opt/cap": aFile("c").mode(0o755), "opt/acl": aFile("a").mode(0o640), "opt/dir": aDir(), "opt/hole": aFile("x")}))
 	previous := filepath.Join(c.root, carryPrevious)

@@ -3,15 +3,15 @@ package exectest
 import (
 	"bytes"
 	"errors"
-	"io/fs"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
-	"sync"
 	"syscall"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // A program is written whole, in place of what was there, with its mode.
@@ -33,65 +33,61 @@ func TestWriteFile(t *testing.T) {
 	}
 }
 
-// With other goroutines starting processes all the while, each program
-// WriteFile writes runs at once. The control is os.WriteFile, whose
-// programs are busy in the same storm: a host where none is proves nothing.
-func TestWriteFileRunsAtOnce(t *testing.T) {
+// While WriteFile has a program open, no process can start: every start
+// takes syscall.ForkLock for writing, which WriteFile holds for reading. The
+// program is a FIFO, so WriteFile stays in its write until the test reads
+// it. It isn't parallel, so no other test here holds the lock.
+func TestWriteFileHoldsForkLock(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "program")
+	if err := syscall.Mkfifo(p, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Far more than a FIFO holds.
+	program := bytes.Repeat([]byte("#"), 4<<20)
+	written := make(chan error, 1)
+	go func() { written <- WriteFile(p, program, 0o700) }()
+	r, err := os.Open(p) //nolint:gosec // the test's own file, which opens once WriteFile has opened it too
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	if syscall.ForkLock.TryLock() {
+		syscall.ForkLock.Unlock()
+		t.Error("a process can start while the program is open")
+	}
+	if n, err := io.Copy(io.Discard, r); err != nil || n != int64(len(program)) {
+		t.Errorf("read %d bytes, %v; want %d", n, err, len(program))
+	}
+	if err := <-written; err != nil {
+		t.Error(err)
+	}
+	if !syscall.ForkLock.TryLock() {
+		t.Fatal("the lock is still held once the program is written")
+	}
+	syscall.ForkLock.Unlock()
+}
+
+// A program that a process has open for writing doesn't run on Linux, which
+// is why WriteFile holds the lock, and runs once it's closed.
+func TestBusyProgramRefused(t *testing.T) {
 	if runtime.GOOS != "linux" {
-		t.Skip("only Linux refuses to run a file that's open for writing")
+		skiptest.Skip(t, skiptest.NotOS("linux"), "only Linux refuses to run a file that's open for writing")
 	}
-	dir := t.TempDir()
-	stop := make(chan struct{})
-	var forks sync.WaitGroup
-	defer forks.Wait()
-	defer close(stop)
-	for range 4 {
-		forks.Go(func() {
-			for {
-				select {
-				case <-stop:
-					return
-				default:
-					_ = exec.CommandContext(t.Context(), "true").Run()
-				}
-			}
-		})
+	p := filepath.Join(t.TempDir(), "program")
+	if err := WriteFile(p, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	// Its size keeps the file open for long enough that a process starts
-	// meanwhile.
-	program := append([]byte("#!/bin/sh\nexit 0\n"), bytes.Repeat([]byte("#"), 4<<20)...)
-	// busy is how many of n programs that write writes are busy when
-	// they're run, and how many it tried, stopping at the first when once.
-	busy := func(name string, write func(string, []byte, fs.FileMode) error, n int, once bool) (found, tries int) {
-		for i := range n {
-			tries++
-			p := filepath.Join(dir, name+strconv.Itoa(i))
-			if err := write(p, program, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			err := exec.CommandContext(t.Context(), p).Run() //nolint:gosec // the test's own program
-			if err != nil && !errors.Is(err, syscall.ETXTBSY) {
-				t.Fatalf("%s %d: %v", name, i, err)
-			}
-			if err != nil {
-				found++
-			}
-			if err := os.Remove(p); err != nil {
-				t.Fatal(err)
-			}
-			if once && found > 0 {
-				break
-			}
-		}
-		return found, tries
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND, 0) //nolint:gosec // the test's own program
+	if err != nil {
+		t.Fatal(err)
 	}
-	found, tries := busy("bare", os.WriteFile, 1000, true)
-	if found == 0 {
-		t.Skipf("no process started while os.WriteFile had a program open, in %d tries", tries)
+	if err := exec.CommandContext(t.Context(), p).Run(); !errors.Is(err, syscall.ETXTBSY) { //nolint:gosec // the test's own program
+		t.Errorf("run while it's open for writing: %v, want %v", err, syscall.ETXTBSY)
 	}
-	// Ten times what the control took, so a WriteFile that let processes
-	// start would have busy ones too.
-	if found, tries := busy("program", WriteFile, max(100, 10*tries), false); found > 0 {
-		t.Errorf("%d of %d programs were busy", found, tries)
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.CommandContext(t.Context(), p).Run(); err != nil { //nolint:gosec // the test's own program
+		t.Errorf("run once it's closed: %v", err)
 	}
 }

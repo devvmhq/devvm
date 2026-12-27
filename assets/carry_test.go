@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // carryRealEnv has the carry's cases run with the machine's own commands,
@@ -563,7 +565,7 @@ func (c *carrier) everyKind(t *testing.T) {
 func onLinux(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS != "linux" {
-		t.Skip("macOS's file system doesn't take such a name")
+		skiptest.Skip(t, skiptest.NotOS("linux"), "it makes a name that macOS's file system doesn't take")
 	}
 }
 

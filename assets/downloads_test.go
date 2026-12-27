@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/exectest"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
 
@@ -177,9 +178,7 @@ func git(t *testing.T, dir string, args ...string) string {
 
 func newOmbRepo(t *testing.T) ombRepo {
 	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+	skiptest.NeedTool(t, "git")
 	dir := t.TempDir()
 	git(t, dir, "init", "-q", "-b", "master")
 	must(t, os.MkdirAll(filepath.Join(dir, "tools"), 0o700))

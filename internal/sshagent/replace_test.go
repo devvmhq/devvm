@@ -20,6 +20,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/redact"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/stubtest/stubkey"
 )
 
@@ -1068,7 +1069,7 @@ func TestOrphanLoads(t *testing.T) {
 // the new key is taken out again. The old one works either way.
 func TestKeysFileNotWritten(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root writes in any folder")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't write in, and root writes in any")
 	}
 	for _, at := range []string{"-L", "-k"} { // the list, just before the first write, and the load
 		a, f, _, tmp, _ := testAgent(t)

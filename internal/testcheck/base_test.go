@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -112,7 +114,7 @@ func TestBase(t *testing.T) {
 			if tc.gh != nil {
 				e.GH = tc.gh
 			}
-			got, err := base(t.Context(), e)
+			got, err := base(t.Context(), e, "")
 			switch {
 			case tc.wantErr && (err == nil || !strings.Contains(err.Error(), tc.want)):
 				t.Errorf("%q, %v; want an error with %q", got, err, tc.want)
@@ -160,7 +162,7 @@ func TestNoMain(t *testing.T) {
 	f.git("checkout", "-q", "-b", "trunk")
 	f.commit("start", nil)
 	f.commit("added", since("one\n"))
-	_, err := base(t.Context(), f.env())
+	_, err := base(t.Context(), f.env(), "")
 	if err == nil || !strings.Contains(err.Error(), "set DEVVM_TEST_BASE") {
 		t.Errorf("%v, want an error saying to set DEVVM_TEST_BASE", err)
 	}
@@ -213,7 +215,7 @@ func TestStartFails(t *testing.T) {
 // assertErr checks that e's base fails with an error holding want.
 func assertErr(t *testing.T, e env, want string) {
 	t.Helper()
-	got, err := base(t.Context(), e)
+	got, err := base(t.Context(), e, "")
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("%q, %v; want an error with %q", got, err, want)
 	}
@@ -242,7 +244,7 @@ func TestStartMoves(t *testing.T) {
 	f.git("merge", "-q", "--squash", "unrebased")
 	f.commit("squashed", nil)
 	assertStart(t, f, "after a squash", moved)
-	if b, err := base(t.Context(), f.env()); err != nil || b != moved {
+	if b, err := base(t.Context(), f.env(), ""); err != nil || b != moved {
 		t.Errorf("the squash's base: %s, %v; want %s", b, err, moved)
 	}
 
@@ -254,7 +256,55 @@ func TestStartMoves(t *testing.T) {
 // assertStart checks that the fixture's start is want.
 func assertStart(t *testing.T, f *fixture, when, want string) {
 	t.Helper()
-	if got, err := startOf(t.Context(), f.env()); err != nil || got != want {
+	if got, err := startOf(t.Context(), f.env(), checksSince); err != nil || got != want {
 		t.Errorf("%s: the start %s, %v; want %s", when, got, err, want)
+	}
+}
+
+// TestSince checks the start that a second file sets (--since): its last
+// change's parent when that's the later of the two, HEAD while its change
+// isn't committed, and a failure when it's gone or when the two starts are
+// on two sides of a merge.
+func TestSince(t *testing.T) {
+	const second = "testdata/range-checks-since"
+	f := newFixture(t)
+	f.commit("root", map[string]string{"a": "1"})
+	first := f.commit("the first start", since("one\n"))
+	f.git("checkout", "-q", "-b", "feat")
+	before := f.commit("feat", map[string]string{"b": "1"})
+	check := func(when, want string) {
+		t.Helper()
+		if got, err := base(t.Context(), f.env(), second); err != nil || got != want {
+			t.Errorf("%s: %s, %v; want %s", when, got, err, want)
+		}
+	}
+	if got, err := base(t.Context(), f.env(), second); err == nil || !strings.Contains(err.Error(), second+" isn't in HEAD") {
+		t.Errorf("without the file: %s, %v", got, err)
+	}
+	f.write(map[string]string{second: "one\n"})
+	check("the file new", before)
+	added := f.commit("the second start", nil)
+	check("the file committed", before)
+	f.write(map[string]string{second: "two\n"})
+	check("the file changed", added)
+	f.git("checkout", "-q", "--", second)
+	f.git("checkout", "-q", "main")
+	f.git("merge", "-q", "--ff-only", "feat")
+	f.git("checkout", "-q", "-b", "later")
+	f.commit("later", map[string]string{"c": "1"})
+	check("a range wholly after it", added)
+
+	f.git("checkout", "-q", "-b", "side", first)
+	f.commit("a change to the first file on a side", map[string]string{checksSince: "two\n", "d": "1"})
+	f.commit("and again", map[string]string{checksSince: "three\n"})
+	f.git("merge", "-q", "--no-edit", "later")
+	if got, err := base(t.Context(), f.env(), second); err == nil || !strings.Contains(err.Error(), "two sides of a merge") {
+		t.Errorf("two sides of a merge: %s, %v", got, err)
+	}
+	if err := os.Remove(filepath.Join(f.dir, second)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := base(t.Context(), f.env(), second); err == nil || !strings.Contains(err.Error(), "is gone") {
+		t.Errorf("the file deleted: %s, %v", got, err)
 	}
 }

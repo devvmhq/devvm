@@ -11,6 +11,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // This devvm has a migration from each layout version before its own.
@@ -216,8 +217,8 @@ func TestCheckLayoutMigrationFails(t *testing.T) {
 // a VM's folder with vm.json is fine, and one it can't read is left to
 // the state's check (vm.StateProblems), which names it and why.
 func TestVMFolderProblems(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("root reads any folder")
+	if os.Geteuid() == 0 {
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't read, and root reads any")
 	}
 	d := testDirs(t)
 	if ms := VMFolderProblems(d); len(ms) != 0 {

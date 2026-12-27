@@ -17,6 +17,7 @@ import (
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/redact"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -67,15 +68,15 @@ const (
 	restarting      // VMs that start, and Restart
 )
 
-// skip returns why s can't have the check, or "" when it can.
-func (n need) skip(s Subject) string {
+// orSkip skips t when s can't have the check.
+func (n need) orSkip(t *testing.T, s Subject) {
+	t.Helper()
 	switch {
 	case n >= booting && !s.Boots:
-		return "this backend's VMs don't start here: the check needs a running VM"
+		skiptest.Skip(t, skiptest.BackendLacks("boots"), "the check needs a running VM, and this backend's VMs don't start here")
 	case n == restarting && s.Restart == nil:
-		return "the test can't start this backend's VMs outside Start"
+		skiptest.Skip(t, skiptest.BackendLacks("restart"), "the check starts this backend's VMs outside Start, which the test can't")
 	}
-	return ""
 }
 
 // Conformance checks that the backends factory makes keep the contract
@@ -90,9 +91,7 @@ func Conformance(t *testing.T, factory func(t *testing.T) Subject) {
 	for _, c := range checks() {
 		t.Run(c.name, func(t *testing.T) {
 			s := factory(t)
-			if why := c.needs.skip(s); why != "" {
-				t.Skip(why)
-			}
+			c.needs.orSkip(t, s)
 			if err := c.run(t.Context(), s); err != nil {
 				t.Error(err)
 			}

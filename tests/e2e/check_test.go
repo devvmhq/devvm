@@ -14,7 +14,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 )
 
-// S is a running section: its checks (Check, Skip) and what they run
+// S is a running section: its checks (Check, SkipCheck) and what they run
 // (cmd_test.go: devvm, limactl, a VM's shell; state_test.go: VMs' state,
 // images' records, project folders). Paths are the sandbox's folders.
 type S struct {
@@ -74,9 +74,10 @@ func Needs(fs ...backend.Feature) CheckOpt {
 
 // Check runs one check, title its label, fn what it checks: it passes when
 // fn returns nil. Its title is its key in the timings, so a changed title
-// starts its times again. A check that fails prints fn's error, then
-// the last lines its commands printed, then the outage behind it, if there
-// is one (outage).
+// starts its times again, and it's known without a run
+// (testnames.E2ETitles): what only a run knows goes in a Note. A check
+// that fails prints fn's error, then the last lines its commands printed,
+// then the outage behind it, if there is one (outage).
 func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 	c := checkOpts{needs: slices.Clip(s.needs)}
 	for _, o := range opts {
@@ -90,7 +91,7 @@ func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 		return // interrupted, or past its deadline: the run ends
 	}
 	if why, ok := r.lacks(c.needs, func() (Res, error) { return s.Devvm("", "doctor", "--json") }); ok {
-		s.Skip(title, why)
+		s.SkipCheck(title, why)
 		return
 	}
 	r.since = r.mark
@@ -201,9 +202,9 @@ func (r *runner) tail(err error, log string, n int) {
 	keepLogs(r.sb, &r.logs, r.out, filepath.Join(r.sb.keptLogs(), time.Now().Format("150405.000")), r.since)
 }
 
-// Skip counts a check this run has nothing for, why saying so, so runs
-// compare their counts.
-func (s *S) Skip(title, why string) {
+// SkipCheck counts a check this run has nothing for, why saying so, so
+// runs compare their counts.
+func (s *S) SkipCheck(title, why string) {
 	r := s.r
 	if r.ctx.Err() != nil {
 		return

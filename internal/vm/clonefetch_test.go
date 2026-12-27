@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
 
@@ -85,7 +86,7 @@ func TestCloneRefusesRepo(t *testing.T) {
 	t.Run("a reftable", func(t *testing.T) {
 		e, _, _ := cloneEnv(t)
 		if out, err := stubtest.Git(t.Context(), "-C", e.Dir, "refs", "migrate", "--ref-format=reftable").CombinedOutput(); err != nil {
-			t.Skipf("this git can't make a reftable: %s", out)
+			skiptest.Skip(t, skiptest.ToolLacks("git", "reftable"), "it moves a repo's refs to a reftable: "+strings.Join(strings.Fields(string(out)), " "))
 		}
 		err := (Launch{e}).Up(t.Context(), Options{Network: "open", Clone: true})
 		if msg.IDOf(err) != msg.CloneReftable("").ID() {

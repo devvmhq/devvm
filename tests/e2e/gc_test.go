@@ -80,7 +80,7 @@ func gcSection(s *S) {
 			return nil
 		})
 	} else {
-		s.Skip("gc deletes a tool image no VM uses, with its record", "no tools lock yet")
+		s.SkipCheck("gc deletes a tool image no VM uses, with its record", "no tools lock yet")
 	}
 	s.Check("space lists the Lima VM and images, and changes nothing", func() error {
 		r, err := s.Devvm("", "space")

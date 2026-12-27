@@ -16,6 +16,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend/backendtest"
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
@@ -200,9 +201,7 @@ func newestNeed(t *testing.T, path string) string {
 // debug/elf reads it, leaving out test data and files that only mention
 // GLIBC_. It needs a glibc host with readelf (Linux), for a real program.
 func TestGlibcNeeds(t *testing.T) {
-	if _, err := exec.LookPath("readelf"); err != nil {
-		t.Skip("no readelf here")
-	}
+	skiptest.NeedTool(t, "readelf")
 	var prog, want string
 	for _, p := range []string{"/bin/ls", "/usr/bin/ls", "/bin/sh"} {
 		if want = newestNeed(t, p); want != "" {
@@ -211,7 +210,7 @@ func TestGlibcNeeds(t *testing.T) {
 		}
 	}
 	if prog == "" {
-		t.Skip("no program here needs glibc")
+		skiptest.Skip(t, skiptest.HostLacks("glibc-program"), "it reads what a real program needs of glibc")
 	}
 	run := func(dir string) string {
 		t.Helper()

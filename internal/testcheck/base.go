@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 )
 
@@ -23,8 +25,15 @@ var fullSHA = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 // the start (startOf) and the computed base (computedBase), so a range
 // never reaches behind the start, and where the two are on two sides of a
 // merge, the start's wider range checks more, never less.
-func base(ctx context.Context, e env) (string, error) {
-	start, err := startOf(ctx, e)
+//
+// since, unless it's "", is another file whose last change sets a start of
+// its own, for the checks that came later than testdata/test-checks-since's:
+// the later of the two starts is the start then.
+func base(ctx context.Context, e env, since string) (string, error) {
+	start, err := startOf(ctx, e, checksSince)
+	if err == nil && since != "" {
+		start, err = laterStart(ctx, e, start, since)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -38,36 +47,67 @@ func base(ctx context.Context, e env) (string, error) {
 	return computed, nil
 }
 
-// startOf is the first parent of the last commit that changed
-// testdata/test-checks-since, the commit whose rules first apply. A rebase,
-// a squash or a fast-forward keeps it right, as the start is wherever the
-// file last changed. It fails rather than guessing: when the file isn't in
-// HEAD, when the repository is shallow, and when the commit it finds isn't
-// an ancestor of HEAD.
-func startOf(ctx context.Context, e env) (string, error) {
-	if _, err := e.Git(ctx, "cat-file", "-e", "HEAD:"+checksSince); err != nil {
-		return "", fmt.Errorf("%s isn't in HEAD, so the checks' start can't be found: %w", checksSince, err)
+// laterStart is the later of start and the start that the file since sets.
+// While since is new or changed in the checkout, the commit that will move
+// its start isn't made yet, so its start is HEAD: only what isn't committed
+// is judged. Two starts of which neither is an ancestor of the other fail,
+// as either would leave out some of what the other covers.
+func laterStart(ctx context.Context, e env, start, since string) (string, error) {
+	changed, err := e.Git(ctx, "status", "--porcelain", "--", since)
+	if err != nil {
+		return "", err
+	}
+	own := ""
+	if changed != "" {
+		if _, err := os.Stat(filepath.Join(e.Dir, since)); err != nil { //nolint:gosec // a file of the checkout's, named by the script that runs it
+			return "", fmt.Errorf("%s is gone, so the checks' start can't be found: %w", since, err)
+		}
+		own, err = commitOf(ctx, e, "HEAD")
+	} else {
+		own, err = startOf(ctx, e, since)
+	}
+	if err != nil {
+		return "", err
+	}
+	if ok, err := isAncestor(ctx, e, start, own); err != nil || ok {
+		return own, err
+	}
+	if ok, err := isAncestor(ctx, e, own, start); err != nil || ok {
+		return start, err
+	}
+	return "", fmt.Errorf("the last changes to %s and %s are on two sides of a merge, so neither's start covers the other's: change the later one again", checksSince, since)
+}
+
+// startOf is the first parent of the last commit that changed the file
+// since, the commit whose rules first apply. A rebase, a squash or a
+// fast-forward keeps it right, as the start is wherever the file last
+// changed. It fails rather than guessing: when the file isn't in HEAD, when
+// the repository is shallow, and when the commit it finds isn't an ancestor
+// of HEAD.
+func startOf(ctx context.Context, e env, since string) (string, error) {
+	if _, err := e.Git(ctx, "cat-file", "-e", "HEAD:"+since); err != nil {
+		return "", fmt.Errorf("%s isn't in HEAD, so the checks' start can't be found: %w", since, err)
 	}
 	shallow, err := e.Git(ctx, "rev-parse", "--is-shallow-repository")
 	if err != nil {
 		return "", err
 	}
 	if shallow != "false" {
-		return "", fmt.Errorf("the repository is shallow, so the last change to %s can't be found: fetch its whole history (git fetch --unshallow, or actions/checkout's fetch-depth: 0)", checksSince)
+		return "", fmt.Errorf("the repository is shallow, so the last change to %s can't be found: fetch its whole history (git fetch --unshallow, or actions/checkout's fetch-depth: 0)", since)
 	}
-	last, err := e.Git(ctx, "log", "-1", "--format=%H", "HEAD", "--", checksSince)
+	last, err := e.Git(ctx, "log", "-1", "--format=%H", "HEAD", "--", since)
 	if err != nil {
 		return "", err
 	}
 	if !fullSHA.MatchString(last) {
-		return "", fmt.Errorf("no commit of HEAD's history changed %s (git log said %q)", checksSince, last)
+		return "", fmt.Errorf("no commit of HEAD's history changed %s (git log said %q)", since, last)
 	}
 	if ok, err := isAncestor(ctx, e, last, "HEAD"); err != nil || !ok {
-		return "", errors.Join(fmt.Errorf("%s, the last commit that changed %s, isn't an ancestor of HEAD", last, checksSince), err)
+		return "", errors.Join(fmt.Errorf("%s, the last commit that changed %s, isn't an ancestor of HEAD", last, since), err)
 	}
 	parent, err := commitOf(ctx, e, last+"^1")
 	if err == nil && parent == "" {
-		err = fmt.Errorf("%s, the last commit that changed %s, has no parent to start from", last, checksSince)
+		err = fmt.Errorf("%s, the last commit that changed %s, has no parent to start from", last, since)
 	}
 	return parent, err
 }

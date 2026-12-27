@@ -1,13 +1,27 @@
 // Command testcheck holds the logic of the repository's test checks, which
 // scripts/ and CI run as go run ./internal/testcheck CMD:
 //
-//	base           the commit a branch's checks compare with, printed as one SHA
-//	changed BASE   the jobs the range BASE..HEAD needs, one a line, from
-//	               testdata/test-inputs.txt
+//	base [--since FILE]    the commit a branch's checks compare with, printed
+//	                       as one SHA, never behind the commit before the last
+//	                       one that changed FILE
+//	changed BASE           the jobs the range BASE..HEAD needs, one a line,
+//	                       from testdata/test-inputs.txt
+//	skips JSON…            each skip of a run is in testdata/skips.txt
+//	removed BASE           each test, script and end-to-end check that's gone
+//	                       since BASE is on a Removed-tests line
+//	messages BASE          a push's pull requests' messages, for removed
+//	subtests BASE JSON…    each subtest that's gone since BASE is too
+//	stress BASE JSON…      the tests that the changes since BASE touch, again
+//	due subtests|stress    whether that check runs here: nothing when it
+//	                       does, else why not
+//	seeds JSON…            each package's shuffle seed
+//	quarantine plan        what the main run skips, and runs apart
+//	quarantine report JSON…  how the quarantined tests did
+//	quarantine empty       no test is quarantined, for a release
 //
-// Contributing's tests page, under Which jobs a change runs, says what each
-// does. It imports the standard library alone and nothing of devvm's, and it
-// runs git, go list and gh as commands.
+// Each JSON is a file of go test -json's. Contributing's tests page says what
+// each check does. It imports the standard library, internal/skiptest and its
+// own subpackage, and it runs git, go and gh as commands.
 package main
 
 import (
@@ -30,7 +44,8 @@ func main() {
 }
 
 // errUsage is a command line testcheck doesn't take.
-var errUsage = errors.New("usage: testcheck base | testcheck changed BASE")
+var errUsage = errors.New("usage: testcheck base [--since FILE] | changed BASE | skips JSON… | removed BASE | messages BASE | " +
+	"subtests BASE JSON… | stress BASE JSON… | due subtests|stress | seeds JSON… | quarantine plan|report JSON…|empty")
 
 // Main runs one command, printing its answer to stdout and what went wrong,
 // or a note on the answer, to stderr. It returns the exit code: 0 when the
@@ -58,16 +73,16 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 // run runs the command args name in e.
 func run(ctx context.Context, e env, args []string, stdout, notes io.Writer) error {
+	cmd, rest := args[0], args[1:]
 	switch {
-	case args[0] == "base" && len(args) == 1:
-		sha, err := base(ctx, e)
-		if err != nil {
-			return err
+	case cmd == "base" && (len(rest) == 0 || len(rest) == 2 && rest[0] == "--since"):
+		since := ""
+		if len(rest) == 2 {
+			since = rest[1]
 		}
-		_, err = fmt.Fprintln(stdout, sha)
-		return err
-	case args[0] == "changed" && len(args) == 2:
-		jobs, err := changed(ctx, e, args[1], notes)
+		return printLine(stdout)(base(ctx, e, since))
+	case cmd == "changed" && len(rest) == 1:
+		jobs, err := changed(ctx, e, rest[0], notes)
 		if err != nil {
 			return err
 		}
@@ -77,6 +92,54 @@ func run(ctx context.Context, e env, args []string, stdout, notes io.Writer) err
 			}
 		}
 		return nil
+	case cmd == "removed" && len(rest) == 1:
+		return removed(ctx, e, rest[0], stdout)
+	case cmd == "messages" && len(rest) == 1:
+		return messages(ctx, e, rest[0], stdout)
+	case cmd == "due" && len(rest) == 1 && (rest[0] == subtestsCheck || rest[0] == stressCheck):
+		return printLine(stdout)(due(ctx, e, rest[0]))
+	case cmd == "quarantine" && len(rest) > 0:
+		return runQuarantine(ctx, e, rest, stdout)
+	}
+	return runOnFiles(ctx, e, cmd, rest, stdout)
+}
+
+// runOnFiles runs the commands that read a run's go test -json files.
+func runOnFiles(ctx context.Context, e env, cmd string, args []string, stdout io.Writer) error {
+	switch {
+	case cmd == "skips" && len(args) > 0:
+		return skips(ctx, e, args, stdout)
+	case cmd == "seeds" && len(args) > 0:
+		return seeds(e, args, stdout)
+	case cmd == subtestsCheck && len(args) > 1:
+		return subtests(ctx, e, args[0], args[1:], stdout)
+	case cmd == stressCheck && len(args) > 1:
+		return stress(ctx, e, args[0], args[1:], stdout)
 	}
 	return errUsage
+}
+
+// runQuarantine runs one of quarantine's commands.
+func runQuarantine(ctx context.Context, e env, args []string, stdout io.Writer) error {
+	switch {
+	case args[0] == "plan" && len(args) == 1:
+		return quarantinePlan(ctx, e, stdout)
+	case args[0] == "report" && len(args) > 1:
+		return quarantineReport(e, args[1:], stdout)
+	case args[0] == "empty" && len(args) == 1:
+		return quarantineEmpty(e)
+	}
+	return errUsage
+}
+
+// printLine prints an answer on a line, unless it's empty, or returns its
+// error.
+func printLine(out io.Writer) func(answer string, err error) error {
+	return func(answer string, err error) error {
+		if err != nil || answer == "" {
+			return err
+		}
+		_, err = fmt.Fprintln(out, answer)
+		return err
+	}
 }

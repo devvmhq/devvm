@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/devvmhq/devvm/internal/testcheck/testnames"
 )
 
 // e2eDir is the end-to-end tests' package, from the repository's root.
@@ -127,11 +129,15 @@ type graph struct {
 	valueKeys map[string][]string
 	// roots are the runner's roots (runnerRoot), as keys.
 	roots []string
+	// byID are the keys of each declaration, by its declID.
+	byID map[string][]string
 }
 
-// graphDecl is a declaration: its file, and the keys it reaches.
+// graphDecl is a declaration: its file, its declID, and the keys it
+// reaches.
 type graphDecl struct {
 	file string
+	id   string
 	keys []string
 }
 
@@ -147,36 +153,54 @@ type graphDecl struct {
 // declaration by that name: a selector's, every method; any other, every
 // function, var, const or type.
 func declGraph(fset *token.FileSet, files map[string]*ast.File, built []string, values map[string][]ast.Expr) graph {
-	var asts []*ast.File
-	for _, rel := range built {
-		asts = append(asts, files[rel])
-	}
-	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
-	conf := types.Config{Importer: emptyImporter{}, Error: func(error) {}, FakeImportC: true}
-	// Its error is dropped: the imports are empty, so it errs, and what doesn't resolve is followed by name.
-	pkg, _ := conf.Check(e2eDir, fset, asts, info)
-	b := graphBuilder{
-		info: info, pkg: pkg, g: graph{byKey: map[string][]graphDecl{}, valueKeys: map[string][]string{}},
-		objKey: map[types.Object]string{}, fieldKey: map[types.Object]string{},
-	}
+	b := newGraphBuilder()
 	var own []ast.Expr
 	for _, vs := range values {
 		own = append(own, vs...)
 	}
+	b.addPackage(fset, files, built, own)
+	for s, vs := range values {
+		for _, v := range vs {
+			b.g.valueKeys[s] = append(b.g.valueKeys[s], b.refs(v, nil)...)
+		}
+	}
+	return b.g
+}
+
+// newGraphBuilder is a builder of an empty graph.
+func newGraphBuilder() *graphBuilder {
+	return &graphBuilder{
+		g:      graph{byKey: map[string][]graphDecl{}, valueKeys: map[string][]string{}, byID: map[string][]string{}},
+		objKey: map[types.Object]string{}, fieldKey: map[types.Object]string{},
+	}
+}
+
+// addPackage type-checks the files named built, one package's, and adds
+// their declarations to the graph (declGraph). A function sections()
+// doesn't reach the expressions in own.
+func (b *graphBuilder) addPackage(fset *token.FileSet, files map[string]*ast.File, built []string, own []ast.Expr) {
+	var asts []*ast.File
+	for _, rel := range built {
+		asts = append(asts, files[rel])
+	}
+	b.info = &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
+	conf := types.Config{Importer: testnames.EmptyImporter{}, Error: func(error) {}, FakeImportC: true}
+	// Its error is dropped: the imports are empty, so it errs, and what doesn't resolve is followed by name.
+	b.pkg, _ = conf.Check("checked", fset, asts, b.info)
 	// First every declaration's key, then what each reaches, as a reference
 	// may come before what it names.
 	type pending struct {
-		file  string
-		key   string
-		nodes []ast.Node
-		skip  []ast.Expr
-		obj   types.Object
+		file string
+		skip []ast.Expr
+		declared
 	}
 	var all []pending
 	for _, rel := range built {
+		ids := declIDs(rel, files[rel])
 		for _, d := range files[rel].Decls {
 			for _, pd := range b.declare(d) {
-				p := pending{file: rel, key: pd.key, nodes: pd.nodes, obj: pd.obj}
+				pd.id = ids[pd.name]
+				p := pending{file: rel, declared: pd}
 				if fd, ok := d.(*ast.FuncDecl); ok && isSections(fd) {
 					p.skip = own
 				}
@@ -190,21 +214,21 @@ func declGraph(fset *token.FileSet, files map[string]*ast.File, built []string, 
 			keys = append(keys, b.refs(n, p.skip)...)
 		}
 		keys = append(keys, b.exportedMethods(p.obj)...)
-		b.g.byKey[p.key] = append(b.g.byKey[p.key], graphDecl{p.file, keys})
+		b.g.byKey[p.key] = append(b.g.byKey[p.key], graphDecl{p.file, p.id, keys})
+		b.g.byID[p.id] = append(b.g.byID[p.id], p.key)
 	}
-	for s, vs := range values {
-		for _, v := range vs {
-			b.g.valueKeys[s] = append(b.g.valueKeys[s], b.refs(v, nil)...)
-		}
-	}
-	return b.g
 }
 
-// graphBuilder builds a graph from one type-check.
+// graphBuilder builds a graph, a package at a time.
 type graphBuilder struct {
-	info *types.Info
-	pkg  *types.Package
-	g    graph
+	// tests is whether the graph is of a package's tests, its external ones
+	// among them (testGraph), whose pkg.X the check can't resolve: an
+	// exported selector it can't resolve then reaches every declaration by
+	// its name, as well as every method.
+	tests bool
+	info  *types.Info
+	pkg   *types.Package
+	g     graph
 	// objKey is each top-level object's and method's key.
 	objKey map[types.Object]string
 	// fieldKey is the key of the type that declares each field.
@@ -212,9 +236,11 @@ type graphBuilder struct {
 	n        int
 }
 
-// declared is one declaration of a top-level declaration: its key, the
-// nodes what it reaches is in, and its object.
+// declared is one declaration of a top-level declaration: its name, its
+// declID, its key, the nodes what it reaches is in, and its object.
 type declared struct {
+	name  *ast.Ident
+	id    string
 	key   string
 	nodes []ast.Node
 	obj   types.Object
@@ -232,7 +258,7 @@ func (b *graphBuilder) declare(d ast.Decl) []declared {
 			b.objKey[obj] = key
 		}
 		b.g.byKey[byName] = append(b.g.byKey[byName], graphDecl{keys: []string{key}})
-		out = append(out, declared{key, nodes, obj})
+		out = append(out, declared{name: id, key: key, nodes: nodes, obj: obj})
 		return obj
 	}
 	switch d := d.(type) {
@@ -312,6 +338,9 @@ func (b *graphBuilder) ref(id *ast.Ident, sel bool) []string {
 		if b.info.Defs[id] != nil {
 			return nil // it declares a name: a parameter, a local, a field
 		}
+		if sel && b.tests && id.IsExported() {
+			return []string{"." + id.Name, id.Name}
+		}
 		if sel {
 			return []string{"." + id.Name}
 		}
@@ -361,22 +390,6 @@ func (b *graphBuilder) exportedMethods(obj types.Object) []string {
 		}
 	}
 	return keys
-}
-
-// emptyImporter imports every package as an empty one, named by the last
-// part of its path that isn't a major version.
-type emptyImporter struct{}
-
-// Import is an empty package for p.
-func (emptyImporter) Import(p string) (*types.Package, error) {
-	name := path.Base(p)
-	if len(name) > 1 && name[0] == 'v' && strings.Trim(name[1:], "0123456789") == "" {
-		name = path.Base(path.Dir(p))
-	}
-	name, _, _ = strings.Cut(name, ".")
-	pkg := types.NewPackage(p, strings.TrimPrefix(name, "go-"))
-	pkg.MarkComplete()
-	return pkg, nil
 }
 
 // runnerRoot reports whether a function by that name is where a run of the
@@ -438,10 +451,20 @@ func sectionsIn(fd *ast.FuncDecl) ([]string, map[string][]ast.Expr) {
 	return names, values
 }
 
-// reached is the files of every declaration that keys reach, through the
-// keys each declaration they reach reaches in turn.
+// reached is the files of every declaration that keys reach.
 func (g graph) reached(keys []string) map[string]bool {
 	files := map[string]bool{}
+	g.walk(keys, func(d graphDecl) {
+		if d.file != "" {
+			files[d.file] = true
+		}
+	})
+	return files
+}
+
+// walk calls f with every declaration that keys reach, through the keys
+// each declaration they reach reaches in turn.
+func (g graph) walk(keys []string, f func(graphDecl)) {
 	seen := map[string]bool{}
 	for len(keys) > 0 {
 		k := keys[len(keys)-1]
@@ -451,13 +474,10 @@ func (g graph) reached(keys []string) map[string]bool {
 		}
 		seen[k] = true
 		for _, d := range g.byKey[k] {
-			if d.file != "" {
-				files[d.file] = true
-			}
+			f(d)
 			keys = append(keys, d.keys...)
 		}
 	}
-	return files
 }
 
 // jobsOf is the end-to-end jobs a change to p, a file of tests/e2e, needs:

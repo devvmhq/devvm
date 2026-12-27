@@ -17,6 +17,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/shell"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 )
 
@@ -71,15 +72,14 @@ const plantedCredential = `INSERT INTO credential VALUES ('cred_1', 'anthropic',
 
 func needSqlite(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("sqlite3"); err != nil {
-		t.Skip("no sqlite3")
-	}
+	skiptest.NeedTool(t, "sqlite3")
 }
 
 func needGNUTar(t *testing.T) {
 	t.Helper()
+	skiptest.NeedTool(t, "tar")
 	if out, err := exec.CommandContext(t.Context(), "tar", "--version").Output(); err != nil || !strings.Contains(string(out), "GNU tar") {
-		t.Skip("no GNU tar")
+		skiptest.Skip(t, skiptest.ToolLacks("tar", "gnu"), "it runs a VM's script, whose tar is GNU's")
 	}
 }
 

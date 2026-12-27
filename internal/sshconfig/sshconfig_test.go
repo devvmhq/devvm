@@ -17,6 +17,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend/backendtest"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/sshagent"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -627,10 +628,7 @@ func TestWriteUnreviewed(t *testing.T) {
 // has an IgnoreUnknown of its own (as macOS users' UseKeychain needs):
 // devvm's entries set no IgnoreUnknown, which would win and replace it.
 func TestEntriesWithRealSSH(t *testing.T) {
-	sshPath, err := exec.LookPath("ssh")
-	if err != nil {
-		t.Skip("no ssh")
-	}
+	sshPath := skiptest.NeedTool(t, "ssh")
 	c, f := testConfig(t)
 	f.Instances = map[vmname.VM]backend.Instance{web: {Name: web, Status: backend.StatusRunning}}
 	made(t, c.Dirs, web)

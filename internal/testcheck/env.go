@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"io"
 	"os"
+	"runtime"
 )
 
 // env is everything a command reads from outside: the repository, its
@@ -14,6 +16,20 @@ type env struct {
 	Dir string
 	// TestBase is DEVVM_TEST_BASE: the base a run was given, "" for none.
 	TestBase string
+	// OnMain is DEVVM_TEST_ON_MAIN: 1 when HEAD is on main, 0 when it
+	// isn't, "" when the run wasn't told (onMain).
+	OnMain string
+	// Messages is DEVVM_TEST_MESSAGES: a file of what messages printed, ""
+	// for none.
+	Messages string
+	// StressTmp is DEVVM_STRESS_TMPDIR: the folder that the stress run's
+	// temporary files go in, "" for the main run's.
+	StressTmp string
+	// Summary is GITHUB_STEP_SUMMARY: the file of the job's summary, "" for
+	// none.
+	Summary string
+	// GOOS and GOARCH are what the tests are built for.
+	GOOS, GOARCH string
 	// GitHub is the run's GitHub Actions variables.
 	GitHub github
 	// Git runs git in Dir and returns its output, its last newline
@@ -23,6 +39,8 @@ type env struct {
 	GoList func(ctx context.Context, goos string, args ...string) (string, error)
 	// GH runs gh, for GitHub's API (ghIn).
 	GH func(ctx context.Context, args ...string) ([]byte, error)
+	// GoTest runs go test in a module's root (goTestIn).
+	GoTest func(ctx context.Context, dir string, environ []string, out io.Writer, args ...string) error
 }
 
 // github is what a run on GitHub Actions knows of itself.
@@ -51,8 +69,14 @@ func hostEnv(ctx context.Context) (env, error) {
 		return env{}, err
 	}
 	return env{
-		Dir:      root,
-		TestBase: os.Getenv("DEVVM_TEST_BASE"),
+		Dir:       root,
+		TestBase:  os.Getenv("DEVVM_TEST_BASE"),
+		OnMain:    os.Getenv("DEVVM_TEST_ON_MAIN"),
+		Messages:  os.Getenv("DEVVM_TEST_MESSAGES"),
+		StressTmp: os.Getenv("DEVVM_STRESS_TMPDIR"),
+		Summary:   os.Getenv("GITHUB_STEP_SUMMARY"),
+		GOOS:      runtime.GOOS,
+		GOARCH:    runtime.GOARCH,
 		GitHub: github{
 			Actions:    os.Getenv("GITHUB_ACTIONS") == "true",
 			Event:      os.Getenv("GITHUB_EVENT_NAME"),
@@ -62,5 +86,6 @@ func hostEnv(ctx context.Context) (env, error) {
 		Git:    gitIn(root),
 		GoList: goListIn(root),
 		GH:     ghIn(root),
+		GoTest: goTestIn,
 	}, nil
 }

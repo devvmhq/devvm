@@ -2,10 +2,11 @@ package stubtest
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // GitEnv takes out git's variables that pick a repo, its files or its
@@ -27,9 +28,7 @@ func TestGitEnv(t *testing.T) {
 // NoGitRepo takes the same variables out of the test's environment, for
 // what it runs, until the test ends.
 func TestGit(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+	skiptest.NeedTool(t, "git")
 	decoy, mine := t.TempDir(), t.TempDir()
 	if out, err := Git(t.Context(), "init", "-q", decoy).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v\n%s", err, out)
