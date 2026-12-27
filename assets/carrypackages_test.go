@@ -700,19 +700,24 @@ func asideAs(t *testing.T, c *carrier, name, want string) bool {
 }
 
 // asideNamed says whether a copy of /etc/name that holds want is aside, as asideAs has it, and the report names
-// it: the copy in the path's own place by a line of the path's, and a copy beside an earlier one by the line
-// that gives its name.
+// it: a line of the path's says why, which is one for every copy, as the report has each line once, and a copy
+// beside an earlier one has the line that gives its name too.
 func asideNamed(t *testing.T, c *carrier, name, want string) bool {
 	t.Helper()
-	report := c.report(t)
 	for _, n := range []string{"", ".1", ".2", ".3", ".4"} {
 		if !strings.HasSuffix(c.at(t, carryAside+"/etc/"+name+n), " "+want) {
 			continue
 		}
-		if n == "" {
-			return strings.Contains(report, "/etc/"+name+": ")
+		why, place := false, n == ""
+		for l := range strings.Lines(c.report(t)) {
+			switch {
+			case strings.HasPrefix(l, "/etc/"+name+": it's /var/lib/devvm/carried/"):
+				place = place || strings.HasPrefix(l, "/etc/"+name+": it's /var/lib/devvm/carried/etc/"+name+n+", ")
+			case strings.HasPrefix(l, "/etc/"+name+": ") && strings.Contains(l, "yours is in /var/lib/devvm/carried/etc/"+name):
+				why = true
+			}
 		}
-		return strings.Contains(report, "/etc/"+name+": it's /var/lib/devvm/carried/etc/"+name+n+", ")
+		return why && place
 	}
 	return false
 }

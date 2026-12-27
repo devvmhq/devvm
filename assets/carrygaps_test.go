@@ -24,6 +24,24 @@ fi
 exec `+mv+` "$@"`)
 }
 
+// stopAtSync is a run that ends at its first sync once path is there below the
+// root, as a sync that fails ends it, and the next run goes on from there.
+func stopAtSync(t *testing.T, c *carrier, path string) {
+	t.Helper()
+	stop := filepath.Join(c.dir, "stop")
+	if _, err := os.Stat(filepath.Join(c.dir, "syncs")); err != nil {
+		sync := c.behind(t, "sync")
+		c.fake(t, "sync", `[ ! -e "$T/stop" ] || [ ! -e "$R/$(/bin/cat "$T/stop")" ] || exit 1
+exec `+sync+` "$@"`)
+		must(t, os.WriteFile(filepath.Join(c.dir, "syncs"), nil, 0o600))
+	}
+	must(t, os.WriteFile(stop, []byte(path), 0o600))
+	if out, code := c.carry(t); code == 0 || c.at(t, path) == "" {
+		t.Fatalf("the carry wasn't stopped at the sync after %s, exit %d:\n%s", path, code, out)
+	}
+	must(t, os.Remove(stop))
+}
+
 // waitOnce is a run whose sources don't answer and whose archive has none of
 // the packages yet, which leaves n waiting, so the next one is a later run.
 func waitOnce(t *testing.T, c *carrier, n int) {
@@ -33,6 +51,50 @@ func waitOnce(t *testing.T, c *carrier, n int) {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
 	must(t, os.Remove(filepath.Join(c.dir, updateFile)))
+}
+
+// The report's line for a file that found one of the new system's own in its
+// place names the copy's place below carried: beside an earlier carry's copy,
+// or in a folder beside one that isn't the carry's to add to, and also when
+// the run stopped just before the copy went there, or just after.
+func TestCarryLateNamesItsPlace(t *testing.T) {
+	t.Parallel()
+	beside := forest{"opt": aDir().mode(0o700), "opt/a": aFile("earlier")}
+	for name, tc := range map[string]struct {
+		carried     forest
+		stop, place string
+	}{
+		"beside an earlier copy":           {beside, "", "opt/a.1"},
+		"in a folder beside a whole one":   {forest{"opt": aDir().mode(0o755), "opt/b": aFile("earlier")}, "", "opt.1/a"},
+		"alone":                            {nil, "", "opt/a"},
+		"stopped before the copy is there": {beside, carryMove + "/carry/late.place", "opt/a.1"},
+		"stopped after the copy is there":  {beside, carryAside + "/opt/a.1", "opt/a.1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := newCarrier(t, movedVM(forest{"opt/a": aFile("mine")}))
+			c.plant(t, carryAside, tc.carried)
+			afterPlan(t, c, `echo new > "$R/opt/a"`)
+			if tc.stop != "" {
+				stopAtSync(t, c, tc.stop)
+			}
+			c.whole(t)
+			c.everyKind(t)
+			if got := c.at(t, carryAside+"/"+tc.place); got != "f 644 0:0 mine" {
+				t.Errorf("%s aside is %q", tc.place, got)
+			}
+			var lines []string
+			for l := range strings.Lines(c.report(t)) {
+				if strings.Contains(l, "made something of its own there since") {
+					lines = append(lines, l)
+				}
+			}
+			want := "/opt/a: the new system has made something of its own there since, so yours is in /var/lib/devvm/carried/" + tc.place + "\n"
+			if len(lines) != 1 || lines[0] != want {
+				t.Errorf("the report has %q, want %q", lines, want)
+			}
+		})
+	}
 }
 
 // A link that the user's new system put where a file that both write goes,

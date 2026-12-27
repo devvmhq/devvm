@@ -1,6 +1,7 @@
 package assets
 
 import (
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -38,6 +39,36 @@ func TestCarryFolderOrder(t *testing.T) {
 				t.Errorf("after the %s run, %s differs:\n%s:\n%q\n%s:\n%q", run, p, orders[0], a[p], orders[1], b[p])
 			}
 		}
+	}
+}
+
+// Each version of a file below /etc that a run that goes on finds, after one
+// that stopped once its scripts could have begun, goes below carried in the
+// order that the runs found them, the tenth after the ninth.
+func TestCarryStoppedVersionsInOrder(t *testing.T) {
+	t.Parallel()
+	const last = 11
+	c := newCarrier(t, movedVM(nil))
+	stopAtSync(t, c, carryMove+"/carry/scripts")
+	version := func(n int) string { return fmt.Sprintf("version %d\n", n) }
+	for n := 1; n <= last; n++ {
+		must(t, os.WriteFile(filepath.Join(c.root, "etc/plain"), []byte(version(n)), 0o600))
+		stopAtSync(t, c, fmt.Sprintf("%s/carry/since/%d", carryMove, n))
+	}
+	c.whole(t)
+	c.everyKind(t)
+	if got := c.read(t, "etc/plain"); got != version(last) {
+		t.Errorf("/etc/plain is %q, want %q", got, version(last))
+	}
+	name := carryAside + "/etc/plain"
+	for n := 1; n < last; n++ {
+		if got := c.at(t, name); !strings.HasSuffix(got, " "+version(n)) {
+			t.Errorf("%s is %q, want %q", name, got, version(n))
+		}
+		name = fmt.Sprintf("%s/etc/plain.%d", carryAside, n)
+	}
+	if got := c.at(t, name); got != "" {
+		t.Errorf("%s is there too: %q", name, got)
 	}
 }
 
