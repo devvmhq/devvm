@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The cases of what the carry's mutation run found that no test reached:
@@ -116,6 +117,38 @@ exec `+paste+` "$@"`)
 		t.Errorf("opt/a.1 aside is %q", got)
 	}
 	c.say(t, "/opt/a: the new system has made something of its own there since, so yours is in /var/lib/devvm/carried/opt/a.1")
+}
+
+// A folder that goes aside keeps its time when one inside it is copied after
+// it, by itself, as one with another overlay's marks or a redirect is.
+func TestCarryAsideFolderTimes(t *testing.T) {
+	t.Parallel()
+	for name, value := range map[string]string{"trusted.overlay.redirect": "/srv/was", "trusted.overlay.overlay.opaque": "y"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			const dir = "srv/n/a dir"
+			vm := movedVM(forest{
+				dir: aDir(), dir + "/x": aFile("mine"), dir + "/in": aDir(), dir + "/in/marked": aDir().attr(name, value),
+				dir + "/in/marked/y": aFile("mine"), dir + "/last": aDir(),
+			})
+			vm.stack = vm.stack.with(forest{"srv/n": aDir(), dir: aFile("the stack's")})
+			c := newCarrier(t, vm)
+			folders := []string{dir + "/in/marked", dir + "/in", dir + "/last", dir}
+			was := time.Unix(1577934245, 0)
+			for _, p := range folders {
+				must(t, os.Chtimes(filepath.Join(c.root, carryPrevious, p), was, was))
+			}
+			c.whole(t)
+			c.everyKind(t)
+			for _, p := range folders {
+				fi, err := os.Stat(filepath.Join(c.root, carryAside, p))
+				must(t, err)
+				if !fi.ModTime().Equal(was) {
+					t.Errorf("%s aside is of %s, want %s", p, fi.ModTime(), was)
+				}
+			}
+		})
+	}
 }
 
 // Whatever goes aside keeps a folder's contents together in the list that

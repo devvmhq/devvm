@@ -1,6 +1,7 @@
 package assets
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -60,11 +61,36 @@ func shOptsOf(name string) shOpts {
 // shUnseen stands for the arguments of a program that "$@" names, which its function's callers give.
 const shUnseen = `"$@"`
 
-// shSeen says whether args are all there to read: none is every argument of the function, or of an array.
+// shMany is a word that can be any number of them: the function's arguments or an array's, all or some, and a
+// variable or a command that starts it without quotes, which can be an option too.
+var shMany = regexp.MustCompile(`\$\{?[@*]|\[[@*]\]|^\$[A-Za-z0-9_{(]`)
+
+// shSeen says whether args are all there to read, none of them such a word.
 func shSeen(args []shWord) bool {
-	return !slices.ContainsFunc(args, func(a shWord) bool {
-		return shAll(unquoted(a.text)) || strings.Contains(a.text, "[@]") || strings.Contains(a.text, "[*]")
-	})
+	return !slices.ContainsFunc(args, func(a shWord) bool { return shMany.MatchString(a.text) })
+}
+
+// shAfter is the rest of the word raw after its first n characters, quotes aside, with its own quotes.
+func shAfter(raw string, n int) string {
+	quote := ""
+	for i := 0; i < len(raw); i++ {
+		c := raw[i : i+1]
+		switch {
+		case (c == `"` || c == `'`) && quote == "":
+			quote = c
+		case c == quote:
+			quote = ""
+		case n == 0:
+			return quote + raw[i:]
+		default:
+			n--
+			continue
+		}
+		if n == 0 {
+			return quote + raw[i+1:]
+		}
+	}
+	return ""
 }
 
 // given is args with the arguments of each of the function fn's callers in place of its "$@", for a command such
@@ -101,8 +127,11 @@ func (o shOpts) read(args []shWord) (opts []shOpt, ops []shWord, known bool) {
 		case a == "--":
 			return opts, append(ops, args[i+1:]...), known
 		case strings.HasPrefix(a, "--"):
-			name, v, joined := strings.Cut(a[2:], "=")
-			value := shWord{text: v, line: args[i].line}
+			name, _, joined := strings.Cut(a[2:], "=")
+			value := shWord{line: args[i].line}
+			if joined {
+				value.text = shAfter(args[i].text, len("--"+name+"="))
+			}
 			switch {
 			case slices.Contains(o.longValues, name):
 				if !joined {
@@ -117,7 +146,7 @@ func (o shOpts) read(args []shWord) (opts []shOpt, ops []shWord, known bool) {
 				value, rest := shWord{line: args[i].line}, a[j+1:]
 				switch {
 				case strings.IndexByte(o.values, a[j]) >= 0:
-					if value.text = rest; rest == "" {
+					if value.text = shAfter(args[i].text, j+1); rest == "" {
 						value = next()
 					}
 					opts, j = append(opts, shOpt{a[j : j+1], value}), len(a)
@@ -174,14 +203,14 @@ func sedFiles(args []shWord) (files []shWord, known bool) {
 
 // tarForm is what a tar does: whether it unpacks and into which folder, nil for the shell's own, or the file that
 // it makes its archive in, nil for its standard output. known is false for a form that the check can't read, the
-// old one without a dash among them.
+// old one without a dash among them, or one with a second -C, as each holds for the names after it.
 func tarForm(args []shWord) (unpacks bool, dir, file *shWord, known bool) {
 	if len(args) == 0 || !strings.HasPrefix(unquoted(args[0].text), "-") {
 		return false, nil, nil, false
 	}
 	opts, _, known := shOptsOf("tar").read(args)
 	if d := shValues(opts, "C", "directory"); len(d) > 0 {
-		dir = &d[len(d)-1]
+		dir, known = &d[0], known && len(d) == 1
 	}
 	if len(shValues(opts, "x", "extract", "get")) > 0 {
 		return true, dir, nil, known
@@ -198,7 +227,7 @@ func tarForm(args []shWord) (unpacks bool, dir, file *shWord, known bool) {
 func shChanged(name string, args []shWord) (paths []shWord, known bool) {
 	if name == "chattr" {
 		// Its first word is the flags, as +i or a variable has them.
-		if len(args) < 2 || slices.Contains([]string{"-f", "-p", "-R", "-v", "-V"}, unquoted(args[0].text)) {
+		if len(args) < 2 || !shSeen(args[1:]) || slices.Contains([]string{"-f", "-p", "-R", "-v", "-V"}, unquoted(args[0].text)) {
 			return nil, false
 		}
 		return args[1:], true
@@ -283,9 +312,9 @@ func sedAddress(p string, i int) int {
 		case strings.IndexByte("0123456789$~+,!IM \t", p[i]) >= 0: // I and M are a regular expression's flags
 			i++
 		case p[i] == '/':
-			i = sedPast(p, i+1, '/')
+			i = sedPast(p, i+1, '/', true)
 		case p[i] == '\\' && i+1 < len(p):
-			i = sedPast(p, i+2, p[i+1])
+			i = sedPast(p, i+2, p[i+1], true)
 		default:
 			return i
 		}
@@ -293,17 +322,45 @@ func sedAddress(p string, i int) int {
 	return i
 }
 
-// sedPast is the place after the next delim from i that no backslash escapes, or -1.
-func sedPast(p string, i int, delim byte) int {
+// sedPast is the place after the next delim from i that no backslash escapes, and in a regular expression that no
+// brackets hold, or -1.
+func sedPast(p string, i int, delim byte, regex bool) int {
 	for ; i < len(p); i++ {
-		switch p[i] {
-		case '\\':
+		switch {
+		case p[i] == '\\':
 			i++
-		case delim:
+		case p[i] == delim:
 			return i + 1
+		case p[i] == '[' && regex:
+			i = regexBracket(p, i)
 		}
 	}
 	return -1
+}
+
+// regexBracket is the place of the ] that ends the brackets that open at i, a ] first in them and a class such as
+// [:space:] being part of them, or i when nothing ends them.
+func regexBracket(p string, i int) int {
+	j := i + 1
+	if j < len(p) && p[j] == '^' {
+		j++
+	}
+	if j < len(p) && p[j] == ']' {
+		j++
+	}
+	for ; j < len(p) && p[j] != '\n'; j++ {
+		if p[j] == ']' {
+			return j
+		}
+		if p[j] == '\\' {
+			j++
+		} else if p[j] == '[' && j+1 < len(p) && strings.IndexByte(":.=", p[j+1]) >= 0 {
+			if end := strings.Index(p[j+2:], p[j+1:j+2]+"]"); end >= 0 {
+				j += end + 3
+			}
+		}
+	}
+	return i
 }
 
 // sedCommand is the place after the command at i when it only edits, or -1.
@@ -318,10 +375,10 @@ func sedCommand(p string, i int) int {
 			return -1
 		}
 		delim := p[i]
-		if i = sedPast(p, i+1, delim); i < 0 {
+		if i = sedPast(p, i+1, delim, c == 's'); i < 0 {
 			return -1
 		}
-		if i = sedPast(p, i, delim); i < 0 {
+		if i = sedPast(p, i, delim, false); i < 0 {
 			return -1
 		}
 		for c == 's' && i < len(p) && strings.IndexByte("0123456789gIiMmp", p[i]) >= 0 {
@@ -357,7 +414,7 @@ func awkRuns(text string) bool {
 		switch {
 		case c == '"':
 			i, prev = awkString(text, i), '"'
-		case c == '/' && strings.IndexByte("(,~!{};&|\n", prev) >= 0:
+		case c == '/' && strings.IndexByte(awkBeforeRegex, prev) >= 0:
 			i, prev = awkRegex(text, i), '/'
 		case c == '#':
 			for i < len(text) && text[i] != '\n' {
@@ -371,7 +428,7 @@ func awkRuns(text string) bool {
 			if text[i:j] == "system" {
 				return true
 			}
-			i, prev = j, 'a'
+			i, prev = j, awkAfterWord(text[i:j])
 		case strings.HasPrefix(text[i:], "||"):
 			i, prev = i+2, '|'
 		case c == '|' || c == '@':
@@ -402,7 +459,10 @@ func TestCarryOptions(t *testing.T) {
 }' a`: refused, `sed "$p" a`: refused, `sed "s/a/$b/" a`: refused, `sed -f p a`: refused, `sed`: refused, `sed '/a' b`: refused,
 		`tar -c --null -T x`: reads, `tar -cf - .`: reads, `tar -tf x`: reads, `tar -czf x .`: "x", `tar -c --file x .`: "x", `tar -cfx .`: "x",
 		`tar cf x .`: refused, `tar xf x`: refused, `tar -c --to-command=x`: refused, `tar -c -I x .`: refused,
-		`tar -xC x`: "into x", `tar --extract --directory=x`: "into x", `tar -x -C y -C x`: "into x", `tar -xf y`: "into the shell's folder",
+		`tar -xC x`: "into x", `tar --extract --directory=x`: "into x", `tar -x -C y a -C x b`: refused, `tar -xf y`: "into the shell's folder",
+		`sed -e's/\\/a/w x/' a`: refused, `sed --expression='s/\\/a/w x/' a`: refused, `sed -e's/a/b/' a`: reads, `sed "-es/a/b/" a`: reads,
+		`sed 's/[/]/x/; s/[^]/]*$//' a`: reads, `sed 's/[[:space:]/]/x/w y' a`: refused, `sed 'y/[/]/' a`: reads, `sort -o"x y" a`: "x y",
+		`sort $how x a`: refused, `sort "${@:2}"`: refused, `sort "${a[*]}"`: refused, `tar -c $how x .`: refused,
 	} {
 		var cmds []shCmd
 		shCommands(cmd, 1, "", &cmds, map[string][2]int{})
@@ -432,6 +492,7 @@ func optionForm(name string, args []shWord) string {
 	case "tar":
 		unpacks, dir, file, ok := tarForm(args)
 		switch {
+		case !ok:
 		case unpacks && dir == nil:
 			return "into the shell's folder"
 		case unpacks:

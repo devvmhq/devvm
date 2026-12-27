@@ -1114,6 +1114,9 @@ stage() {
     [[ ! -s $W/out ]] || copy "$form" "$P" "$W/out" "$A"
     while IFS= read -r -d '' p; do there "$A/$p" || die "a copy is missing: ${p:0:300}"; done < "$W/out"
   done
+  # What the data copy put in a folder that the system one had made changed that folder's time, which it gets back.
+  awk -F '\t' '$1 == "aside" && $2 == "system" { first[$3] } $1 == "aside" && $2 == "data" { up = $3; sub(/\/[^\/]*$/, "", up); if ((up in first) && !(up in did)) { did[up]; print up } }' "$S/decided" | names > "$W/in"
+  while IFS= read -r -d '' p; do touch -m -r "$P/$p" "$A/$p"; done < "$W/in"
   sync
   : > "$S/staged"
 }

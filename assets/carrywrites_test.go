@@ -488,7 +488,7 @@ func shReadOnly(name string, args []shWord) bool {
 		"dirname", "df", "id", "sleep", "getfattr", "jq", "dpkg-query", "pwd":
 		return true
 	case "apt-cache":
-		return shSeen(args) && !has(is("gencaches"))
+		return has(is("madison", "policy", "show")) && !has(is("gencaches"))
 	case "sed":
 		files, known := sedFiles(args)
 		return known && len(files) == 0
@@ -534,9 +534,19 @@ func (r shRedir) writes() bool {
 
 // shWrapped is the program that a command name runs, with its arguments, past its own options, for env,
 // timeout, nice, nohup, command, builtin, flock, xargs, runuser and unshare: nil when it runs none, as command
-// -v, flock on a descriptor and xargs with no program, which echoes. readable is false when it runs a string
-// through a shell (flock's or runuser's -c), which neither check reads.
+// -v, flock on a descriptor and xargs with no program, which echoes. What xargs adds to its program's arguments
+// is there as shUnseen. readable is false when it runs a string through a shell (flock's or runuser's -c), which
+// neither check reads.
 func shWrapped(name string, args []shWord) (inner []shWord, readable bool) {
+	inner, readable = shInner(name, args)
+	if name == "xargs" && len(inner) > 0 {
+		inner = append(slices.Clip(inner), shWord{text: shUnseen, line: inner[0].line})
+	}
+	return inner, readable
+}
+
+// shInner is shWrapped, with no more arguments than the script has.
+func shInner(name string, args []shWord) (inner []shWord, readable bool) {
 	takes := map[string][]string{
 		"env":     {"-u", "-C", "--unset", "--chdir"},
 		"timeout": {"-k", "-s", "--kill-after", "--signal"},
@@ -613,10 +623,11 @@ type carryScript struct {
 	spans   map[string][2]int
 	vars    map[string]map[string][]string // each function's variables, "" for the script's own, with each value as written
 	callers map[string][]shCmd             // each function's calls
+	grown   map[string]bool                // each variable that a += adds to, as its function, a space and its name
 }
 
 func readCarry(src string) *carryScript {
-	s := &carryScript{spans: map[string][2]int{}, vars: map[string]map[string][]string{}, callers: map[string][]shCmd{}}
+	s := &carryScript{spans: map[string][2]int{}, vars: map[string]map[string][]string{}, callers: map[string][]shCmd{}, grown: map[string]bool{}}
 	shCommands(src, 1, "", &s.cmds, s.spans)
 	for _, c := range s.cmds {
 		s.assigned(c)
@@ -637,8 +648,13 @@ func (s *carryScript) assigned(c shCmd) {
 		s.vars[c.fn][name] = append(s.vars[c.fn][name], value)
 	}
 	assign := func(w shWord) {
-		// An append keeps the root of what's there.
-		if name, value, ok := strings.Cut(w.text, "="); ok && shAssignment.MatchString(w.text) && !strings.HasSuffix(name, "+") {
+		name, value, _ := strings.Cut(w.text, "=")
+		switch {
+		case !shAssignment.MatchString(w.text):
+		case strings.HasSuffix(name, "+"):
+			// An append keeps the root of what's there.
+			s.grown[c.fn+" "+strings.TrimSuffix(name, "+")] = true
+		default:
 			set(name, value)
 		}
 	}
@@ -1046,7 +1062,8 @@ func (k *carryCheck) run(c shCmd, raw string, args []shWord, text string, depth 
 }
 
 // writes checks a command that writes the files it names: tee's and truncate's operands, touch's but a time's or
-// a reference's, dd's of=, sort's -o and sed -i's files. A sed or sort in a form that isn't known is a fault.
+// a reference's, dd's of=, sort's -o and sed -i's files. A sed or sort in a form that isn't known is a fault, and
+// so is a command whose files aren't all there to read, as xargs gives them.
 func (k *carryCheck) writes(c shCmd, name string, args []shWord, text string) {
 	kind, empty := "write", name == "touch"
 	var files []shWord
@@ -1057,6 +1074,7 @@ func (k *carryCheck) writes(c shCmd, name string, args []shWord, text string) {
 	case "sort":
 		files, known = sortFiles(args)
 	default:
+		known = shSeen(args)
 		for i := 0; i < len(args); i++ {
 			a := unquoted(args[i].text)
 			switch {
@@ -1074,6 +1092,7 @@ func (k *carryCheck) writes(c shCmd, name string, args []shWord, text string) {
 	}
 	if !known {
 		k.fault(c.line, c.fn, "W2/unknown", text+", a form of "+name+" that the check can't read")
+		return
 	}
 	for _, f := range files {
 		k.lands(c.fn, f.line, kind, f.text, unquoted(f.text), empty, text)
@@ -1299,9 +1318,13 @@ func awkProgram(args []shWord) (*shWord, map[string]string) {
 }
 
 // awkText is an awk program's text, its quoted parts in order, and after them the value of each variable
-// that it names, as one that holds awk's functions does. whole is false when it has a part in neither, or a
-// variable with no one value.
+// that it names, as one that holds awk's functions does, read the same way. whole is false when it has a part in
+// neither, as in double quotes, or a variable with no one value in the script.
 func (s *carryScript) awkText(fn, raw string) (text string, whole bool) {
+	return s.awkTextFrom(fn, raw, 0)
+}
+
+func (s *carryScript) awkTextFrom(fn, raw string, depth int) (text string, whole bool) {
 	var b, more strings.Builder
 	whole = true
 	for i := 0; i < len(raw); {
@@ -1321,9 +1344,12 @@ func (s *carryScript) awkText(fn, raw string) (text string, whole bool) {
 			name := strings.Trim(raw[i+1:j], "{}")
 			found := false
 			for _, scope := range []string{fn, ""} {
-				if v := s.vars[scope][name]; len(v) == 1 {
-					more.WriteString("\n" + strings.Trim(v[0], "'"))
-					found = true
+				if v := s.vars[scope][name]; len(v) > 0 || s.grown[scope+" "+name] {
+					if len(v) == 1 && !s.grown[scope+" "+name] && depth < 4 {
+						var value string
+						value, found = s.awkTextFrom(scope, v[0], depth+1)
+						more.WriteString("\n" + value)
+					}
 					break
 				}
 			}
@@ -1347,7 +1373,7 @@ func awkPrints(text string) []awkPrint {
 		switch {
 		case c == '"':
 			i, prev = awkString(text, i), '"'
-		case c == '/' && strings.IndexByte("(,~!{};&|\n", prev) >= 0:
+		case c == '/' && strings.IndexByte(awkBeforeRegex, prev) >= 0:
 			i, prev = awkRegex(text, i), '/'
 		case awkName(c):
 			j := i
@@ -1363,7 +1389,7 @@ func awkPrints(text string) []awkPrint {
 				i, prev = end, ';'
 				continue
 			}
-			i, prev = j, 'a'
+			i, prev = j, awkAfterWord(text[i:j])
 		default:
 			if c != ' ' && c != '\t' {
 				prev = c
@@ -1372,6 +1398,18 @@ func awkPrints(text string) []awkPrint {
 		}
 	}
 	return out
+}
+
+// awkBeforeRegex are the characters after which a / starts a regular expression, not a division.
+const awkBeforeRegex = "(,~!{};&|\n=?:"
+
+// awkAfterWord is what stands for an awk program's word before a /: a ( after one that a regular expression can
+// follow, or a name's letter.
+func awkAfterWord(word string) byte {
+	if slices.Contains([]string{"return", "print", "printf", "in", "case"}, word) {
+		return '('
+	}
+	return 'a'
 }
 
 func awkName(c byte) bool { return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
@@ -1388,7 +1426,7 @@ func awkStatement(text string, i int) (awkPrint, int) {
 		case c == '"':
 			i, prev = awkString(text, i), '"'
 			continue
-		case c == '/' && strings.IndexByte("(,~!", prev) >= 0:
+		case c == '/' && strings.IndexByte(awkBeforeRegex, prev) >= 0:
 			i, prev = awkRegex(text, i), '/'
 			continue
 		case c == '(' || c == '[':
@@ -1443,6 +1481,8 @@ func awkRegex(text string, i int) int {
 		switch text[i] {
 		case '\\':
 			i++
+		case '[':
+			i = regexBracket(text, i)
 		case '/':
 			return i + 1
 		case '\n':
@@ -1643,41 +1683,55 @@ func breakCarry(t *testing.T, src string, br carryBreak) string {
 func TestCarryWritesReader(t *testing.T) {
 	t.Parallel()
 	for src, want := range map[string][]string{
-		"f() {\n  cat > \"$W/a\" << EOF\ncp x \"$R/b\"\nEOF\n  : > \"$S/m\"\n}\n":                                        nil,
-		"f() {\n  : # cp x \"$R/y\"\n}\n":                                                                                nil,
-		"f() {\n  runuser -- bash -euc '\n    cat > \"$1\"' - x\n}\n":                                                    {"W2/write"},
-		"f() {\n  awk -v D=\"$R\" '{ if (a > b) print \"y\"; print $1 > (D \"/x\") }' in\n}\n":                           {"W2/write"},
-		"f() {\n  awk -v d=\"$W/\" '{ l = d \"x\"; print > l }' in\n}\n":                                                 nil,
-		"f() {\n  awk '{ print \"a\" >> (S \"/x\") }' in\n}\n":                                                           {"W2/append"},
-		"f() {\n  [[ $x =~ ^(a|b)$ ]] && cp -a \"$W/x\" \"$R/y\"\n}\n":                                                   {"W2/cp"},
-		"f() {\n  x=\"$(cp -a \"$a\" \"$R/b\")\"\n}\n":                                                                   {"W2/cp"},
-		"f() {\n  local d=$W/x\n  cp -a a \"$d\"\n}\n":                                                                   nil,
-		"f() { cp -a a \"$1\"; }\ng() { f \"$R/x\"; }\n":                                                                 {"W2/cp"},
-		"f() { cp -a a \"$1\"; }\ng() { f \"$W/x\"; }\n":                                                                 nil,
-		"f() {\n  for o in \"$S/state/old\"/*; do mv -T \"$o\" \"$R/x\"; done\n}\n":                                      nil,
-		"f() { mv -T \"$R/a\" \"$R/b\"; }\n":                                                                             {"W2/mv"},
-		"f() { mv -T \"$R/a\" \"$S/state/a\"; }\n":                                                                       nil,
-		"f() { mv -T \"$A/a\" \"$S/b\"; }\n":                                                                             {"W2/mv"},
-		"f() { echo > \"$S/m\"; }\n":                                                                                     {"W2/write"},
-		"f() { echo x >> \"$S/l\"; }\n":                                                                                  nil,
-		"f() { cat 2> \"$R/l\"; }\n":                                                                                     {"W2/log"},
-		"f() { cat > /dev/null 2>&1 >&2 9>&- < \"$R/in\"; }\n":                                                           nil,
-		"f() { while read -r p; do :; done < <(cp -a a \"$R/b\"); }\n":                                                   {"W2/cp"},
-		"f() {\n  case $1 in\n  a | b) cp -a x \"$R/y\" ;;\n  esac\n}\n":                                                 {"W2/cp"},
-		"f() { n=$((i + 1)); ((n > 0)) || cp x \"$W/y\"; }\n":                                                            {"W1"},
-		"f() { local a=() b=$R/x; cp -a y \"$b\"; }\n":                                                                   {"W2/cp"},
-		"f() { tar -x -C \"$G\"; tar -c -C \"$R\" .; }\n":                                                                nil,
-		"f() { tar -x --xattrs -C \"$R\"; }\n":                                                                           {"W2/tar"},
-		"f() { chattr +i \"$R/x\"; }\n":                                                                                  {"W2/meta"},
-		"f() { ln -s a \"$W/b\"; ln -s a \"$R/b\"; }\n":                                                                  {"W2/ln"},
-		"f() { cp -a a \"$R/x.devvm-carry\"; }\n":                                                                        {"W2/beside"},
-		"f() { cp -a a \"$S/x.devvm-carry\"; cp -a a \"$S/x.tmp\"; cp -a a \"$M/x.new\"; }\n":                            nil,
-		"f() { cp -a a \"$R/x.next\"; }\n":                                                                               {"W2/cp"},
-		"f() { local W=$R; cp -a a \"$W/x\"; }\n":                                                                        {"W2/cp"},
-		"f() { g \"$@\"; }\ng() { local c=$1; shift; env -u X \"$c\" \"$@\"; }\nh() { f cp a \"$R/x\"; }\n":              {"W1", "W2/cp"},
-		"f() { \"$@\" > /dev/null; }\ng() { f rm x; f dpkg -i y; f cat y; }\n":                                           nil,
-		"f() { \"$@\"; }\ng() { f sort -o x y; f sed -i p y; f find x -fprint y; }\n":                                    {"W2/unknown", "W2/unknown", "W2/unknown"},
-		"f() { sort \"${a[@]}\"; tar -c \"$@\" .; ln -s a; chmod 600; xargs -0 chown 0:0; }\n":                           {"W2/unknown", "W2/unknown", "W2/unknown", "W2/unknown", "W2/unknown"},
+		"f() {\n  cat > \"$W/a\" << EOF\ncp x \"$R/b\"\nEOF\n  : > \"$S/m\"\n}\n":                                     nil,
+		"f() {\n  : # cp x \"$R/y\"\n}\n":                                                                             nil,
+		"f() {\n  runuser -- bash -euc '\n    cat > \"$1\"' - x\n}\n":                                                 {"W2/write"},
+		"f() {\n  awk -v D=\"$R\" '{ if (a > b) print \"y\"; print $1 > (D \"/x\") }' in\n}\n":                        {"W2/write"},
+		"f() {\n  awk -v d=\"$W/\" '{ l = d \"x\"; print > l }' in\n}\n":                                              nil,
+		"f() {\n  awk '{ print \"a\" >> (S \"/x\") }' in\n}\n":                                                        {"W2/append"},
+		"f() {\n  [[ $x =~ ^(a|b)$ ]] && cp -a \"$W/x\" \"$R/y\"\n}\n":                                                {"W2/cp"},
+		"f() {\n  x=\"$(cp -a \"$a\" \"$R/b\")\"\n}\n":                                                                {"W2/cp"},
+		"f() {\n  local d=$W/x\n  cp -a a \"$d\"\n}\n":                                                                nil,
+		"f() { cp -a a \"$1\"; }\ng() { f \"$R/x\"; }\n":                                                              {"W2/cp"},
+		"f() { cp -a a \"$1\"; }\ng() { f \"$W/x\"; }\n":                                                              nil,
+		"f() {\n  for o in \"$S/state/old\"/*; do mv -T \"$o\" \"$R/x\"; done\n}\n":                                   nil,
+		"f() { mv -T \"$R/a\" \"$R/b\"; }\n":                                                                          {"W2/mv"},
+		"f() { mv -T \"$R/a\" \"$S/state/a\"; }\n":                                                                    nil,
+		"f() { mv -T \"$A/a\" \"$S/b\"; }\n":                                                                          {"W2/mv"},
+		"f() { echo > \"$S/m\"; }\n":                                                                                  {"W2/write"},
+		"f() { echo x >> \"$S/l\"; }\n":                                                                               nil,
+		"f() { cat 2> \"$R/l\"; }\n":                                                                                  {"W2/log"},
+		"f() { cat > /dev/null 2>&1 >&2 9>&- < \"$R/in\"; }\n":                                                        nil,
+		"f() { while read -r p; do :; done < <(cp -a a \"$R/b\"); }\n":                                                {"W2/cp"},
+		"f() {\n  case $1 in\n  a | b) cp -a x \"$R/y\" ;;\n  esac\n}\n":                                              {"W2/cp"},
+		"f() { n=$((i + 1)); ((n > 0)) || cp x \"$W/y\"; }\n":                                                         {"W1"},
+		"f() { local a=() b=$R/x; cp -a y \"$b\"; }\n":                                                                {"W2/cp"},
+		"f() { tar -x -C \"$G\"; tar -c -C \"$R\" .; }\n":                                                             nil,
+		"f() { tar -x --xattrs -C \"$R\"; }\n":                                                                        {"W2/tar"},
+		"f() { chattr +i \"$R/x\"; }\n":                                                                               {"W2/meta"},
+		"f() { ln -s a \"$W/b\"; ln -s a \"$R/b\"; }\n":                                                               {"W2/ln"},
+		"f() { cp -a a \"$R/x.devvm-carry\"; }\n":                                                                     {"W2/beside"},
+		"f() { cp -a a \"$S/x.devvm-carry\"; cp -a a \"$S/x.tmp\"; cp -a a \"$M/x.new\"; }\n":                         nil,
+		"f() { cp -a a \"$R/x.next\"; }\n":                                                                            {"W2/cp"},
+		"f() { local W=$R; cp -a a \"$W/x\"; }\n":                                                                     {"W2/cp"},
+		"f() { g \"$@\"; }\ng() { local c=$1; shift; env -u X \"$c\" \"$@\"; }\nh() { f cp a \"$R/x\"; }\n":           {"W1", "W2/cp"},
+		"f() { \"$@\" > /dev/null; }\ng() { f rm x; f dpkg -i y; f cat y; }\n":                                        nil,
+		"f() { \"$@\"; }\ng() { f sort -o x y; f sed -i p y; f find x -fprint y; }\n":                                 {"W2/unknown", "W2/unknown", "W2/unknown"},
+		"f() { sort \"${a[@]}\"; tar -c \"$@\" .; ln -s a; chmod 600; xargs -0 chown 0:0; }\n":                        {"W2/unknown", "W2/unknown", "W2/unknown", "W2/unknown", "W2/unknown"},
+		"f() { xargs -0 touch; xargs truncate -s 0; xargs tee \"$W/z\"; xargs -0 chmod 600 \"$W/z\"; xargs stat; }\n": {"W2/unknown", "W2/unknown", "W2/unknown", "W2/unknown"},
+		"f() { sort \"${@:2}\"; sort \"${@}\"; find \"${@:2}\" x; apt-cache \"${@:2}\"; sed $h -e p x; tar -c $h x .; }\n": {
+			"W2/unknown", "W2/unknown", "W2/unknown", "W2/unknown", "W2/unknown", "W2/unknown",
+		},
+		"f() { local p=$1; awk \"$p\" x; }\n":                                                                            {"W2/unknown"},
+		"f() { local p='{ print }'; p+=' { print > \"x\" }'; awk \"$p\" x; }\n":                                          {"W2/unknown"},
+		"f() { local p=\"{ print > \\\"x\\\" }\"; awk \"$p\" x; }\n":                                                     {"W2/unknown"},
+		"a='{ system(\"rm x\") }'\nf() { local p=$a; awk \"$p\" x; }\n":                                                  {"W2/unknown"},
+		"a='{ print > \"/etc/x\" }'\nf() { local p='1; '$a; awk \"$p\" x; }\n":                                           {"W2/write"},
+		"a='{ print }'\nf() { local p='1; '$a; awk \"$p\" x; awk '1; '\"$a\" x; }\n":                                     nil,
+		"f() { awk '{ x = /\"/ ? 1 : 0; system(\"rm x\") }' x; }\n":                                                      {"W2/unknown"},
+		"f() { awk '{ sub(/[^/\"]*$/, \"\"); print > \"/etc/x\" }' x; }\n":                                               {"W2/write"},
+		"f() { awk '{ sub(/[]/\"]/, \"\"); return /[[:alpha:]/\"]/; system(\"x\") }' x; }\n":                             {"W2/unknown"},
+		"f() { awk '{ a = b / c; d = \"e\" / f; print }' x; }\n":                                                         nil,
 		"f() { echo a >&2 2>&1 9>&- >&\"$W/a\" <> \"$W/b\"; echo a >& \"$R/x\"; echo a <> \"$R/x\"; }\n":                 {"W2/write", "W2/write"},
 		"f() { trap g EXIT; trap - EXIT; trap 'cp -a x y' EXIT; }\ng() { :; }\n":                                         {"W2/unknown"},
 		"f() { awk '/a|b/ || $1 ~ /x|y/ { print \"a|b\" }' x; awk \"$1\" x; awk -i inplace 1 x; }\n":                     {"W2/unknown", "W2/unknown"},
