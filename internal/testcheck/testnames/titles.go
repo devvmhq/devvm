@@ -269,8 +269,9 @@ func (r *titleReader) at(pos token.Pos) string {
 }
 
 // given is every title that files' checks give, in order, a problem for
-// each that two checks give.
+// each that two checks give, and for a check that's used as a value.
 func (r *titleReader) given(files []*ast.File) []give {
+	r.checkValues(files)
 	var all []give
 	for _, f := range files {
 		eachCall(f, func(s site) {
@@ -296,18 +297,51 @@ func (r *titleReader) given(files []*ast.File) []give {
 }
 
 // isCheck reports whether call is a Check or a SkipCheck of the harness's
-// type, S, with a title: another package's type may have a Check too.
+// type, S: on a type that embeds S too, and not another type's own Check.
 func (r *titleReader) isCheck(call *ast.CallExpr) bool {
-	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || len(call.Args) == 0 || sel.Sel.Name != checkCall && sel.Sel.Name != skipCall {
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	return ok && len(call.Args) > 0 && isCheckMethod(r.info.Uses[sel.Sel])
+}
+
+// isCheckMethod reports whether obj is the harness's S.Check or
+// S.SkipCheck.
+func isCheckMethod(obj types.Object) bool {
+	fn, ok := obj.(*types.Func)
+	if !ok || fn.Name() != checkCall && fn.Name() != skipCall {
 		return false
 	}
-	typ := r.info.TypeOf(sel.X)
+	recv := fn.Signature().Recv()
+	if recv == nil {
+		return false
+	}
+	typ := recv.Type()
 	if p, ok := typ.(*types.Pointer); ok {
 		typ = p.Elem()
 	}
 	named, ok := typ.(*types.Named)
 	return ok && named.Obj().Name() == "S"
+}
+
+// checkValues adds a problem for each use of S.Check or S.SkipCheck in
+// files that isn't a call of it, as the calls of a value can't be told.
+func (r *titleReader) checkValues(files []*ast.File) {
+	for _, f := range files {
+		for _, d := range f.Decls {
+			if fd, ok := d.(*ast.FuncDecl); ok && isHarness(fd) {
+				continue
+			}
+			ast.Inspect(d, func(n ast.Node) bool {
+				id, ok := n.(*ast.Ident)
+				if !ok {
+					return true
+				}
+				if obj := r.info.Uses[id]; isCheckMethod(obj) && slices.Contains(r.values[obj], id) {
+					r.problem(id.Pos(), "%s is used as a value, so its calls' titles can't be told: call it", id.Name)
+				}
+				return true
+			})
+		}
+	}
 }
 
 // isHarness reports whether fd is one of the harness's own methods, whose
@@ -327,7 +361,7 @@ func isHarness(fd *ast.FuncDecl) bool {
 
 // givenBy is the titles that the check at s gives.
 func (r *titleReader) givenBy(s site) []give {
-	name := s.call.Fun.(*ast.SelectorExpr).Sel.Name //nolint:forcetypeassert // as isCheck found
+	name := ast.Unparen(s.call.Fun).(*ast.SelectorExpr).Sel.Name //nolint:forcetypeassert // as isCheck found
 	if s.fn == nil || s.named > 0 {
 		r.problem(s.call.Pos(), "a %s in a function literal that has a name, whose calls can't be counted: make it a function", name)
 		return nil
@@ -444,9 +478,9 @@ func (r *titleReader) callers(fd *ast.FuncDecl, uses map[types.Object]bool) ([]c
 	fn := r.info.Defs[fd.Name]
 	switch {
 	case len(r.values[fn]) > 0:
-		return nil, fmt.Errorf("%s is passed as a value at %s, so its calls can't all be seen", fn.Name(), r.at(r.values[fn][0].Pos()))
+		return nil, fmt.Errorf("%s is passed as a value at %s, so its calls can't all be seen", fd.Name.Name, r.at(r.values[fn][0].Pos()))
 	case len(r.calls[fn]) == 0:
-		return nil, fmt.Errorf("nothing calls %s", fn.Name())
+		return nil, fmt.Errorf("nothing calls %s", fd.Name.Name)
 	}
 	var out []caller
 	for _, s := range r.calls[fn] {

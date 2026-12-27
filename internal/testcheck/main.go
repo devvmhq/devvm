@@ -6,7 +6,8 @@
 //	                       one that changed FILE
 //	changed BASE           the jobs the range BASE..HEAD needs, one a line,
 //	                       from testdata/test-inputs.txt
-//	skips JSON…            each skip of a run is in testdata/skips.txt
+//	skips JSON…            each skip of a whole run is in testdata/skips.txt,
+//	                       and each test that builds here ran
 //	removed BASE           each test, script and end-to-end check that's gone
 //	                       since BASE is on a Removed-tests line
 //	messages BASE          a push's pull requests' messages, for removed

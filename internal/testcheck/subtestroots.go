@@ -73,13 +73,15 @@ func subtestRoots(ctx context.Context, e env, base string) ([]testID, error) {
 }
 
 // runsHere reports whether the checks run the test id again: not the CLI
-// scripts' test, whose each run is every script, and in tests/e2e only the
-// harness's own, as TestE2E runs on real VMs.
+// scripts' test, whose each run is every script, and none on real VMs.
 func runsHere(id testID) bool {
-	if id.dir == e2eDir {
-		return strings.HasPrefix(id.name, "TestHarness")
-	}
-	return id != testID{cliDir, scriptTest}
+	return needsNoVM(id) && id != testID{cliDir, scriptTest}
+}
+
+// needsNoVM reports whether mise run test runs the test id: in tests/e2e
+// only the harness's own, as TestE2E runs on real VMs.
+func needsNoVM(id testID) bool {
+	return id.dir != e2eDir || strings.HasPrefix(id.name, "TestHarness")
 }
 
 // wholePackages are the folders of the packages whose every test's subtests

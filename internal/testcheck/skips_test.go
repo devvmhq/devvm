@@ -1,8 +1,10 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -29,6 +31,75 @@ func skipEvents(test, output string) []string {
 	}
 }
 
+// endEvents are the events of tests, each as FOLDER:NAME, that end with
+// action, or that start and don't end for none.
+func endEvents(action string, tests ...string) []string {
+	var lines []string
+	for _, test := range tests {
+		dir, name, _ := strings.Cut(test, ":")
+		of := `"Package":"example.com/m/` + dir + `","Test":"` + name + `"}`
+		lines = append(lines, `{"Action":"run",`+of)
+		if action != "" {
+			lines = append(lines, `{"Action":"`+action+`",`+of)
+		}
+	}
+	return lines
+}
+
+// TestNotRun checks that each test that builds here must have ended in the
+// run, whatever its outcome, and which needn't: another OS's, TestE2E, a
+// quarantined one and an example.
+func TestNotRun(t *testing.T) {
+	src := func(pkg string, names ...string) string {
+		text := "package " + pkg + "\nimport \"testing\"\n"
+		for _, name := range names {
+			text += "func " + name + "(t *testing.T) {}\n"
+		}
+		return text
+	}
+	files := map[string]string{
+		"a/a_test.go":         src("a", "TestA", "FuzzA", "TestSlow") + "func ExampleA() {}\n",
+		"a/a_darwin_test.go":  src("a", "TestMac"),
+		"b/b_test.go":         src("b", "TestB1", "TestB2", "TestB3", "TestB4", "TestB5", "TestB6", "TestB7"),
+		"tests/e2e/e_test.go": "//go:build e2e\n\n" + src("e2e", "TestE2E", "TestHarnessE"),
+		skipsFile:             "# none\n",
+		quarantineFile:        "a TestSlow real-clock nobody it waits\n",
+	}
+	b := []string{"b:TestB1", "b:TestB2", "b:TestB3", "b:TestB4", "b:TestB5", "b:TestB6", "b:TestB7"}
+	all := slices.Concat(endEvents(testPassed, "a:TestA", "tests/e2e:TestHarnessE"), endEvents(testFailed, "a:FuzzA"), endEvents(testPassed, b...))
+	for _, tc := range []struct {
+		name, goos string
+		lines      []string
+		want       []string // what the error holds, none for no error
+	}{
+		{name: "a whole run", lines: all},
+		{name: "a package left out", lines: all[:6], want: []string{"b has tests that build for linux/amd64", "TestB1, TestB2, TestB3, TestB4, TestB5 and 2 more"}},
+		{name: "a test that didn't end", lines: append(slices.Clone(all), endEvents("", "a:TestA")...), want: []string{"a has tests that build", "to their end: TestA. "}},
+		{name: "the harness's left out", lines: all[4:], want: []string{"a has tests", "to their end: TestA. "}},
+		{name: "another OS's", goos: "darwin", lines: all, want: []string{"build for darwin/amd64", "to their end: TestMac. "}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := newModule(t, nil)
+			f.write(files)
+			e := f.env()
+			if tc.goos != "" {
+				e.GOOS = tc.goos
+			}
+			err := skips(t.Context(), e, []string{events(t, tc.lines...)}, io.Discard)
+			if len(tc.want) == 0 {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("no error")
+			}
+			assertHolds(t, "the error", err.Error(), tc.want...)
+		})
+	}
+}
+
 // TestSkips checks what the skip report refuses: a skip that no line
 // lists, one that says no condition, and a line whose test is gone; and
 // what it takes: a skip that a line, or a glob's, lists, a script's by its
@@ -40,6 +111,7 @@ func TestSkips(t *testing.T) {
 		"internal/cli/s_test.go":      "package cli\nimport \"testing\"\nfunc TestScript(t *testing.T) {}\n",
 		"testdata/script/clone.txtar": "[!exec:jq] skip\n",
 	}
+	ran := endEvents(testPassed, "a:TestA", "a:TestB", "internal/cli:TestScript")
 	for _, tc := range []struct {
 		name, list string
 		skips      []string
@@ -79,7 +151,7 @@ func TestSkips(t *testing.T) {
 			e := f.env()
 			e.Summary = filepath.Join(t.TempDir(), "summary")
 			var out strings.Builder
-			err := skips(t.Context(), e, []string{events(t, append(tc.skips, "not JSON")...)}, &out)
+			err := skips(t.Context(), e, []string{events(t, slices.Concat(ran, tc.skips, []string{"not JSON"})...)}, &out)
 			if len(tc.want) == 0 {
 				if err != nil {
 					t.Fatal(err)

@@ -114,9 +114,10 @@ func skipOf(o outcome) (skiptest.Cond, string, error) {
 	return skiptest.Cond{}, "", errors.New("it says no condition: a test skips through skiptest.Skip alone")
 }
 
-// skips holds the skips in the go test -json files to skipsFile: each must
-// match a line, and each line's test must still be there. It prints every
-// skip with its condition, and on GitHub adds them to the run's summary.
+// skips holds the whole run in the go test -json files to skipsFile: each
+// skip must match a line, each line's test must still be there, and each
+// test that builds here must have run (notRun). It prints every skip with
+// its condition, and on GitHub adds them to the run's summary.
 func skips(ctx context.Context, e env, files []string, out io.Writer) error {
 	text, err := os.ReadFile(filepath.Join(e.Dir, skipsFile))
 	if err != nil {
@@ -130,12 +131,36 @@ func skips(ctx context.Context, e env, files []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	quarantined, err := readQuarantine(e)
+	if err != nil {
+		return err
+	}
 	tree, err := workingTree(ctx, e)
 	if err != nil {
 		return err
 	}
-	var errs []error
-	var rows []string
+	funcs, err := funcSet(tree)
+	if err != nil {
+		return err
+	}
+	rows, errs := skipRows(run, lines)
+	errs = append(errs, goneSkips(lines, funcs, testnames.Scripts(tree))...)
+	errs = append(errs, notRun(run, funcs, quarantined, e.GOOS+"/"+e.GOARCH)...)
+	report := fmt.Sprintf("## Skipped tests on %s: %d\n\n| Package | Test | Condition | Why |\n| --- | --- | --- | --- |\n%s\n", e.GOOS, len(rows), strings.Join(rows, "\n"))
+	if _, err := io.WriteString(out, report); err != nil {
+		return err
+	}
+	if e.Summary != "" {
+		if err := appendFile(e.Summary, report); err != nil {
+			return err
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// skipRows is a table's row for each skip of run, and an error for each
+// that no line lists or that says no condition.
+func skipRows(run testRun, lines []skipLine) (rows []string, errs []error) {
 	for _, id := range run.sorted() {
 		o := run.tests[id]
 		if o.action != testSkipped {
@@ -151,21 +176,36 @@ func skips(ctx context.Context, e env, files []string, out io.Writer) error {
 		}
 		rows = append(rows, fmt.Sprintf("| %s | %s | %s | %s |", id.dir, cell(id.name), c, cell(reason)))
 	}
-	gone, err := goneSkips(lines, tree)
-	if err != nil {
-		return err
-	}
-	errs = append(errs, gone...)
-	report := fmt.Sprintf("## Skipped tests on %s: %d\n\n| Package | Test | Condition | Why |\n| --- | --- | --- | --- |\n%s\n", e.GOOS, len(rows), strings.Join(rows, "\n"))
-	if _, err := io.WriteString(out, report); err != nil {
-		return err
-	}
-	if e.Summary != "" {
-		if err := appendFile(e.Summary, report); err != nil {
-			return err
+	return rows, errs
+}
+
+// shownNames is how many of a package's tests that didn't run are named.
+const shownNames = 5
+
+// notRun is an error for each package with test functions that build for
+// target and have no outcome in run: its folder isn't one that go list
+// ./... has, or its run ended before them. It leaves out the end-to-end
+// tests on real VMs, the quarantined tests, and the examples, as go runs
+// only those that say what they print.
+func notRun(run testRun, funcs map[testID]testnames.Targets, quarantined quarantineList, target string) []error {
+	missing := map[string][]string{}
+	for _, id := range slices.SortedFunc(maps.Keys(funcs), compareIDs) {
+		if finished(run.tests[id].action) || !slices.Contains(funcs[id], target) || !needsNoVM(id) ||
+			quarantined.covers(id) || strings.HasPrefix(id.name, "Example") {
+			continue
 		}
+		missing[id.dir] = append(missing[id.dir], id.name)
 	}
-	return errors.Join(errs...)
+	var errs []error
+	for _, dir := range slices.Sorted(maps.Keys(missing)) {
+		names := missing[dir]
+		shown := strings.Join(names[:min(len(names), shownNames)], ", ")
+		if more := len(names) - shownNames; more > 0 {
+			shown += fmt.Sprintf(" and %d more", more)
+		}
+		errs = append(errs, fmt.Errorf("%s has tests that build for %s and didn't run to their end: %s. Either go list ./... leaves the package out, or its run ended before them", dir, target, shown))
+	}
+	return errs
 }
 
 // cell is s as a table's cell.
@@ -176,20 +216,16 @@ func proposed(id testID, c skiptest.Cond, reason string) string {
 	return id.dir + " " + id.name + " " + c.String() + " " + reason
 }
 
-// goneSkips is an error for each line whose test tree doesn't have.
-func goneSkips(lines []skipLine, tree testnames.Tree) ([]error, error) {
-	funcs, err := funcSet(tree)
-	if err != nil {
-		return nil, err
-	}
-	scripts := testnames.Scripts(tree)
+// goneSkips is an error for each line whose test isn't one of a tree's
+// funcs and scripts.
+func goneSkips(lines []skipLine, funcs map[testID]testnames.Targets, scripts []string) []error {
 	var errs []error
 	for _, l := range lines {
 		if why := l.gone(funcs, scripts); why != "" {
 			errs = append(errs, fmt.Errorf("%s:%d: %s: take the line out", skipsFile, l.n, why))
 		}
 	}
-	return errs, nil
+	return errs
 }
 
 // funcSet is tree's test, fuzz and example functions, with the targets that

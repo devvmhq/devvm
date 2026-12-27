@@ -27,7 +27,7 @@ func removedFiles() map[string]string {
 		"a/fuzz_test.go":           "package a\n\nimport \"testing\"\n\nfunc FuzzA(f *testing.F) {}\n\nfunc Example() {}\n",
 		"a/a_windows_test.go":      goTest("a", "TestOther"),
 		"testdata/script/ls.txtar": "",
-		"tests/e2e/e_test.go":      "//go:build e2e\n\npackage e2e\n\ntype S struct{}\n\nfunc f(s *S) { s.Check(`the \"x\", y`, nil) }\n",
+		"tests/e2e/e_test.go":      "//go:build e2e\n\npackage e2e\n\ntype S struct{}\n\nfunc (*S) Check(title string, fn any) {}\n\nfunc f(s *S) { s.Check(`the \"x\", y`, nil) }\n",
 	}
 }
 

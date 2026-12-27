@@ -1,8 +1,8 @@
 #!/bin/bash
 # Run the unit and CLI tests, shuffled, with the race detector (but assets's, below), then check the run: that every
-# skip is a listed one, that each test, script, end-to-end check and subtest that's gone is named in a commit, that
-# the changed tests pass when they run again (contributing/tests.md), and that each package's coverage holds to its
-# baseline (scripts/coverage.sh).
+# test ran and every skip is a listed one, that each test, script, end-to-end check and subtest that's gone is named
+# in a commit, that the changed tests pass when they run again (contributing/tests.md), and that each package's
+# coverage holds to its baseline (scripts/coverage.sh).
 #   scripts/test.sh          fail when a package's coverage drops below its baseline (mise run test)
 #   scripts/test.sh --raise  raise the baselines instead (mise run coverage)
 # Tests get a throwaway HOME and XDG folders, so none can reach the real ones, no SSH agent, and

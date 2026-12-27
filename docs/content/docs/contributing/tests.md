@@ -67,9 +67,11 @@ git := skiptest.NeedTool(t, "git") // its path, or a skip as no-tool:git
 
 Every skip that a run may report has a line in `testdata/skips.txt`: the package, the test, the condition and why. A `*` in the test's name stands for any characters. When a run skips a test that no line lists, `mise run test` fails and prints the line to add. It also fails on a line whose test is gone, so a change that takes a skip away takes its line out. A line that a run didn't use is fine, because hosts differ. Two hosts' runs can't show every skip, so when you add a skip, add its line in the same commit.
 
-A CLI script skips with testscript's own conditions, which the report reads as the same ones: `[!exec:git] skip` is `no-tool:git`, and `[!darwin] [!linux] skip` is `os:!darwin,os:!linux`. `TestScriptSkips` fails on a script that skips for anything else.
+A CLI script skips with testscript's own conditions, which the report reads as the same ones: `[!exec:git] skip` is `no-tool:git`, and `[!darwin] [!linux] skip` is `os:!darwin,os:!linux`. `TestScriptSkips` fails on a script that skips for anything else, and on one with a `stop` before its first command, which would pass with nothing checked.
 
-Every run lists its skips with their conditions, in its log and in the summary of CI's run, so a test that stops running on a host shows there by name.
+Every run lists its skips with their conditions, in its log and in the summary of CI's run, so a test that stops running on a host shows there by name. `mise run test` also fails when a test function that builds for the host has no outcome in the run, as when `go list ./...` no longer has its package. It leaves out `TestE2E`, which `mise run e2e` runs, the [quarantined tests](#the-quarantine), and examples, as Go runs only those that say what they print.
+
+What a test leaves out while it runs isn't seen: a `stop` or an early `return` part-way through, or a table's row that has no `t.Run` of its own.
 
 ## Time and lifecycles
 

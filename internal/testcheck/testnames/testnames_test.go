@@ -67,9 +67,15 @@ func TestScripts(t *testing.T) {
 	}
 }
 
-// e2e is a tree of one end-to-end test file.
+// harness is the file of the end-to-end tests that has the checks' methods.
+const harness = "package e2e\n\nfunc (s *S) Check(title string, fn any) { s.SkipCheck(title, \"\") }\nfunc (s *S) SkipCheck(title, why string) {}\n"
+
+// e2e is a tree of the harness and one end-to-end test file.
 func e2e(body string) Tree {
-	return Tree{"tests/e2e/a_test.go": "//go:build e2e\n\npackage e2e\n\nimport \"fmt\"\n\ntype S struct{}\n\n" + body}
+	return Tree{
+		"tests/e2e/s_test.go": harness,
+		"tests/e2e/a_test.go": "//go:build e2e\n\npackage e2e\n\nimport \"fmt\"\n\ntype S struct{}\n\n" + body,
+	}
 }
 
 // TestE2ETitles checks the titles of each form, and that a title of no
@@ -95,7 +101,14 @@ func TestE2ETitles(t *testing.T) {
 		{name: "the harness's test", body: "func TestHarnessX(t int) {\n\tfor range 2 {\n\t\t_ = func(s *S) { s.Check(\"a\", nil) }\n\t}\n}"},
 		{name: "another type's Check", body: "type keys struct{}\nfunc (keys) Check(sums []byte) {}\nfunc f(k keys, sums []byte) {\n\tk.Check(sums)\n\tother.Keys().Check(sums)\n}"},
 		{name: "a field's", body: "type vm struct{ s *S }\nfunc f(v vm) { v.s.Check(\"a\", nil) }", titles: []string{"a"}},
-		{name: "the harness's own", body: `func (s *S) Check(title string, fn any) { s.SkipCheck(title, "") }`},
+		{name: "the harness's own", body: "func (s *S) Again(title string) {\n\tcheck := s.Check\n\tcheck(title, nil)\n\ts.Check(title, nil)\n}"},
+		{name: "an embedded S's", body: "type vm struct{ *S }\nfunc f(v vm) { v.Check(\"a\", nil) }", titles: []string{"a"}},
+		{name: "an alias's", body: "type t = S\nfunc f(s *t) { s.Check(\"a\", nil) }", titles: []string{"a"}},
+		{name: "in parentheses", body: "func f(s *S) { (s.Check)(\"a\", nil) }", titles: []string{"a"}},
+		{name: "a method value", body: "func f(s *S) {\n\tcheck := s.Check\n\tcheck(\"a\", nil)\n}", problem: "Check is used as a value"},
+		{name: "a method expression", body: "var check = (*S).SkipCheck", problem: "SkipCheck is used as a value"},
+		{name: "a method expression called", body: "func f(s *S) { (*S).Check(s, \"a\", nil) }", problem: "a Check's title can't be told"},
+		{name: "a type of its own Check, with an S in it", body: "type vm struct{ *S }\nfunc (vm) Check(sums []byte) {}\nfunc f(v vm) { v.Check(nil) }"},
 		{name: "Sprintf", body: `func f(s *S) { s.Check(fmt.Sprintf("%d", 1), nil) }`, problem: "isn't known without running it"},
 		{name: "a variable", body: "func f(s *S) {\n\ttitle := \"a\"\n\ts.Check(title, nil)\n}", problem: "isn't known without running it"},
 		{name: "a variable passed on", body: "func f(s *S, title string) { s.Check(title, nil) }\nfunc g(s *S) {\n\tv := \"x\"\n\tf(s, v)\n}", problem: "isn't known without running it"},
@@ -141,7 +154,7 @@ func TestE2ETitles(t *testing.T) {
 // may have a check of one title, and that a file that doesn't parse fails.
 func TestE2ETitlesByOS(t *testing.T) {
 	tree := Tree{
-		"tests/e2e/s_test.go":        "package e2e\ntype S struct{}\n",
+		"tests/e2e/s_test.go":        harness + "type S struct{}\n",
 		"tests/e2e/a_darwin_test.go": "package e2e\nfunc f(s *S) { s.Check(\"a\", nil) }\n",
 		"tests/e2e/a_linux_test.go":  "package e2e\nfunc f(s *S) { s.Check(\"a\", nil)\ns.Check(\"b\", nil) }\n",
 		"tests/e2e/more/x_test.go":   "package more\nfunc f(s *S) { s.Check(\"c\", nil) }\n",

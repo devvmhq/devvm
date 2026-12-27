@@ -11,31 +11,41 @@ import (
 	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
-// skipCommand is a script's line that skips it, with its conditions.
-var skipCommand = regexp.MustCompile(`^\s*((?:\[[^]]*\]\s*)*)skip(\s|$)`)
+// scriptCommand is a script's line that runs a command: its conditions, and
+// the command's name.
+var scriptCommand = regexp.MustCompile(`^\s*((?:\[[^]]*\]\s*)*)([^\s#]+)`)
 
 // badSkips are the lines of a script, as "NAME:LINE: why", that skip it for
-// something skiptest has no condition for, or always. Only the script's own
-// lines count, up to its archive's first file.
+// something skiptest has no condition for, or always, or that stop it before
+// its first command, which is a skip that no report shows. Only the script's
+// own lines count, up to its archive's first file.
 func badSkips(name, text string) []string {
 	var bad []string
+	add := func(i int, why string) { bad = append(bad, name+":"+strconv.Itoa(i+1)+": "+why) }
+	ran := false
 	for i, line := range strings.Split(text, "\n") {
 		if strings.HasPrefix(line, "-- ") && strings.HasSuffix(line, " --") {
 			break
 		}
-		m := skipCommand.FindStringSubmatch(line)
-		if m == nil {
-			continue
-		}
-		if _, err := skiptest.FromScript(strings.TrimSpace(m[1])); err != nil {
-			bad = append(bad, name+":"+strconv.Itoa(i+1)+": "+err.Error())
+		m := scriptCommand.FindStringSubmatch(line)
+		switch {
+		case m == nil:
+		case m[2] == "skip":
+			if _, err := skiptest.FromScript(strings.TrimSpace(m[1])); err != nil {
+				add(i, err.Error())
+			}
+		case m[2] != "stop":
+			ran = true
+		case !ran:
+			add(i, "it stops before the script's first command, so nothing is checked: skip instead")
 		}
 	}
 	return bad
 }
 
 // Every script skips for conditions that the skip report knows, on any
-// host, whether or not it skips here.
+// host, whether or not it skips here, and none stops before its first
+// command.
 func TestScriptSkips(t *testing.T) {
 	names, err := filepath.Glob("../../testdata/script/*.txtar")
 	if err != nil || len(names) == 0 {
@@ -59,5 +69,23 @@ func TestBadSkips(t *testing.T) {
 	got := badSkips("s", script)
 	if len(got) != 2 || !strings.HasPrefix(got[0], "s:4: ") || !strings.HasPrefix(got[1], "s:5: [net]") {
 		t.Errorf("%q, want lines 4 and 5", got)
+	}
+}
+
+// A stop before a script's first command is found, whatever its condition,
+// and one after it isn't.
+func TestBadStops(t *testing.T) {
+	for script, line := range map[string]string{
+		"stop\n":                              "s:1: ",
+		"# why\n\n[linux] stop 'x'\nexec a\n": "s:3: ",
+		"[!exec:git] skip\nstop 'x'\n":        "s:2: ",
+		"exec a\n[linux] stop 'x'\nexec b\n":  "",
+		"! exec a\nstop\n":                    "",
+		"-- a --\nstop\n":                     "",
+	} {
+		got := badSkips("s", script)
+		if line == "" && len(got) > 0 || line != "" && (len(got) != 1 || !strings.HasPrefix(got[0], line+"it stops before")) {
+			t.Errorf("%q: %q, want %q", script, got, line)
+		}
 	}
 }
