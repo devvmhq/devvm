@@ -1067,7 +1067,7 @@ func (k *carryCheck) run(c shCmd, raw string, args []shWord, text string, depth 
 func (k *carryCheck) writes(c shCmd, name string, args []shWord, text string) {
 	kind, empty := "write", name == "touch"
 	var files []shWord
-	known := true
+	var known bool
 	switch name {
 	case "sed":
 		files, known = sedFiles(args)
