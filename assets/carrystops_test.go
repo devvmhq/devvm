@@ -199,21 +199,27 @@ func writeSnapshot(root, file string) error {
 	}
 	b := bufio.NewWriter(f)
 	w := tar.NewWriter(b)
-	names := map[[2]uint64]string{}
+	var firsts []firstName
 	for _, top := range strings.Fields(carryTops) {
 		err = errors.Join(err, filepath.WalkDir(filepath.Join(root, top), func(p string, _ fs.DirEntry, err error) error {
 			if err != nil {
 				return nil //nolint:nilerr // a path that went as it was read, which tar leaves out
 			}
-			return writeEntry(w, root, p, names)
+			return writeEntry(w, root, p, &firsts)
 		}))
 	}
 	return errors.Join(err, w.Close(), b.Flush(), f.Close())
 }
 
+// firstName is a file with several names, and the first that an archive has.
+type firstName struct {
+	fi   fs.FileInfo
+	name string
+}
+
 // writeEntry adds the path p below root to w, a hard link to the first name
-// of its file in names when it has another.
-func writeEntry(w *tar.Writer, root, p string, names map[[2]uint64]string) error {
+// of its file in firsts when it has one there, and adds it there otherwise.
+func writeEntry(w *tar.Writer, root, p string, firsts *[]firstName) error {
 	fi, err := os.Lstat(p)
 	if err != nil || fi.Mode()&fs.ModeSocket != 0 {
 		return nil //nolint:nilerr // gone as it was read, or a socket, which tar leaves out
@@ -237,11 +243,10 @@ func writeEntry(w *tar.Writer, root, p string, names map[[2]uint64]string) error
 	var body []byte
 	if h.Typeflag == tar.TypeReg {
 		if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Nlink > 1 {
-			key := [2]uint64{uint64(st.Dev), st.Ino} //nolint:unconvert // a device number, which is a uint64 on Linux and an int32 on macOS
-			if first, ok := names[key]; ok {
-				h.Typeflag, h.Linkname, h.Size = tar.TypeLink, first, 0
+			if i := slices.IndexFunc(*firsts, func(f firstName) bool { return os.SameFile(f.fi, fi) }); i >= 0 {
+				h.Typeflag, h.Linkname, h.Size = tar.TypeLink, (*firsts)[i].name, 0
 			} else {
-				names[key] = h.Name
+				*firsts = append(*firsts, firstName{fi, h.Name})
 			}
 		}
 		if h.Typeflag == tar.TypeReg {
