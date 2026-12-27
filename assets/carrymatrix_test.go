@@ -1,15 +1,12 @@
 package assets
 
 import (
-	"archive/tar"
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -90,8 +87,10 @@ type mxPath struct {
 const mxBig = "1"
 
 // mxParts is how many parts the cases of each run of stops are in, each of
-// them in a shard whole (carryShardEnv).
-const mxParts = 4
+// them a unit of carryUnitsFile, which a shard runs whole: 16, as the first
+// run's cases take about 500 s on 4 cores of a Linux host, so a part of 8 of
+// them would cost more on GitHub than a shard may.
+const mxParts = 16
 
 func mxPad(s string) string { return s + strings.Repeat("x", 3000) + "\n" }
 
@@ -568,17 +567,11 @@ func aNumbered(names map[string]bool, n string) bool {
 	return names[n[:i]] || aNumbered(names, n[:i])
 }
 
-// mxSnapshot makes a stop's copy of c at at, as stops does.
+// mxSnapshot makes a stop's copy of c at at, as a stop does.
 func mxSnapshot(t *testing.T, c *carrier, at string) {
 	t.Helper()
-	tar, err := exec.LookPath("tar")
-	must(t, err)
-	if out, err := exec.CommandContext(t.Context(), tar, append([]string{"-cf", at + ".tar", "-C", c.root}, strings.Fields(carryTops)...)...).CombinedOutput(); err != nil { //nolint:gosec // G204: the harness's own paths
-		t.Fatalf("tar: %v\n%s", err, out)
-	}
-	if b, err := os.ReadFile(filepath.Join(c.dir, "marks")); err == nil {
-		must(t, os.WriteFile(at+".marks", b, 0o600))
-	}
+	must(t, writeSnapshot(c.root, at+".tar"))
+	must(t, copyMarks(c.dir, at))
 }
 
 // mxRestore puts the stop snap of another carrier's in c's place, with
@@ -610,52 +603,37 @@ func mxRestore(t *testing.T, c, from *carrier, snap string) {
 	redate(t, c)
 }
 
-// entries reads a stop's copy: each path in it, but for the run's own lists,
-// which each run makes again, and apt's log, with its type, mode and what's
-// there, and the carry's own files, for a failure's log.
-func entries(t *testing.T, snap string) (all []string, marks []string) {
-	t.Helper()
-	f, err := os.Open(snap + ".tar") //nolint:gosec // G304: the harness's own file
-	must(t, err)
-	defer func() { must(t, f.Close()) }()
-	for r := tar.NewReader(f); ; {
-		h, err := r.Next()
-		if errors.Is(err, io.EOF) {
-			return all, marks
-		}
-		must(t, err)
-		name := strings.TrimSuffix(strings.TrimPrefix(h.Name, "./"), "/")
-		if name == carryMove+"/carry/tmp" || strings.HasPrefix(name, carryMove+"/carry/tmp/") || name == carryMove+"/packages.log" {
-			continue
-		}
-		if up, base := filepath.Dir(name), filepath.Base(name); up == carryMove || up == carryMove+"/carry" {
-			marks = append(marks, strings.TrimPrefix(up+"/"+base, carryMove+"/"))
-		}
-		b, err := io.ReadAll(r)
-		must(t, err)
-		all = append(all, fmt.Sprintf("%s %c %o %s %s", name, h.Typeflag, h.Mode, h.Linkname, b))
-	}
-}
-
-// stateOf is a digest of all that a run that goes on from a stop reads.
-func stateOf(t *testing.T, snap string) string {
-	t.Helper()
-	h := sha256.New()
-	all, _ := entries(t, snap)
-	slices.Sort(all)
-	for _, e := range all {
-		h.Write([]byte(e + "\x00"))
-	}
-	b, _ := os.ReadFile(snap + ".marks") //nolint:gosec // G304: the harness's own file
-	h.Write(b)
-	return fmt.Sprintf("%x", h.Sum(nil))
-}
-
-// marksAt is the carry's own files at a stop.
+// marksAt is the carry's own files at a stop, for a failure's log.
 func marksAt(t *testing.T, snap string) string {
 	t.Helper()
-	_, marks := entries(t, snap)
-	return strings.Join(marks, " ")
+	return digestStop(t, snap).marks
+}
+
+// carryRecordsEnv names a folder where the mv fake keeps a copy of each
+// record of /etc that it puts in place (carryMv): recs/N, N counting up,
+// with the record at its path below the root, which mxRecordsSurely checks.
+const carryRecordsEnv = "DEVVM_CARRY_RECORDS"
+
+// mxRecordsSurely checks surely on every record that run r put in place,
+// then deletes their copies: a stop can come right after any of them, so
+// this checks every such stop without collecting it.
+func mxRecordsSurely(t *testing.T, c *carrier, o *mxOracle, r int) {
+	t.Helper()
+	recs := filepath.Join(c.dir, "recs")
+	in, err := os.ReadDir(recs)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	must(t, err)
+	slices.SortFunc(in, func(a, b fs.DirEntry) int {
+		x, _ := strconv.Atoi(a.Name())
+		y, _ := strconv.Atoi(b.Name())
+		return x - y
+	})
+	for _, d := range in {
+		o.surely(t, filepath.Join(recs, d.Name()), fmt.Sprintf("as run %d put its record %s in place", r+1, d.Name()))
+	}
+	must(t, os.RemoveAll(recs))
 }
 
 // mxCase is where the matrix stops: in which run, after what the user did
@@ -730,18 +708,20 @@ type mxMatrix struct {
 	gate  chan struct{} // how many may collect stops at once, as each keeps a copy of the VM at every stop
 }
 
-// mxCarrier is a carrier of the matrix's VM, which hashes no file over mxBig.
+// mxCarrier is a carrier of the matrix's VM, which hashes no file over mxBig,
+// and whose mv fake keeps a copy of each record of /etc it puts in place
+// (carryRecordsEnv).
 func mxCarrier(t *testing.T, vm carryVM) *carrier {
 	t.Helper()
 	c := newCarrier(t, vm)
-	c.env = append(c.env, "DEVVM_CARRY_BIG="+mxBig)
+	c.env = append(c.env, "DEVVM_CARRY_BIG="+mxBig, carryRecordsEnv+"="+c.dir)
 	return c
 }
 
 // collect runs m's run to its end, stopping before each command, and
 // returns the stops that differ, with one at the end when a run comes
-// after it.
-func (m *mxMatrix) collect(t *testing.T) []string {
+// after it, and each one's digests. It logs u's group line.
+func (m *mxMatrix) collect(t *testing.T, u *stopUnits) ([]string, map[string]stopDigest) {
 	t.Helper()
 	m.gate <- struct{}{}
 	defer func() { <-m.gate }()
@@ -754,16 +734,20 @@ func (m *mxMatrix) collect(t *testing.T) []string {
 	}
 	must(t, os.WriteFile(filepath.Join(m.c.dir, stopsInWrites), nil, 0o600))
 	start := time.Now()
-	stops, _ := stopsOf(t, m.c, "", 1, more...)
+	stops, _ := stopsOf(t, u, m.c, "", 1, more...)
 	took := time.Since(start)
+	// The records of the run that stopped are its own, which no case checks.
+	must(t, os.RemoveAll(filepath.Join(m.c.dir, "recs")))
+	digests := u.digests
 	if m.run < 2 && !m.close {
 		end := filepath.Join(m.c.dir, "snaps", "end")
 		mxSnapshot(t, m.c, end)
 		stops = append(stops, end)
+		digests[end] = digestStop(t, end)
 	}
 	seen, distinct := map[string]bool{}, []string{}
 	for _, s := range stops {
-		if d := stateOf(t, s); !seen[d] {
+		if d := digests[s].state; !seen[d] {
 			seen[d] = true
 			distinct = append(distinct, s)
 		} else {
@@ -771,19 +755,20 @@ func (m *mxMatrix) collect(t *testing.T) []string {
 		}
 	}
 	t.Logf("%d stops, %d distinct, the run with its stops took %s", len(stops), len(distinct), took)
-	return distinct
+	u.collected(t, unitCollection)
+	return distinct, digests
 }
 
 // test goes on from each stop of m's to the carry's end, with what the user
 // and the record do at the stop, each of the combos that pick lets through,
 // and checks the end. The cases go in turn in mxParts parts, each a subtest
-// in a shard whole (carryShard).
+// and a unit of its own.
 func (m *mxMatrix) test(t *testing.T, stops []string, pick func(stop, combo int) bool) {
 	t.Helper()
-	for p, part := range mxPartNames() {
-		t.Run(part, func(t *testing.T) {
+	for p := range mxParts {
+		t.Run(fmt.Sprintf("part%d", p+1), func(t *testing.T) {
 			t.Parallel()
-			carryShard(t)
+			stopCaseOf(t, true).whole(t)
 			picked := 0
 			m.cases(t, stops, func(stop, combo int) bool {
 				if !pick(stop, combo) {
@@ -795,9 +780,6 @@ func (m *mxMatrix) test(t *testing.T, stops []string, pick func(stop, combo int)
 		})
 	}
 }
-
-// mxPartNames are the names of a test's mxParts parts.
-func mxPartNames() []string { return partNames(mxParts) }
 
 // cases is test's cases of one part, those that pick lets through.
 func (m *mxMatrix) cases(t *testing.T, stops []string, pick func(stop, combo int) bool) {
@@ -828,6 +810,7 @@ func (m *mxMatrix) cases(t *testing.T, stops []string, pick func(stop, combo int
 					if r > m.run || filepath.Base(s) != "end" {
 						mxRun(t, w, m.debs, r, m.close && r == last)
 						o.surely(t, w.root, fmt.Sprintf("after run %d", r+1))
+						mxRecordsSurely(t, w, o, r)
 						if seen := filepath.Join(w.dir, "surely"); repr(seen, "") != "" {
 							o.surely(t, seen, fmt.Sprintf("as run %d's scripts began", r+1))
 							must(t, os.RemoveAll(seen))
@@ -846,8 +829,7 @@ func (m *mxMatrix) cases(t *testing.T, stops []string, pick func(stop, combo int
 
 // phases are the first stop of each set of the carry's own marks: where a
 // second stop can find the user's work flagged otherwise.
-func phases(t *testing.T, stops []string) []string {
-	t.Helper()
+func phases(stops []string, digests map[string]stopDigest) []string {
 	marks := regexp.MustCompile(`^(carry\.running|carry\.done|carry/(planned|etc\.rec|staged|did\..*|scripts|etc|etc\.list|since|installing|unplaced|keeping|displaced|late\.ready|resolved|ended|later|state|links))$`)
 	seen, out := map[string]bool{}, []string{}
 	for _, s := range stops {
@@ -855,7 +837,7 @@ func phases(t *testing.T, stops []string) []string {
 			continue
 		}
 		var key []string
-		for m := range strings.FieldsSeq(marksAt(t, s)) {
+		for m := range strings.FieldsSeq(digests[s].marks) {
 			if marks.MatchString(m) {
 				key = append(key, m)
 			}
@@ -868,6 +850,31 @@ func phases(t *testing.T, stops []string) []string {
 	return out
 }
 
+// mxSecondStops are the places in phases, of which there are count, of the
+// second stops of the matrix's run u: every one in full, and by default every
+// eighth. Under a shard, the units file's are what every shard knows the
+// second stops by, before any collects, so a run whose phases give others
+// fails, saying to run weigh. Unsharded, they're the run's own, and a
+// difference from the file is only logged: a mutant that moves a mark
+// changes them, and only the oracle may fail a mutant's run, while
+// scripts/carry-shards.sh gate still fails on the units that ran.
+func mxSecondStops(t *testing.T, u *stopUnits, count int) []int {
+	t.Helper()
+	var got []int
+	for i := range count {
+		if u.run.full || i%8 == 0 {
+			got = append(got, i)
+		}
+	}
+	if listed := u.secondStops(); !u.run.full && !slices.Equal(got, listed) {
+		if u.run.n > 0 {
+			t.Fatalf("the carry's phases changed: run scripts/carry-shards.sh weigh (the units file has the second stops then-p%v, and this run's phases give then-p%v)", listed, got)
+		}
+		t.Logf("this run's phases give the second stops then-p%v, and the units file has then-p%v, so scripts/carry-shards.sh gate fails until weigh writes the file again", got, listed)
+	}
+	return got
+}
+
 func TestCarryMatrix(t *testing.T) {
 	t.Parallel()
 	if carryReal() {
@@ -876,8 +883,8 @@ func TestCarryMatrix(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the carry runs in Linux VMs alone. Elsewhere the matrix has no stops before a redirected write, which need /proc, and runs the script with the host's own tools, so a Linux host's gate proves it; a Mac also starts its processes too slowly for it to end within the gate's time")
 	}
-	// Its cases are its runs' parts, each in a shard (mxParts).
-	carryShardsAny(t)
+	// Its units are its runs' parts and their second stops' (mxParts).
+	stopCaseOf(t, true)
 	full := os.Getenv(carryMatrixEnv) != ""
 	// By default every fourth stop has one of the combos in turn, and a second stop comes after every eighth set
 	// of the carry's marks, every twelfth of them, so the gate stays within its time. In full, every stop has them
@@ -903,11 +910,9 @@ func TestCarryMatrix(t *testing.T) {
 		seconds := mc.between == "none" && !mc.unrecord && mc.run < 2 && !mc.close
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			// Collecting the stops is much of its time, so it's skipped in a shard with none of its parts, unless
-			// it has second stops, whose names come from its stops.
-			if !seconds {
-				carryShardParts(t, mxPartNames())
-			}
+			// Collecting the stops is much of its time, so it's skipped in a shard with none of its parts or its
+			// second stops', whose names the units file has by their places in phases.
+			u := stopCaseOf(t, true)
 			vm, paths, debs := mxVM()
 			m := &mxMatrix{vm: vm, paths: paths, debs: debs, c: mxCarrier(t, vm), o: newOracle(paths), run: mc.run, close: mc.close, gate: gate}
 			for r := range mc.run {
@@ -921,20 +926,19 @@ func TestCarryMatrix(t *testing.T) {
 			} else {
 				must(t, os.WriteFile(filepath.Join(m.c.dir, stopsInThePlan), nil, 0o600))
 			}
-			stops := m.collect(t)
+			stops, digests := m.collect(t, u)
 			m.test(t, stops, every)
 			if !seconds {
 				return
 			}
 			// A second stop, in the run that goes on once the user has written every path at the first.
-			for i, s := range phases(t, stops) {
-				if !full && i%8 != 0 {
-					continue
-				}
-				t.Run("then-"+filepath.Base(s), func(t *testing.T) {
+			ps := phases(stops, digests)
+			for _, i := range mxSecondStops(t, u, len(ps)) {
+				s := ps[i]
+				t.Run(fmt.Sprintf("then-p%d", i), func(t *testing.T) {
 					t.Parallel()
 					// Collecting its stops is much of its time, so it's skipped in a shard with none of its parts.
-					carryShardParts(t, mxPartNames())
+					nu := stopCaseOf(t, true)
 					n := &mxMatrix{vm: vm, paths: paths, debs: debs, c: mxCarrier(t, vm), o: m.o.clone(), run: mc.run, close: mc.close, gate: gate}
 					mxRestore(t, n.c, m.c, s)
 					if mc.run == 0 {
@@ -949,7 +953,8 @@ func TestCarryMatrix(t *testing.T) {
 						_ = os.Remove(filepath.Join(n.c.root, carryMove, "carry/etc.rec"))
 					}
 					n.o.act(t, n.c, paths, first.action, "first")
-					n.test(t, n.collect(t), func(stop, combo int) bool {
+					second, _ := n.collect(t, nu)
+					n.test(t, second, func(stop, combo int) bool {
 						return stop%map[bool]int{false: 12, true: 3}[full] == 0 && combo == (stop+i)%len(mxCombos())
 					})
 				})

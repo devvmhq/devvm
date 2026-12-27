@@ -36,6 +36,9 @@
 #   release: release-image
 #     release-image: the container scripts/release.sh builds every release in (release_image),
 #       Debian's buildpack-deps:trixie-scm, by its index's digest
+#   tests: guest-images
+#     guest-images: the guests' images scripts/guest-real.sh runs the tests in (its *_image table),
+#       each by its tag's index's digest
 #   docs: hextra pele
 #     hextra: the docs site's theme, docs/go.mod
 #     pele (only when named): docs/package.json's pele, which draws the site's diagrams, through npm
@@ -105,6 +108,7 @@ holds="node 25 hugo 0.173"
 # pin tests/e2e:nexusImage - Nexus's last release that serves without someone accepting a licence agreement
 # pin tests/e2e:dotnetOther - an SDK other than the shared one for a global.json to ask for: any older one works
 # pin scripts/release.sh:release_image release-image
+# pin scripts/guest-real.sh:ubuntu_26_04_image guest-images
 # pin docs/package.json:npm:pele pele
 # pin docs/hugo.yaml:min - Hextra's oldest Hugo, which Hugo checks; mise.toml pins the Hugo that builds the site
 # Needs curl and jq, and per group mise (dev-tools, go, e2e lock checks, pele when applied), go
@@ -113,7 +117,7 @@ holds="node 25 hugo 0.173"
 # keys, so the affected images rebuild on next use: test with `devvm build <image>`, then `devvm gc`.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-every="docker nix direnv nix-direnv mise git-lfs rustup crane omb eza tealdeer cursor e2e-tools e2e-from e2e-curl e2e-ubuntu e2e-lima go go-minor go-mods deadcode dev-tools ci-mise actions release-image hextra pele"
+every="docker nix direnv nix-direnv mise git-lfs rustup crane omb eza tealdeer cursor e2e-tools e2e-from e2e-curl e2e-ubuntu e2e-lima go go-minor go-mods deadcode dev-tools ci-mise actions release-image guest-images hextra pele"
 # Applied only when named: --check reports them.
 named_only="cursor go-minor pele"
 # Naming one of these applies its major too.
@@ -732,11 +736,35 @@ bump_release-image() {
   cur=$(get $f release_image); cur=${cur##*@sha256:}
   hub_index "$repo" "$tag" "$tmp/release-image-index"
   new=$(sha256 "$tmp/release-image-index")
-  jq -e '[.manifests[].platform | "\(.os)/\(.architecture)"] | any(. == "linux/amd64") and any(. == "linux/arm64")' \
-    "$tmp/release-image-index" >/dev/null ||
-    { echo "bump: $repo:$tag's index has no linux/amd64 or no linux/arm64 image" >&2; exit 1; }
+  both_arches "$repo" "$tag" "$tmp/release-image-index"
   report "$tag" "${cur:0:12}" "${new:0:12}" digest || return 0
   set_var $f release_image "docker.io/$repo:$tag@sha256:$new" releaseImage
+}
+
+# both_arches REPO TAG FILE: exit unless the index FILE of REPO:TAG lists a linux/amd64 and a
+# linux/arm64 image, the two that devvm's hosts and GitHub's runners run.
+both_arches() {
+  jq -e '[.manifests[].platform | "\(.os)/\(.architecture)"] | any(. == "linux/amd64") and any(. == "linux/arm64")' \
+    "$3" >/dev/null ||
+    { echo "bump: $1:$2's index has no linux/amd64 or no linux/arm64 image" >&2; exit 1; }
+}
+
+# The guests' images scripts/guest-real.sh runs the tests in (each *_image line of its table): each
+# tag's index on Docker Hub, by digest, which every pull checks the registry's index against. The
+# index has to list linux/amd64 and linux/arm64 images, as the tests run on both.
+bump_guest-images() {
+  local f=scripts/guest-real.sh var cur ref repo tag old new
+  while IFS= read -r var; do
+    cur=$(get $f "$var")
+    ref=${cur%@sha256:*}; ref=${ref#docker.io/}
+    repo=${ref%:*} tag=${ref##*:} old=${cur##*@sha256:}
+    hub_index "$repo" "$tag" "$tmp/guest-image-index"
+    new=$(sha256 "$tmp/guest-image-index")
+    both_arches "$repo" "$tag" "$tmp/guest-image-index"
+    if report "${ref#library/}" "${old:0:12}" "${new:0:12}" digest; then
+      set_var $f "$var" "docker.io/$repo:$tag@sha256:$new" guestImage
+    fi
+  done < <(sed -n 's/^\([a-z0-9_]*_image\)=.*/\1/p' "$root/$f")
 }
 
 # Cursor's CLI, the one shared tool pinned for users (assets/shared-tools/mise.toml): the release
@@ -990,6 +1018,7 @@ for cur_tool in $tools; do
     dev-tools) g=dev-tools ;;
     ci-mise | actions) g=ci ;;
     release-image) g=release ;;
+    guest-images) g=tests ;;
     hextra | pele) g=docs ;;
     *) g=images ;;
   esac

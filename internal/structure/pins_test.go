@@ -49,6 +49,8 @@ func pinPatterns() []pinPattern {
 		{"tests/e2e/*.go", "", "", regexp.MustCompile(`(?m)^const (\w+) = ".*(?:sha256:[0-9a-f]{64}|release-[0-9]{8}|[0-9]+\.[0-9]+\.[0-9]+).*"$`)},
 		// The container scripts/release.sh builds every release in.
 		{"scripts/release.sh", "", "", regexp.MustCompile(`(?m)^([a-z_]+_image)=`)},
+		// The guests' images scripts/guest-real.sh runs the tests in.
+		{"scripts/guest-real.sh", "", "", regexp.MustCompile(`(?m)^([a-z0-9_]+_image)=`)},
 		{"docs/hugo.yaml", "", "", regexp.MustCompile(`([A-Za-z0-9_.-]+)@` + version)},
 		{"docs/hugo.yaml", "", "", regexp.MustCompile(`(?m)^\s*([A-Za-z_]+): ["']?` + version + `\.[0-9]+["']?\s*$`)},
 		// The docs build's npm packages: each "name": "version" in

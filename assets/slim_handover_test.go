@@ -133,11 +133,13 @@ esac
 // a command that changes many paths, it copies the disk before each, and
 // of a folder's deletion and of tar's extraction, the disk with half the
 // work done too. The last is the first with no move left to
-// finish, as the steps after it are any boot's.
+// finish, as the steps after it are any boot's, unless snaps.all is in the
+// harness's folder: then it's the boot's last command, for a case about
+// those steps.
 const snapshotter = `D=$R/usr/lib/devvm/mnt/disk
 snap() {
   [ -d "$D/home" ] && [ ! -f "$T/snapped" ] || return 0
-  [ -e "$D/system.handover" ] || [ -e "$D/system.next" ] || : > "$T/snapped"
+  [ -e "$T/snaps.all" ] || [ -e "$D/system.handover" ] || [ -e "$D/system.next" ] || : > "$T/snapped"
   i=$((${i-0} + 1))
   /bin/cp -R "$D" "$T/snaps/$$-$i" 2>/dev/null
 }
@@ -1206,7 +1208,8 @@ func (h *slimHarness) pin(t *testing.T, paths ...string) {
 // commands, and the boots after each of them give more, until there are
 // no new ones.
 func TestShimHandoverStops(t *testing.T) {
-	carryShardsAny(t)
+	// Each subtest is a stop unit of its own.
+	stopCase(t)
 	moves := nixMoves()
 	for name, m := range dockerMoves() {
 		moves["Docker, "+name] = m
@@ -1218,7 +1221,7 @@ func TestShimHandoverStops(t *testing.T) {
 	for name, m := range moves {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			stopsEverywhereOnLinux(t, "a slim VM's boot")
+			stopCase(t).whole(t)
 			bash := slimBash(t)
 			machine := newMachine(t, rootKey, m.to, true)
 			others := map[string]*aMachine{

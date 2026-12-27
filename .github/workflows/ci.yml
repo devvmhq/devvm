@@ -25,6 +25,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The jobs this push or pull request needs, from what changed since its base (scripts/base.sh):
+  # scripts/changed.sh reads testdata/test-inputs.txt's map of inputs, and prints one job a line.
+  # The carry jobs run only when it names carry. The base's query of CI's runs on main needs
+  # actions: read, this job's alone.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      carry: ${{ steps.jobs.outputs.carry }}
+    steps:
+      # The whole history, as the base can be any commit since testdata/test-checks-since last changed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Only Go, cached apart from the check jobs' full set.
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          version: 2026.12.16
+          install_args: go
+          cache_key_prefix: mise-v1-changes
+      - id: jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: |
+          set -euo pipefail
+          base=$(scripts/base.sh)
+          scripts/changed.sh "$base" | tee "$RUNNER_TEMP/jobs"
+          if grep -qx carry "$RUNNER_TEMP/jobs"; then echo carry=true; else echo carry=false; fi >> "$GITHUB_OUTPUT"
+          { echo "## Jobs this range needs, from $base"; sed 's/^/- /' "$RUNNER_TEMP/jobs"; } >> "$GITHUB_STEP_SUMMARY"
+
   check:
     # The tests run on macOS in UTC and on Linux in a zone with DST, so a
     # test that depends on the zone fails here, not only on a laptop. Lint
@@ -53,9 +88,10 @@ jobs:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ hashFiles('docs/package-lock.json') }}
       - run: mise run lint
-      # The cases that stop a script before each command run in the carry
-      # jobs instead, and this run lists those it skipped, so the
-      # carry-shards job can check that the carry jobs ran each.
+      # The cases that stop a script before each command don't run here:
+      # the carry jobs run them, when the changes job names carry. This run
+      # lists those it skipped, so that the carry-shards job can check that
+      # the carry jobs ran each.
       - run: mise run test
         env:
           TZ: ${{ matrix.tz }}
@@ -69,23 +105,51 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The cases that stop the carry, its matrix's and a slim VM's boot before
-  # each command, then go on from each stop, are too many for one runner
-  # within a job's time, so each of these jobs runs the shard of them that
-  # the hash of each case's name picks, without the race detector, as
-  # scripts/test.sh runs assets. A shard's file lists every case, ran or
-  # skipped, for the carry-shards job. A runner here can be up to 16 times
-  # slower than a Linux host's 4 CPUs at these cases, so there are as many
-  # shards as keep the slowest within the job's time on such a runner. The
-  # slowest parts are the matrix's collections of stops, two of which every
-  # shard makes, so more shards would shorten it little. The jobs wait
-  # their turn for the account's runners. Each lists its slowest tests last.
+  # The count of carry jobs: assets/testdata/carry-units.txt's shards line,
+  # as the JSON list of their numbers.
+  carry-plan:
+    needs: changes
+    if: needs.changes.outputs.carry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        run: scripts/carry-shards.sh plan >> "$GITHUB_OUTPUT"
+
+  # The cases that stop the carry, its matrix's runs and a slim VM's boot
+  # before each command, then go on from each stop, are too many for one
+  # runner within a job's time. They're split into units, each listed in
+  # assets/testdata/carry-units.txt with its seconds on 4 CPUs of a Linux
+  # host (scripts/carry-shards.sh weigh), and each of these jobs runs one
+  # shard of them. The shards are planned, the same on every machine: a
+  # unit's cost is its seconds times its kind's factor, 30 for a stop
+  # test's part and a slim boot's unit and 9 for a matrix part, and a shard
+  # pays once for each group of units it has, a stop test's setup at 30 and
+  # a matrix run's collection of stops at 3.5. The units go heaviest first,
+  # each to the shard that it leaves least loaded. The factors are the most
+  # each kind cost a runner here for each second it took on a Linux host,
+  # in one run measured on both (assets/carryplan_test.go names it): 30 is
+  # the envelope of that run's slowest shard, 9 and 3.5 the 90th
+  # percentiles over a shard's four parallel tests. The count of shards is
+  # the fewest whose costliest plans within 750 seconds, half of go test's
+  # 25 minutes, so a factor's error leaves a margin. Each job runs its
+  # shard in Ubuntu 26.04's container (scripts/guest-real.sh), with the
+  # userland of the guests the carry runs in, as the runner's uid, never
+  # root, and without the race detector, as scripts/test.sh runs assets.
+  # A shard's file lists every unit, ran or skipped, for the carry-shards
+  # job, and its JSON each unit's time. The jobs wait their turn for the
+  # account's runners. Each lists its slowest tests last.
   carry:
+    needs: carry-plan
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
-          33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64]
+        shard: ${{ fromJSON(needs.carry-plan.outputs.shards) }}
     name: carry (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -100,21 +164,31 @@ jobs:
           version: 2026.12.16
           install_args: go gotestsum
           cache_key_prefix: mise-v2-carry
-      - run: scripts/carry-shards.sh shard "$SHARD" "$SHARDS" "$RUNNER_TEMP/shard-$SHARD.txt"
+      - run: scripts/guest-real.sh ubuntu:26.04 --carry-shard "$SHARD/$SHARDS" "$RUNNER_TEMP/shard-$SHARD.txt" "$RUNNER_TEMP/shard-$SHARD.json"
         env:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
           # In a zone with DST, as the Linux check job runs the other tests.
           TZ: America/Los_Angeles
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: carry-names-${{ matrix.shard }}
           path: ${{ runner.temp }}/shard-${{ matrix.shard }}.txt
           if-no-files-found: error
           retention-days: 7
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: carry-json-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
 
-  # Every case ran in exactly one carry job, and the check job's Linux run
-  # skipped only cases of the tests that the carry jobs run.
+  # Every unit ran in exactly one carry job, each shard's file is one of
+  # the units file's count, and the check job's Linux run skipped only the
+  # units' tests. The run's summary gets each shard's planned cost beside
+  # its time, and each unit that took more than twice its plan.
   carry-shards:
     needs: [check, carry]
     runs-on: ubuntu-latest
@@ -128,7 +202,12 @@ jobs:
           pattern: carry-names-*
           merge-multiple: true
           path: ${{ runner.temp }}/carry-names
-      - run: scripts/carry-shards.sh check "$RUNNER_TEMP/carry-names"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: carry-json-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/carry-json
+      - run: scripts/carry-shards.sh check "$RUNNER_TEMP/carry-names" assets/testdata/carry-units.txt "$RUNNER_TEMP/carry-json"
 
   # Its own job, so a newly published vulnerability fails this check alone,
   # and lint and test still report. The Vulnerabilities workflow scans main

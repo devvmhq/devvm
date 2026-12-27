@@ -112,11 +112,16 @@ check() {
 # --- The plan ---
 
 # list TREE [FIND'S EXPRESSION…]: each path below TREE, a folder before what's in it, as two of awk's
-# lines: "TYPE MODE UID GID SIZE BLOCKS CHANGED DEVICE PATH", and a link's target or nothing.
+# lines: "TYPE MODE UID GID SIZE BLOCKS CHANGED DEVICE PATH", and a link's target or nothing. They're in the
+# order of their names, what's in a folder right after it and before the name after it, whatever order a
+# folder has them in, as the plan's order is that of what the carry does and says: each path is sorted with
+# a slash as the lowest of bytes.
 list() {
   local top=$1
   shift
-  (cd "$top" && find -P . -mindepth 1 "$@" -printf '%y %m %U %G %s %b %C@ %D %p\0%l\0') | lines
+  (cd "$top" && find -P . -mindepth 1 "$@" -printf '%y %m %U %G %s %b %C@ %D %p\0%l\0') | lines |
+    awk 'NR % 2 { p = $0; next } { k = p; for (i = 0; i < 8; i++) sub(/^[^ ]* /, "", k); gsub(/\//, "\001", k); print k "\t" p "\t" $0 }' |
+    sort -t $'\t' -k 1,1 | awk -F '\t' '{ print $2; print $3 }'
 }
 
 # marks TREE LIST: the paths of awk's LIST that have attributes that count, each as a line with its name
@@ -157,11 +162,13 @@ marked() {
 }
 
 # hashes TREE LIST COMMAND: "HASH PATH" with a tab between, for each path of awk's LIST. Ubuntu's own
-# sha256sum and md5sum change a name that isn't UTF-8, so an answer is matched by its place.
+# sha256sum and md5sum change a name that isn't UTF-8, so an answer is matched by its place. A caller that
+# reads a failure, as for a file that went while it was read, runs it where errexit is off, so each step says
+# its own.
 hashes() {
-  names < "$2" > "$W/list"
+  names < "$2" > "$W/list" || return 1
   [[ -s $W/list ]] || return 0
-  (cd "$1" && xargs -0 "$3" -z -- < "$W/list") | lines | sed 's/ .*//' > "$W/hashes"
+  (cd "$1" && xargs -0 "$3" -z -- < "$W/list") | lines | sed 's/ .*//' > "$W/hashes" || return 1
   paste "$W/hashes" "$2" | awk -F '\t' 'NF != 2 || $1 !~ /^[0-9a-f]+$/ { exit 1 } { print }' || die "$3 gave no answer for a file"
 }
 
@@ -444,10 +451,11 @@ plan() {
   log "looking at the VM's previous system"
   list "$P" > "$W/previous"
   # Every owner's number, so no account that gets another one gets that of files that nobody has. Root can't
-  # read everything in a home, such as a folder that a program of the user's has mounted there.
+  # read everything in a home, such as a folder that a program of the user's has mounted there. Those of the
+  # home are sorted, as the report names them in this order.
   {
     awk 'NR % 2 { print "passwd " $3; print "group " $4 }' "$W/previous"
-    ! folder "$R/home" || (cd "$R/home" && find -P . -xdev -ignore_readdir_race -mindepth 1 -printf 'passwd %U\ngroup %G\n') || : > "$S/unread"
+    ! folder "$R/home" || (cd "$R/home" && find -P . -xdev -ignore_readdir_race -mindepth 1 -printf 'passwd %U\ngroup %G\n' | sort -u) || : > "$S/unread"
   } | awk '!seen[$0]++' > "$S/numbers"
   list "$L" > "$W/lowers"
   list "$R/" -xdev '(' -path ./proc -o -path ./sys -o -path ./dev -o -path ./run -o -path ./var/lib/devvm/previous \
@@ -1058,6 +1066,14 @@ write() {
 
 # --- The copies ---
 
+# whole_file FROM TO: a copy of FROM, with all that it has, put in place of TO at once, by way of W, which is on
+# the same file system and which every run empties first, so a stop leaves no half of TO and nothing beside it.
+whole_file() {
+  rm -rf "$W/whole"
+  cp -a "$1" "$W/whole"
+  mv -T "$W/whole" "$2"
+}
+
 # copy FORM FROM LIST TO: the paths of LIST, NUL-ended, below the folder FROM, to the folder TO, with every
 # attribute. In the system form an owner and an ACL's account go by name, and the old overlay's own marks
 # stay behind. The names are the old system's, so the tar that reads runs where that one's accounts are
@@ -1200,7 +1216,10 @@ put() {
     ;;
   log)
     if there "$n"; then
-      ! twins "$s" "$n" || { rm -f "$s" && return 0; }
+      if twins "$s" "$n"; then
+        rm -f "$s"
+        return 0
+      fi
       unused "$n.previous" "$G/${2%/*}"
       n=$name
       printf '%s\0%s\0' "$2" "${2%/*}/${n#./}" | lines >> "$S/moved"
@@ -1347,8 +1366,12 @@ lay_all() {
   done < "$1"
   leave
   [[ -d $A ]] || return 0
-  p=$(find -P "$A" -mindepth 1 ! -type d -print -quit)
-  [[ -z $p ]] || die "a file didn't get to its place: ${p:0:300}"
+  # The first by name, so the line names the same one whatever order A's folders have.
+  find -P "$A" -mindepth 1 ! -type d -print0 | sort -z > "$W/stray"
+  if [[ -s $W/stray ]]; then
+    IFS= read -r -d '' p < "$W/stray"
+    die "a file didn't get to its place: ${p:0:300}"
+  fi
   rm -rf "$A"
 }
 
@@ -1366,7 +1389,8 @@ leftovers() {
     if in_place "$p" && folder "$n" && stand "$R/${p#./}"; then continue; fi
     late "$p"
   done < "$W/in"
-  (cd "$G" && find -P . -mindepth 1 ! -type d -print0) > "$W/left"
+  # By name, as their order is that of the lines that lay says, and of S/late.
+  (cd "$G" && find -P . -mindepth 1 ! -type d -print0) | sort -z > "$W/left"
   while IFS= read -r -d '' p; do
     # A file of settings that was to go in place before its package, as the package shipped it, is the package's.
     if [[ $p == ./etc/* ]] && ahead_as_shipped "$p"; then
@@ -1386,9 +1410,10 @@ leftovers() {
   awk -F '\t' -v OFS='\t' 'FILENAME == ARGV[1] { late[$0]; next } $3 in late { $1 = "aside"; $2 = "system" } { print }' "$W/late" "$S/decided" > "$S/decided.new"
   mv -T "$S/decided.new" "$S/decided"
 }
-# late PATH: one of those to carried, by way of A, as carried is another mount.
+# late PATH: one of those to carried, by way of A, as carried is another mount. S/late.one lists what it has by
+# name, as S/late keeps it.
 late() {
-  (cd "$G" && find -P "$1" -print0) > "$S/late.one"
+  (cd "$G" && find -P "$1" -print0) | sort -z > "$S/late.one"
   rm -rf "$A"
   mkdir -m 700 "$A"
   copy data "$G" "$S/late.one" "$A"
@@ -1421,15 +1446,16 @@ lay_late() {
 # manage COMMAND ARG…: a command of apt's or dpkg's that can change the system, or can take long. What it
 # says is in W/said and at the end of move/packages.log. Nothing can ask, as there's nobody to answer. A
 # service that it starts can outlive this script, so it gets neither its lock nor its output. A disk that
-# fills up is no package's fault, so it ends the run, and the next one tries them all again.
+# fills up is no package's fault, so it ends the run, and the next one tries them all again. Each caller reads
+# its status, so it runs where errexit is off, and its own steps end the run when they fail.
 manage() {
   local rc=0
-  printf '\n# %s\n' "$*" >> "$M/packages.log"
+  printf '\n# %s\n' "$*" >> "$M/packages.log" || die "can't write to move/packages.log"
   env DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFOLD=1 NEEDRESTART_SUSPEND=1 APT_LISTCHANGES_FRONTEND=none \
     timeout -k 60 3600 "$@" < /dev/null > "$W/said" 2>&1 9>&- || rc=$?
-  cat "$W/said" >> "$M/packages.log"
+  cat "$W/said" >> "$M/packages.log" || die "can't write to move/packages.log"
   if [[ $rc != 0 ]] && { grep -q '^\(E:\|dpkg:\| \).*\(No space left on device\|Disk quota exceeded\|enough free space in\)' "$W/said" || full; }; then
-    rm -f "$S/banned"
+    rm -f "$S/banned" || die "can't clear the list of the packages that failed"
     no_room "the VM's disk filled up as its packages were installed"
   fi
   return "$rc"
@@ -1486,21 +1512,24 @@ apt_get() {
 configure() { manage dpkg --no-force-confnew --no-force-confmiss --no-force-confask --force-confold --configure -a; }
 
 # ready: dpkg is nobody else's, and what a run that stopped had begun is ended: what its install left halfway
-# goes, and comes again, since the script that it was at may be one that hangs. Another program can be at
-# work with dpkg, such as what that run had started.
+# goes, and comes again, since the script that it was at may be one that hangs; or down says why not. Another
+# program can be at work with dpkg, such as what that run had started. The tests' harness can make it try
+# fewer times, at once. It answers in down rather than by its status, so that what it changes runs where
+# errexit holds.
 ready() {
-  local i
-  for ((i = 0; i < 60; i++)); do
+  local i tries=60 pause=5
+  down=''
+  if [[ -n ${DEVVM_SLIM_TEST-} && ${DEVVM_CARRY_WAIT-} =~ $num ]]; then tries=$DEVVM_CARRY_WAIT pause=0; fi
+  for ((i = 0; i < tries; i++)); do
     manage dpkg --set-selections || true
     if ! grep -q 'lock was locked by\|is locked by another' "$W/said"; then
       [[ ! -f $S/installing ]] || sweep
       configure || true
       grep -q 'lock was locked by\|is locked by another' "$W/said" || return 0
     fi
-    sleep 5
+    ((pause == 0)) || sleep "$pause"
   done
   down="another program is using dpkg"
-  return 1
 }
 
 # because ID KIND TEXT: why a package isn't as the VM had it. KIND is wait for what may pass, and else out.
@@ -1563,17 +1592,16 @@ restore() {
   done
   records
 }
-# missing_from FOLDER: the old system's files in FOLDER that the new one's lacks, which are root's own notes.
+# missing_from FOLDER: the old system's files in FOLDER that the new one's lacks, which are root's own notes, by
+# name, so a run that stops among them leaves the same ones whatever order the folder has.
 missing_from() {
   local f
   folder "$P/$1" || return 0
-  (cd "$P/$1" && find -P . -type f -print0) > "$W/list"
+  (cd "$P/$1" && find -P . -type f -print0) | sort -z > "$W/list"
   while IFS= read -r -d '' f; do
     ! there "$R/$1/$f" || continue
     mkdir -p "$R/$1/$(dirname "$f")"
-    rm -f "$W/file"
-    cp -a "$P/$1/$f" "$W/file"
-    mv -T "$W/file" "$R/$1/$f"
+    whole_file "$P/$1/$f" "$R/$1/$f"
   done < "$W/list"
 }
 # records: dpkg's entry for each of those packages, as it is for a removed one, with the list of its
@@ -1643,7 +1671,8 @@ records() {
     note restore "dpkg can't read what the old system had noted of your packages, so they're installed as new ones: $(spoken)"
     return 0
   fi
-  (cd "$W/info" && find -P . -type f -print) > "$W/list"
+  # By name, so a run that stops among them leaves the same ones.
+  (cd "$W/info" && find -P . -type f -print) | sort > "$W/list"
   while IFS= read -r f; do mv -T "$W/info/$f" "$R/var/lib/dpkg/info/${f#./}"; done < "$W/list"
   write "$now" "$W/admin/status"
 }
@@ -1652,7 +1681,7 @@ records() {
 readable() { apt-get -c "$W/apt.conf" "$@" indextargets > /dev/null 2> "$W/said" < /dev/null; }
 # sources: apt can read its sources, or down says why not. One of the user's that it can't read beside the
 # stack's, as when both name one archive with different keys, would keep it from all the others too, so
-# that one goes aside.
+# that one goes aside. It answers in down alone, as ready does.
 sources() {
   local f p d=$R/etc/apt/sources.list.d
   ! readable || return 0
@@ -1670,17 +1699,23 @@ sources() {
       rm -f "$f"
     done
   fi
-  readable || {
-    down="apt can't read its sources: $(spoken)"
-    return 1
-  }
+  readable || down="apt can't read its sources: $(spoken)"
 }
-# displaced PATH WHY: what came to its place, and can't be there after all. resolve puts it aside.
-# Its line comes first, and resolve names only what the list has, so a run that stops between the two, which then
-# skips what the list has, neither leaves a copy unnamed nor names one that isn't made.
+# displaced PATH WHY: what came to its place, and can't be there after all, as one line of S/displaced, its path
+# as lines writes it and the report's line after a tab. resolve puts it aside and names it, so no stop leaves one
+# without the other.
 displaced() {
-  printf '%s\n' "$(shown "$1"): $2, so yours is in /var/lib/devvm/carried${1#.}" >> "$S/displaced.notes"
-  printf '%s\0' "$1" | lines >> "$S/displaced"
+  local p n
+  p=$(printf '%s\0' "$1" | lines)
+  n=$(printf '%s\0' "$(shown "$1"): $2, so yours is in /var/lib/devvm/carried${1#.}" | lines)
+  # A line that a kill cut short gets its end first, so this one starts a line of its own.
+  if [[ -s $S/displaced ]] && [[ $(tail -c 1 "$S/displaced") ]]; then printf '\n' >> "$S/displaced"; fi
+  printf '%s\t%s\t.\n' "$p" "$n" >> "$S/displaced"
+}
+# displaced_path PATH: S/displaced has a whole line for PATH. A line that a kill cut short has no third field, a dot,
+# and is none.
+displaced_path() {
+  want=$(printf '%s\0' "$1" | lines) awk -F '\t' 'NF == 3 && $3 == "." && $1 == ENVIRON["want"] { found = 1 } END { exit !found }' "$S/displaced" > /dev/null
 }
 
 # update: apt's lists. down says which source doesn't answer, when one that may answer later doesn't. It
@@ -1768,12 +1803,14 @@ requests() {
 
 # fit JUDGE TERM…: adds to kept each term that JUDGE lets through beside those that are in it, in their
 # order, and gives the reason for each other one. It asks for all at once first, and halves them until it
-# finds which can't be there, since most often all can.
+# finds which can't be there, since most often all can. A judge answers in fits, 1 when it lets them through,
+# rather than by its status, so that what it changes runs where errexit holds.
 fit() {
   local judge=$1 half id
   shift
   (($# > 0)) || return 0
-  if "$judge" ${kept[@]+"${kept[@]}"} "$@"; then
+  "$judge" ${kept[@]+"${kept[@]}"} "$@"
+  if [[ -n $fits ]]; then
     kept+=("$@")
   elif (($# == 1)); then
     id=$1
@@ -1789,39 +1826,43 @@ fit() {
 # to an older version but what the user held there, and needs nothing whose scripts failed.
 simulated() {
   local id old new
-  kind=out
+  kind=out fits=''
   if ! apt-get -c "$W/apt.conf" -s install --allow-downgrades "$@" > "$W/sim" 2> "$W/said" < /dev/null; then
     [[ -z $down ]] || kind='wait'
     said="apt can't: $(spoken)"
-    return 1
+    return 0
   fi
   said=$(awk 'FILENAME == ARGV[1] { may[$1]; next } FILENAME == ARGV[2] { banned[$1]; next }
     /^Remv / && !($2 in may) { if (++n <= 5) out = out (n > 1 ? ", " : "") $2 }
     /^Inst / && ($2 in banned) && bad == "" { bad = $2 }
     END { if (n) print "that would remove " out (n > 5 ? " and " n - 5 " more" : ""); else if (bad != "") print "it needs " bad ", which can\047t be installed" }' "$W/removable" "$S/banned" "$W/sim")
-  [[ -z $said ]] || return 1
+  [[ -z $said ]] || return 0
   # One of the stack's own that dpkg can't set up is still there, and apt would try it each time.
   said=$(awk 'FILENAME == ARGV[1] { banned[$1]; next } /^Inst / { inst[$2] } /^Conf / && !($2 in inst) && ($2 in banned) { print "dpkg can\047t set up " $2 ", which comes first"; exit }' "$S/banned" "$W/sim")
   [[ -z $said ]] || {
     kind='wait'
-    return 1
+    return 0
   }
   awk '/^Inst / && $3 ~ /^\[/ { print $2, substr($3, 2, length($3) - 2), substr($4, 2) }' "$W/sim" > "$W/changes"
   while read -r id old new; do
     [[ $old != "$new" && $exact != *" $id=$new "* ]] || continue
     ! newer "$old" "$new" || {
       said="that would take $id back from $old to $new"
-      return 1
+      return 0
     }
   done < "$W/changes"
+  fits=1
 }
 # fetched TERM…: apt has the files of all of it. It downloads each one that it can at the first call, and
 # the later ones only look, as a source that doesn't answer can take long to say so each time.
 fetched() {
   local p
-  kind='wait'
+  kind='wait' fits=''
   if [[ -z $tried ]]; then
-    ! apt_get install --allow-downgrades --download-only "$@" || return 0
+    if apt_get install --allow-downgrades --download-only "$@"; then
+      fits=1
+      return 0
+    fi
     tried=$(spoken)
     [[ -n $tried ]] || tried="apt doesn't say why"
   fi
@@ -1829,17 +1870,20 @@ fetched() {
   apt-get -c "$W/apt.conf" --print-uris -qq install --allow-downgrades "$@" 2> /dev/null < /dev/null | sed -n "s/^'\([^']*\)' .*/\1/p" > "$W/uris"
   while IFS= read -r p; do
     case $p in
-    file:/* | copy:/*) regular "$R${p#*:}" || return 1 ;;
-    *) return 1 ;;
+    file:/* | copy:/*) regular "$R${p#*:}" || return 0 ;;
+    *) return 0 ;;
     esac
   done < "$W/uris"
+  fits=1
 }
 
 # installed TERM…: apt has done all of it. When it can't, what it left halfway is gone again.
 installed() {
   local remove=--no-remove rc=0 id ids=()
-  simulated "$@" || return 1
-  grep -q '^\(Inst\|Remv\|Conf\) ' "$W/sim" || return 0
+  simulated "$@"
+  [[ -n $fits ]] || return 0
+  if ! grep -q '^\(Inst\|Remv\|Conf\) ' "$W/sim"; then return 0; fi
+  fits=''
   ! grep -q '^Remv ' "$W/sim" || remove=--remove
   while read -r _ id _; do ids+=("$id"); done <<< "$(grep '^\(Inst\|Remv\) ' "$W/sim")"
   disown keep "${ids[@]}"
@@ -1849,6 +1893,7 @@ installed() {
   apt_get install --allow-downgrades "$remove" "$@" || rc=$?
   if [[ $rc == 0 ]]; then
     rm -f "$S/installing"
+    fits=1
     return 0
   fi
   kind='wait' said="apt can't: $(spoken)"
@@ -1860,21 +1905,23 @@ installed() {
     said="apt ran for an hour"
   else
     failed
-    if lend_state; then
+    lend_state
+    if [[ -n $lent ]]; then
       sweep
       installed "$@"
-      return
+      return 0
     fi
   fi
   ban
   sweep
-  return 1
 }
 # lend_state: a package's first script can go by the state that its earlier ones had left below /var/lib, and
 # call a program of its own that isn't here yet, as Emacs's does. Such a one is tried once more without that
-# state. give_state puts it back, with what the package has made beside it.
+# state. give_state puts it back, with what the package has made beside it. lent is 1 when it lent any, as it
+# answers so rather than by its status, for what it changes to run where errexit holds.
 lend_state() {
-  local id name lent=1
+  local id name
+  lent=''
   while IFS=$'\t' read -r id _; do
     name=${id%%:*}
     if grep -qxF -- "$name" "$S/lent" 2> /dev/null || ! folder "$P/var/lib/$name" || ! folder "$R/var/lib/$name"; then continue; fi
@@ -1883,9 +1930,8 @@ lend_state() {
     # One that something is mounted at can't be moved.
     mv -T "$R/var/lib/$name" "$S/state/old/$name" 2> /dev/null || continue
     echo "$name" >> "$S/lent"
-    lent=0
+    lent=1
   done < "$W/unpacked"
-  return "$lent"
 }
 give_state() {
   local old new d f
@@ -1898,20 +1944,20 @@ give_state() {
       mv -T "$d" "$new"
     fi
     if folder "$new"; then
-      # They're put together here, where only root comes.
-      (cd "$new" && find -P . -mindepth 1 -print0) > "$W/in"
+      # They're put together here, where only root comes, by name, a folder before what's in it.
+      (cd "$new" && find -P . -mindepth 1 -print0) | sort -z > "$W/in"
       while IFS= read -r -d '' f; do
         f=${f#./}
         if there "$old/$f" || ! within "$old" "$f"; then continue; fi
         # Each is whole, with its owner and mode, before it has its name, so a run that stops leaves no half.
-        rm -rf "$W/piece"
         if folder "$new/$f"; then
+          rm -rf "$W/piece"
           mkdir "$W/piece"
           like "$new/$f" "$W/piece"
+          mv -T "$W/piece" "$old/$f"
         else
-          cp -a "$new/$f" "$W/piece"
+          whole_file "$new/$f" "$old/$f"
         fi
-        mv -T "$W/piece" "$old/$f"
       done < "$W/in"
     fi
     sync
@@ -2005,9 +2051,7 @@ give_links() {
       mkdir -p "$R/${up#./}"
       ! folder "$P/$up" || like "$P/$up" "$R/${up#./}"
     fi
-    rm -f "$W/link"
-    cp -a "$S/links/$i" "$W/link"
-    mv -T "$W/link" "$R/${p#./}"
+    whole_file "$S/links/$i" "$R/${p#./}"
   done < "$S/links/names"
   sync
   rm -rf "$S/links"
@@ -2132,7 +2176,7 @@ disown() {
 }
 
 # bring: what todo says, as far as it can be done. Everything is downloaded before the first install.
-kept=() said='' kind='' down='' exact=' ' tried=''
+kept=() said='' kind='' down='' exact=' ' tried='' fits='' lent=''
 bring() {
   local again=() term
   todo
@@ -2140,7 +2184,8 @@ bring() {
   : > "$W/offers"
   if grep -q '^[0-9]* \(want\|up\|hold\) ' "$W/todo"; then
     log "installing the VM's own packages again"
-    if sources; then update; fi
+    sources
+    if [[ -z $down ]]; then update; fi
     offers
   fi
   requests
@@ -2268,13 +2313,14 @@ whole_record() {
   regular "$1" && awk 'END { exit !(NR > 0 && $0 == "devvm-etc " (NR - 1)) }' "$1"
 }
 # etc_now FILE: "SUM\tPATH" for each regular file and link below /etc as it is now. A link's SUM is -> and where
-# it leads. A file that goes while it's being read, as an editor's or a lock does, makes it look again.
+# it leads. A file that goes while it's being read, as an editor's or a lock does, makes it look again. The files,
+# the big ones and the links are each by name, as the record has them in this order.
 etc_now() {
   local try
   for try in 1 2 3 4 5; do
-    (cd "$R/" && find -P ./etc -type f -size -$((big + 1))k -print0) | lines > "$W/small"
+    (cd "$R/" && find -P ./etc -type f -size -$((big + 1))k -print0) | sort -z | lines > "$W/small"
     if (hashes "$R/" "$W/small" sha256sum) > "$W/sums" 2> /dev/null; then
-      (cd "$R/" && find -P ./etc -type f -size +"$big"k -print0) | lines | awk '{ print "big\t" $0 }' >> "$W/sums"
+      (cd "$R/" && find -P ./etc -type f -size +"$big"k -print0) | sort -z | lines | awk '{ print "big\t" $0 }' >> "$W/sums"
       etc_links "$R/" >> "$W/sums"
       mv -T "$W/sums" "$1"
       return 0
@@ -2282,9 +2328,9 @@ etc_now() {
   done
   die "the files below /etc changed each time they were read, $try times"
 }
-# etc_links TREE: "->TARGET\tPATH" for each link below TREE's /etc.
+# etc_links TREE: "->TARGET\tPATH" for each link below TREE's /etc, by PATH.
 etc_links() {
-  (cd "$1" && find -P ./etc -type l -printf '%p\0%l\0') | lines | awk 'NR % 2 { p = $0; next } { print "->" $0 "\t" p }'
+  (cd "$1" && find -P ./etc -type l -printf '%p\0%l\0') | lines | awk 'NR % 2 { p = $0; next } { print "->" $0 "\t" p }' | sort -t $'\t' -k 2
 }
 # flags: "FLAG\tPATH" for each file of the record, when it's whole.
 flags() {
@@ -2409,9 +2455,7 @@ look_etc() {
         ! { [[ $k != *.tmp ]] && same "$k/$p" "$R/${p#./}"; } || continue 2
       done
       mkdir -p "$S/since/$n.tmp/${p%/*}"
-      rm -f "$W/piece"
-      cp -a "$R/${p#./}" "$W/piece"
-      mv -T "$W/piece" "$S/since/$n.tmp/$p"
+      whole_file "$R/${p#./}" "$S/since/$n.tmp/$p"
     done < "$W/in"
     if [[ -d $S/since/$n.tmp ]]; then
       sync
@@ -2430,7 +2474,7 @@ own_etc() {
   # nowhere until its package is here, or a file whose place a script has freed. placed flags it then.
   awk -F '\t' '$1 == "place" && ($2 == "new" || $2 == "edit" || $2 == "mixed") && $3 ~ /^\.\/etc\// { print $3 }' "$S/decided" | names > "$W/in"
   while IFS= read -r -d '' p; do
-    if there "$G/$p" && ! grep -qxF -- "$(printf '%s\0' "$p" | lines)" "$S/displaced"; then printf '%s\0' "$p"; fi
+    if there "$G/$p" && ! displaced_path "$p"; then printf '%s\0' "$p"; fi
   done < "$W/in" > "$S/unplaced.next"
   mv -T "$S/unplaced.next" "$S/unplaced"
   {
@@ -2441,7 +2485,7 @@ own_etc() {
   while IFS= read -r -d '' flag && IFS= read -r -d '' p; do
     entry "$R/${p#./}" || continue
     if [[ $flag == plan ]]; then
-      if there "$G/$p" || grep -qxF -- "$(printf '%s\0' "$p" | lines)" "$S/displaced" || shipped_ahead "$p"; then continue; fi
+      if there "$G/$p" || displaced_path "$p" || shipped_ahead "$p"; then continue; fi
       flag=mine
     fi
     if same "$S/$p" "$R/${p#./}"; then
@@ -2459,35 +2503,37 @@ own_etc() {
 }
 # joined_etc: in a run that goes on after its scripts began, what settle has put in place below /etc since /etc was
 # copied for them, as S/put lists it, joins that copy, as no script has run since. So own_etc and trampled know it
-# as the plan's.
+# as the plan's. What the scripts found there before, which the user has taken away since, is kept first, as a run
+# that stopped keeps what changed meanwhile, in S/since/N, and only once that's in place does the copy for the
+# scripts change: S/since/N.tmp holds nothing that isn't still where it came from, so a stop anywhere leaves each
+# version in S/etc or S/since/N, and the next run, which deletes the half-made N.tmp, makes it again.
 joined_etc() {
   local p n=1
   [[ -d $S/etc && -f $S/put ]] || return 0
   while there "$S/since/$n"; do n=$((n + 1)); done
   rm -rf "$S/since/$n.tmp"
   while IFS= read -r -d '' p; do
-    if [[ $p != ./etc/* ]] || there "$G/$p" || ! entry "$R/${p#./}" || same "$S/$p" "$R/${p#./}"; then continue; fi
-    # What the scripts found there before, which the user has taken away since, is kept as a run that stopped keeps
-    # what changed meanwhile.
-    if entry "$S/$p"; then
+    if joining "$p" && entry "$S/$p"; then
       mkdir -p "$S/since/$n.tmp/${p%/*}"
-      rm -f "$W/piece"
-      cp -a "$S/$p" "$W/piece"
-      mv -T "$W/piece" "$S/since/$n.tmp/$p"
-    elif there "$S/$p"; then
-      continue
+      whole_file "$S/$p" "$S/since/$n.tmp/$p"
     fi
-    mkdir -p "$S/${p%/*}"
-    rm -f "$W/piece"
-    cp -a "$R/${p#./}" "$W/piece"
-    mv -T "$W/piece" "$S/$p"
   done < "$S/put"
   if [[ -d $S/since/$n.tmp ]]; then
     sync
     mv -T "$S/since/$n.tmp" "$S/since/$n"
   fi
+  while IFS= read -r -d '' p; do
+    if ! joining "$p" || { ! entry "$S/$p" && there "$S/$p"; }; then continue; fi
+    mkdir -p "$S/${p%/*}"
+    whole_file "$R/${p#./}" "$S/$p"
+  done < "$S/put"
   sync
   rm -f "$S/put"
+}
+# joining PATH: PATH is below /etc, settle has put it in place, so G holds nothing of it, it's there, and it isn't as
+# the copy for the scripts has it, so joined_etc joins it to that copy.
+joining() {
+  [[ $1 == ./etc/* ]] && ! there "$G/$1" && entry "$R/${1#./}" && ! same "$S/$1" "$R/${1#./}"
 }
 # shipped_ahead PATH: it's a file of settings of the user's package that the plan put in place before the package,
 # as the package shipped it, and is still so: it's the package's, not the user's.
@@ -2497,7 +2543,8 @@ shipped_ahead() { ahead_as_shipped "$1" && same "$P/$1" "$R/${1#./}"; }
 ahead_as_shipped() {
   local had=$P/var/lib/dpkg/status sum
   regular "$had" || had=$M/dpkg/status
-  awk -F '\t' -v p="$(printf '%s\0' "$1" | lines)" '$3 == p && $1 == "place" && $2 == "new" && $4 == "package" { found = 1 } END { exit !found }' "$S/decided" || return 1
+  # Through the environment, as -v would read a backslash in the name as the start of an escape.
+  want=$(printf '%s\0' "$1" | lines) awk -F '\t' '$3 == ENVIRON["want"] && $1 == "place" && $2 == "new" && $4 == "package" { found = 1 } END { exit !found }' "$S/decided" || return 1
   regular "$P/$1" && sum=$(md5sum < "$P/$1") && grep -qF -- " ${1#.} ${sum:0:32}" "$had"
 }
 # placed: once settle has put in place, after the scripts, what own_etc found still in G, it's the user's in the
@@ -2515,9 +2562,9 @@ placed() {
   flags | awk -F '\t' 'FILENAME == ARGV[1] { mine[$2]; next } !($2 in mine) { print } END { for (p in mine) print "mine\t" p }' "$W/placed" - > "$W/flags"
   checkpoint "$W/flags"
 }
-# lists_now FILE: "MD5  PATH" for each of dpkg's lists, whose names are plain.
+# lists_now FILE: "MD5  PATH" for each of dpkg's lists, whose names are plain, by name, as S/lists.later keeps it.
 lists_now() {
-  find -P "$R/var/lib/dpkg/info" -maxdepth 1 -name '*.list' -type f -print0 | xargs -0 -r md5sum > "$1"
+  find -P "$R/var/lib/dpkg/info" -maxdepth 1 -name '*.list' -type f -print0 | sort -z | xargs -0 -r md5sum > "$1"
 }
 # trampled: a file that came before the packages, and that one of them has overwritten with its own, or that
 # a script of theirs has deleted or, below /etc, changed, goes aside as the VM had it. Elsewhere a program
@@ -2538,7 +2585,7 @@ trampled() {
     find -P "$R/var/lib/dpkg/info" -maxdepth 1 -name '*.list' -type f -print > "$W/changed.lists"
   fi
   awk "$whole"' { f = $0; while ((getline line < f) > 0) print whole(line); close(f) }' "$W/changed.lists" | through in > "$W/shipped"
-  awk -F '\t' 'what == "shipped" { shipped[$0]; next } what == "displaced" { did[$0]; next }
+  awk -F '\t' 'what == "shipped" { shipped[$0]; next } what == "displaced" { if (NF == 3 && $3 == ".") did[$1]; next }
     $1 == "place" && $2 != "have" && !($3 in did) { print (($3 in shipped) && $2 == "new" ? ($4 == "package" ? "ahead" : "shipped") : "-"); print $2; print $3 }' \
     what=shipped "$W/shipped" what=displaced "$S/displaced" what=decided "$S/decided" | names > "$W/in"
   while IFS= read -r -d '' how && IFS= read -r -d '' what && IFS= read -r -d '' p; do
@@ -2601,7 +2648,8 @@ trampled() {
   # Each copy that a run that stopped made, of a file that a script has changed again.
   for k in "$S/since"/*; do
     [[ -d $k && $k != *.tmp ]] || continue
-    (cd "$k" && find -P . '(' -type f -o -type l ')' -print0) > "$W/in"
+    # By name, as keep lays and names them in this order.
+    (cd "$k" && find -P . '(' -type f -o -type l ')' -print0) | sort -z > "$W/in"
     while IFS= read -r -d '' p; do
       [[ ! $p =~ $remade ]] || continue
       ! same "$k/$p" "$R/${p#./}" || continue
@@ -2667,7 +2715,8 @@ installs() {
     # From here on until the run ends, the carry's own steps write below /etc: ready's dpkg already can.
     : > "$S/scripts"
     sync
-    if ready; then
+    ready
+    if [[ -z $down ]]; then
       if [[ -z $ending ]]; then
         step restore
         bring
@@ -2735,16 +2784,14 @@ resolve() {
     : > "$W/again.lines"
     awk -F '\t' -v OFS='\t' -v out="$W/out.lines" -v again="$W/again.lines" '
       what == "outcomes" { as[$1] = $2; same[$1] = $3; next }
-      what == "displaced" { away[$0]; next }
+      what == "displaced" { if (NF == 3 && $3 == ".") away[$1]; next }
       $1 == "wait" && as[$4] == "dpkg" { if ($2 != "info") print $3 "\t" $4 "\t" same[$4] > again; $1 = $2 == "info" ? "again" : "dpkg"; $2 = "-"; $4 = "" }
       $1 == "wait" && as[$4] == "aside" { $1 = "aside"; $2 = "system"; $4 = ""; print > out }
       $1 == "place" && ($3 in away) { $1 = "aside"; $2 = "system"; $4 = ""; print > out }
       { print }' what=outcomes "$W/outcomes" what=displaced "$S/displaced" what=decided "$S/decided" > "$S/decided.next"
     awk 'FILENAME == ARGV[1] { if ($2 == "wait") waits[$1]; next } $1 in waits' "$W/outcomes" "$S/keys" > "$S/keys.next"
-    # Each line of what goes aside so, whose path the list has.
-    : >> "$S/displaced.notes"
-    awk 'FILENAME == ARGV[1] { sub(/^\./, ""); away[++n] = $0 ": "; next } { for (i = 1; i <= n; i++) if (index($0, away[i]) == 1) { print; next } }' \
-      "$S/displaced" "$S/displaced.notes" >> "$S/named.displaced"
+    # The report's line of each that goes aside so, from the whole lines alone.
+    awk -F '\t' 'NF == 3 && $3 == "." { print $2 }' "$S/displaced" | names | tr '\0' '\n' >> "$S/named.displaced"
     altered
     undeleted
     elsewhere
@@ -2784,7 +2831,7 @@ resolve() {
   [[ ! -f $S/decided.next ]] || mv -T "$S/decided.next" "$S/decided"
   [[ ! -f $S/keys.next ]] || mv -T "$S/keys.next" "$S/keys"
   sync
-  rm -f "$S/displaced" "$S/displaced.notes" "$S/joined" "$S/resolved"
+  rm -f "$S/displaced" "$S/joined" "$S/resolved"
 }
 # rules: what dpkg was told by hand in the old system and wasn't in the new one. The scripts of packages
 # tell it such things too, and those that are here have done it again.
@@ -3184,7 +3231,8 @@ ended() {
   local rc=$?
   trap - EXIT
   set +e
-  give_back
+  # The run ends with its own status, and give_back says which daemon doesn't start again.
+  give_back || true
   [[ $rc == 0 || $rc == "$no_room" ]] || ! full || {
     log "the VM's disk is full"
     rc=$no_room
@@ -3206,8 +3254,9 @@ full() {
 gather() {
   local p of
   regular "$S/ended" || die "an earlier run left no mark of when it ended"
-  # Each path that a package has, with its list. dpkg's own files have plain names.
-  find -P "$R/var/lib/dpkg/info" -maxdepth 1 -name '*.list' -type f -print > "$W/lists"
+  # Each path that a package has, with its list, the first by name of those that have it. dpkg's own files have
+  # plain names.
+  find -P "$R/var/lib/dpkg/info" -maxdepth 1 -name '*.list' -type f -print | sort > "$W/lists"
   awk "$whole"' { f = $0; while ((getline line < f) > 0) print whole(line) "\t" f; close(f) }' "$W/lists" > "$W/packaged"
   (cd "$R/" && find -P . -xdev -path ./home -prune -o -path ./var/lib/devvm -prune -o -type l -cnewer "$S/ended" -print0) | lines |
     awk -F '\t' 'FILENAME == ARGV[1] { if (!($1 in of)) of[$1] = $2; next } { print $0; print (($0 in of) ? of[$0] : "") }' "$W/packaged" - | names > "$W/in"

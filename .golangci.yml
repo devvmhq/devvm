@@ -108,11 +108,21 @@ linters:
           allow:
             - $gostd
             - github.com/devvmhq/devvm
+        # The repo's own checks, which scripts/ and CI run: the standard
+        # library alone, tests included, so nothing of devvm's decides
+        # which of its checks run.
+        testcheck:
+          list-mode: strict
+          files:
+            - "**/internal/testcheck/**"
+          allow:
+            - $gostd
         main:
           list-mode: strict
           files:
             - $all
             - "!$test"
+            - "!**/internal/testcheck/**"
             - "!**/internal/cosign/**"
             - "!**/cmd/devvm-cosign/**"
             - "!**/internal/basebuild/**"
@@ -149,6 +159,7 @@ linters:
           list-mode: strict
           files:
             - $test
+            - "!**/internal/testcheck/**"
             - "!**/internal/proxy/**"
             - "!**/internal/landlock/**"
             - "!**/internal/daemon/**"
@@ -265,6 +276,12 @@ linters:
       # its run's context, and logs to its stderr and prints a key on its
       # stdout.
       - path: ^cmd/devvm-basebuild/
+        linters: [forbidigo]
+        text: os\.(Exit|Stdout|Stderr)|context\.(Background|TODO)
+      # testcheck is the repo's own checks, which scripts/ and CI run: its
+      # main exits with its status, makes its run's context, and prints its
+      # answer to stdout and what went wrong to stderr.
+      - path: ^internal/testcheck/main\.go$
         linters: [forbidigo]
         text: os\.(Exit|Stdout|Stderr)|context\.(Background|TODO)
       - path: ^internal/cosign/(github|app)\.go$

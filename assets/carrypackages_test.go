@@ -313,41 +313,8 @@ func homeIs(t *testing.T, c *carrier, want map[string]string) {
 	}
 }
 
-// What the user does in such a folder after a run that stopped, at any
-// command, stays, when the next run goes on and when it gives up.
-func TestCarryLinksOutStopped(t *testing.T) {
-	t.Parallel()
-	for _, fails := range []string{"", "configure"} {
-		for _, closing := range []bool{false, true} {
-			t.Run(fails+map[bool]string{false: "-goes-on", true: "-gives-up"}[closing], func(t *testing.T) {
-				t.Parallel()
-				d, vm := siteVM("var/lib/sl/", forest{"var/lib/sl": aLink("../../home/me/site")})
-				d.Fails = fails
-				c := newCarrier(t, vm)
-				c.archive(t, d, libsl)
-				stops, restore := c.stops(t, "")
-				for _, s := range stops {
-					restore(s)
-					c.put(t, "home/me/site/index", "newer")
-					c.put(t, "home/me/site/new", "new")
-					if !closing {
-						c.whole(t)
-					} else if out, code := c.carry(t, "close"); code != 0 || !strings.HasSuffix(out, "\ndevvm-carry done\n") {
-						t.Fatalf("stopped at %s, exit %d:\n%s", filepath.Base(s), code, out)
-					}
-					for p, want := range map[string]string{"index": "newer", "new": "new", "sub/x": "mine"} {
-						if got := c.read(t, "home/me/site/"+p); got != want {
-							t.Fatalf("stopped at %s, %s in the home is %q, want %q", filepath.Base(s), p, got, want)
-						}
-					}
-				}
-			})
-		}
-	}
-}
-
-// Such a link is named for a file that isn't as its package ships it, and
-// not when the user has all of the package's files there.
+// A link out of the system is named for a file that isn't as its package
+// ships it, and not when the user has all of the package's files there.
 func TestCarryLinksOutNamed(t *testing.T) {
 	t.Parallel()
 	for name, body := range map[string]string{"as shipped": "the package's", "the user's": "mine"} {
@@ -436,24 +403,6 @@ func linkedSince(t *testing.T, runs int) (*carrier, deb) {
 	}
 	must(t, os.Remove(filepath.Join(c.dir, updateFile)))
 	return c, d
-}
-
-// A later run that stops at any command, after two that waited, leaves the
-// user's folder as it was.
-func TestCarryLinksOutSinceStopped(t *testing.T) {
-	t.Parallel()
-	c, d := linkedSince(t, 2)
-	c.archive(t, d, libsl)
-	stops, restore := c.stops(t, "")
-	for _, s := range stops {
-		restore(s)
-		c.whole(t)
-		for p, want := range map[string]string{"index": "mine", "sub/x": "mine", "new": ""} {
-			if got := c.read(t, "home/me/site/"+p); got != want {
-				t.Fatalf("stopped at %s, %s in the home is %q, want %q", filepath.Base(s), p, got, want)
-			}
-		}
-	}
 }
 
 // Settings that the user wrote after the first run, over two that waited,
@@ -682,6 +631,9 @@ func laterRuns(t *testing.T, a, b deb, mine string) *carrier {
 	if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 2\n") {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
+	if c.what("carry/tmp") {
+		t.Error("a run that leaves packages waiting leaves its lists")
+	}
 	if mine != "" {
 		c.put(t, "etc/x", mine)
 	}
@@ -690,64 +642,6 @@ func laterRuns(t *testing.T, a, b deb, mine string) *carrier {
 	unfetched.Unfetched = true
 	c.archive(t, a, unfetched)
 	return c
-}
-
-// An edit that the user makes to their /etc/x while a later run is stopped
-// is aside once a script changes the file in the run after.
-func TestCarryEditWhileStopped(t *testing.T) {
-	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/x"}
-	c := laterRuns(t, a, b, "v1")
-	unfetched := b
-	unfetched.Unfetched = true
-	// Each stop with /etc copied and the installs to come.
-	c.stopsWhere(t, func() bool {
-		return c.what("carry/later") && c.what("carry/etc") && !c.what("carry/did.installs") && !c.what("carry.done")
-	}, func(s string) {
-		c.put(t, "etc/x", "v2")
-		c.archive(t, a, unfetched)
-		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
-		}
-	}, func(s string) {
-		c.archive(t, a, b)
-		c.whole(t)
-		found := false
-		for _, n := range []string{"", ".1", ".2", ".3"} {
-			found = found || strings.HasSuffix(c.at(t, carryAside+"/etc/x"+n), " v2")
-		}
-		if !found {
-			t.Fatalf("stopped at %s, the user's v2 is gone: /etc/x is %q\n%s", s, c.read(t, "etc/x"), c.report(t))
-		}
-	})
-}
-
-// A package's own /etc/x, which took the place of the user's in a later run
-// that stopped after its installs, is the package's in the run after.
-func TestCarryKeptThenAStopAfterInstalls(t *testing.T) {
-	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/x"}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/x"}
-	c := laterRuns(t, a, b, "mine")
-	unfetched := b
-	unfetched.Unfetched = true
-	// Each stop after the installs.
-	c.stopsWhere(t, func() bool { return c.what("carry/did.installs") && !c.what("carry.done") }, func(s string) {
-		c.archive(t, a, unfetched)
-		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
-		}
-	}, func(s string) {
-		c.archive(t, a, b)
-		c.whole(t)
-		if got := c.at(t, carryAside+"/etc/x"); !strings.HasSuffix(got, " mine") {
-			t.Errorf("stopped at %s, the user's copy is %q", s, got)
-		}
-		if got, r := c.at(t, carryAside+"/etc/x.1"), c.report(t); got != "" || strings.Contains(r, "/etc/x.1") {
-			t.Fatalf("stopped at %s, a's own file is aside too, as %q:\n%s", s, got, r)
-		}
-	})
 }
 
 // Without a whole record of what /etc held when the last run ended, a file
@@ -805,32 +699,49 @@ func asideAs(t *testing.T, c *carrier, name, want string) bool {
 	return false
 }
 
-// stopsWhere runs the carry's stops that pass, does what between the stop
-// and the run that goes on, and checks after it. It fails without one. The
-// stops are in t's parts (stopsLeast), and it goes on only from those that
-// pass of the parts in this shard, but every shard that has one checks that
-// one passes. It returns whether every stop that passes was gone on from
-// here, for a case that checks something of all of them.
-func (c *carrier) stopsWhere(t *testing.T, pass func() bool, between, after func(stop string)) (all bool) {
+// asideNamed says whether a copy of /etc/name that holds want is aside, as asideAs has it, and the report names
+// it: the copy in the path's own place by a line of the path's, and a copy beside an earlier one by the line
+// that gives its name.
+func asideNamed(t *testing.T, c *carrier, name, want string) bool {
 	t.Helper()
-	stops, restore, here := stopsLeast(t, c, "", 20)
-	tried, all := 0, true
+	report := c.report(t)
+	for _, n := range []string{"", ".1", ".2", ".3", ".4"} {
+		if !strings.HasSuffix(c.at(t, carryAside+"/etc/"+name+n), " "+want) {
+			continue
+		}
+		if n == "" {
+			return strings.Contains(report, "/etc/"+name+": ")
+		}
+		return strings.Contains(report, "/etc/"+name+": it's /var/lib/devvm/carried/etc/"+name+n+", ")
+	}
+	return false
+}
+
+// stopsWhere runs the carry's stops that pass, does what between the stop
+// and the run that goes on, and checks after it, each in the part of t's
+// that the stop is in (u.each). It fails without one: every run that has
+// one of t's parts checks that some stop passes. It returns whether every
+// stop that passes was gone on from in this run, for a case that checks
+// something of all of them.
+func (c *carrier) stopsWhere(t *testing.T, u *stopUnits, pass func() bool, between, after func(t *testing.T, stop string)) (all bool) {
+	t.Helper()
+	stops, restore := stopsLeast(t, u, c, "", 20)
+	var passed []string
 	for _, s := range stops {
 		restore(s)
-		if !pass() {
-			continue
+		if pass() {
+			passed = append(passed, s)
 		}
-		tried++
-		if !here(s) {
-			all = false
-			continue
-		}
-		between(filepath.Base(s))
-		after(filepath.Base(s))
 	}
-	if tried == 0 {
+	if len(passed) == 0 {
 		t.Fatal("no stop where the case is")
 	}
+	all = !slices.ContainsFunc(passed, func(s string) bool { return !u.in(t, s) })
+	u.each(t, passed, func(t *testing.T, s string) {
+		restore(s)
+		between(t, filepath.Base(s))
+		after(t, filepath.Base(s))
+	})
 	return all
 }
 
@@ -840,109 +751,24 @@ func (c *carrier) what(p string) bool {
 	return err == nil
 }
 
-// An edit that the user makes while a run is stopped after its installs, in
-// the first run or a later one, is aside when a script changes the file in
-// the run after.
-func TestCarryEditAfterTheInstallsStop(t *testing.T) {
-	t.Parallel()
-	for _, first := range []bool{true, false} {
-		t.Run(map[bool]string{true: "first", false: "later"}[first], func(t *testing.T) {
-			t.Parallel()
-			a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/x"}
-			b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/x"}
-			unfetched := b
-			unfetched.Unfetched = true
-			var c *carrier
-			if first {
-				a.Writes = ""
-				c = newCarrier(t, installedVM(forest{"opt/o": aFile("o")}, a, b))
-				must(t, os.WriteFile(filepath.Join(c.dir, updateFile), []byte(offline), 0o600))
-			} else {
-				c = laterRuns(t, a, b, "")
-			}
-			c.stopsWhere(t, func() bool { return c.what("carry/did.installs") && !c.what("carry.done") }, func(s string) {
-				c.put(t, "etc/x", "mine")
-				if first {
-					must(t, os.WriteFile(filepath.Join(c.dir, updateFile), []byte(offline), 0o600))
-				} else {
-					c.archive(t, a, unfetched)
-				}
-				if out, code := c.carry(t); code != 0 || !strings.HasSuffix(out, "\ndevvm-carry done\n") {
-					t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
-				}
-				_ = os.Remove(filepath.Join(c.dir, updateFile))
-				c.archive(t, a, b)
-			}, func(s string) {
-				c.whole(t)
-				if !asideAs(t, c, "x", "mine") {
-					t.Fatalf("stopped at %s, the user's edit is gone: /etc/x is %q\n%s", s, c.read(t, "etc/x"), c.report(t))
-				}
-			})
-		})
-	}
-}
-
-// A file that the user makes while the first run is stopped before a
-// package's script writes it is aside.
-func TestCarryEditBeforeTheScripts(t *testing.T) {
-	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/y"}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Unfetched: true}
-	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o")}, a, b))
-	c.archive(t, a, b)
-	c.stopsWhere(t, func() bool { return !c.what("carry/did.installs") && !c.what("carry.done") && c.read(t, "etc/y") == "" }, func(s string) {
-		c.put(t, "etc/y", "mine")
-		c.archive(t, a, b)
-		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
-		}
-	}, func(s string) {
-		if c.read(t, "etc/y") != "mine" && !asideAs(t, c, "y", "mine") {
-			t.Fatalf("stopped at %s, the user's y is gone: /etc/y is %q\n%s", s, c.read(t, "etc/y"), c.report(t))
-		}
-	})
-}
-
-// What a later run that stopped wrote itself may be the user's when it goes
-// on, and the report never says it's theirs for sure.
-func TestCarryStoppedRunsOwnWrites(t *testing.T) {
-	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/x"}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/x"}
-	unfetched := b
-	unfetched.Unfetched = true
-	c := laterRuns(t, a, b, "")
-	c.stopsWhere(t, func() bool { return c.what("carry/later") && !c.what("carry.done") && c.read(t, "etc/x") == "a" }, func(s string) {
-		c.archive(t, a, unfetched)
-		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
-		}
-		c.archive(t, a, b)
-	}, func(s string) {
-		c.whole(t)
-		if r := c.report(t); strings.Contains(r, "/etc/x: a package's script has changed or deleted it, so") {
-			t.Fatalf("stopped at %s, a's own /etc/x is named as the user's for sure:\n%s", s, r)
-		}
-	})
-}
-
 // A file of the user's that a later run's script changed before the run
 // stopped may be theirs after it, never theirs for sure.
 func TestCarryStoppedOverTheUsers(t *testing.T) {
 	t.Parallel()
+	u := stopCase(t)
 	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/x"}
 	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/x"}
 	unfetched := b
 	unfetched.Unfetched = true
 	c := laterRuns(t, a, b, "v1")
-	c.stopsWhere(t, func() bool {
+	c.stopsWhere(t, u, func() bool {
 		return c.what("carry/later") && c.what("carry/etc") && !c.what("carry/did.installs") && !c.what("carry.done") && c.read(t, "etc/x") == "a"
-	}, func(s string) {
+	}, func(t *testing.T, s string) {
 		c.archive(t, a, unfetched)
 		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
 			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
 		}
-	}, func(s string) {
+	}, func(t *testing.T, s string) {
 		if c.read(t, "etc/x") == "a" && strings.Contains(c.read(t, carryMove+"/carry/etc.rec"), "\tmine\t./etc/x\n") {
 			t.Fatalf("stopped at %s, a's own /etc/x is the user's for sure:\n%s", s, c.read(t, carryMove+"/carry/etc.rec"))
 		}
@@ -990,76 +816,23 @@ exec `+tar+` "$@"`)
 	}
 }
 
-// The system's own file where the plan meant to put the user's isn't the
-// user's either after a stop before the scripts.
-func TestCarryLateIsNotTheUsersAfterAStop(t *testing.T) {
-	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/plain"}
-	unfetched := b
-	unfetched.Unfetched = true
-	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o"), "etc/plain": aFile("mine")}, a, b))
-	tar := c.behind(t, "tar")
-	c.fake(t, "tar", `if [ "$1" = -x ] && [ ! -e "$T/made" ]; then echo new > "$R/etc/plain"; : > "$T/made"; fi
-exec `+tar+` "$@"`)
-	c.archive(t, a, unfetched)
-	c.stopsWhere(t, func() bool {
-		return c.read(t, "etc/plain") == "new\n" && !c.what("carry/scripts") && !c.what("carry/did.installs") && !c.what("carry.done")
-	}, func(s string) {
-		c.archive(t, a, unfetched)
-		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
-		}
-		c.archive(t, a, b)
-	}, func(s string) {
-		if rec := c.read(t, carryMove+"/carry/etc.rec"); strings.Contains(rec, "\tmine\t./etc/plain\n") {
-			t.Fatalf("stopped at %s, the system's /etc/plain is the user's:\n%s", s, rec)
-		}
-		c.whole(t)
-		// The system's write can't be told from the user's, so it may be aside, but only as one that may be theirs.
-		if got, r := c.at(t, carryAside+"/etc/plain.1"), c.report(t); got != "" && !strings.Contains(r, "/etc/plain: a package's script has changed or deleted it, and it may be yours, so") {
-			t.Fatalf("stopped at %s, the system's plain is aside as %q, and not as one that may be the user's:\n%s", s, got, r)
-		}
-	})
-}
-
-// A file that the user makes while the first run is stopped before its first
-// record is aside when a package's script writes it.
-func TestCarryEditBeforeTheFirstRecord(t *testing.T) {
-	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/y"}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Unfetched: true}
-	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o")}, a, b))
-	c.archive(t, a, b)
-	c.stopsWhere(t, func() bool { return c.what("carry.running") && !c.what("carry/etc.rec") }, func(s string) {
-		c.put(t, "etc/y", "mine")
-		c.archive(t, a, b)
-		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
-		}
-	}, func(s string) {
-		if c.read(t, "etc/y") != "mine" && !asideAs(t, c, "y", "mine") {
-			t.Fatalf("stopped at %s, the user's y is gone: /etc/y is %q\n%s", s, c.read(t, "etc/y"), c.report(t))
-		}
-	})
-}
-
 // A file that the user makes while the first run is stopped in its plan is
 // aside when a package's script writes it.
 func TestCarryEditDuringThePlan(t *testing.T) {
 	t.Parallel()
+	u := stopCase(t)
 	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/y"}
 	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Unfetched: true}
 	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o")}, a, b))
 	c.archive(t, a, b)
 	must(t, os.WriteFile(filepath.Join(c.dir, stopsInThePlan), nil, 0o600))
-	c.stopsWhere(t, func() bool { return c.what("carry.running") && !c.what("carry/planned") }, func(s string) {
+	c.stopsWhere(t, u, func() bool { return c.what("carry.running") && !c.what("carry/planned") }, func(t *testing.T, s string) {
 		c.put(t, "etc/y", "mine")
 		c.archive(t, a, b)
 		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
 			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
 		}
-	}, func(s string) {
+	}, func(t *testing.T, s string) {
 		if c.read(t, "etc/y") != "mine" && !asideAs(t, c, "y", "mine") {
 			t.Fatalf("stopped at %s, the user's y is gone: /etc/y is %q\n%s", s, c.read(t, "etc/y"), c.report(t))
 		}
@@ -1074,6 +847,7 @@ func TestCarryEditOfThePlannedWhileStopped(t *testing.T) {
 	for _, now := range []bool{true, false} {
 		t.Run(map[bool]string{true: "now", false: "next"}[now], func(t *testing.T) {
 			t.Parallel()
+			u := stopCase(t)
 			a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}}
 			b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}}
 			if now {
@@ -1085,9 +859,9 @@ func TestCarryEditOfThePlannedWhileStopped(t *testing.T) {
 			unfetched.Unfetched = true
 			c := newCarrier(t, installedVM(forest{"opt/o": aFile("o"), "etc/x": aFile("v0")}, a, b))
 			c.archive(t, a, unfetched)
-			c.stopsWhere(t, func() bool {
+			c.stopsWhere(t, u, func() bool {
 				return c.read(t, "etc/x") == "v0" && !c.what("carry/scripts") && !c.what("carry/did.installs") && !c.what("carry.done")
-			}, func(s string) {
+			}, func(t *testing.T, s string) {
 				c.put(t, "etc/x", "v1")
 				c.archive(t, a, unfetched)
 				if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
@@ -1097,7 +871,7 @@ func TestCarryEditOfThePlannedWhileStopped(t *testing.T) {
 					t.Fatalf("stopped at %s, the user's edit is named a script's:\n%s", s, r)
 				}
 				c.archive(t, a, b)
-			}, func(s string) {
+			}, func(t *testing.T, s string) {
 				c.whole(t)
 				if c.read(t, "etc/x") != "v1" && !asideAs(t, c, "x", "v1") {
 					t.Fatalf("stopped at %s, the user's v1 is gone: /etc/x is %q\n%s", s, c.read(t, "etc/x"), c.report(t))
@@ -1105,75 +879,6 @@ func TestCarryEditOfThePlannedWhileStopped(t *testing.T) {
 			})
 		})
 	}
-}
-
-// The new stack's own version that the first run puts beside the user's
-// edited file is nobody's, also after a stop before the scripts.
-func TestCarryBesideIsNobodys(t *testing.T) {
-	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/git.conf.dpkg-dist"}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}}
-	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o"), "etc/git.conf": aFile("git 1\nmine\n")}, a, b))
-	c.archive(t, a, b)
-	c.stopsWhere(t, func() bool {
-		return c.read(t, "etc/git.conf.dpkg-dist") == "git 2\n" && !c.what("carry/scripts") && !c.what("carry/did.installs") && !c.what("carry.done")
-	}, func(string) {
-		c.archive(t, a, b)
-		c.whole(t)
-	}, func(s string) {
-		if r := c.report(t); strings.Contains(r, "/etc/git.conf.dpkg-dist") {
-			t.Fatalf("stopped at %s, the stack's git.conf.dpkg-dist is named:\n%s", s, r)
-		}
-	})
-}
-
-// The user's edit to their file while a later run is stopped before its
-// scripts is theirs for sure.
-func TestCarryLaterEditBeforeTheScripts(t *testing.T) {
-	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/x"}
-	c := laterRuns(t, a, b, "v1")
-	c.archive(t, a, b)
-	c.stopsWhere(t, func() bool {
-		return c.what("carry/later") && !c.what("carry/scripts") && !c.what("carry/did.installs") && !c.what("carry.done")
-	}, func(string) {
-		c.put(t, "etc/x", "v2")
-		c.archive(t, a, b)
-		c.whole(t)
-	}, func(s string) {
-		if !asideAs(t, c, "x", "v2") || !strings.Contains(c.report(t), "/etc/x: a package's script has changed or deleted it, so") {
-			t.Fatalf("stopped at %s, the user's v2 isn't named theirs:\n%s", s, c.report(t))
-		}
-	})
-}
-
-// A file that the plan puts in place is the user's whatever a package's
-// list says of it, also after a stop before the scripts.
-func TestCarryPlannedLikeShipped(t *testing.T) {
-	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/q.conf"}
-	unfetched := b
-	unfetched.Unfetched = true
-	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o"), "etc/q.conf": aFile("q\n")}, a, b))
-	status := c.read(t, "var/lib/dpkg/status")
-	c.put(t, "var/lib/dpkg/status", strings.TrimRight(status, "\n")+"\n\nPackage: z\nStatus: install ok installed\nArchitecture: all\nVersion: 1\nConffiles:\n /etc/q.conf "+md5Of("q\n")+"\n")
-	c.archive(t, a, unfetched)
-	c.stopsWhere(t, func() bool {
-		return c.read(t, "etc/q.conf") == "q\n" && !c.what("carry/scripts") && !c.what("carry/did.installs") && !c.what("carry.done")
-	}, func(s string) {
-		c.archive(t, a, unfetched)
-		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
-		}
-		c.archive(t, a, b)
-	}, func(s string) {
-		c.whole(t)
-		if !asideAs(t, c, "q.conf", "q\n") {
-			t.Fatalf("stopped at %s, the user's q.conf is gone\n%s", s, c.report(t))
-		}
-	})
 }
 
 // A file of settings that an upgrade between runs left just as its package
@@ -1222,70 +927,44 @@ func TestCarryMixedThatCouldntGoIn(t *testing.T) {
 // for a later run.
 func TestCarryPlannedWithoutARecordAfterTheScripts(t *testing.T) {
 	t.Parallel()
+	u := stopCase(t)
 	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}}
 	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}}
 	unfetched := b
 	unfetched.Unfetched = true
 	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o"), "etc/x": aFile("v0")}, a, b))
 	c.archive(t, a, unfetched)
-	c.stopsWhere(t, func() bool {
+	c.stopsWhere(t, u, func() bool {
 		return c.what("carry/did.installs") && !c.what("carry.done")
-	}, func(s string) {
+	}, func(t *testing.T, s string) {
 		_ = os.Remove(filepath.Join(c.root, carryMove, "carry/etc.rec"))
 		c.archive(t, a, unfetched)
 		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
 			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
 		}
-	}, func(s string) {
+	}, func(t *testing.T, s string) {
 		if rec := c.read(t, carryMove+"/carry/etc.rec"); !strings.Contains(rec, "\tmaybe\t./etc/x\n") {
 			t.Fatalf("stopped at %s, /etc/x isn't one that may be the user's:\n%s", s, rec)
 		}
 	})
 }
 
-// A link that the user makes while a later run is stopped after its scripts
-// began, or before that run, is still theirs in the run after, where a
-// package's script puts a file in its place.
-func TestCarryLinkKeptOverRuns(t *testing.T) {
+// A link that the user makes before a later run is still theirs in the run
+// after, where a package's script puts a file in its place.
+func TestCarryLinkKeptOverRunsBefore(t *testing.T) {
 	t.Parallel()
 	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}}
 	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/l", Replaces: true}
-	unfetched := b
-	unfetched.Unfetched = true
-	link := func(t *testing.T, c *carrier) {
-		t.Helper()
-		must(t, os.Symlink("/srv/mine", filepath.Join(c.root, "etc/l")))
+	c := laterRuns(t, a, b, "")
+	must(t, os.Symlink("/srv/mine", filepath.Join(c.root, "etc/l")))
+	if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
+		t.Fatalf("exit %d:\n%s", code, out)
 	}
-	last := func(t *testing.T, c *carrier) {
-		t.Helper()
-		c.archive(t, a, b)
-		c.whole(t)
-		if !asideAs(t, c, "l", "/srv/mine") {
-			t.Fatalf("the user's link is gone: %q\n%s", c.at(t, "etc/l"), c.report(t))
-		}
+	c.archive(t, a, b)
+	c.whole(t)
+	if !asideAs(t, c, "l", "/srv/mine") {
+		t.Fatalf("the user's link is gone: %q\n%s", c.at(t, "etc/l"), c.report(t))
 	}
-	t.Run("before", func(t *testing.T) {
-		t.Parallel()
-		c := laterRuns(t, a, b, "")
-		link(t, c)
-		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-			t.Fatalf("exit %d:\n%s", code, out)
-		}
-		last(t, c)
-	})
-	t.Run("stopped", func(t *testing.T) {
-		t.Parallel()
-		c := laterRuns(t, a, b, "")
-		c.stopsWhere(t, func() bool {
-			return c.what("carry/later") && c.what("carry/scripts") && !c.what("carry/did.installs") && !c.what("carry.done")
-		}, func(s string) {
-			link(t, c)
-			c.archive(t, a, unfetched)
-			if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-				t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
-			}
-		}, func(string) { last(t, c) })
-	})
 }
 
 // A file that goes while /etc is read has it read again.
@@ -1315,17 +994,18 @@ func TestCarryEditBeforeSettle(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			u := stopCase(t)
 			a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/" + tc.file}
 			b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}}
 			c := newCarrier(t, installedVM(forest{"opt/o": aFile("o"), "etc/" + tc.file: aFile(tc.old)}, a, b))
 			c.archive(t, a, b)
-			c.stopsWhere(t, func() bool {
+			c.stopsWhere(t, u, func() bool {
 				return c.what("carry/etc.rec") && c.read(t, "etc/"+tc.file) == tc.there && !c.what("carry/scripts") && !c.what("carry.done")
-			}, func(string) {
+			}, func(t *testing.T, _ string) {
 				c.put(t, "etc/"+tc.file, tc.edit)
 				c.archive(t, a, b)
 				c.whole(t)
-			}, func(s string) {
+			}, func(t *testing.T, s string) {
 				if c.read(t, "etc/"+tc.file) != tc.edit && !asideAs(t, c, tc.file, tc.edit) {
 					t.Fatalf("stopped at %s, the user's edit is gone: /etc/%s is %q\n%s", s, tc.file, c.read(t, "etc/"+tc.file), c.report(t))
 				}
@@ -1339,28 +1019,6 @@ func TestCarryEditBeforeSettle(t *testing.T) {
 			})
 		})
 	}
-}
-
-// An edit of a file that the plan put in place, while the first run is
-// stopped before its scripts, is the user's also when the record is gone.
-func TestCarryEditOfThePlannedWithoutARecord(t *testing.T) {
-	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/x"}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}}
-	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o"), "etc/x": aFile("v0")}, a, b))
-	c.archive(t, a, b)
-	c.stopsWhere(t, func() bool {
-		return c.read(t, "etc/x") == "v0" && !c.what("carry/scripts") && !c.what("carry/did.installs") && !c.what("carry.done")
-	}, func(string) {
-		c.put(t, "etc/x", "v1")
-		_ = os.Remove(filepath.Join(c.root, carryMove, "carry/etc.rec"))
-		c.archive(t, a, b)
-		c.whole(t)
-	}, func(s string) {
-		if c.read(t, "etc/x") != "v1" && !asideAs(t, c, "x", "v1") {
-			t.Fatalf("stopped at %s, the user's v1 is gone: /etc/x is %q\n%s", s, c.read(t, "etc/x"), c.report(t))
-		}
-	})
 }
 
 // The user's link below /etc leads to a file of a package that waits, so the
@@ -1383,71 +1041,22 @@ func TestCarrySecondSettleLinkLater(t *testing.T) {
 	}
 }
 
-// The user's new /etc/y can't go in place at the first settle, as something
-// came there while the first run was stopped before it; a's script deletes
-// that, so the second settle puts the user's in place. A later run's script
-// of b writes /etc/y: the user's is aside.
-func TestCarrySecondSettleFileLater(t *testing.T) {
-	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Deletes: "etc/y"}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/y"}
-	unfetched := b
-	unfetched.Unfetched = true
-	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o"), "etc/y": aFile("mine")}, a, b))
-	c.archive(t, a, unfetched)
-	c.stopsWhere(t, func() bool {
-		return c.what("carry/staged") && !c.what("carry/scripts") && !c.what("carry/etc") && !c.what("carry.done") && c.read(t, "etc/y") != "mine"
-	}, func(s string) {
-		c.put(t, "etc/y", "system")
-		c.archive(t, a, unfetched)
-		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
-		}
-		c.archive(t, a, b)
-		c.whole(t)
-	}, func(s string) {
-		if !asideAs(t, c, "y", "mine") {
-			t.Fatalf("stopped at %s, the user's /etc/y is gone: %q\n%s", s, c.at(t, "etc/y"), c.report(t))
-		}
-	})
-}
-
-// A run that stops before the first record goes on without one, and the new
-// stack's own link below /etc isn't the user's: a script that replaces it
-// names nothing.
-func TestCarryStacksLinkWithoutARecord(t *testing.T) {
-	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/link", Replaces: true}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Unfetched: true}
-	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o")}, a, b))
-	c.archive(t, a, b)
-	c.stopsWhere(t, func() bool { return c.what("carry.running") && !c.what("carry/etc.rec") && c.what("carry/planned") }, func(s string) {
-		c.archive(t, a, b)
-		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
-		}
-	}, func(s string) {
-		if r := c.report(t); strings.Contains(r, "/etc/link") {
-			t.Fatalf("stopped at %s, the stack's link is named:\n%s", s, r)
-		}
-	})
-}
-
 // A file that the plan put in place, which the user deletes while the first
 // run is stopped before its scripts, isn't said to be a script's doing.
 func TestCarryPlacedDeletedWhileStopped(t *testing.T) {
 	t.Parallel()
+	u := stopCase(t)
 	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}}
 	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}}
 	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o"), "etc/x": aFile("v0")}, a, b))
 	c.archive(t, a, b)
-	c.stopsWhere(t, func() bool {
+	c.stopsWhere(t, u, func() bool {
 		return c.read(t, "etc/x") == "v0" && !c.what("carry/etc") && !c.what("carry/scripts") && !c.what("carry/did.installs") && !c.what("carry.done")
-	}, func(string) {
+	}, func(t *testing.T, _ string) {
 		must(t, os.Remove(filepath.Join(c.root, "etc/x")))
 		c.archive(t, a, b)
 		c.whole(t)
-	}, func(s string) {
+	}, func(t *testing.T, s string) {
 		if r := c.report(t); !asideAs(t, c, "x", "v0") || strings.Contains(r, "/etc/x: a package's script") {
 			t.Fatalf("stopped at %s, the report says:\n%s", s, r)
 		}
@@ -1460,17 +1069,18 @@ func TestCarryPlacedDeletedWhileStopped(t *testing.T) {
 // gone, as nothing changed it.
 func TestCarryStacksFileWithoutARecord(t *testing.T) {
 	t.Parallel()
+	u := stopCase(t)
 	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/git.conf"}
 	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}}
 	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o"), "etc/git.conf": aFile("git 1\nmine\n")}, a, b))
 	c.archive(t, a, b)
-	c.stopsWhere(t, func() bool {
+	c.stopsWhere(t, u, func() bool {
 		return c.what("carry/etc.rec") && c.read(t, "etc/git.conf") == "git 2\n" && !c.what("carry/scripts") && !c.what("carry.done")
-	}, func(string) {
+	}, func(t *testing.T, _ string) {
 		_ = os.Remove(filepath.Join(c.root, carryMove, "carry/etc.rec"))
 		c.archive(t, a, b)
 		c.whole(t)
-	}, func(s string) {
+	}, func(t *testing.T, s string) {
 		if asideAs(t, c, "git.conf", "git 2\n") || !asideAs(t, c, "git.conf", "git 1\nmine\n") || c.at(t, carryAside+"/etc/git.conf.1") != "" {
 			t.Fatalf("stopped at %s, what's aside isn't the user's alone:\n%s", s, c.report(t))
 		}
@@ -1497,17 +1107,18 @@ func TestCarryMixedScript(t *testing.T) {
 // aside when a package's script rewrites it.
 func TestCarryMixedEditedBeforeSettle(t *testing.T) {
 	t.Parallel()
+	u := stopCase(t)
 	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/environment"}
 	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}}
 	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o"), "etc/environment": aFile("PATH=/usr/bin\nMINE=1\n")}, a, b))
 	c.archive(t, a, b)
-	c.stopsWhere(t, func() bool {
+	c.stopsWhere(t, u, func() bool {
 		return c.what("carry/etc.rec") && !strings.Contains(c.read(t, "etc/environment"), "MINE") && !c.what("carry/scripts") && !c.what("carry.done")
-	}, func(string) {
+	}, func(t *testing.T, _ string) {
 		c.put(t, "etc/environment", "LATER=1\n")
 		c.archive(t, a, b)
 		c.whole(t)
-	}, func(s string) {
+	}, func(t *testing.T, s string) {
 		if c.read(t, "etc/environment") != "LATER=1\n" && !asideAs(t, c, "environment", "LATER=1\n") {
 			t.Fatalf("stopped at %s, the user's edit is gone: /etc/environment is %q\n%s", s, c.read(t, "etc/environment"), c.report(t))
 		}
@@ -1519,6 +1130,7 @@ func TestCarryMixedEditedBeforeSettle(t *testing.T) {
 // of where the user's copy is.
 func TestCarryKeptAgainInALaterRun(t *testing.T) {
 	t.Parallel()
+	u := stopCase(t)
 	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/x"}
 	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/x"}
 	c := laterRuns(t, a, b, "v1")
@@ -1529,14 +1141,14 @@ func TestCarryKeptAgainInALaterRun(t *testing.T) {
 	c.put(t, "etc/x", "v2")
 	c.archive(t, a, b)
 	tried := 0
-	all := c.stopsWhere(t, func() bool {
+	all := c.stopsWhere(t, u, func() bool {
 		// Once this run has named v2, or put it aside to name it, it doesn't again.
 		return c.what("carry/later") && c.what("carry/scripts") && c.read(t, "etc/x") == "b" && !strings.Contains(c.read(t, carryMove+"/carry/named.since"), "/etc/x") &&
 			!c.what("carry/keeping") && !c.what("carry/did.installs") && !c.what("carry.done")
-	}, func(string) {
+	}, func(t *testing.T, _ string) {
 		c.archive(t, a, b)
 		c.whole(t)
-	}, func(s string) {
+	}, func(t *testing.T, s string) {
 		if !asideAs(t, c, "x", "v2") {
 			t.Fatalf("stopped at %s, the user's v2 is gone\n%s", s, c.report(t))
 		}
@@ -1558,6 +1170,7 @@ func TestCarryKeptAgainInALaterRun(t *testing.T) {
 // that file a second copy.
 func TestCarryLaterKeepStop(t *testing.T) {
 	t.Parallel()
+	u := stopCase(t)
 	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/x"}
 	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/x"}
 	unfetched := b
@@ -1573,12 +1186,12 @@ func TestCarryLaterKeepStop(t *testing.T) {
 	}
 	c.put(t, "etc/x", "v2")
 	c.archive(t, a, b)
-	c.stopsWhere(t, func() bool {
+	c.stopsWhere(t, u, func() bool {
 		return c.what("carry/later") && !c.what("carry.done") && asideAs(t, c, "x", "v2")
-	}, func(string) {
+	}, func(t *testing.T, _ string) {
 		c.archive(t, a, b)
 		c.whole(t)
-	}, func(s string) {
+	}, func(t *testing.T, s string) {
 		if got := c.at(t, carryAside+"/etc/x.2"); got != "" {
 			t.Fatalf("stopped at %s, a second copy of v2: %s\n%s", s, got, c.report(t))
 		}
@@ -1589,16 +1202,17 @@ func TestCarryLaterKeepStop(t *testing.T) {
 // before its scripts, is aside once when a script writes it, and named once.
 func TestCarryPlacedNamedOnce(t *testing.T) {
 	t.Parallel()
+	u := stopCase(t)
 	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/x"}
 	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}}
 	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o"), "etc/x": aFile("v0")}, a, b))
 	c.archive(t, a, b)
-	c.stopsWhere(t, func() bool {
+	c.stopsWhere(t, u, func() bool {
 		return c.read(t, "etc/x") == "v0" && !c.what("carry/scripts") && !c.what("carry/etc") && !c.what("carry.done")
-	}, func(string) {
+	}, func(t *testing.T, _ string) {
 		c.archive(t, a, b)
 		c.whole(t)
-	}, func(s string) {
+	}, func(t *testing.T, s string) {
 		var named []string
 		for l := range strings.Lines(c.report(t)) {
 			if strings.HasPrefix(l, "/etc/x: ") {
@@ -1615,17 +1229,18 @@ func TestCarryPlacedNamedOnce(t *testing.T) {
 // file, while the first run is stopped before its scripts, is theirs.
 func TestCarryBesideEditedWhileStopped(t *testing.T) {
 	t.Parallel()
+	u := stopCase(t)
 	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/git.conf.dpkg-dist"}
 	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}}
 	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o"), "etc/git.conf": aFile("git 1\nmine\n")}, a, b))
 	c.archive(t, a, b)
-	c.stopsWhere(t, func() bool {
+	c.stopsWhere(t, u, func() bool {
 		return c.read(t, "etc/git.conf.dpkg-dist") == "git 2\n" && !c.what("carry/scripts") && !c.what("carry/did.installs") && !c.what("carry.done")
-	}, func(string) {
+	}, func(t *testing.T, _ string) {
 		c.put(t, "etc/git.conf.dpkg-dist", "git 2\nmine too\n")
 		c.archive(t, a, b)
 		c.whole(t)
-	}, func(s string) {
+	}, func(t *testing.T, s string) {
 		if !asideAs(t, c, "git.conf.dpkg-dist", "git 2\nmine too\n") {
 			t.Fatalf("stopped at %s, the user's edit is gone\n%s", s, c.report(t))
 		}
@@ -1656,122 +1271,54 @@ case "$*" in *git.conf.dpkg-dist*) [ -e "$T/killed" ] || { : > "$T/killed"; exit
 	}
 }
 
-// When a later run that stopped after its scripts began, and before a's,
-// puts the user's file aside as it was before them, and the copy that it
-// made as it went on, each is named.
-func TestCarryStoppedCopiesNamed(t *testing.T) {
-	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Writes: "etc/x"}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}}
-	unfetched := b
-	unfetched.Unfetched = true
-	c := laterRuns(t, a, b, "v1")
-	c.stopsWhere(t, func() bool {
-		return c.what("carry/later") && c.what("carry/scripts") && c.read(t, "etc/x") == "v1" && !c.what("carry/did.installs") && !c.what("carry.done")
-	}, func(s string) {
-		c.put(t, "etc/x", "v2")
-		c.archive(t, a, unfetched)
-		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
-		}
-	}, func(s string) {
-		if !asideAs(t, c, "x", "v1") || !asideAs(t, c, "x", "v2") {
-			t.Fatalf("stopped at %s, a version of the user's is gone: /etc/x is %q\n%s", s, c.read(t, "etc/x"), c.report(t))
-		}
-		if r := c.report(t); !strings.Contains(r, "/etc/x: it changed while the carry was stopped, by you or by a package's script, so it may be yours, and a package's script has changed it again, so") {
-			t.Fatalf("stopped at %s, the copy made as the run went on isn't named:\n%s", s, r)
-		}
-	})
-}
-
-// A link that the user made below /etc between runs, which a package's
-// script puts a file of its own in place of, is aside, also when the run
-// stopped after its scripts began and the user made it lead elsewhere.
-func TestCarryUsersLinkReplaced(t *testing.T) {
-	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/l", Replaces: true}
-	link := func(t *testing.T, c *carrier, to string) {
+// usersLink is the case of a link that the user made below /etc between
+// runs, which b's script puts a file of its own in place of: a and b, and
+// what makes the link lead to a path.
+func usersLink() (a, b deb, link func(t *testing.T, c *carrier, to string)) {
+	a = deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}}
+	b = deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/l", Replaces: true}
+	link = func(t *testing.T, c *carrier, to string) {
 		t.Helper()
 		_ = os.Remove(filepath.Join(c.root, "etc/l"))
 		must(t, os.Symlink(to, filepath.Join(c.root, "etc/l")))
 	}
-	t.Run("whole", func(t *testing.T) {
-		t.Parallel()
-		c := laterRuns(t, a, b, "")
-		link(t, c, "/srv/one")
-		c.archive(t, a, b)
-		c.whole(t)
-		if !asideAs(t, c, "l", "/srv/one") {
-			t.Fatalf("the user's link is gone: %q\n%s", c.at(t, "etc/l"), c.report(t))
-		}
-		c.say(t, "/etc/l: a package's script has changed or deleted it, so yours is in /var/lib/devvm/carried/etc/l")
-	})
-	t.Run("stopped", func(t *testing.T) {
-		t.Parallel()
-		c := laterRuns(t, a, b, "")
-		link(t, c, "/srv/one")
-		c.archive(t, a, b)
-		c.stopsWhere(t, func() bool {
-			to, _ := os.Readlink(filepath.Join(c.root, "etc/l"))
-			return c.what("carry/later") && c.what("carry/scripts") && to == "/srv/one" && !c.what("carry/did.installs") && !c.what("carry.done")
-		}, func(string) {
-			link(t, c, "/srv/two")
-			c.archive(t, a, b)
-			c.whole(t)
-		}, func(s string) {
-			if !asideAs(t, c, "l", "/srv/one") || !asideAs(t, c, "l", "/srv/two") {
-				t.Fatalf("stopped at %s, a link of the user's is gone: %q\n%s", s, c.at(t, "etc/l"), c.report(t))
-			}
-		})
-	})
+	return a, b, link
 }
 
-// An edit that the user makes to their file while a later run is stopped,
-// which nothing changes after, stays, and the report doesn't say that a
-// script changed it again.
-func TestCarryEditWhileStoppedNamed(t *testing.T) {
+// A link that the user made below /etc between runs, which a package's
+// script puts a file of its own in place of, is aside.
+func TestCarryUsersLinkReplacedWhole(t *testing.T) {
 	t.Parallel()
-	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}}
-	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}, Writes: "etc/x"}
-	unfetched := b
-	unfetched.Unfetched = true
-	c := laterRuns(t, a, b, "v1")
-	c.stopsWhere(t, func() bool { return c.what("carry/etc") && !c.what("carry/did.installs") && !c.what("carry.done") }, func(s string) {
-		c.put(t, "etc/x", "v2")
-		c.archive(t, a, unfetched)
-		if out, code := c.carry(t); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 1\n") {
-			t.Fatalf("stopped at %s, exit %d:\n%s", s, code, out)
-		}
-	}, func(s string) {
-		if got, r := c.read(t, "etc/x"), c.report(t); got != "v2" || strings.Contains(r, "again") {
-			t.Fatalf("stopped at %s, /etc/x is %q and the report says:\n%s", s, got, r)
-		}
-	})
+	a, b, link := usersLink()
+	c := laterRuns(t, a, b, "")
+	link(t, c, "/srv/one")
+	c.archive(t, a, b)
+	c.whole(t)
+	if !asideAs(t, c, "l", "/srv/one") {
+		t.Fatalf("the user's link is gone: %q\n%s", c.at(t, "etc/l"), c.report(t))
+	}
+	c.say(t, "/etc/l: a package's script has changed or deleted it, so yours is in /var/lib/devvm/carried/etc/l")
 }
 
-// A later run that stopped before its installs, and goes on once the user
-// has moved a package's folder to their home, leaves that folder alone.
-func TestCarryLinkAfterAStoppedLaterRun(t *testing.T) {
+// Such a link is aside also when the run stopped after its scripts began
+// and the user made it lead elsewhere.
+func TestCarryUsersLinkReplaced(t *testing.T) {
 	t.Parallel()
-	d, vm := siteVM("var/lib/sl/", forest{"opt/a": aFile("a")})
-	c := newCarrier(t, vm)
-	must(t, os.WriteFile(filepath.Join(c.dir, updateFile), []byte(offline), 0o600))
-	waitsFor(t, c)
-	must(t, os.Remove(filepath.Join(c.dir, updateFile)))
-	c.archive(t, d, libsl)
-	// Each stop between reopen and the installs.
-	c.stopsWhere(t, func() bool {
-		return c.what("carry/later") && !c.what("carry.done") && !c.what("carry/did.installs") && !c.what("carry/installing")
-	}, func(string) {
-		folder := filepath.Join(c.root, "var/lib/sl")
-		must(t, errors.Join(os.RemoveAll(folder), os.Symlink("../../home/me/site", folder)))
-	}, func(s string) {
+	u := stopCase(t)
+	a, b, link := usersLink()
+	c := laterRuns(t, a, b, "")
+	link(t, c, "/srv/one")
+	c.archive(t, a, b)
+	c.stopsWhere(t, u, func() bool {
+		to, _ := os.Readlink(filepath.Join(c.root, "etc/l"))
+		return c.what("carry/later") && c.what("carry/scripts") && to == "/srv/one" && !c.what("carry/did.installs") && !c.what("carry.done")
+	}, func(t *testing.T, _ string) {
+		link(t, c, "/srv/two")
+		c.archive(t, a, b)
 		c.whole(t)
-		homeIs(t, c, map[string]string{"index": "mine", "new": "missing", "sub/x": "mine"})
-		c.say(t, "/var/lib/sl: it leads to files of your own out of the system")
-		if t.Failed() {
-			t.Fatalf("stopped at %s", s)
+	}, func(t *testing.T, s string) {
+		if !asideAs(t, c, "l", "/srv/one") || !asideAs(t, c, "l", "/srv/two") {
+			t.Fatalf("stopped at %s, a link of the user's is gone: %q\n%s", s, c.at(t, "etc/l"), c.report(t))
 		}
 	})
 }
@@ -1781,6 +1328,7 @@ func TestCarryLinkAfterAStoppedLaterRun(t *testing.T) {
 // runs is theirs.
 func TestCarryLaterRunsOwnLinks(t *testing.T) {
 	t.Parallel()
+	u := stopCase(t)
 	a := deb{Name: "a", Version: "1", Files: map[string]string{"usr/bin/a": "a"}, Links: map[string]string{"usr/bin/a2": "a", "usr/lib/systemd/system/a.service": "/dev/null"}}
 	b := deb{Name: "b", Version: "1", Files: map[string]string{"usr/bin/b": "b"}}
 	c := newCarrier(t, installedVM(forest{"opt/o": aFile("o")}, a, b))
@@ -1800,12 +1348,12 @@ func TestCarryLaterRunsOwnLinks(t *testing.T) {
 	// One that the user restored as it was, with an old time, at a path that a's list has.
 	old := filepath.Join(c.root, "usr/bin/a2")
 	must(t, errors.Join(os.Remove(old), os.Symlink("../../srv/mine", old), unix.Lutimes(old, []unix.Timeval{{Sec: madeAt}, {Sec: madeAt}})))
-	stops, restore := c.stops(t, "")
+	stops, restore := c.stops(t, u, "")
 	// The run that didn't stop. A copy can't keep a file's change time, so the restored link is checked here.
 	if mine := c.read(t, carryMove+"/carry/mine.links"); !strings.Contains(mine, "./usr/bin/a2\x00") || strings.Contains(mine, "a.service\x00") || !strings.Contains(mine, "./opt/mine\x00") {
 		t.Fatalf("the user's links are %q", mine)
 	}
-	for _, s := range stops {
+	u.each(t, stops, func(t *testing.T, s string) {
 		restore(s)
 		if out, code := c.carry(t); code != 0 || !strings.HasSuffix(out, "\ndevvm-carry done\n") {
 			t.Fatalf("stopped at %s, exit %d:\n%s", filepath.Base(s), code, out)
@@ -1813,7 +1361,7 @@ func TestCarryLaterRunsOwnLinks(t *testing.T) {
 		if mine := c.read(t, carryMove+"/carry/mine.links"); strings.Contains(mine, "a.service\x00") || !strings.Contains(mine, "./opt/mine\x00") {
 			t.Fatalf("stopped at %s, the user's links are %q", filepath.Base(s), mine)
 		}
-	}
+	})
 }
 
 // A link by way of /lib is one to /usr/lib, which the old layer doesn't say.
@@ -1853,17 +1401,18 @@ func TestCarrySettingsReset(t *testing.T) {
 // once that one had settled what waits.
 func TestCarryGivesUpAfterAStop(t *testing.T) {
 	t.Parallel()
+	u := stopCase(t)
 	c := newCarrier(t, installedVM(forest{"opt/a": aFile("a")}, sl, libsl))
 	must(t, os.WriteFile(filepath.Join(c.dir, updateFile), []byte(offline), 0o600))
-	stops, restore := c.stops(t, "")
-	for _, s := range stops {
+	stops, restore := c.stops(t, u, "")
+	u.each(t, stops, func(t *testing.T, s string) {
 		restore(s)
 		if out, code := c.carry(t, "close"); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 0\n") || !strings.Contains(out, "\ndevvm-carry wait 0 0\n") {
 			t.Fatalf("stopped at %s, exit %d:\n%s", filepath.Base(s), code, out)
 		}
 		c.everyKind(t)
 		c.expect(t, map[string]expect{"usr/games/sl": {kind: "aside", aside: "f 755 0:0 choo"}, "opt/a": {kind: "place", place: "f 644 0:0 a"}})
-	}
+	})
 }
 
 // A package whose first script fails by the state that its old self had
@@ -1888,33 +1437,6 @@ func TestCarryOldStateFails(t *testing.T) {
 	})
 	if got := c.at(t, "var/lib/sl/made"); got != "f 644 0:0 the package's" {
 		t.Errorf("what the package made is %q", got)
-	}
-}
-
-// Nobody waits any longer after a later run that stopped: what it had begun
-// is ended first, and what the user has is said to be where it is.
-func TestCarryClosesAfterAStop(t *testing.T) {
-	t.Parallel()
-	d := sl
-	d.Writes = "etc/gen.conf"
-	c := newCarrier(t, installedVM(forest{"etc/gen.conf": aFile("mine"), "opt/a": aFile("a")}, d, libsl))
-	must(t, os.WriteFile(filepath.Join(c.dir, updateFile), []byte(offline), 0o600))
-	waitsFor(t, c)
-	must(t, os.Remove(filepath.Join(c.dir, updateFile)))
-	c.archive(t, d, libsl)
-	stops, restore := c.stops(t, "")
-	for _, s := range stops {
-		restore(s)
-		if out, code := c.carry(t, "close"); code != 0 || !strings.Contains(out, "\ndevvm-carry waiting 0\n") {
-			t.Fatalf("stopped at %s, exit %d:\n%s", filepath.Base(s), code, out)
-		}
-		c.everyKind(t)
-		if v := carryHas(t, c, "sl"); v != "3" && v != "" && v != "config-files" {
-			t.Errorf("stopped at %s, dpkg has sl as %q", filepath.Base(s), v)
-		}
-		if c.read(t, "etc/gen.conf") != "mine" && c.at(t, carryAside+"/etc/gen.conf") != "f 644 0:0 mine" {
-			t.Errorf("stopped at %s, the user's settings are gone:\n%s", filepath.Base(s), c.report(t))
-		}
 	}
 }
 
@@ -2200,6 +1722,7 @@ func TestCarryInstallsStopped(t *testing.T) {
 	for _, later := range []bool{false, true} {
 		t.Run(map[bool]string{false: "first", true: "later"}[later], func(t *testing.T) {
 			t.Parallel()
+			u := stopCase(t)
 			start := func() *carrier {
 				c := newCarrier(t, vm)
 				if later {
@@ -2216,14 +1739,14 @@ func TestCarryInstallsStopped(t *testing.T) {
 			c.say(t, "/usr/share/sl/x: it was root:root's with mode 600, and its package has it as root:root's with mode 644 now")
 			want := c.shape(t)
 			c = start()
-			stops, restore := c.stops(t, "")
-			for _, s := range stops {
+			stops, restore := c.stops(t, u, "")
+			u.each(t, stops, func(t *testing.T, s string) {
 				restore(s)
 				c.whole(t)
 				if got := c.shape(t); got != want {
 					t.Fatalf("stopped at %s, it ends with\n%s\nand without\n%s", filepath.Base(s), missing(got, want), missing(want, got))
 				}
-			}
+			})
 		})
 	}
 }

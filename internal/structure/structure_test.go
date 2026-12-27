@@ -43,8 +43,13 @@ func devvm() rules {
 		// The co-signer is a program of its own, which imports none of
 		// devvm's packages but internal/minisign and internal/baseindex:
 		// its git fetches over HTTPS into repositories it makes, which
-		// hostgit refuses.
-		commandsFree: map[string]map[string]string{"git": {"internal/cosign/build.go": "devvm-cosign's git, on repositories it makes from its own checkout and devvm's on GitHub, over HTTPS, with no config but its own"}},
+		// hostgit refuses. testcheck, the repo's own checks, imports
+		// nothing of devvm's: its git reads its own checkout, and its
+		// tests' fixture repositories go through it too.
+		commandsFree: map[string]map[string]string{"git": {
+			"internal/cosign/build.go":  "devvm-cosign's git, on repositories it makes from its own checkout and devvm's on GitHub, over HTTPS, with no config but its own",
+			"internal/testcheck/git.go": "testcheck's git, which reads the repository it was run in and makes its tests' fixture repositories, with HOME, GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1 on every call",
+		}},
 		testCommands: map[string]string{"git": "internal/stubtest"},
 		execSites:    devvmExecSites(), goroutineSites: devvmGoroutineSites(), unboundedReads: devvmUnboundedReads(), folderIDOwner: "internal/platform", exactFolderIDs: devvmExactFolderIDs(), statusSites: devvmStatusSites(), statusFree: devvmStatusFree(),
 		// The registry's backends are behind its guard: only backend.As
@@ -197,7 +202,7 @@ func devvmLayers() []layer {
 				"assets", "locales", "packaging", "internal/platform", "internal/msg/gen", "internal/testbuild",
 				"internal/shell", "internal/vmname", "internal/fetch", "internal/jsonc",
 				"internal/redact", "internal/agents", "internal/safefile", "internal/landlock", "internal/leaktest", "internal/memnet", "internal/minisign/...",
-				"internal/baseindex", "internal/exectest", "internal/capped",
+				"internal/baseindex", "internal/exectest", "internal/capped", "internal/testcheck",
 			},
 			exceptTo: []string{"internal/capped"},
 			to:       []string{"..."},
@@ -353,6 +358,8 @@ func devvmVars() map[string]string {
 		"assets.mxMixed":                          table,
 		"assets.mxActions":                        table,
 		"assets.mxCopies":                         table,
+		"assets.carryRunOnce":                     "the stop units' run, worked out once a test process from its environment and the units file, only read",
+		"assets.hostSedSort":                      "whether the host's sed and sort are the guest's kinds, checked once a test process, only read",
 	}
 }
 
@@ -370,6 +377,7 @@ func devvmEnvSettings() map[string]envSetting {
 		"DEVVM_QEMU_NET":         {[]string{"internal/backend/lima/qemu.go"}, "what devvm gives its own QEMU wrapper, devvm _qemu"},
 		"DEVVM_QEMU_PINS":        {[]string{"internal/backend/lima/qemu.go", "internal/backend/lima/pins.go"}, "what devvm gives its own QEMU wrapper, devvm _qemu, and its namespace's pinned and keeper"},
 		"DEVVM_DAEMON_STATUS":    {[]string{"internal/daemon/status.go"}, "what devvm gives its own background processes: where each says it's ready"},
+		"DEVVM_TEST_BASE":        {[]string{"internal/testcheck/env.go"}, "the repo's checks' base, which a test host's run is given (scripts/base.sh): not devvm's"},
 	}
 }
 
@@ -385,6 +393,9 @@ func devvmExecSites() map[string]string {
 		"internal/cosign/notify.go":              "devvm-cosign's notify command, the maintainer's own, with a fixed environment, logged to the journal",
 		"internal/basebuild/container.go":        "devvm-basebuild's docker or podman, its own program's, the build's container, logged to its stderr",
 		"internal/basebuild/plan.go":             "CI's plan: each release's own devvm-basebuild, whose root's key is read, its errors in the plan's",
+		"internal/testcheck/git.go":              "testcheck's git, on the repository it was run in, its output read",
+		"internal/testcheck/golist.go":           "testcheck's go list of the module's packages, its output read",
+		"internal/testcheck/gh.go":               "testcheck's gh api, for CI's runs on main, its output read",
 		"internal/backend/lima/limactl.go":       "limactl's command, which Lima's Runner runs into the run log",
 		"internal/backend/lima/lima.go":          "qemu-img's command, which Lima's Runner runs",
 		"internal/backend/lima/oci.go":           "docker save's command, which Lima's Runner runs",
@@ -509,6 +520,7 @@ func devvmStatusFree() map[string]string {
 		"cmd":                "the entry point, which runs the UI",
 		"internal/cosign":    "devvm-cosign, a program of its own that a systemd timer runs, with no terminal: it logs each step to the journal",
 		"internal/basebuild": "devvm-basebuild, a program of its own that CI and the co-signer run, with no terminal: it logs each step to its stderr",
+		"internal/testcheck": "testcheck, the repo's own checks, which scripts/ and CI run: it prints its answer and nothing else",
 	}
 }
 
@@ -751,8 +763,10 @@ func devvmNames() map[string]literalOwner {
 // after, is the editor's, not its CLI agent's.
 func devvmNameFree() map[string]freeName {
 	return map[string]freeName{
-		"internal/vm.CursorCommand": {"the Cursor editor's command, not its CLI agent's", []string{"internal/vm/ssh.go", "internal/cli/cursor.go"}},
-		"internal/cosign.PushEvent": {"GitHub Actions' event for a tag's push, not git push", []string{"internal/cosign/release.go"}},
+		"internal/vm.CursorCommand":    {"the Cursor editor's command, not its CLI agent's", []string{"internal/vm/ssh.go", "internal/cli/cursor.go"}},
+		"internal/cosign.PushEvent":    {"GitHub Actions' event for a tag's push, not git push", []string{"internal/cosign/release.go"}},
+		"internal/testcheck.pushEvent": {"GitHub Actions' event for a push to main, not git push", []string{"internal/testcheck/base.go"}},
+		"internal/testcheck.goTool":    {"the Go toolchain's command, for go list of the repo's own packages, not the shared tool", []string{"internal/testcheck/golist.go"}},
 	}
 }
 

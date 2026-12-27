@@ -38,8 +38,18 @@ done < <(go list ./...)
 HOME="$home" XDG_DATA_HOME="$home/.local/share" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" \
   CLI_GOCOVERDIR="$cov/cli" \
   gotestsum -- -race -cover -timeout 30m "${pkgs[@]}" -args -test.gocoverdir="$cov/unit"
+# On Linux, where the stop units run, the gate proves the units file current: each unit adds its line to a names
+# file of the run's own, which scripts/carry-shards.sh gate holds to the file. A run that shards them, keeps its own
+# names, runs the matrix's full set or the real tools is left as it is: CI's check and those runs check their own.
+carry_names=()
+if [ "$(uname -s)" = Linux ] && [ -z "${DEVVM_CARRY_SHARD-}${DEVVM_CARRY_SHARD_NAMES-}${DEVVM_CARRY_MATRIX-}${DEVVM_CARRY_REAL-}" ]; then
+  carry_names=("DEVVM_CARRY_SHARD_NAMES=$home/carry-names")
+fi
 HOME="$home" XDG_DATA_HOME="$home/.local/share" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" \
-  gotestsum -- -cover -timeout 30m ./assets -args -test.gocoverdir="$cov/unit"
+  env ${carry_names[@]+"${carry_names[@]}"} gotestsum -- -cover -timeout 30m ./assets -args -test.gocoverdir="$cov/unit"
+if [ ${#carry_names[@]} -gt 0 ]; then
+  scripts/carry-shards.sh gate "$home/carry-names" assets/testdata/carry-units.txt
+fi
 # The end-to-end runner's own tests, which need no VM: tests/e2e builds only with the e2e tag, and
 # its TestE2E, the run itself, is left out.
 HOME="$home" XDG_DATA_HOME="$home/.local/share" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" \

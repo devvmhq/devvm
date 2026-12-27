@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -41,7 +40,8 @@ type deb struct {
 	Local             bool   // one that a source has in the VM's /srv
 	Unsummed          bool   // one that ships no sums of its files
 
-	// More of what its script does, by path: write (through a link), replace or delete.
+	// More of what its script does, by path: write (through a link), replace or delete, and read, which its
+	// script before the unpack does, and fails on a link that leads nowhere.
 	Script map[string]string
 }
 
@@ -481,6 +481,8 @@ func (a *aptMachine) script(d *deb) error {
 				gone = a.m.remove(to)
 			}
 			err = errors.Join(gone, os.WriteFile(to, []byte("script "+d.Name+"\n"), 0o644)) //nolint:gosec // G306: as a script's
+		case "read": // before the unpack, as readsNowhere has it
+			err = nil
 		case "write":
 			if to, err = a.through(p); err == nil {
 				err = errors.Join(os.MkdirAll(filepath.Dir(to), 0o755), os.WriteFile(to, []byte("script "+d.Name+"\n"), 0o644)) //nolint:gosec // G301, G306: as a script's
@@ -493,6 +495,25 @@ func (a *aptMachine) script(d *deb) error {
 		}
 	}
 	return nil
+}
+
+// readsNowhere is the path that d's script reads before its unpack, and that
+// is a link that leads nowhere, or "".
+func (a *aptMachine) readsNowhere(d *deb) string {
+	for _, p := range slices.Sorted(maps.Keys(d.Script)) {
+		if d.Script[p] != "read" {
+			continue
+		}
+		if fi, err := os.Lstat(a.at(p)); err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+			continue
+		}
+		if to, err := a.through(p); err != nil {
+			return p
+		} else if _, err := os.Lstat(to); err != nil {
+			return p
+		}
+	}
+	return ""
 }
 
 // through is the file below the root that writing to p writes to, once each
@@ -565,9 +586,16 @@ func (a *aptMachine) removePackage(id string, purge bool) error {
 	return a.save()
 }
 
-// midway runs what the test wants between two of dpkg's changes.
+// midway is a stop between two of dpkg's changes, while a test collects its
+// stops (carryStopsEnv), as its command "midway ", and runs the test's own
+// script there (midwayFile), when it has one.
 func (a *aptMachine) midway() error {
 	a.m.write(a.dir)
+	if dir := os.Getenv(carryStopsEnv); dir != "" {
+		if err := carryStopSnapshot(dir, filepath.Join(dir, "root"), "midway "); err != nil {
+			return err
+		}
+	}
 	if _, err := os.Stat(filepath.Join(a.dir, midwayFile)); err != nil {
 		return nil //nolint:nilerr // no script of the test's
 	}
@@ -644,6 +672,11 @@ func (a *aptMachine) install(args []string) error {
 		}
 		if _, err := os.Lstat(a.at("var/lib/" + d.Name + "/old")); err == nil && d.Fails == "state" {
 			fmt.Fprintf(fakeErr(), "dpkg: error processing archive /var/cache/apt/%s_%s_amd64.deb (--unpack):\n new %s package pre-installation script subprocess failed with exit status 127\n", d.Name, d.Version, d.Name)
+			bad = true
+			continue
+		}
+		if p := a.readsNowhere(d); p != "" {
+			fmt.Fprintf(fakeErr(), "dpkg: error processing archive /var/cache/apt/%s_%s_amd64.deb (--unpack):\n new %s package pre-installation script subprocess failed with exit status 1: /%s leads nowhere\n", d.Name, d.Version, d.Name, p)
 			bad = true
 			continue
 		}
@@ -936,9 +969,8 @@ const (
 // nix-env's, or of nix profile's when it's modern, with that Nix alone.
 func carryNixed(t *testing.T, c *carrier, modern bool) {
 	t.Helper()
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("no jq")
-	}
+	// The carry reads a profile's manifest with jq, which no other case's VM has, so no other has jq on its PATH.
+	c.lend(t, "jq")
 	for _, p := range []string{nixHello, nixHelloMan, nixRg, nixItself} {
 		c.put(t, p[1:]+"/x", "x")
 	}

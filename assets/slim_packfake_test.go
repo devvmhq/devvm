@@ -50,6 +50,9 @@ func TestMain(m *testing.M) {
 		syscall.Exit(packFake(name, os.Getenv(fakeDirEnv), os.Args[1:]))
 	}
 	if name, ok := carryFakeName(); ok {
+		if dir, ok := carryStopWrapper(name); ok {
+			syscall.Exit(carryStop(dir, name, os.Args[1:]))
+		}
 		dir := os.Getenv(fakeDirEnv)
 		if dir == "" {
 			fmt.Fprintf(fakeErr(), "%s: the carry's fake has no %s\n", name, fakeDirEnv)
@@ -57,6 +60,7 @@ func TestMain(m *testing.M) {
 		}
 		syscall.Exit(packFake("carry-"+name, dir, os.Args[1:]))
 	}
+	carryCalibration()
 	m.Run()
 }
 

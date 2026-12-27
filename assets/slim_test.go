@@ -55,7 +55,7 @@ func (h *slimHarness) lend(t *testing.T, names ...string) {
 	for _, n := range names {
 		p, err := exec.LookPath(n)
 		if err != nil {
-			t.Skip("no " + n)
+			t.Skip("no-tool:" + n)
 		}
 		must(t, os.Symlink(p, filepath.Join(h.bin, n)))
 	}

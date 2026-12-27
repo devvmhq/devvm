@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -291,7 +292,7 @@ func (c *carrier) socket(t *testing.T, p string) {
 // commands fills the script's PATH.
 func (c *carrier) commands(t *testing.T) {
 	t.Helper()
-	c.lend(t, "bash", "cat", "head", "tr", "awk", "grep", "cmp", "readlink", "xargs", "paste", "wc", "env", "pwd", "ln", "touch")
+	c.lend(t, "bash", "cat", "head", "tail", "tr", "awk", "grep", "cmp", "readlink", "xargs", "paste", "wc", "env", "pwd", "ln", "touch")
 	c.fake(t, "systemctl", `case "$1 $2" in
 "is-active --quiet") grep -qxF "$3" "$T/units" ;;
 "stop "*) shift; for u; do grep -vxF "$u" "$T/units" > "$T/units.new"; /bin/mv "$T/units.new" "$T/units"; done ;;
@@ -308,16 +309,25 @@ case $2 in -i) echo "/dev/vda 1000000 1 $(/bin/cat "$T/inodes" 2>/dev/null || ec
 	// The user's own commands run as whoever runs the test.
 	c.fake(t, "runuser", `[ "$1 $2 $3" = "-u me --" ] || exit 1
 shift 3; exec "$@"`)
-	if _, err := exec.LookPath("jq"); err == nil {
-		c.lend(t, "jq")
-	}
+	// jq isn't here: the few cases whose VM has a file that the carry reads with it lend it themselves, so every
+	// other case takes the same path on every host, a container that has none included.
 	if carryReal() {
 		c.lend(t, "sed", "sort", "sha256sum", "md5sum", "find", "stat", "tar", "getfattr", "setfattr", "comm", "mv", "rm", "mkdir", "cp", "chown", "chmod", "sync", "id", "unshare", "mount")
 		// tar reads the names of accounts in /etc, which here is the harness's.
 		c.fake(t, "tar", `exec unshare --mount /bin/sh -c 'for f in passwd group; do mount --bind "$0/etc/$f" /etc/$f; done; exec '`+c.behind(t, "tar")+`' "$@"' "$R" "$@"`)
 		return
 	}
-	c.fakes(t, "sed", "sort", "sha256sum", "md5sum", "find", "stat", "tar", "getfattr", "setfattr", "comm", "mv", "rm", "chown", "chmod", "cp")
+	// On Linux, sed and sort are the host's, as the carry runs with Ubuntu's own (hostSedSort); their fakes are for
+	// macOS's, which lack GNU's options, and each is a process start the many runs of the stop cases make fewer.
+	if runtime.GOOS == "linux" {
+		if err := hostSedSort(); err != nil {
+			t.Fatal(err)
+		}
+		c.lend(t, "sed", "sort")
+	} else {
+		c.fakes(t, "sed", "sort")
+	}
+	c.fakes(t, "sha256sum", "md5sum", "find", "stat", "tar", "getfattr", "setfattr", "comm", "mv", "rm", "chown", "chmod", "cp")
 	c.lend(t, "mkdir")
 	c.fake(t, "sync", "")
 	c.fake(t, "id", `echo "${FAKE_UID-0}"`)
@@ -327,6 +337,24 @@ shift 3; exec "$@"`)
 	c.fake(t, "unshare", `[ "$1" = --mount ] || exit 1
 shift; "$@"; rc=$?; /bin/rm -f "$T/bound"; exit $rc`)
 }
+
+// hostSedSort checks, once a process, that this Linux host's sed and sort
+// are the kinds that the carry runs with: GNU's sed, and GNU's sort or the
+// uutils sort that Ubuntu 26.04 ships, which the slim guest and CI's
+// container of it have. Another kind, such as BusyBox's, lacks options the
+// carry uses, so a case would prove nothing of the guest's.
+var hostSedSort = sync.OnceValue(func() error {
+	for name, kinds := range map[string][]string{"sed": {"GNU sed"}, "sort": {"GNU coreutils", "uutils coreutils"}} {
+		out, err := exec.Command(name, "--version").Output() //nolint:gosec // G204: sed or sort, by the table above
+		if err != nil {
+			return fmt.Errorf("%s --version: %w", name, err)
+		}
+		if !slices.ContainsFunc(kinds, func(k string) bool { return strings.Contains(string(out), k) }) {
+			return fmt.Errorf("the carry's cases lend this host's %s, which must be %s, as the guest's is, and its --version says\n%s", name, strings.Join(kinds, " or "), out)
+		}
+	}
+	return nil
+})
 
 // fakes puts the test binary on the PATH as each of the carry's commands
 // named, by a link of that name, which it stands for (carryFakeName): a
@@ -384,6 +412,9 @@ func (c *carrier) whole(t *testing.T, more ...string) string {
 	}
 	if _, err := os.Lstat(filepath.Join(c.root, carryAside, ".devvm-carry")); err == nil {
 		t.Error("its own work is left in carried")
+	}
+	if _, err := os.Lstat(filepath.Join(c.root, "var/cache/apt/devvm-carry")); err == nil {
+		t.Error("its downloads are left in apt's cache")
 	}
 	return out
 }
