@@ -97,6 +97,58 @@ func TestCarryLateNamesItsPlace(t *testing.T) {
 	}
 }
 
+// A run that ends as it writes a late copy's place leaves the copy where it
+// was, so the next one still names the copy.
+func TestCarryLatePlaceCut(t *testing.T) {
+	t.Parallel()
+	c := newCarrier(t, movedVM(forest{"opt/a": aFile("mine")}))
+	c.plant(t, carryAside, forest{"opt": aDir().mode(0o700), "opt/a": aFile("earlier")})
+	afterPlan(t, c, `echo new > "$R/opt/a"`)
+	paste := c.behind(t, "paste")
+	c.fake(t, "paste", `if [ -e "$R/`+carryMove+`/carry/late.ready" ] && [ ! -e "$T/cut" ]; then : > "$T/cut"; exit 1; fi
+exec `+paste+` "$@"`)
+	if out, code := c.carry(t); code == 0 {
+		t.Fatalf("the carry wasn't stopped:\n%s", out)
+	}
+	c.whole(t)
+	c.everyKind(t)
+	if got := c.at(t, carryAside+"/opt/a.1"); got != "f 644 0:0 mine" {
+		t.Errorf("opt/a.1 aside is %q", got)
+	}
+	c.say(t, "/opt/a: the new system has made something of its own there since, so yours is in /var/lib/devvm/carried/opt/a.1")
+}
+
+// Whatever goes aside keeps a folder's contents together in the list that
+// tar copies, so each folder keeps its time (partedFrom): beside names that
+// sort between a folder and what's in it, and one with the byte that list's
+// order uses, both what the plan puts aside and what goes there late.
+func TestCarryFoldersCopiedTogether(t *testing.T) {
+	t.Parallel()
+	for _, in := range []string{"srv/n", "opt"} {
+		t.Run(in, func(t *testing.T) {
+			t.Parallel()
+			f := forest{}
+			for _, n := range []string{"a", "a-b", "a.b", "a\x01c", "a\x02c", "a/x", "a/d-e", "a/d/y", "a/d\x01/y"} {
+				f[in+"/dir/"+n] = aFile("mine")
+			}
+			for _, n := range []string{"", "/a", "/a/d", "/a/d\x01"} {
+				f[in+"/dir"+n] = aDir()
+			}
+			vm := movedVM(f)
+			vm.stack = vm.stack.with(forest{"srv/n": aDir(), "srv/n/dir": aFile("the stack's")})
+			c := newCarrier(t, vm)
+			afterPlan(t, c, `[ -e "$R/opt/dir" ] || echo new > "$R/opt/dir"`)
+			c.whole(t)
+			c.everyKind(t)
+			for p, n := range f {
+				if got := c.at(t, carryAside+"/"+p); got == "" || got[0] != byte(n.kind) {
+					t.Errorf("%q aside is %q", p, got)
+				}
+			}
+		})
+	}
+}
+
 // A link that the user's new system put where a file that both write goes,
 // after the plan, stays, and the user's lines are aside.
 func TestCarryMixedLinkedAtSettle(t *testing.T) {

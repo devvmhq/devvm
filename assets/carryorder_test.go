@@ -44,15 +44,18 @@ func TestCarryFolderOrder(t *testing.T) {
 
 // Each version of a file below /etc that a run that goes on finds, after one
 // that stopped once its scripts could have begun, goes below carried in the
-// order that the runs found them, the tenth after the ninth.
+// order that the runs found them, the tenth after the ninth, and the report
+// names two files of one run by name, whatever order their folder has.
 func TestCarryStoppedVersionsInOrder(t *testing.T) {
 	t.Parallel()
 	const last = 11
 	c := newCarrier(t, movedVM(nil))
+	c.env = append(c.env, carryFindOrderEnv+"=reverse")
 	stopAtSync(t, c, carryMove+"/carry/scripts")
 	version := func(n int) string { return fmt.Sprintf("version %d\n", n) }
 	for n := 1; n <= last; n++ {
 		must(t, os.WriteFile(filepath.Join(c.root, "etc/plain"), []byte(version(n)), 0o600))
+		must(t, os.WriteFile(filepath.Join(c.root, "etc/moded"), []byte(version(n)), 0o600))
 		stopAtSync(t, c, fmt.Sprintf("%s/carry/since/%d", carryMove, n))
 	}
 	c.whole(t)
@@ -69,6 +72,10 @@ func TestCarryStoppedVersionsInOrder(t *testing.T) {
 	}
 	if got := c.at(t, name); got != "" {
 		t.Errorf("%s is there too: %q", name, got)
+	}
+	report := c.report(t)
+	if a, b := strings.Index(report, "/etc/moded: it changed"), strings.Index(report, "/etc/plain: it changed"); a < 0 || b < a {
+		t.Errorf("/etc/moded's line isn't before /etc/plain's:\n%s", report)
 	}
 }
 

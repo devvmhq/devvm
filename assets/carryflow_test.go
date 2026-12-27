@@ -280,7 +280,7 @@ func (k *carryErrexit) changes(c shCmd) bool {
 		return false
 	}
 	for _, r := range c.redirs {
-		if to := unquoted(r.to.text); !strings.HasPrefix(r.op, "<") && r.op != ">&" && to != "/dev/null" {
+		if r.writes() {
 			return true
 		}
 	}
@@ -301,6 +301,9 @@ func (k *carryErrexit) runs(fn, name string, args []shWord, depth int) bool {
 		return k.changing[name]
 	}
 	if strings.Contains(name, "$") {
+		if shAll(name) {
+			args = append(slices.Clip(args), shWord{text: shUnseen})
+		}
 		return slices.ContainsFunc(k.resolve(fn, k.program(fn, name), 0), func(v string) bool {
 			return strings.Contains(v, "$") || depth == 4 || k.runs(fn, v, args, depth+1)
 		})
@@ -322,6 +325,7 @@ func (k *carryErrexit) runs(fn, name string, args []shWord, depth int) bool {
 	case "systemctl":
 		return !asks("is-active")
 	case "find":
+		args = k.given(fn, args)
 		return slices.ContainsFunc(shFindRuns(args), func(inner []shWord) bool {
 			return len(inner) == 0 || k.runs(fn, unquoted(inner[0].text), inner[1:], depth+1)
 		}) || !shReadOnly(name, slices.DeleteFunc(slices.Clone(args), func(a shWord) bool {
@@ -329,13 +333,17 @@ func (k *carryErrexit) runs(fn, name string, args []shWord, depth int) bool {
 		}))
 	case "awk":
 		prog, _ := awkProgram(args)
-		return prog != nil && len(awkPrints(k.awkText(fn, prog.text))) > 0
+		if prog == nil {
+			return true
+		}
+		text, whole := k.awkText(fn, prog.text)
+		return !whole || awkRuns(text) || len(awkPrints(text)) > 0
 	}
 	if slices.Contains(shWrappers(), name) {
 		inner, ok := shWrapped(name, args)
 		return !ok || len(inner) > 0 && k.runs(fn, unquoted(inner[0].text), inner[1:], depth+1)
 	}
-	return !shReadOnly(name, args)
+	return !k.readOnly(name, args)
 }
 
 // carryErrexit is a run of E1 over a script.
@@ -510,8 +518,8 @@ func carryErrexitBreaks() []carryErrexitBreak {
 		{"after set +e", "ended", `give_back || true`, `give_back`, "ended", `give_back`},
 		{"a step that a variable names", "step", `"$1"`, `"$1" || true`, "accounts", `: > "$S/named.accounts"`},
 	}
-	// The review's commands that E1 once didn't count as changes, each put first in hashes, which callers run
-	// where errexit is off; and a program that a variable names that's no function, or that no value names.
+	// Other ways to change something, each put first in hashes, which callers run where errexit is off; and a
+	// program that a variable names that's no function, or that no value names.
 	const first = `names < "$2" > "$W/list" || return 1`
 	for _, cmd := range []string{
 		`eval 'rm -f "$S/x"'`, `dd of="$S/x"`, `sed -i 's/a/b/' "$S/x"`, `install -m 600 "$W/y" "$S/x"`,
@@ -519,6 +527,9 @@ func carryErrexitBreaks() []carryErrexitBreak {
 		`nice -n 5 rm -f "$S/x"`, `flock "$S/l" rm -f "$S/x"`, `flock "$S/l" -c 'rm -f x'`, `gzip -d "$S/x.gz"`,
 		`patch -p1 < "$W/p"`, `"$tool" -f "$S/x"`, `sort -o "$S/x" "$W/y"`, `tar -cf "$S/x" .`,
 		`find "$W" -fprint "$S/x"`, `find "$W" -exec "$tool" {} +`, `dpkg-deb -x "$W/a.deb" "$S/x"`,
+		`sed --in-place=.bak 's/a/b/' "$S/x"`, `sed -n 'w x' "$W/y"`, `sort -uo "$S/x" "$W/y"`, `sort -o"$S/x" "$W/y"`,
+		`tar xf "$W/a"`, `tar -c --file "$S/x" .`, `awk 'BEGIN { system("rm x") }'`, `awk '{ print | "cat > x" }' "$W/y"`,
+		`awk -f "$W/prog" "$W/y"`, `trap 'rm -f x' EXIT`, `echo a >& "$S/x"`, `echo a <> "$S/x"`,
 	} {
 		breaks = append(breaks, carryErrexitBreak{cmd, "hashes", first, cmd + "\n  " + first, "hashes", cmd})
 	}

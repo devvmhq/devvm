@@ -115,12 +115,12 @@ check() {
 # lines: "TYPE MODE UID GID SIZE BLOCKS CHANGED DEVICE PATH", and a link's target or nothing. They're in the
 # order of their names, what's in a folder right after it and before the name after it, whatever order a
 # folder has them in, as the plan's order is that of what the carry does and says: each path is sorted with
-# a slash as the lowest of bytes.
+# a slash as the lowest of bytes, so the bytes 1 and 2 of a name, which would be below it, have a 2 before them.
 list() {
   local top=$1
   shift
   (cd "$top" && find -P . -mindepth 1 "$@" -printf '%y %m %U %G %s %b %C@ %D %p\0%l\0') | lines |
-    awk 'NR % 2 { p = $0; next } { k = p; for (i = 0; i < 8; i++) sub(/^[^ ]* /, "", k); gsub(/\//, "\001", k); print k "\t" p "\t" $0 }' |
+    awk 'NR % 2 { p = $0; next } { k = p; for (i = 0; i < 8; i++) sub(/^[^ ]* /, "", k); gsub(/\002/, "\002\002", k); gsub(/\001/, "\002\001", k); gsub(/\//, "\001", k); print k "\t" p "\t" $0 }' |
     sort -t $'\t' -k 1,1 | awk -F '\t' '{ print $2; print $3 }'
 }
 
@@ -1415,12 +1415,14 @@ leftovers() {
   mv -T "$S/decided.new" "$S/decided"
 }
 # late PATH: one of those to carried, by way of A, as carried is another mount. S/late.one lists what it has by
-# name, as S/late keeps it.
+# name, as S/late keeps it. The copy goes by find's own order, which has what's in a folder together: tar gives a
+# folder its time at the first path outside it, and by name a-b comes between a and a/x.
 late() {
-  (cd "$G" && find -P "$1" -print0) | sort -z > "$S/late.one"
+  (cd "$G" && find -P "$1" -print0) > "$W/late.list"
+  sort -z "$W/late.list" > "$S/late.one"
   rm -rf "$A"
   mkdir -m 700 "$A"
-  copy data "$G" "$S/late.one" "$A"
+  copy data "$G" "$W/late.list" "$A"
   sync
   printf '%s\0' "$1" > "$W/ready"
   mv -T "$W/ready" "$S/late.ready"

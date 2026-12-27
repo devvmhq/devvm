@@ -472,8 +472,31 @@ func accountNames(f string) (names, numbers map[string]string) {
 	return names, numbers
 }
 
+// partedFrom is the first of names that a folder among them has and that
+// comes after a path outside that folder, or "". GNU tar gives a folder its
+// time as it unpacks the first path outside it, so what comes in later
+// changes the time again.
+func partedFrom(names []string) string {
+	var open []string
+	left := map[string]bool{}
+	for _, n := range names {
+		for len(open) > 0 && !strings.HasPrefix(n, open[len(open)-1]+"/") {
+			left[open[len(open)-1]] = true
+			open = open[:len(open)-1]
+		}
+		for up := filepath.Dir(n); up != "." && up != "/"; up = filepath.Dir(up) {
+			if left["./"+up] {
+				return n
+			}
+		}
+		open = append(open, n)
+	}
+	return ""
+}
+
 // carryTar is GNU tar's two sides of a copy, with owners by name but under
-// --numeric-owner.
+// --numeric-owner. It fails for a list of paths that would cost a folder its
+// time (partedFrom).
 func carryTar(m fakeMarks, dir string, args []string) error {
 	root := filepath.Join(dir, "root")
 	if args[0] == "--version" {
@@ -512,6 +535,9 @@ func carryTar(m fakeMarks, dir string, args []string) error {
 		var err error
 		if a.Names, err = items(args[slices.Index(args, "-T")+1]); err != nil {
 			return err
+		}
+		if n := partedFrom(a.Names); n != "" {
+			return fmt.Errorf("tar: %s comes after a path outside a folder that has it, so that folder would lose its time", n)
 		}
 		if !numeric {
 			files := map[string]string{"passwd": filepath.Join(root, "etc/passwd"), "group": filepath.Join(root, "etc/group")}
