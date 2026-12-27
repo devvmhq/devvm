@@ -115,7 +115,7 @@ check() {
 # lines: "TYPE MODE UID GID SIZE BLOCKS CHANGED DEVICE PATH", and a link's target or nothing. They're in the
 # order of their names, what's in a folder right after it and before the name after it, whatever order a
 # folder has them in, as the plan's order is that of what the carry does and says: each path is sorted with
-# a slash as the lowest of bytes, so the bytes 1 and 2 of a name, which would be below it, have a 2 before them.
+# a slash as byte 1, the lowest that a line of awk's has, and a byte 1 or 2 of a name has a 2 before it.
 list() {
   local top=$1
   shift

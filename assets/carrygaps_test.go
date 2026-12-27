@@ -141,7 +141,7 @@ func TestCarryFoldersCopiedTogether(t *testing.T) {
 			c.whole(t)
 			c.everyKind(t)
 			for p, n := range f {
-				if got := c.at(t, carryAside+"/"+p); got == "" || got[0] != byte(n.kind) {
+				if got := c.at(t, carryAside+"/"+p); got == "" || got[0] != n.kind {
 					t.Errorf("%q aside is %q", p, got)
 				}
 			}
