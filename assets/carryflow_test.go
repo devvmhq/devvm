@@ -28,6 +28,9 @@ import (
 // changes something, and any command the check doesn't know all count. A || reads a status unless what it runs
 // is a return of a failure, which hands the status to the function's caller. A loop's status is never read as
 // its commands', as each turn's failure but the last goes on unseen, and a $(…)'s never is.
+//
+// It's a guard against the mistakes made in this script before, as TestCarryWrites is, whose comment lists what
+// the two don't read. It isn't a proof about every bash script.
 
 // shFlow follows what errexit makes of each command, as the lexer reads it: whether bash ignores errexit
 // where the command runs, by its place alone, and whether its status is read.
@@ -539,9 +542,9 @@ func carryErrexitBreaks() []carryErrexitBreak {
 	return breaks
 }
 
-// The check reads where bash ignores errexit and which statuses are read as bash does, through conditions,
-// lists, groups, subshells, loops, cases, $(…), what runs apart, set +e, returns, function's last commands and
-// the functions that a variable names, and reads what changes something as E1 has it.
+// In each of these forms, the check reads where bash ignores errexit and which statuses are read, through
+// conditions, lists, groups, subshells, loops, cases, $(…), what runs apart, set +e, returns, function's last
+// commands and the functions that a variable names, and reads what changes something as E1 has it.
 func TestCarryErrexitReader(t *testing.T) {
 	t.Parallel()
 	for src, want := range map[string][]string{
@@ -579,6 +582,17 @@ func TestCarryErrexitReader(t *testing.T) {
 		"f() { dpkg --compare-versions a gt b; apt-get -s install x; systemctl is-active u; :; }\ng() { f || true; }\n": nil,
 		"f() { dpkg --configure -a; apt-get install x; systemctl start u; :; }\ng() { f || true; }\n":                   {`dpkg --configure -a`, `apt-get install x`, `systemctl start u`},
 		"f() { awk '{ print > \"x\" }' y; awk '{ print }' y > /dev/null; :; }\ng() { f || true; }\n":                    {`awk '{ print > "x" }' y`},
+		"f() { awk '{ print $1,\n $2 > \"x\" }' y; :; }\ng() { f || true; }\n":                                          {"awk '{ print $1,\n $2 > \"x\" }' y"},
+		"f() { awk '{ print $1 \\\n $2 > \"x\" }' y; :; }\ng() { f || true; }\n":                                        {"awk '{ print $1 \\\n $2 > \"x\" }' y"},
+		"f() { awk '{ print a &&\n b > \"x\" }' y; :; }\ng() { f || true; }\n":                                          {"awk '{ print a &&\n b > \"x\" }' y"},
+		"f() { awk '{ print a ||\n b > \"x\" }' y; :; }\ng() { f || true; }\n":                                          {"awk '{ print a ||\n b > \"x\" }' y"},
+		"f() { awk '{ print $1\n if ($2 > 1) next }' y; :; }\ng() { f || true; }\n":                                     nil,
+		"p='{ print }'\nf() { awk \"$p\" y; :; }\ng() { f || true; }\n":                                                 nil,
+		"p='{ print }'\nf() { awk \"$p\" y; :; }\ng() { p='{ print > \"x\" }'; f || true; }\n":                          {`awk "$p" y`},
+		"p='{ print }'\nf() { awk \"$p\" y; :; }\ng() { p+=x; f || true; }\n":                                           {`awk "$p" y`},
+		"p='{ print }'\nf() { awk \"$p\" y; :; }\ng() { read -r p; f || true; }\n":                                      {`awk "$p" y`},
+		"p='{ print }'\nf() { awk \"$p\" y; :; }\ng() { printf -v p x; f || true; }\n":                                  {`awk "$p" y`},
+		"p='{ print }'\nf() { awk \"$p\" y; :; }\ng() { local p; f || true; }\n":                                        {`awk "$p" y`},
 		"f() { echo x >&2; echo y 2>&1 > /dev/null; :; }\ng() { f || true; }\n":                                         nil,
 		"f() { if g; then :; fi; }\ng() { : > \"$W/a\"; echo; }\n":                                                      {`: > "$W/a"`},
 		"f() { [[ -d x ]] || bash -euc 'rm y; rm z'; :; }\ng() { f || true; }\n":                                        {`bash -euc 'rm y; rm z'`},

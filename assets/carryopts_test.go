@@ -58,8 +58,9 @@ func shOptsOf(name string) shOpts {
 	return shOpts{}
 }
 
-// shUnseen stands for the arguments of a program that "$@" names, which its function's callers give.
-const shUnseen = `"$@"`
+// shUnseen stands for the arguments of a program that "$@" names, which its function's callers give, and for
+// those that xargs adds. It isn't written "$@", which a check reads from the callers (given).
+const shUnseen = `"${@}"`
 
 // shMany is a word that can be any number of them: the function's arguments or an array's, all or some, and a
 // variable or a command that starts it without quotes, which can be an option too.
@@ -417,9 +418,7 @@ func awkRuns(text string) bool {
 		case c == '/' && strings.IndexByte(awkBeforeRegex, prev) >= 0:
 			i, prev = awkRegex(text, i), '/'
 		case c == '#':
-			for i < len(text) && text[i] != '\n' {
-				i++
-			}
+			i = awkComment(text, i)
 		case awkName(c):
 			j := i
 			for j < len(text) && (awkName(text[j]) || text[j] >= '0' && text[j] <= '9') {

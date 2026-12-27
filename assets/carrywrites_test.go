@@ -26,12 +26,27 @@ import (
 // The check reads the script's commands with the little of bash that carry.sh uses (shCommands), and follows
 // a destination's variables to a literal root (resolve): the carry's lists (W), staging (A, G, the staging
 // folders of S, a name ending .new, .next or .tmp in S or M, and a name ending .devvm-carry), the carry's own
-// (S and M), and every other path, which is a place. It fails closed: cp, install, mv, ln, chmod, chown, chgrp,
-// setfattr, chattr, tar, awk, tee, truncate, touch, dd, sort -o and sed -i have their writes read, as does a
-// program that env, timeout, nice, nohup, command, builtin, flock, xargs, runuser, unshare or find's -exec runs,
-// or that a variable names; bash and sh with a script string that it reads, the package tools, mount and the
-// removals and new folders are outside the rules (carrySystemTools); and any other command that isn't
-// read-only (shReadOnly) or a function of the script fails, naming it.
+// (S and M), and every other path, which is a place. It refuses a command that it doesn't know: cp, install, mv,
+// ln, chmod, chown, chgrp, setfattr, chattr, tar, awk, tee, truncate, touch, dd, sort -o and sed -i have their
+// writes read, as does a program that env, timeout, nice, nohup, command, builtin, flock, xargs, runuser,
+// unshare or find's -exec runs, or that a variable names; bash and sh with a script string that it reads, the
+// package tools, mount and the removals and new folders are outside the rules (carrySystemTools); and any other
+// command that isn't read-only (shReadOnly) or a function of the script fails, naming it.
+//
+// TestCarryWrites and TestCarryErrexit are guards against the mistakes made in this script before, read by a
+// small lexer of their own. They aren't a proof about every bash script.
+//
+// What they don't read:
+//
+//   - in awk, a function's parameter with the name of a -v value or of a variable that the program sets, which
+//     is taken for that one;
+//   - in bash, a value that read, printf -v or mapfile gives a path's variable, and one that a nameref, ${x:=…},
+//     ((…)) or a name joined to its option, as in read -ax, gives any variable, an awk program's too;
+//   - an option in a quoted variable or a parameter, such as sort "$how" with -o in it, which is taken for a
+//     file's name.
+//
+// And they refuse some forms that are right, with a message about another fault: xargs -I's {} as a path, and a
+// sed program with [*], [@], $* or $@ in it, which is taken for an array's words or the arguments.
 
 // shWord is a word of a command as the script has it, quotes and all, with where it starts.
 type shWord struct {
@@ -79,6 +94,7 @@ type shLexer struct {
 var (
 	shFunction   = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
 	shAssignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\+?=`)
+	shSets       = regexp.MustCompile(`^(?:-v)?([A-Za-z_][A-Za-z0-9_]*)(?:\[[^]]*\])?(?:\+?=|$)`)
 	shLeading    = regexp.MustCompile(`^\$(?:\{([A-Za-z_][A-Za-z0-9_]*|[0-9])\}|([A-Za-z_][A-Za-z0-9_]*|[0-9]))(.*)$`)
 	carryStaged  = regexp.MustCompile(`\.(new|next|tmp)$`)
 	carryBeside  = regexp.MustCompile(`\.devvm-carry$`)
@@ -623,14 +639,19 @@ type carryScript struct {
 	spans   map[string][2]int
 	vars    map[string]map[string][]string // each function's variables, "" for the script's own, with each value as written
 	callers map[string][]shCmd             // each function's calls
-	grown   map[string]bool                // each variable that a += adds to, as its function, a space and its name
+	sets    map[string]int                 // for each name, the words anywhere that may set a variable of it (shSets): p=, p+=, p[0]= and p itself, as read, local and printf -v have it
 }
 
 func readCarry(src string) *carryScript {
-	s := &carryScript{spans: map[string][2]int{}, vars: map[string]map[string][]string{}, callers: map[string][]shCmd{}, grown: map[string]bool{}}
+	s := &carryScript{spans: map[string][2]int{}, vars: map[string]map[string][]string{}, callers: map[string][]shCmd{}, sets: map[string]int{}}
 	shCommands(src, 1, "", &s.cmds, s.spans)
 	for _, c := range s.cmds {
 		s.assigned(c)
+		for _, w := range c.words {
+			if m := shSets.FindStringSubmatch(unquoted(w.text)); m != nil {
+				s.sets[m[1]]++
+			}
+		}
 		if name, _ := command(c); name != "" {
 			s.callers[name] = append(s.callers[name], c)
 		}
@@ -649,12 +670,8 @@ func (s *carryScript) assigned(c shCmd) {
 	}
 	assign := func(w shWord) {
 		name, value, _ := strings.Cut(w.text, "=")
-		switch {
-		case !shAssignment.MatchString(w.text):
-		case strings.HasSuffix(name, "+"):
-			// An append keeps the root of what's there.
-			s.grown[c.fn+" "+strings.TrimSuffix(name, "+")] = true
-		default:
+		// An append keeps the root of what's there.
+		if shAssignment.MatchString(w.text) && !strings.HasSuffix(name, "+") {
 			set(name, value)
 		}
 	}
@@ -1044,7 +1061,7 @@ func (k *carryCheck) run(c shCmd, raw string, args []shWord, text string, depth 
 		if !shReadOnly(name, slices.DeleteFunc(slices.Clone(args), func(a shWord) bool {
 			return slices.Contains([]string{"-exec", "-execdir", "-ok", "-okdir", "-delete"}, a.text)
 		})) {
-			k.fault(c.line, c.fn, "W2/unknown", text+", a find that writes a file")
+			k.fault(c.line, c.fn, "W2/unknown", text+", a find that writes a file, or whose words the check can't read")
 		}
 	default:
 		switch {
@@ -1319,7 +1336,8 @@ func awkProgram(args []shWord) (*shWord, map[string]string) {
 
 // awkText is an awk program's text, its quoted parts in order, and after them the value of each variable
 // that it names, as one that holds awk's functions does, read the same way. whole is false when it has a part in
-// neither, as in double quotes, or a variable with no one value in the script.
+// neither, as in double quotes, or a variable that the script doesn't set, or whose name more than one word
+// anywhere in it may set (sets).
 func (s *carryScript) awkText(fn, raw string) (text string, whole bool) {
 	return s.awkTextFrom(fn, raw, 0)
 }
@@ -1344,8 +1362,8 @@ func (s *carryScript) awkTextFrom(fn, raw string, depth int) (text string, whole
 			name := strings.Trim(raw[i+1:j], "{}")
 			found := false
 			for _, scope := range []string{fn, ""} {
-				if v := s.vars[scope][name]; len(v) > 0 || s.grown[scope+" "+name] {
-					if len(v) == 1 && !s.grown[scope+" "+name] && depth < 4 {
+				if v := s.vars[scope][name]; len(v) > 0 {
+					if len(v) == 1 && s.sets[name] == 1 && depth < 4 {
 						var value string
 						value, found = s.awkTextFrom(scope, v[0], depth+1)
 						more.WriteString("\n" + value)
@@ -1375,6 +1393,8 @@ func awkPrints(text string) []awkPrint {
 			i, prev = awkString(text, i), '"'
 		case c == '/' && strings.IndexByte(awkBeforeRegex, prev) >= 0:
 			i, prev = awkRegex(text, i), '/'
+		case c == '#':
+			i = awkComment(text, i)
 		case awkName(c):
 			j := i
 			for j < len(text) && (awkName(text[j]) || text[j] >= '0' && text[j] <= '9') {
@@ -1415,7 +1435,8 @@ func awkAfterWord(word string) byte {
 func awkName(c byte) bool { return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
 
 // awkStatement reads a print's statement from i, after the word: its arguments and, when it has one, its
-// redirect, to the statement's end, which it returns.
+// redirect, to the statement's end, which it returns. A newline ends it, but after a backslash, a comma, && or
+// ||, and after ? or :, as gawk has it.
 func awkStatement(text string, i int) (awkPrint, int) {
 	var p awkPrint
 	depth, start, dest := 0, i, -1
@@ -1429,6 +1450,18 @@ func awkStatement(text string, i int) (awkPrint, int) {
 		case c == '/' && strings.IndexByte(awkBeforeRegex, prev) >= 0:
 			i, prev = awkRegex(text, i), '/'
 			continue
+		case c == '#':
+			i = awkComment(text, i)
+			continue
+		case strings.HasPrefix(text[i:], "\\\n"):
+			i += 2
+			continue
+		case strings.HasPrefix(text[i:], "||"):
+			i, prev = i+2, '|'
+			continue
+		case c == '\n' && strings.IndexByte(",&|?:", prev) >= 0:
+			i++
+			continue
 		case c == '(' || c == '[':
 			depth++
 		case c == ')' || c == ']':
@@ -1436,7 +1469,7 @@ func awkStatement(text string, i int) (awkPrint, int) {
 				return p.ended(text, start, dest, i), i
 			}
 			depth--
-		case depth == 0 && (c == ';' || c == '}' || c == '\n' || c == '|' && !strings.HasPrefix(text[i:], "||")):
+		case depth == 0 && strings.IndexByte(";}\n|", c) >= 0:
 			return p.ended(text, start, dest, i), i
 		case depth == 0 && c == '>' && dest < 0:
 			p.op, p.args = ">", text[start:i]
@@ -1463,6 +1496,9 @@ func (p awkPrint) ended(text string, start, dest, end int) awkPrint {
 	p.dest = text[dest:end]
 	return p
 }
+
+// awkComment is the place of the newline that ends the comment at i.
+func awkComment(text string, i int) int { return i + strings.IndexByte(text[i:]+"\n", '\n') }
 
 func awkString(text string, i int) int {
 	for i++; i < len(text); i++ {
@@ -1518,9 +1554,9 @@ func awkValue(expr string, vars map[string]string, assigns map[string][]string, 
 			case i < len(e) && e[i] == '[':
 				i += strings.IndexByte(e[i:], ']') + 1
 				b.WriteString("?")
-			case known:
+			case known && len(assigns[id]) == 0:
 				b.WriteString(v)
-			case len(assigns[id]) == 1 && depth < 4:
+			case !known && len(assigns[id]) == 1 && depth < 4:
 				b.WriteString(awkValue(assigns[id][0], vars, assigns, depth+1))
 			default:
 				b.WriteString("?")
@@ -1677,9 +1713,9 @@ func breakCarry(t *testing.T, src string, br carryBreak) string {
 	return src[:span[0]] + strings.Replace(body, br.old, br.new, 1) + src[span[1]:]
 }
 
-// The check reads bash as bash does, follows a destination to its root, and puts each root in its class:
-// a write that a quote, a heredoc, a nested script, an awk program or a caller hides is still read, and
-// what isn't a write isn't one.
+// The check reads each of these forms as bash and awk do, follows a destination to its root, and puts each root
+// in its class: a write that a quote, a heredoc, a nested script, an awk program or a caller hides here is still
+// read, and what isn't a write isn't one.
 func TestCarryWritesReader(t *testing.T) {
 	t.Parallel()
 	for src, want := range map[string][]string{
@@ -1722,15 +1758,35 @@ func TestCarryWritesReader(t *testing.T) {
 		"f() { sort \"${@:2}\"; sort \"${@}\"; find \"${@:2}\" x; apt-cache \"${@:2}\"; sed $h -e p x; tar -c $h x .; }\n": {
 			"W2/unknown", "W2/unknown", "W2/unknown", "W2/unknown", "W2/unknown", "W2/unknown",
 		},
-		"f() { local p=$1; awk \"$p\" x; }\n":                                                                            {"W2/unknown"},
-		"f() { local p='{ print }'; p+=' { print > \"x\" }'; awk \"$p\" x; }\n":                                          {"W2/unknown"},
-		"f() { local p=\"{ print > \\\"x\\\" }\"; awk \"$p\" x; }\n":                                                     {"W2/unknown"},
-		"a='{ system(\"rm x\") }'\nf() { local p=$a; awk \"$p\" x; }\n":                                                  {"W2/unknown"},
-		"a='{ print > \"/etc/x\" }'\nf() { local p='1; '$a; awk \"$p\" x; }\n":                                           {"W2/write"},
-		"a='{ print }'\nf() { local p='1; '$a; awk \"$p\" x; awk '1; '\"$a\" x; }\n":                                     nil,
-		"f() { awk '{ x = /\"/ ? 1 : 0; system(\"rm x\") }' x; }\n":                                                      {"W2/unknown"},
-		"f() { awk '{ sub(/[^/\"]*$/, \"\"); print > \"/etc/x\" }' x; }\n":                                               {"W2/write"},
-		"f() { awk '{ sub(/[]/\"]/, \"\"); return /[[:alpha:]/\"]/; system(\"x\") }' x; }\n":                             {"W2/unknown"},
+		"f() { local p=$1; awk \"$p\" x; }\n":                                                {"W2/unknown"},
+		"f() { local p='{ print }'; p+=' { print > \"x\" }'; awk \"$p\" x; }\n":              {"W2/unknown"},
+		"f() { local p=\"{ print > \\\"x\\\" }\"; awk \"$p\" x; }\n":                         {"W2/unknown"},
+		"a='{ system(\"rm x\") }'\nf() { local p=$a; awk \"$p\" x; }\n":                      {"W2/unknown"},
+		"a='{ print > \"/etc/x\" }'\nf() { local p='1; '$a; awk \"$p\" x; }\n":               {"W2/write"},
+		"a='{ print }'\nf() { local p='1; '$a; awk \"$p\" x; awk '1; '\"$a\" x; }\n":         nil,
+		"f() { awk '{ x = /\"/ ? 1 : 0; system(\"rm x\") }' x; }\n":                          {"W2/unknown"},
+		"f() { awk '{ sub(/[^/\"]*$/, \"\"); print > \"/etc/x\" }' x; }\n":                   {"W2/write"},
+		"f() { awk '{ sub(/[]/\"]/, \"\"); return /[[:alpha:]/\"]/; system(\"x\") }' x; }\n": {"W2/unknown"},
+		// A print goes on past a newline where awk has it go on, and ends at any other.
+		"f() { awk '{ print $1,\n $2 > \"/etc/x\" }' in; }\n":                             {"W2/write"},
+		"f() { awk '{ print $1, # a 5\" one\n\n $2 > \"/etc/x\" }' in; }\n":               {"W2/write"},
+		"f() { awk '{ print $1 \\\n $2 > \"/etc/x\" }' in; }\n":                           {"W2/write"},
+		"f() { awk '{ print a &&\n b > \"/etc/x\" }' in; }\n":                             {"W2/write"},
+		"f() { awk '{ print a ||\n b > \"/etc/x\" }' in; }\n":                             {"W2/write"},
+		"f() { awk '{ print a || b > \"/etc/x\" }' in; }\n":                               {"W2/write"},
+		"f() { awk '{ print a ? b :\n c > \"/etc/x\" }' in; }\n":                          {"W2/write"},
+		"f() { awk '{ print $1\n if ($2 > 1) next }\n $1 > 2 { print \"a,\"\n }' in; }\n": nil,
+		"f() { awk '{ # a 5\" one\n print > \"/etc/x\" }' in; }\n":                        {"W2/write"},
+		"f() { awk -v o=\"$W/a\" '{ o = \"/etc/x\"; print > o }' in; }\n":                 {"W2/write"},
+		// An awk program in a variable that anything else in the script may set isn't known.
+		"p=\"\"\ng() { p='{ system(\"rm x\") }'; }\nf() { awk \"$p\" x; }\n":                                             {"W2/unknown"},
+		"p='{ print }'\ng() { p+='{ print > \"x\" }'; }\nf() { awk \"$p\" x; }\n":                                        {"W2/unknown"},
+		"p='{ print }'\ng() { read -r p < x; }\nf() { awk \"$p\" x; }\n":                                                 {"W2/unknown"},
+		"p='{ print }'\ng() { printf -v p x; }\nf() { awk \"$p\" x; }\n":                                                 {"W2/unknown"},
+		"p='{ print }'\ng() { local p; f; }\nf() { awk \"$p\" x; }\n":                                                    {"W2/unknown"},
+		"p='{ print }'\ng() { read -r 'p[0]'; }\nf() { awk \"$p\" x; }\n":                                                {"W2/unknown"},
+		"p='{ print }'\ng() { local pp=$p; }\nf() { awk \"$p\" x; }\n":                                                   nil,
+		"f() { xargs -0 find < x; }\ng() { f a; }\n":                                                                     {"W2/unknown"},
 		"f() { awk '{ a = b / c; d = \"e\" / f; print }' x; }\n":                                                         nil,
 		"f() { echo a >&2 2>&1 9>&- >&\"$W/a\" <> \"$W/b\"; echo a >& \"$R/x\"; echo a <> \"$R/x\"; }\n":                 {"W2/write", "W2/write"},
 		"f() { trap g EXIT; trap - EXIT; trap 'cp -a x y' EXIT; }\ng() { :; }\n":                                         {"W2/unknown"},
