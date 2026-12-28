@@ -83,12 +83,12 @@ run = [
   # or two sentences, with nothing about the docs or the changelog.
   "go test ./internal/cli/docgen -run '^TestReleasesIndex(Problems)?$'",
   # The site builds with no warning, a deprecation's included, into a folder
-  # the run removes, and its pages and stylesheets load nothing from another
-  # host.
+  # the run removes, its pages and stylesheets load nothing from another
+  # host, and its macOS and Linux tabs use the names Hextra's tab sync does.
   '''
   d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT
   hugo -s docs --quiet --panicOnWarning -d "$d" &&
-  DOCS_SITE="$d" go test -count=1 ./internal/cli/docgen -run '^TestNoThirdPartyLoads$'
+  DOCS_SITE="$d" go test -count=1 ./internal/cli/docgen -run '^Test(NoThirdPartyLoads|TabsSync)$'
   ''',
 ]
 

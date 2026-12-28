@@ -1,12 +1,23 @@
-{{- /* Selects the Linux tab of the install shortcode around it for a Linux visitor, as the page loads, before
-   Hextra's tabs script runs. The browser's platform or its user agent string saying Linux is enough, so a
-   user agent set for a test (chrome --user-agent=…) selects it too. Android says Linux, but runs no devvm,
-   so it keeps macOS's tab. */ -}}
+{{- /* Selects a tab of the install or os-tabs shortcode around it as the page loads, before Hextra's tabs
+   script runs: the visitor's last choice, or else Linux's for a Linux visitor. The browser's platform or its
+   user agent string saying Linux is enough, so a user agent set for a test (chrome --user-agent=…) selects it
+   too. Android says Linux, but runs no devvm, so it keeps macOS's tab.
+   It also puts the tabs in one of Hextra's sync groups, "os": Hextra's script then switches every group of
+   that name together and keeps the choice in localStorage, as hextra-tab-os. The shortcodes leave Hextra's own
+   enableSync off, because it names the group after the tabs' names, whose icons' HTML breaks the script's
+   selector. Where the browser refuses storage, the script would stop before the tabs work at all, so there
+   the tabs stay out of the group, each set on its own. */ -}}
 <script>
   (() => {
     const group = document.currentScript.parentElement;
+    let choice = null;
+    try {
+      choice = localStorage.getItem("hextra-tab-os");
+      group.querySelector("[role=tablist]").dataset.tabGroup = "os";
+    } catch {}
     const platform = [navigator.userAgentData?.platform, navigator.platform, navigator.userAgent].join(" ");
-    if (!/linux/i.test(platform) || /android/i.test(platform)) return;
+    const linux = /linux/i.test(platform) && !/android/i.test(platform);
+    if (choice === null ? !linux : choice !== "1") return;
     const select = (elements, attribute, on, off) =>
       elements.forEach((element, i) => {
         const selected = i === 1;

@@ -69,6 +69,7 @@ internal/cli TestScript/fixture_v010_strict os:!darwin 0.1.0 locked .git on macO
 internal/cli TestScript/git_pins os:!linux macOS locks .git on the host, which git_protect checks
 internal/cli TestScript/git_watch os:!linux macOS locks .git, which git_protect checks
 internal/cli/docgen TestNoThirdPartyLoads own-run:DOCS_SITE mise run lint:docs builds the site and runs this test on it
+internal/cli/docgen TestTabsSync own-run:DOCS_SITE mise run lint:docs builds the site and runs this test on it
 internal/cosign * no-tool:bwrap it runs bwrap
 internal/cosign TestEmptyDirUnreadable root it needs a folder it can't read, and root reads one of mode 000
 internal/cosign TestSandbox host-lacks:kvm the sandbox gives QEMU /dev/kvm

@@ -196,6 +196,39 @@ func TestNoThirdPartyLoads(t *testing.T) {
 	}
 }
 
+// The macOS and Linux tabs switch together through Hextra's own sync, which
+// install-os.html joins by the tab group's attribute and the choice's key in
+// localStorage. Hextra documents neither, so a new version that renames one
+// fails here. It runs on the built site, as TestNoThirdPartyLoads does.
+func TestTabsSync(t *testing.T) {
+	site := os.Getenv("DOCS_SITE")
+	if site == "" {
+		skiptest.Skip(t, skiptest.OwnRun("DOCS_SITE"), "mise run lint:docs builds the site and runs this test on it")
+	}
+	page, err := os.ReadFile(filepath.Join(site, "docs/getting-started/install/index.html")) //nolint:gosec // the site this run built
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`dataset.tabGroup = "os"`, `"hextra-tab-os"`} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("Installing's tabs have no %s, which install-os.html writes", want)
+		}
+	}
+	scripts, err := filepath.Glob(filepath.Join(site, "js/main.*.js"))
+	if err != nil || len(scripts) != 1 {
+		t.Fatalf("Hextra's script js/main.*.js: found %q, %v", scripts, err)
+	}
+	script, err := os.ReadFile(scripts[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"[data-tab-group=", `"hextra-tab-"`} {
+		if !strings.Contains(string(script), want) {
+			t.Errorf("Hextra's script has no %s: change docs/layouts/_partials/install-os.html to match its tab sync", want)
+		}
+	}
+}
+
 func TestPageLoads(t *testing.T) {
 	own := map[string]bool{"devvm.dev": true, "next.devvm.dev": true}
 	for _, tc := range []struct {
