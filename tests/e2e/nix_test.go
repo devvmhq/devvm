@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -75,12 +76,21 @@ func nixPlanted(s *S) {
 // Behind a company proxy, the layer's script (as a layer of the run's own,
 // so it builds each run) gets its build proxy's settings, which Nix's
 // installer would write into nix-daemon's: no file of its image has one.
-// A layer of yours gets the prelude as nix.sh does.
+// A layer of yours gets the prelude as nix.sh does. Nix's archive goes from
+// devvm's cache first, or a build whose archive an earlier one left there
+// wouldn't go to the company proxy for it.
 func nixImage(s *S) {
 	corp, cerr := StartCorp(s)
 	f, lerr := s.Layer("e2enix.sh", readText(filepath.Join(s.sb.root, "assets", "layers", "nix.sh")))
 	s.Check("built behind a company proxy, the layer leaves no proxy settings for nix-daemon in its image", func() error {
 		if err := errors.Join(cerr, lerr); err != nil {
+			return err
+		}
+		sum := nixPin(s, "nix_sha256_"+runtime.GOARCH)
+		if sum == "" {
+			return errors.New("nix.sh has no checksum of Nix's archive for " + runtime.GOARCH)
+		}
+		if err := os.Remove(filepath.Join(s.Paths.Devvm, "downloads", sum)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		if _, err := s.Run(devvmCmd(s, "", "", corp.Env(), "build", "e2enix")); err != nil {
