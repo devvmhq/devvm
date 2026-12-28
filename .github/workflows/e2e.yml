@@ -57,10 +57,10 @@ jobs:
           "$HOME/.local/bin/limactl" --version
       # Only Go, which builds devvm and runs the tests: the other commands the
       # section needs are the runner's.
-      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
         timeout-minutes: 5
         with:
-          version: 2026.12.16
+          version: 2026.12.20
           install_args: go
           cache_key_prefix: mise-v1-e2e
       # The run ends itself at its deadline, saying where it was. The step's

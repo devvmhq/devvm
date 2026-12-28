@@ -30,15 +30,15 @@ import (
 
 // The mise devvm resolves the tools lock with, on the host: pinned, and
 // checked against its checksum before it runs.
-const miseVersion = "2026.12.16"
+const miseVersion = "2026.12.20"
 
 // miseSHA256 are the SHA-256s of mise's .tar.gz for each host, which is a
 // third of its binary's size.
 var miseSHA256 = map[string]string{
-	"macos-arm64": "3ec9e272d3ece7deaa1170ffd962bea577cd5ed48ee26dcc1b7f7e821549824b",
-	"macos-x64":   "934b31d4a875680fc4e1c5fb18b7328912c37f96e91473371e51a1f7bf0a9494",
-	"linux-arm64": "884853a17131ca2ea2de6c418d5ac1c7307ac298203d18cb2e3444226ea297fc",
-	"linux-x64":   "93ceecf987ea3d09a4fc609ffca05e1d9ec2e368f2e6615c85003d9cb1bdc041",
+	"macos-arm64": "5acb1f105fadf7ac29fd6f7fa221db5fd36c0e4e891d09f90b73442ecf37006b",
+	"macos-x64":   "69b44fee91e9cdf2ff5696680376c623ed3c8870c4454aa46ad00ec3d32bc6e6",
+	"linux-arm64": "69ce9f96697c82258e71e89d68c0b09a3714d775c94b832e7dd9ddf2225103cc",
+	"linux-x64":   "2c3a843e47389f2556cd09751e5f4b863f1e4c8ddfe8b50f83852853cfc6b200",
 }
 
 const miseURL = "https://github.com/jdx/mise/releases/download/v%[1]s/mise-v%[1]s-%[2]s.tar.gz"
