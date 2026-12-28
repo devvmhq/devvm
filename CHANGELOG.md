@@ -4,7 +4,7 @@ What's changed on `main` since the latest release is in [Unreleased](#unreleased
 
 ## 0.2.2
 
-Released 2026-12-18.
+Released 2026-12-28.
 
 0.2.2 downloads devvm's published base whichever features you choose, keeps each layer once as a read-only image that its VMs share, lets a VM's disk be as small as 4 GiB, with 20 GiB for a new VM unless you set its size, and lets `devvm stop`, `devvm rm` and the other commands that act on a VM take one from any folder. On macOS, code that gets out of a VM reaches much less of your machine, and the rest are fixes. It needs Lima 2.3 or newer, which new VMs needed already. Install it with `brew upgrade devvm`, or with `devvm upgrade` or the install script. If you installed a release candidate with Homebrew, run `brew upgrade devvm-rc` instead.
 
@@ -169,7 +169,7 @@ Each change links its section on [the 0.2.2 page](https://devvm.dev/docs/release
 - The published base's and a kernel's downloads now give their size in MB of a million bytes, as the docs do, where they gave MiB labelled MB ([details](https://devvm.dev/docs/releases/0.2.2/#the-downloads-size-in-mb), [29d63aa](https://github.com/devvmhq/devvm/commit/29d63aacfb713c5d8a5c973a0461f691b10bd1d4)).
 - A VM that you gave more disks and shared folders than it has room for, 20 on an Apple silicon Mac and 24 on Linux, is now refused with a message that says so ([limits](https://devvm.dev/docs/backends/lima/#limits), [details](https://devvm.dev/docs/releases/0.2.2/#a-vm-with-too-many-disks-and-shared-folders), [f7b28f0](https://github.com/devvmhq/devvm/commit/f7b28f0efb3a1a286dd6e2ec544059896178e84e)).
 - The shared tools' daily check in the background now stops after 30 minutes, keeping the versions it found last, and holds its log to 1 MiB while it runs ([details](https://devvm.dev/docs/releases/0.2.2/#the-daily-tools-checks-limits), [4179cd5](https://github.com/devvmhq/devvm/commit/4179cd52cf6b1010cdcdd9ef283b34bebe21ac87)).
-- devvm now uses mise 2026.12.20, in base and on this machine, so each shared tool that mise installs builds again once, at its next use ([details](https://devvm.dev/docs/releases/0.2.2/#pins), [ecfbc3e](https://github.com/devvmhq/devvm/commit/ecfbc3e11953fb615368c1bd0bf9beb94fdbcc2b), [6bdfd27](https://github.com/devvmhq/devvm/commit/6bdfd273f47baab75b9dcbcf95f9fe3c16d0fb4d)).
+- devvm now uses mise 2026.12.20, in base and on this machine, so each shared tool that mise installs builds again once, at its next use ([details](https://devvm.dev/docs/releases/0.2.2/#pins), [ecfbc3e](https://github.com/devvmhq/devvm/commit/ecfbc3e11953fb615368c1bd0bf9beb94fdbcc2b), [6bdfd27](https://github.com/devvmhq/devvm/commit/6bdfd273f47baab75b9dcbcf95f9fe3c16d0fb4d), [7fdaa9d](https://github.com/devvmhq/devvm/commit/7fdaa9d7f97220e539a973c9a32911e0f4ee5013)).
 
 </details>
 
