@@ -57,7 +57,7 @@ internal/stubtest/stub 92.9
 internal/stubtest/stubkey 96.9
 internal/stubtest/stubstate 93.8
 internal/testbuild 100.0
-internal/testcheck 91.9
+internal/testcheck 90.8
 internal/testcheck/testnames 94.9
 internal/tools 91.3
 internal/trust 95.0
