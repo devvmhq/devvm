@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // bashes are the shells guest/transparent.sh's test runs it with: bash on
@@ -24,7 +26,7 @@ func bashes(t *testing.T) []string {
 		out = append(out, "/bin/bash")
 	}
 	if len(out) == 0 {
-		t.Skip("no bash")
+		skiptest.Skip(t, skiptest.NoTool("bash"), "it runs guest/transparent.sh")
 	}
 	return out
 }

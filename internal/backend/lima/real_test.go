@@ -21,6 +21,7 @@ import (
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/redact"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/ubuntu"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -36,9 +37,7 @@ import (
 // the folders and files its dummy instances use.
 func realLima(t *testing.T) (*Lima, fixture) {
 	t.Helper()
-	if _, err := exec.LookPath("limactl"); err != nil {
-		t.Skip("limactl isn't on PATH: these tests run real Lima")
-	}
+	skiptest.NeedTool(t, "limactl")
 	return dummyLima(t, sandboxDirs(t), realRunner{t})
 }
 

@@ -107,6 +107,7 @@ func devvmTempFree() map[string]string {
 		"internal/basebuild": "devvm-basebuild, a program of its own that CI and the co-signer run, never on a user's machine",
 		"internal/cosign":    "devvm-cosign, a program of its own, which can't import internal/state: passt's SELinux policy wants its socket in a temporary folder",
 		"internal/stubtest":  "the test stubs, which only tests import",
+		"internal/testcheck": "testcheck, the repo's own checks, which scripts/ and CI run: its runs' worktree and files, in the temporary folder that scripts/test.sh is given",
 	}
 }
 

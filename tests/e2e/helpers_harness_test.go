@@ -28,6 +28,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/proxy"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // The shared helpers' own tests, which need no VM.
@@ -606,8 +607,8 @@ func TestHarnessKeepStartedLogs(t *testing.T) {
 // no whole line in its end, and one it can't write. One that's readable by the time the check fails
 // is kept, with nothing said, and a passed check's failure isn't a later one's.
 func TestHarnessKeepLogsLost(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("root reads every file")
+	if os.Geteuid() == 0 {
+		skiptest.Skip(t, skiptest.Root(), "it needs files it can't read, and root reads every one")
 	}
 	home := t.TempDir()
 	long := strings.Repeat("x", limaLogMax+1)
@@ -668,8 +669,8 @@ func TestHarnessKeepLogsLost(t *testing.T) {
 // What can't be read in devvm's data folder is named too, with why: a proxy log, a folder in it,
 // and the data folder itself. One that isn't there isn't named.
 func TestHarnessKeepDevvmLogsLost(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("root reads every file")
+	if os.Geteuid() == 0 {
+		skiptest.Skip(t, skiptest.Root(), "it needs files it can't read, and root reads every one")
 	}
 	data := filepath.Join(t.TempDir(), "devvm")
 	said := func() string {

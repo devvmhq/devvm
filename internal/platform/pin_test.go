@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/leaktest"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // TestMain makes the test binary the namespace's side of the pin tests
@@ -180,8 +181,8 @@ func TestPinChecks(t *testing.T) {
 		<-done
 		return
 	}
-	if os.Getuid() == 0 {
-		t.Skip("root could bind for real here")
+	if os.Geteuid() == 0 {
+		skiptest.Skip(t, skiptest.Root(), "it needs a bind to fail, and root could bind for real here")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "f"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
@@ -227,15 +228,18 @@ func TestPinChecks(t *testing.T) {
 // while its child, QEMU's stand-in, runs. A file with another name isn't
 // pinned, and the child doesn't run. Nothing stays pinned here.
 func TestPinsInNamespace(t *testing.T) {
-	if !HasPins || UsernsLimit() != "" {
-		t.Skip("pins need a Linux host that lets devvm in a user namespace")
+	if !HasPins {
+		skiptest.Skip(t, skiptest.NotOS("linux"), "only Linux has pins")
+	}
+	if limit := UsernsLimit(); limit != "" {
+		skiptest.Skip(t, skiptest.UsernsBlocked(), "it pins in a user namespace, which this host limits ("+limit+")")
 	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := Probe(func(dir string) []string { return []string{self, "pin-helper", "probe", dir} }, 10*time.Second); err != nil {
-		t.Skipf("this host can't pin: %v", err)
+		skiptest.Skip(t, skiptest.UsernsBlocked(), "it pins in a user namespace, which fails here: "+strings.Join(strings.Fields(err.Error()), " "))
 	}
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -286,15 +290,18 @@ func TestPinsInNamespace(t *testing.T) {
 // replacing it as the keeper pins it again: the pin finds the file the
 // rename left, never failing as if it were gone.
 func TestPinWhileRenamed(t *testing.T) {
-	if !HasPins || UsernsLimit() != "" {
-		t.Skip("pins need a Linux host that lets devvm in a user namespace")
+	if !HasPins {
+		skiptest.Skip(t, skiptest.NotOS("linux"), "only Linux has pins")
+	}
+	if limit := UsernsLimit(); limit != "" {
+		skiptest.Skip(t, skiptest.UsernsBlocked(), "it pins in a user namespace, which this host limits ("+limit+")")
 	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := Probe(func(dir string) []string { return []string{self, "pin-helper", "probe", dir} }, 10*time.Second); err != nil {
-		t.Skipf("this host can't pin: %v", err)
+		skiptest.Skip(t, skiptest.UsernsBlocked(), "it pins in a user namespace, which fails here: "+strings.Join(strings.Fields(err.Error()), " "))
 	}
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -337,10 +344,10 @@ func TestPinWhileRenamed(t *testing.T) {
 // RunInNamespace too, or gives it no capability.
 func TestPinsWithoutNamespace(t *testing.T) {
 	if !HasPins {
-		t.Skip("Linux's")
+		skiptest.Skip(t, skiptest.NotOS("linux"), "only Linux has pins")
 	}
-	if os.Getuid() == 0 {
-		t.Skip("root's mounts would be this host's")
+	if os.Geteuid() == 0 {
+		skiptest.Skip(t, skiptest.Root(), "it needs a mount to fail, and root's would be this host's")
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -376,7 +383,7 @@ func TestPinsWithoutNamespace(t *testing.T) {
 // that ends. Each one's stop ends it, its goroutine with it.
 func TestPinWaits(t *testing.T) {
 	if !HasPins {
-		t.Skip("Linux's")
+		skiptest.Skip(t, skiptest.NotOS("linux"), "only Linux has pins")
 	}
 	leaktest.Check(t)
 	dir := t.TempDir()

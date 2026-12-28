@@ -22,6 +22,7 @@ import (
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // writeTar writes a tarball of the files, name and contents, in order.
@@ -111,7 +112,7 @@ func TestConvertFolder(t *testing.T) {
 // why, in the run log too.
 func TestConvertFolderKept(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root deletes from a folder of any mode")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't delete from, and root deletes from one of any mode")
 	}
 	v := newConverting(t)
 	v.f.fail = []string{"limactl shell"}
@@ -465,7 +466,7 @@ func TestExportImageFromDocker(t *testing.T) {
 		}
 	}
 	if len(bashes) == 0 {
-		t.Skip("no bash")
+		skiptest.Skip(t, skiptest.NoTool("bash"), "it runs oci/build.sh's export_image")
 	}
 	for i, bash := range bashes {
 		out, work := filepath.Join(dir, "out"+strconv.Itoa(i)), filepath.Join(dir, "work"+strconv.Itoa(i))

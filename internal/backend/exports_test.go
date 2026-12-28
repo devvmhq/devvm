@@ -4,6 +4,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // A build's own variables reach its script whole, a table of several
@@ -11,10 +13,7 @@ import (
 // keeps its number; DEVVM_UBUNTU_HOSTS is always set, and unfilled
 // variables say no; ubuntu-mirror is set only when there's one.
 func TestExportsEnv(t *testing.T) {
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("no bash")
-	}
+	bash := skiptest.NeedTool(t, "bash")
 	for name, c := range map[string]struct {
 		e    Exports
 		want string

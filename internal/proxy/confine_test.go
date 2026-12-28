@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/landlock"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // A confinement reads back as it was written, and a line that isn't one of the fixed words, in
@@ -48,7 +49,7 @@ func TestParseConfinement(t *testing.T) {
 func TestCheckConfined(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
-		t.Skip("root opens any file")
+		skiptest.Skip(t, skiptest.Root(), "it needs a file it can't open, and root opens any")
 	}
 	dir := t.TempDir()
 	open, closed := filepath.Join(dir, "open"), filepath.Join(dir, "closed")

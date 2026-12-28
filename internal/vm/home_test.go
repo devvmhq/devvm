@@ -196,9 +196,7 @@ func TestCopyHomeMemory(t *testing.T) {
 // A file outside ~/.cache that shares its bytes with one in it, as a
 // package manager's hard links do, is saved as a file of its own.
 func TestHomeOutCacheLinks(t *testing.T) {
-	if out, err := exec.CommandContext(t.Context(), "tar", "--version").Output(); err != nil || !bytes.Contains(out, []byte("GNU tar")) {
-		t.Skip("no GNU tar")
-	}
+	needGNUTar(t)
 	home := t.TempDir()
 	if err := errors.Join(
 		os.MkdirAll(filepath.Join(home, ".cache/uv"), 0o700),

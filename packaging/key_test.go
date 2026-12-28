@@ -13,6 +13,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/minisign"
 	"github.com/devvmhq/devvm/internal/minisign/minisigntest"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // Key is the public half of the key in keys/name, placeholder or not, or
@@ -310,7 +311,7 @@ func TestInstallScriptKeys(t *testing.T) {
 func TestDocsShowTheKey(t *testing.T) {
 	key := MinisignKey()
 	if key == "" {
-		t.Skip("no minisign.pub")
+		skiptest.Skip(t, skiptest.Build("no-release-key"), "it looks for minisign.pub's key in the docs")
 	}
 	// A minisign public key as minisign -P takes it: "RW" and the rest of
 	// its 42 bytes in base64.

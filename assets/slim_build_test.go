@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // slimFiles writes the slim folder's files into a folder of the test's
@@ -131,16 +133,15 @@ func TestSlimInstall(t *testing.T) {
 // and GNU touch (-d @SECONDS) are here, as in the build VM.
 func gnuTools(t *testing.T) {
 	t.Helper()
+	skiptest.NeedTool(t, "cpio")
 	out, err := exec.CommandContext(t.Context(), "cpio", "--help").CombinedOutput()
 	if err != nil || !bytes.Contains(out, []byte("--reproducible")) {
-		t.Skip("no GNU cpio with --reproducible")
+		skiptest.Skip(t, skiptest.ToolLacks("cpio", "reproducible"), "mkinitrd.sh runs GNU cpio with --reproducible")
 	}
 	if err := exec.CommandContext(t.Context(), "touch", "-d", "@0", filepath.Join(t.TempDir(), "x")).Run(); err != nil { //nolint:gosec // G204: touch on the test's own file
-		t.Skip("no GNU touch")
+		skiptest.Skip(t, skiptest.ToolLacks("touch", "gnu"), "mkinitrd.sh runs GNU touch, with -d @SECONDS")
 	}
-	if _, err := exec.LookPath("gzip"); err != nil {
-		t.Skip("no gzip")
-	}
+	skiptest.NeedTool(t, "gzip")
 }
 
 // initrdInputs makes a busybox and a kernel's modules folder in a folder

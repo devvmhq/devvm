@@ -3,13 +3,13 @@ package hostsafety
 import (
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
 
@@ -185,14 +185,12 @@ func TestRootSetID(t *testing.T) {
 
 // BareExplicit reads safe.bareRepository from your global config.
 func TestBareExplicit(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+	skiptest.NeedTool(t, "git")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	if BareExplicit(t.Context()) {
-		t.Skip("this machine's system config sets it")
+		skiptest.Skip(t, skiptest.HostConfig("git-system-config"), "it needs safe.bareRepository unset, and this machine's system config sets it")
 	}
 	// Your own global file, as GIT_CONFIG_GLOBAL names it.
 	own := filepath.Join(home, "own.gitconfig")
@@ -216,9 +214,7 @@ func TestBareExplicit(t *testing.T) {
 }
 
 func TestSSHRemote(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+	skiptest.NeedTool(t, "git")
 	d := t.TempDir()
 	if SSHRemote(t.Context(), d) {
 		t.Error("no repo: SSHRemote")

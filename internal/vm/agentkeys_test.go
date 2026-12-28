@@ -16,6 +16,7 @@ import (
 	"github.com/devvmhq/devvm/internal/agents"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 )
 
@@ -1085,7 +1086,7 @@ func TestMoveNamesHeldKeys(t *testing.T) {
 // key, keeps it from being named no more than one met after.
 func TestHeldKeysPastWhatItCantRead(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root reads what it can't")
+		skiptest.Skip(t, skiptest.Root(), "it needs a file and a folder it can't read, and root reads any")
 	}
 	e, said, store := storeCopy(t, map[string]string{
 		".claude/settings.json": keyFilesOf()[".claude/settings.json"], "dirs/.claude/skills/a/file": "", "dirs/.claude/skills/b/in/x": "",
@@ -1191,7 +1192,7 @@ func TestStageAgentsFollowsNoLink(t *testing.T) {
 // the VM would read the keys, and is a warning for any other.
 func TestCleanStoreKeyCopyStays(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root deletes what it can't")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't delete from, and root deletes from any")
 	}
 	settings := keyFilesOf()[".claude/settings.json"]
 	e, said, store := storeCopy(t, map[string]string{".claude/settings.json": settings, ".claude/skills/mine/x.json": settings})

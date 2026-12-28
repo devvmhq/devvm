@@ -11,6 +11,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/safefile"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // Temporary work gets a folder or a file of its own in Dirs.Temp, the
@@ -59,7 +60,7 @@ func TestMkdirTemp(t *testing.T) {
 // and its files.
 func TestRemoveTemp(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root deletes a folder of mode 0 as any other")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder of mode 0 to refuse it, and root deletes one as any other")
 	}
 	users := filepath.Join(t.TempDir(), "users")
 	write(t, filepath.Join(users, "f"), "x")
@@ -98,7 +99,7 @@ func TestRemoveTemp(t *testing.T) {
 // the bound's error, as does any once ctx ends.
 func TestRemoveTempBounds(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root deletes a folder of mode 0 as any other")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder of mode 0 to refuse it, and root deletes one as any other")
 	}
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()

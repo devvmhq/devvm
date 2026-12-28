@@ -31,47 +31,14 @@ func cloneShapes(s *S, g cloneGit) {
 	if srcErr == nil {
 		_, srcErr = g.git(src, "config", "uploadpack.allowFilter", "true")
 	}
-	noted := false
-	shape := func(name, title string, prepare func(dir string) error, check func(vm, dir string) error) {
-		dir, err := s.NewProject(name)
-		if err == nil {
-			err = srcErr
-		}
-		if err == nil {
-			err = prepare(dir)
-		}
-		var vm string
-		if err == nil {
-			_, _ = g.devvm(dir, "pwd\n", "--clone", "--network", "open")
-			vm = g.made(dir)
-		}
-		if vm != "" && !noted {
-			if r, err := s.InVM(vm, "git --version"); err == nil {
-				s.Note("the VM's " + strings.TrimSpace(r.Stdout))
-				noted = true
-			}
-		}
-		s.Check(title, func() error {
-			if err != nil {
-				return err
-			}
-			if vm == "" {
-				return errors.New("no VM was made")
-			}
-			if err := check(vm, dir); err != nil {
-				return err
-			}
-			return seededAndBack(s, g, vm, dir, dir)
-		})
-		_, _ = g.devvm(dir, "", "rm", "--force", "--no-export", "--no-clone-check")
-	}
+	sh := &shapes{s: s, g: g, srcErr: srcErr}
 	clone := func(args ...string) func(string) error {
 		return func(dir string) error {
 			_, err := g.git(dir, append([]string{"clone", "-q"}, append(args, "file://"+src, ".")...)...)
 			return err
 		}
 	}
-	shape("cloned-shallow", "a git clone --depth 1 repo gets a shallow clone in the VM with its one commit, marked done; a VM commit fetches back and .git/shallow stays as it was",
+	cloneShape(sh, "cloned-shallow", "a git clone --depth 1 repo gets a shallow clone in the VM with its one commit, marked done; a VM commit fetches back and .git/shallow stays as it was",
 		clone("--depth", "1"), func(vm, dir string) error {
 			r, err := s.InVM(vm, "cd "+shell.Quote(dir)+" && git rev-parse --is-shallow-repository && git log --format=%s")
 			if err != nil || r.Stdout != "true\ntwo\n" {
@@ -79,7 +46,7 @@ func cloneShapes(s *S, g cloneGit) {
 			}
 			return nil
 		})
-	shape("cloned-sha256", "a SHA-256 repo gets a SHA-256 clone in the VM, marked done; a VM commit fetches back", func(dir string) error {
+	cloneShape(sh, "cloned-sha256", "a SHA-256 repo gets a SHA-256 clone in the VM, marked done; a VM commit fetches back", func(dir string) error {
 		if _, err := g.git(dir, "init", "-q", "-b", "main", "--object-format=sha256"); err != nil {
 			return err
 		}
@@ -132,7 +99,7 @@ func cloneShapes(s *S, g cloneGit) {
 				_, _ = g.devvm(dir, "", "rm", "--force", "--no-export", "--no-clone-check")
 			}
 		} else {
-			s.Skip("a reftable repo is refused for --clone", "this machine's git makes no reftable repo")
+			s.SkipCheck("a reftable repo is refused for --clone", "this machine's git makes no reftable repo")
 		}
 	}
 	cloneShallowWorkspace(s, g, src)
@@ -159,6 +126,54 @@ func cloneShapes(s *S, g cloneGit) {
 		}
 		return nil
 	})
+}
+
+// shapes is what cloneShapes' cloneShape checks share: srcErr is why their
+// source repo wasn't made, and noted is set once the run has noted the
+// VM's git version.
+type shapes struct {
+	s      *S
+	g      cloneGit
+	srcErr error
+	noted  bool
+}
+
+// cloneShape checks --clone of the repo that prepare makes in a new
+// project folder, name: its VM passes check, and its clone is marked done
+// and a VM commit fetches back (seededAndBack).
+func cloneShape(sh *shapes, name, title string, prepare func(dir string) error, check func(vm, dir string) error) {
+	s, g := sh.s, sh.g
+	dir, err := s.NewProject(name)
+	if err == nil {
+		err = sh.srcErr
+	}
+	if err == nil {
+		err = prepare(dir)
+	}
+	var vm string
+	if err == nil {
+		_, _ = g.devvm(dir, "pwd\n", "--clone", "--network", "open")
+		vm = g.made(dir)
+	}
+	if vm != "" && !sh.noted {
+		if r, err := s.InVM(vm, "git --version"); err == nil {
+			s.Note("the VM's " + strings.TrimSpace(r.Stdout))
+			sh.noted = true
+		}
+	}
+	s.Check(title, func() error {
+		if err != nil {
+			return err
+		}
+		if vm == "" {
+			return errors.New("no VM was made")
+		}
+		if err := check(vm, dir); err != nil {
+			return err
+		}
+		return seededAndBack(s, g, vm, dir, dir)
+	})
+	_, _ = g.devvm(dir, "", "rm", "--force", "--no-export", "--no-clone-check")
 }
 
 // cloneShallowWorkspace: a shallow repo in a folder of repos gets a

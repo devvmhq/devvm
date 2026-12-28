@@ -15,6 +15,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/stubtest"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -323,7 +324,7 @@ func TestNestedNotGone(t *testing.T) {
 		}},
 		{".GIT", func(f *fixture) {
 			if !platform.FoldsCase {
-				f.t.Skip("names don't fold case here")
+				skiptest.Skip(f.t, skiptest.FSLacks("case-folding"), "a .GIT is a .git only where names fold case")
 			}
 			if err := os.Rename(f.path("a/.git"), f.path("a/.GIT")); err != nil {
 				f.t.Fatal(err)
@@ -577,9 +578,7 @@ func TestNestedGitdirInside(t *testing.T) {
 // locker (chflags on macOS): go test ./internal/gitprotect -run '^$'
 // -bench NestedCheck -benchtime 5x.
 func BenchmarkNestedCheck(b *testing.B) {
-	if _, err := exec.LookPath("git"); err != nil {
-		b.Skip("no git")
-	}
+	skiptest.NeedTool(b, "git")
 	root, err := filepath.EvalSymlinks(b.TempDir())
 	if err != nil {
 		b.Fatal(err)

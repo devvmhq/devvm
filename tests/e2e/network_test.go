@@ -96,13 +96,7 @@ func networkSection(s *S) {
 	netNoLeaks(n, "once the section has used its secrets", false)
 	netMise(n)
 	netSelfChecks(n)
-	if runtime.GOOS == "darwin" {
-		netSandbox(n)
-	} else {
-		for _, t := range sandboxTitles() {
-			s.Skip(t, "Seatbelt is macOS's")
-		}
-	}
+	netSandbox(n)
 	netUnenforced(n)
 	netOpen(n)
 	netTiers(n)
@@ -2738,19 +2732,17 @@ func netSelfChecks(n *netRun) {
 	})
 }
 
-// sandboxTitles are the checks of the hostagent's sandbox, macOS's alone.
-func sandboxTitles() []string {
-	return []string{
-		"the hostagent's profile denies every bind but its ssh port's (TCP) and its own unix sockets'; it has no other",
-		"the hostagent's profile opens no file but the system's, Lima's and the VM's own: not its proxy's config, nor the sandbox's",
-		"with Lima's own forwards on, the sandbox refuses the hostagent a VM server's port, TCP or UDP",
-		"... and the VM works: ssh, devvm's forwarder (on loopback alone), the proxy, the self-check",
-		"the next start puts Lima's ignore rules back",
-		"the VM's ha.pid and vz.pid name its hostagent, and its profile can't write, replace, remove or unlock a pid file devvm locked",
-		"pid files made to name a decoy: devvm stop, and a forced stop of a VM whose hostagent doesn't answer, signal the decoy nothing and stop the VM",
-		"devvm limactl shell --start of the stopped VM, its vz.pid naming a decoy: the shell opens, the start is recorded, and neither it nor devvm stop signals the decoy; started so again, it's recorded unconfined, unenforced, and devvm's next launch stops it and the one after starts it confined",
-	}
-}
+// The titles of netSandbox's checks, each skipped but on macOS.
+const (
+	sandboxBinds     = "the hostagent's profile denies every bind but its ssh port's (TCP) and its own unix sockets'; it has no other"
+	sandboxFiles     = "the hostagent's profile opens no file but the system's, Lima's and the VM's own: not its proxy's config, nor the sandbox's"
+	sandboxForwards  = "with Lima's own forwards on, the sandbox refuses the hostagent a VM server's port, TCP or UDP"
+	sandboxWorks     = "... and the VM works: ssh, devvm's forwarder (on loopback alone), the proxy, the self-check"
+	sandboxRules     = "the next start puts Lima's ignore rules back"
+	sandboxPIDLocked = "the VM's ha.pid and vz.pid name its hostagent, and its profile can't write, replace, remove or unlock a pid file devvm locked"
+	sandboxPIDDecoy  = "pid files made to name a decoy: devvm stop, and a forced stop of a VM whose hostagent doesn't answer, signal the decoy nothing and stop the VM"
+	sandboxStart     = "devvm limactl shell --start of the stopped VM, its vz.pid naming a decoy: the shell opens, the start is recorded, and neither it nor devvm stop signals the decoy; started so again, it's recorded unconfined, unenforced, and devvm's next launch stops it and the one after starts it confined"
+)
 
 // limaDNSAsked asks Lima's network's DNS (192.168.5.3) and the host's
 // address on it for example.com directly: a refusal or no answer passes.
@@ -2779,6 +2771,12 @@ PY`
 // devvm's forwarder has them.
 func netSandbox(n *netRun) {
 	s, vm := n.s, n.vm
+	if runtime.GOOS != "darwin" {
+		for _, t := range []string{sandboxBinds, sandboxFiles, sandboxForwards, sandboxWorks, sandboxRules, sandboxPIDLocked, sandboxPIDDecoy, sandboxStart} {
+			s.SkipCheck(t, "Seatbelt is macOS's")
+		}
+		return
+	}
 	sp := s.Paths.State(vm)["ports.host.ssh"]
 	lvm := filepath.Join(s.sb.lima, vm)
 	ha := filepath.Join(lvm, "ha.stderr.log")
@@ -2794,8 +2792,7 @@ func netSandbox(n *netRun) {
 		}
 		return strings.Join(l, "\n")
 	}
-	titles := sandboxTitles()
-	s.Check(titles[0], func() error {
+	s.Check(sandboxBinds, func() error {
 		sbf := filepath.Join(n.vmd, "run", "sandbox.sb")
 		prof := readText(sbf)
 		physical, _ := filepath.EvalSymlinks(lvm)
@@ -2833,11 +2830,11 @@ func netSandbox(n *netRun) {
 		}
 		return nil
 	})
-	s.Check(titles[1], func() error { return netSandboxFiles(n, lvm) })
+	s.Check(sandboxFiles, func() error { return netSandboxFiles(n, lvm) })
 	bypass := filepath.Join(s.sb.work, "lima-bypass")
 	madeFile(s.sb, bypass)
 	berr := limaBypass(bypass)
-	s.Check(titles[2], func() error {
+	s.Check(sandboxForwards, func() error {
 		if berr != nil {
 			return berr
 		}
@@ -2884,7 +2881,7 @@ func netSandbox(n *netRun) {
 		}
 		return nil
 	})
-	s.Check(titles[3], func() error {
+	s.Check(sandboxWorks, func() error {
 		switch {
 		case !ReachesWithin(s, 20*time.Second, Local(p95)):
 			return fmt.Errorf("nothing forwards %d", p95)
@@ -2904,7 +2901,7 @@ func netSandbox(n *netRun) {
 		return nil
 	})
 	_ = inVM(s, vm, fmt.Sprintf("pkill -f '[h]ttp.server -b 0.0.0.0 %s'; pkill -f '[d]evvm-e2e-udp'", strconv.Itoa(p95)[:len(strconv.Itoa(p95))-1]))
-	s.Check(titles[4], func() error {
+	s.Check(sandboxRules, func() error {
 		if _, err := n.dv("", n.home(), "stop"); err != nil {
 			return err
 		}
@@ -2920,9 +2917,9 @@ func netSandbox(n *netRun) {
 		}
 		return nil
 	})
-	s.Check(titles[5], func() error { return netPIDFilesLocked(n, lvm) })
-	s.Check(titles[6], func() error { return netPIDFilesDecoy(n, lvm) })
-	s.Check(titles[7], func() error { return netLimactlStart(n, lvm) })
+	s.Check(sandboxPIDLocked, func() error { return netPIDFilesLocked(n, lvm) })
+	s.Check(sandboxPIDDecoy, func() error { return netPIDFilesDecoy(n, lvm) })
+	s.Check(sandboxStart, func() error { return netLimactlStart(n, lvm) })
 }
 
 // netPIDFilesLocked: the running VM's ha.pid and vz.pid each name its

@@ -1,0 +1,3 @@
+# The tests that flaked, each until its fix lands: PACKAGE TEST CLASS FIX WHY (contributing/tests.md, The quarantine).
+# Only the maintainer adds a line, its fix takes it out, and a release waits for a file with none. For example:
+#   internal/vm TestRemake/clone_on real-clock #123 waits 2 s for a kill, which a loaded host takes longer over

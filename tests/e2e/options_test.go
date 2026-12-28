@@ -6,10 +6,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // options are the run's flags.
@@ -25,6 +27,9 @@ type options struct {
 	slots  int      // the sections spread over this many slots
 	slot   int      // this run's slot
 	state  string   // a state folder in place of the slot's own, "" for that
+
+	deadline time.Duration // the run's end, from its start, 0 for none
+	github   string        // the file GitHub shows as the job's summary, "" without --github
 }
 
 // legacySections are the sections --legacy runs on legacy VMs, the ones
@@ -47,6 +52,9 @@ const (
 	flagSlots  = "slots"
 	flagSlot   = "slot"
 	flagState  = "state"
+
+	flagDeadline = "deadline"
+	flagGitHub   = "github"
 )
 
 // slotMax is the last slot, and the most --slots runs.
@@ -65,6 +73,8 @@ func registerFlags(fs *flag.FlagSet) {
 	fs.Int(flagSlots, 1, "the chosen sections spread over this many slots (1-9), run at once")
 	fs.Int(flagSlot, 0, "run in this slot's sandbox (0-9)")
 	fs.String(flagState, "", "keep the sandbox in this folder, its Lima home too, to test on another file system")
+	fs.Duration(flagDeadline, 0, "end the run, which then fails, this long after its start (80m)")
+	fs.Bool(flagGitHub, false, "also report to GitHub Actions: the job's summary and an annotation for each failure")
 }
 
 // readOptions reads the flags registerFlags put on fs and checks them.
@@ -84,6 +94,17 @@ func readOptions(fs *flag.FlagSet, secs []section) (options, error) {
 		return o, errors.New("--slots is 1 to 9, --slot 0 to 9, and --slots runs from slot 0")
 	}
 	var err error
+	if o.deadline, err = time.ParseDuration(get(flagDeadline)); err != nil || o.deadline < 0 {
+		return o, errors.New("--deadline takes a time from the run's start, such as 80m")
+	}
+	if on(flagGitHub) {
+		if o.github = os.Getenv("GITHUB_STEP_SUMMARY"); o.github == "" {
+			return o, errors.New("--github is for a job of GitHub Actions, which sets GITHUB_STEP_SUMMARY")
+		}
+	}
+	if (o.slots > 1 || o.newest) && (o.deadline > 0 || o.github != "") {
+		return o, errors.New("--deadline and --github are for one slot's run, not --slots or --newest-base")
+	}
 	o.sel, o.chosen, err = choose(get(flagOnly), on(flagFrom), o.newest, secs)
 	if err != nil {
 		return o, err

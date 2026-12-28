@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // carriedReal is the machine's own commands, but for id where the tests
@@ -27,8 +29,9 @@ import (
 // container runs them as root (contributing/tests.md).
 func carriedReal(t *testing.T) (bin string, root bool) {
 	t.Helper()
+	skiptest.NeedTool(t, "tar")
 	if out, err := exec.CommandContext(t.Context(), "tar", "--version").Output(); err != nil || !bytes.Contains(out, []byte("GNU tar")) {
-		t.Skip("no GNU tar")
+		skiptest.Skip(t, skiptest.ToolLacks("tar", "gnu"), "it copies with GNU tar")
 	}
 	if os.Geteuid() == 0 {
 		return t.TempDir(), true
@@ -67,7 +70,7 @@ func carriedTree(t *testing.T, dir string, root bool) {
 	attr := func(name, key, value string) {
 		t.Helper()
 		if err := unix.Lsetxattr(at(name), key, []byte(value), 0); errors.Is(err, unix.ENOTSUP) {
-			t.Skipf("no %s here: %v", key, err)
+			skiptest.Skip(t, skiptest.FSLacks("xattr"), "it sets "+key+", which the temporary folder's file system doesn't keep")
 		} else if err != nil {
 			t.Fatalf("%s's %s: %v", name, key, err)
 		}

@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -49,6 +50,9 @@ func carryFake(m fakeMarks, dir, name string, args []string) (error, bool) { //n
 	case "find":
 		return carryFind(m, args), false
 	case "stat":
+		if len(args) <= 3 { // as GNU's, which GNU's xargs runs with no operand for no input
+			return errors.New("stat: missing operand"), false
+		}
 		return fakeStat(m, args[1], args[3:]), false
 	case "tar":
 		return carryTar(m, dir, args), args[0] == "-x"
@@ -204,12 +208,20 @@ func carrySums(name string, args []string) error {
 		fmt.Fprintf(fakeOut(), "%s  -\n", sum(b))
 		return err
 	}
-	for _, f := range args[2:] {
+	// With -z, each answer ends in a NUL, and otherwise in a newline.
+	end := "\n"
+	if args[0] == "-z" {
+		end, args = "\x00", args[1:]
+	}
+	if len(args) > 0 && args[0] == "--" {
+		args = args[1:]
+	}
+	for _, f := range args {
 		b, err := os.ReadFile(f) //nolint:gosec // G304: the harness's own file
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(fakeOut(), "%s  %s\x00", sum(b), strings.ToValidUTF8(f, "\uFFFD"))
+		fmt.Fprintf(fakeOut(), "%s  %s%s", sum(b), strings.ToValidUTF8(f, "\uFFFD"), end)
 	}
 	return nil
 }
@@ -217,7 +229,7 @@ func carrySums(name string, args []string) error {
 // carryFind is this machine's find, but for GNU's -printf, which macOS's
 // lacks, and for -type c. A listing walks the folder it's given, below it
 // alone with -mindepth 1, past what -path names, and keeps the kind -type
-// names.
+// names. Each lists in carryFindOrderEnv's order when it's set.
 func carryFind(m fakeMarks, args []string) error {
 	at := slices.Index(args, "-printf")
 	devices := at < 0 && slices.Contains(args, "c")
@@ -231,7 +243,7 @@ func carryFind(m fakeMarks, args []string) error {
 		return nil
 	}
 	if at < 0 && !devices {
-		return run(nil, "/usr/bin/find", args...)
+		return foundInOrder(args)
 	}
 	start := args[slices.IndexFunc(args, func(a string) bool { return !slices.Contains([]string{"-P", "-H", "-L"}, a) })]
 	var skip []string
@@ -248,6 +260,7 @@ func carryFind(m fakeMarks, args []string) error {
 	if err != nil {
 		return err
 	}
+	inFolderOrder(names[1:]) // the first is start itself
 	if slices.Contains(args, "-mindepth") {
 		names = names[1:]
 	}
@@ -300,6 +313,65 @@ func carryFind(m fakeMarks, args []string) error {
 	return err
 }
 
+// carryFindOrderEnv has find list each folder's entries in an order of its
+// own, lexical or reverse, as any file system may have them, a folder still
+// before what's in it: TestCarryFolderOrder's two runs, which must end the
+// same.
+const carryFindOrderEnv = "DEVVM_CARRY_FIND_ORDER"
+
+// inFolderOrder sorts paths, which one listing found, as a listing does
+// whose folders have their entries in carryFindOrderEnv's order: each
+// path after the folder that has it, and a folder's entries by name, or
+// by name backwards with reverse. Without it, they stay as they are.
+func inFolderOrder(paths []string) {
+	order := os.Getenv(carryFindOrderEnv)
+	if order == "" {
+		return
+	}
+	slices.SortStableFunc(paths, func(a, b string) int {
+		x, y := strings.Split(a, "/"), strings.Split(b, "/")
+		for i := range min(len(x), len(y)) {
+			if c := strings.Compare(x[i], y[i]); c != 0 {
+				if order == "reverse" {
+					return -c
+				}
+				return c
+			}
+		}
+		return len(x) - len(y)
+	})
+}
+
+// foundInOrder is this machine's find with args, its paths in
+// carryFindOrderEnv's order when it's set and they're a listing, each
+// ended by -print0's NUL or -print's newline: not with -quit, which asks
+// whether there's any, nor with -exec, which prints what the files hold.
+func foundInOrder(args []string) error {
+	end := ""
+	switch {
+	case os.Getenv(carryFindOrderEnv) == "" || slices.Contains(args, "-quit") || slices.Contains(args, "-exec"):
+	case slices.Contains(args, "-print0"):
+		end = "\x00"
+	case slices.Contains(args, "-print"):
+		end = "\n"
+	}
+	if end == "" {
+		return run(nil, "/usr/bin/find", args...)
+	}
+	var out bytes.Buffer
+	cmd := exec.Command("/usr/bin/find", args...) //nolint:gosec,noctx // G204: a fake stands for one command, and ends with it
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, &out, fakeErr()
+	err := cmd.Run()
+	if s := strings.TrimSuffix(out.String(), end); s != "" {
+		paths := strings.Split(s, end)
+		inFolderOrder(paths)
+		for _, p := range paths {
+			fmt.Fprint(fakeOut(), p+end)
+		}
+	}
+	return err
+}
+
 // carryAttrs is getfattr -d -e hex -m PATTERN -- FILE….
 func carryAttrs(m fakeMarks, args []string) error {
 	re, err := regexp.Compile(args[slices.Index(args, "-m")+1])
@@ -345,7 +417,37 @@ func carryMv(m fakeMarks, args []string) error {
 			return fmt.Errorf("mv: %s: Directory not empty", to)
 		}
 	}
-	return m.move(from, to)
+	if err := m.move(from, to); err != nil {
+		return err
+	}
+	if dir := os.Getenv(carryRecordsEnv); dir != "" && strings.HasSuffix(to, "/"+carryMove+"/carry/etc.rec") {
+		return keepRecord(dir, to)
+	}
+	return nil
+}
+
+// keepRecord copies the record of /etc that mv put in place at rec to the
+// next of carryRecordsEnv's folder's recs/N, at its path below a root.
+func keepRecord(dir, rec string) error {
+	b, err := os.ReadFile(rec) //nolint:gosec // G304: the harness's own root
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "recs"), 0o700); err != nil {
+		return err
+	}
+	for n := 0; ; n++ {
+		at := filepath.Join(dir, "recs", strconv.Itoa(n))
+		if err := os.Mkdir(at, 0o700); errors.Is(err, fs.ErrExist) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Join(at, carryMove, "carry"), 0o700); err != nil {
+			return err
+		}
+		return writeFresh(filepath.Join(at, carryMove, "carry", "etc.rec"), b)
+	}
 }
 
 // carryArchive is the fake tar's: what to copy, from where, and the names
@@ -370,8 +472,31 @@ func accountNames(f string) (names, numbers map[string]string) {
 	return names, numbers
 }
 
+// partedFrom is the first of names that a folder among them has and that
+// comes after a path outside that folder, or "". GNU tar gives a folder its
+// time as it unpacks the first path outside it, so what comes in later
+// changes the time again.
+func partedFrom(names []string) string {
+	var open []string
+	left := map[string]bool{}
+	for _, n := range names {
+		for len(open) > 0 && !strings.HasPrefix(n, open[len(open)-1]+"/") {
+			left[open[len(open)-1]] = true
+			open = open[:len(open)-1]
+		}
+		for up := filepath.Dir(n); up != "." && up != "/"; up = filepath.Dir(up) {
+			if left["./"+up] {
+				return n
+			}
+		}
+		open = append(open, n)
+	}
+	return ""
+}
+
 // carryTar is GNU tar's two sides of a copy, with owners by name but under
-// --numeric-owner.
+// --numeric-owner. It fails for a list of paths that would cost a folder its
+// time (partedFrom).
 func carryTar(m fakeMarks, dir string, args []string) error {
 	root := filepath.Join(dir, "root")
 	if args[0] == "--version" {
@@ -410,6 +535,9 @@ func carryTar(m fakeMarks, dir string, args []string) error {
 		var err error
 		if a.Names, err = items(args[slices.Index(args, "-T")+1]); err != nil {
 			return err
+		}
+		if n := partedFrom(a.Names); n != "" {
+			return fmt.Errorf("tar: %s comes after a path outside a folder that has it, so that folder would lose its time", n)
 		}
 		if !numeric {
 			files := map[string]string{"passwd": filepath.Join(root, "etc/passwd"), "group": filepath.Join(root, "etc/group")}

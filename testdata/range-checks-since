@@ -1,0 +1,1 @@
+# The checks that judge a range of commits (the removed tests and subtests, the changed tests' stress run) never reach behind the commit before the last one that changed this file (contributing/tests.md). Changing it, even its wording, moves that start to the change, so what came before it is never checked again: change it only to reset what they cover.

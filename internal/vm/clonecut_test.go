@@ -23,6 +23,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/stubtest"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -237,7 +238,7 @@ func TestSeedStaleLocks(t *testing.T) {
 // waits for its input.
 func TestNoGitSeesOne(t *testing.T) {
 	if runtime.GOOS != "linux" {
-		t.Skip("a VM runs Linux, and only its /proc has the processes' names")
+		skiptest.Skip(t, skiptest.NotOS("linux"), "it finds a process by its name in Linux's /proc, as in a VM")
 	}
 	gitEnv(t)
 	git := stubtest.Git(t.Context(), "hash-object", "--stdin")
@@ -1029,7 +1030,7 @@ func TestInitReposOldCutInit(t *testing.T) {
 	gitEnv(t)
 	root := t.TempDir()
 	if stubtest.Git(t.Context(), "init", "-q", "--ref-format=reftable", filepath.Join(root, "probe")).Run() != nil {
-		t.Skip("this git makes no reftable repo")
+		skiptest.Skip(t, skiptest.ToolLacks("git", "reftable"), "it makes a reftable repo")
 	}
 	table := func(g string) string {
 		t.Helper()

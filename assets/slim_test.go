@@ -6,10 +6,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/exectest"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // slimHarness is a fake machine for the slim base's guest scripts
@@ -22,9 +24,13 @@ type slimHarness struct {
 	env            []string // more of the script's environment, NAME=value
 }
 
-// newSlimHarness makes an empty harness in a folder of the test's own.
+// newSlimHarness makes an empty harness in a folder of the test's own. The
+// test skips off Linux: what it runs is a script of a Linux VM's.
 func newSlimHarness(t *testing.T) *slimHarness {
 	t.Helper()
+	if runtime.GOOS != "linux" {
+		skiptest.Skip(t, skiptest.GuestOffLinux(), onLinuxAlone)
+	}
 	// The path that the kernel says a shell is in, which on a Mac isn't the
 	// one that the test was given.
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -53,11 +59,7 @@ func (h *slimHarness) fake(t *testing.T, name, body string) {
 func (h *slimHarness) lend(t *testing.T, names ...string) {
 	t.Helper()
 	for _, n := range names {
-		p, err := exec.LookPath(n)
-		if err != nil {
-			t.Skip("no " + n)
-		}
-		must(t, os.Symlink(p, filepath.Join(h.bin, n)))
+		must(t, os.Symlink(skiptest.NeedTool(t, n), filepath.Join(h.bin, n)))
 	}
 }
 

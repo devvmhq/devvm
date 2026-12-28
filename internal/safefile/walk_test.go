@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"testing/fstest"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // countFS is fsys, opening only (no ReadDir or Stat of its own, so a
@@ -260,7 +262,7 @@ func (n noDirFS) Open(name string) (fs.File, error) {
 // folder.
 func TestWalkErrors(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root lists what it can't read")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't list, and root lists any")
 	}
 	dir := t.TempDir()
 	must(t, os.MkdirAll(filepath.Join(dir, "a", "shut"), 0o700))

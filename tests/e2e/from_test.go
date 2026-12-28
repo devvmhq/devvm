@@ -224,6 +224,8 @@ func fromDebian(s *S, nd []string) {
 	// Its generic kernel's nftables, systemd-resolved over networkd, and Debian 12's dnsmasq and
 	// socat, confined for one start.
 	fromTransparent(s, vm, f, "Debian 12", env)
+	transparentRuns(s, vm, f, "Debian 12")
+	transparentStopped(s, vm, "Debian 12")
 	_, _ = s.Run(Cmd{Args: []string{s.sb.devvm, "rm", "--force", "--no-export"}, Dir: f, Env: []string{"HOME=" + fh}})
 }
 
@@ -237,12 +239,16 @@ func inVMCheck(s *S, title, vm, script string, opts ...CheckOpt) {
 
 // tldrPages: the image has none of tldr's pages, which no pinned checksum
 // covers, and tldr downloads them at its first use, and shows them offline
-// however old they are.
-func tldrPages(s *S, vm string) {
-	inVMCheck(s, "tldr's pages aren't in the image, and it downloads them at its first use", vm,
-		`[[ ! -e ~/.cache/tealdeer ]] && tldr tar | grep -qi archiv && [[ -d ~/.cache/tealdeer ]]`)
-	inVMCheck(s, "and shows them offline when they're years old", vm,
-		`find ~/.cache/tealdeer -exec touch -d "2020-01-01 00:00" {} + && HTTPS_PROXY=http://127.0.0.1:1 https_proxy=http://127.0.0.1:1 tldr tar | grep -qi archiv`)
+// however old they are. distro names the VM's in the checks' titles.
+func tldrPages(s *S, vm, distro string) {
+	s.Check(distro+": tldr's pages aren't in the image, and it downloads them at its first use", func() error {
+		_, err := s.InVM(vm, `[[ ! -e ~/.cache/tealdeer ]] && tldr tar | grep -qi archiv && [[ -d ~/.cache/tealdeer ]]`)
+		return err
+	})
+	s.Check(distro+": and tldr shows them offline when they're years old", func() error {
+		_, err := s.InVM(vm, `find ~/.cache/tealdeer -exec touch -d "2020-01-01 00:00" {} + && HTTPS_PROXY=http://127.0.0.1:1 https_proxy=http://127.0.0.1:1 tldr tar | grep -qi archiv`)
+		return err
+	})
 }
 
 // gnuTar: the VM's commands run GNU tar, which devvm history import needs.
@@ -254,7 +260,7 @@ func gnuTar(s *S, vm string) error {
 func fromDebianRuns(s *S, vm string) {
 	inVMCheck(s, "its node, claude and every feature work", vm,
 		`node --version && claude --version && eza --version && bat --version && fd --version && fzf --version && tldr --version && [[ -d ~/.oh-my-bash ]]`)
-	tldrPages(s, vm)
+	tldrPages(s, vm, "Debian")
 	py, cl := s.Paths.ToolVersion("python"), s.Paths.ToolVersion("claude")
 	inVMCheck(s, "python, python3 and claude are the locked versions", vm,
 		"[[ $(python --version) == 'Python "+py+"' && $(python3 --version) == 'Python "+py+"' && $(claude --version) == '"+cl+" '* ]]")
@@ -318,7 +324,7 @@ func fromAlpineVM(s *S, nd []string) {
 	inVMCheck(s, "ports below 1024 are open to the VM's user after the setup (Alpine's kernel starts at 1024)", vm,
 		`[[ $(cat /proc/sys/net/ipv4/ip_unprivileged_port_start) == 0 ]]`)
 	inVMCheck(s, "and every feature", vm, `eza --version && bat --version && fd --version && fzf --version && tldr --version && [[ -d ~/.oh-my-bash ]]`)
-	tldrPages(s, vm)
+	tldrPages(s, vm, "Alpine")
 	// As root: syslog's and acpid's pid files are root-only, so a user's
 	// rc-status calls them crashed.
 	inVMCheck(s, "no crashed services", vm, `[[ -z "$(sudo rc-status --crashed 2>/dev/null)" ]]`)
@@ -332,9 +338,9 @@ func fromAlpineVM(s *S, nd []string) {
 			return s.Run(devvmCmd(s, al, "exit\n", append(slices.Clone(nd), "DEVVM_MESSAGES=names"), args...))
 		},
 	}
-	c.clockBack("an Alpine VM")
-	c.agentStopped("an Alpine VM")
-	c.agentFrozen("an Alpine VM")
+	clockBack(c, "an Alpine VM")
+	agentStopped(c, "an Alpine VM")
+	agentFrozen(c, "an Alpine VM")
 	fromAlpineMore(s, nd, al, vm)
 	_, _ = s.Devvm(al, "rm", "--force", "--no-export")
 }
@@ -350,6 +356,8 @@ func fromAlpineMore(s *S, nd []string, al, vm string) {
 	// On the allowlist tier from here: transparent mode on OpenRC, musl, busybox's ip and
 	// linux-virt's nftables.
 	fromTransparent(s, vm, al, "Alpine", nd)
+	transparentRuns(s, vm, al, "Alpine")
+	transparentStopped(s, vm, "Alpine")
 	s.Needing(backend.FeatureNixLayer).Check("devvm network allowlist: after devvm restart, its nix-daemon goes through the proxy", func() error {
 		if s.Paths.State(vm)["net.tier"] != "allowlist" || s.Paths.State(vm)["net.made.check"] != "ok" {
 			return errors.New("it isn't on the allowlist tier, or its self-check didn't pass")

@@ -79,7 +79,10 @@ type runner struct {
 	total   string    // the checks expected in all, or ?
 	n       int       // the checks run so far
 
-	logs logWatch // the logs a failed check keeps
+	logs      logWatch                                    // the logs a failed check keeps
+	downloads failedDownloads                             // what the commands since the previous check couldn't download
+	probe     func(ctx context.Context, url string) error // asks whether a server is down, nil for probe
+	findings  []finding                                   // what the run reports to GitHub (--github)
 
 	mu  sync.Mutex
 	win *window
@@ -170,21 +173,36 @@ func sumOf(lines []string) time.Duration {
 	return time.Duration(s) * time.Second
 }
 
+// errDeadline is the cause a run's context ends with at its --deadline.
+var errDeadline = errors.New("the run reached its deadline")
+
+// pastDeadline is whether ctx, the run's or a window's, ended at the run's
+// --deadline.
+func pastDeadline(ctx context.Context) bool { return errors.Is(context.Cause(ctx), errDeadline) }
+
 // open starts a window of limit: the next steps' (setup) or a check's.
 // The last one's context ends.
 func (r *runner) open(limit time.Duration, kind string) *window {
 	ctx, cancel := context.WithTimeout(r.ctx, limit)
 	w := &window{ctx: ctx, cancel: cancel, limit: limit, kind: kind, expired: make(chan struct{})}
+	over := r.ctx.Err() != nil // opened once the run has ended: nothing runs in it to stop
 	context.AfterFunc(ctx, func() {
 		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return
 		}
+		which, lim := "time limit", limit
 		what := "the check ran past its limit of " + mins(limit) + ", and its processes were stopped"
-		if kind == "setup" {
+		switch {
+		case pastDeadline(ctx):
+			which, lim = "the run's deadline", r.o.deadline
+			what = errDeadline.Error() + " of " + mins(lim) + ", and its processes were stopped"
+		case kind == "setup":
 			what = "the steps before this check ran past their limit of " + mins(limit) + ", and their processes were stopped"
 		}
 		w.why = "timed out: " + what + "\nthe heartbeat's last line: " + r.heartbeatLine()
-		r.out.line("        ... time limit reached (%s): stopping what the %s started", mins(limit), kind)
+		if !over {
+			r.out.line("        ... %s reached (%s): stopping what the %s started", which, mins(lim), kind)
+		}
 		close(w.expired)
 	})
 	r.mu.Lock()
@@ -250,9 +268,21 @@ func (r *runner) stop() {
 	r.window().cancel()
 }
 
+// run runs the sections of secs the run chose, until its context ends.
+func (r *runner) run(secs []section) {
+	for _, sec := range secs {
+		if !r.o.wants(sec.name) || r.ctx.Err() != nil {
+			continue
+		}
+		r.section(sec)
+	}
+}
+
 // section runs one section: its checks' times go to the timings once it
-// ends, unless it ran fewer than its last complete run did. A section
-// that panics ends there, which the count then shows.
+// ends, unless it ran fewer than its last complete run did, or stopped: at
+// a failed Setup check, which has failed the run already, or by a panic,
+// which counts as a failure. A panic in a run that's ending doesn't, as
+// what it asked for wasn't there.
 func (r *runner) section(sec section) {
 	r.cur, r.timings = sec.name, nil
 	r.last = readTimings(filepath.Join(r.sb.tdir, sec.name))
@@ -265,15 +295,33 @@ func (r *runner) section(sec section) {
 		after = after || s.name == sec.name
 	}
 	s := &S{r: r, sb: r.sb, Paths: r.sb.paths()}
+	whole := false
 	func() {
 		defer func() {
-			if p := recover(); p != nil {
-				r.out.line("e2e: the %s section stopped: %v", sec.name, p)
+			p := recover()
+			if p == nil {
+				whole = true
+				return
+			}
+			// Not the stopped check's window, for the next section's steps.
+			r.open(limitBuild, "setup")
+			r.downloads.forget()
+			if _, ok := p.(sectionStopped); ok {
+				return
+			}
+			why := fmt.Sprintf("the %s section stopped: %s", sec.name, strings.Join(strings.Fields(fmt.Sprint(p)), " "))
+			r.out.line("e2e: %s", why)
+			if r.ctx.Err() == nil {
+				r.fail++
+				r.failed = append(r.failed, why)
+				r.found(true, "failed", why)
 			}
 		}()
 		sec.run(s)
 	}()
-	r.sectionEnd()
+	if whole {
+		r.sectionEnd()
+	}
 }
 
 // sectionEnd keeps the section's times as its timings, unless it ran
@@ -281,12 +329,14 @@ func (r *runner) section(sec section) {
 // ended early, which the run fails on.
 func (r *runner) sectionEnd() {
 	if r.ctx.Err() != nil {
-		return // interrupted: its times aren't a complete run's
+		return // interrupted, or past its deadline: its times aren't a complete run's
 	}
 	f := filepath.Join(r.sb.tdir, r.cur)
 	sum, _ := os.ReadFile(f + ".sum")
 	if strings.TrimSpace(string(sum)) == r.sum && len(r.last) > 0 && len(r.timings) < len(r.last) {
-		r.short = append(r.short, fmt.Sprintf("%s ran %d checks, but its last complete run ran %d: it ended early (look for errors above)", r.cur, len(r.timings), len(r.last)))
+		short := fmt.Sprintf("%s ran %d checks, but its last complete run ran %d: it ended early (look for errors above)", r.cur, len(r.timings), len(r.last))
+		r.short = append(r.short, short)
+		r.found(true, "failed", short)
 		return
 	}
 	body := strings.Join(r.timings, "\n")
@@ -336,8 +386,8 @@ func (r *runner) left(label string) (time.Duration, bool) {
 }
 
 // finish ends the run: its results, for a --slots run to add up, and its
-// summary lines. It's whether every check passed and no section ended
-// early.
+// summary lines, on GitHub too (--github). It's whether every check passed,
+// no section ended early and the run ended before its deadline.
 func (r *runner) finish(now time.Time) bool {
 	var b strings.Builder
 	fmt.Fprintf(&b, "pass\t%d\nfail\t%d\nskipped\t%d\nelapsed\t%d\n", r.pass, r.fail, r.skipped, int(now.Sub(r.started).Seconds()))
@@ -355,7 +405,8 @@ func (r *runner) finish(now time.Time) bool {
 		_ = os.Rename(f+".new", f)
 	}
 	r.out.line("")
-	r.out.line("e2e: %s in %s%s", counts(r.pass, r.fail, r.skipped, len(r.retried)), mins(now.Sub(r.started)), failedList(r.failed))
+	total := counts(r.pass, r.fail, r.skipped, len(r.retried)) + " in " + mins(now.Sub(r.started))
+	r.out.line("e2e: %s%s", total, failedList(r.failed))
 	for _, l := range r.retried {
 		r.out.line("e2e: retried once: %s", l)
 	}
@@ -363,10 +414,33 @@ func (r *runner) finish(now time.Time) bool {
 		r.out.line("e2e: FAILED: %s", l)
 	}
 	ok := r.fail == 0 && len(r.short) == 0
+	if pastDeadline(r.ctx) {
+		ok = false
+		late := fmt.Sprintf("%s of %s, %s", errDeadline, mins(r.o.deadline), r.at())
+		r.out.line("e2e: FAILED: %s", late)
+		r.found(true, "failed", late)
+	}
 	if r.o.newest {
 		r.newestSummary(ok)
 	}
+	if r.o.github != "" {
+		if err := r.report(total); err != nil {
+			r.out.line("e2e: couldn't write the job's summary: %v", err)
+		}
+	}
 	return ok
+}
+
+// at is where the run is: its section, and the last check that ended there.
+func (r *runner) at() string {
+	switch {
+	case r.cur == "":
+		return "before its first section"
+	case len(r.timings) == 0:
+		return "in " + r.cur + ", before its first check"
+	}
+	last, _ := secsOf(r.timings[len(r.timings)-1])
+	return "in " + r.cur + ", whose last check to end was: " + last
 }
 
 // newestSummary is a --newest-base run's last lines: what Ubuntu listed

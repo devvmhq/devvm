@@ -8,6 +8,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // onlyOnPath puts a new folder alone on PATH, with programs that only
@@ -135,7 +136,7 @@ func TestProblems(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.kvm == "ro" && os.Geteuid() == 0 {
-				t.Skip("root opens any device")
+				skiptest.Skip(t, skiptest.Root(), "it needs a device it can't open, and root opens any")
 			}
 			l, f, _ := testLima(t, tc.os)
 			if tc.os == "" {

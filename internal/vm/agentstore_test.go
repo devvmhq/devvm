@@ -17,6 +17,7 @@ import (
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/secrets"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 )
 
@@ -275,7 +276,7 @@ func storeTree(t *testing.T, stores ...string) []string {
 // devvm couldn't put back; Claude Code's staging folder goes.
 func TestAgentImportUndoFails(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root writes what it can't")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't write in, and root writes in any")
 	}
 	im := newImporter(t)
 	claude, codex := agentStore(im.Dirs, "claude"), agentStore(im.Dirs, "codex")
@@ -448,7 +449,7 @@ func TestAgentSaveKindChanged(t *testing.T) {
 // staging folder, which it keeps; the next save takes it out.
 func TestAgentSaveUndoFails(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root writes what it can't")
+		skiptest.Skip(t, skiptest.Root(), "it needs a folder it can't write in, and root writes in any")
 	}
 	st, plans := newFailingSave(t)
 	claude, codex := st.store("claude"), st.store("codex")
@@ -537,7 +538,7 @@ func foldsCase(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, map[string]string{"probe": ""})
 	if _, err := os.Lstat(filepath.Join(dir, "PROBE")); err != nil {
-		t.Skip("this volume tells names that differ only in case apart")
+		skiptest.Skip(t, skiptest.FSLacks("case-folding"), "it saves names that differ only in case as one")
 	}
 }
 

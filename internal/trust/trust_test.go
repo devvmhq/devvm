@@ -22,6 +22,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // cert returns a new self-signed certificate, a CA's when ca, PEM.
@@ -192,7 +193,7 @@ func TestReadRefuses(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			if os.Geteuid() == 0 && c.cause {
-				t.Skip("root reads anything")
+				skiptest.Skip(t, skiptest.Root(), "it needs a file or a folder it can't read, and root reads any")
 			}
 			dir := filepath.Join(t.TempDir(), "ca")
 			if err := os.Mkdir(dir, 0o700); err != nil {

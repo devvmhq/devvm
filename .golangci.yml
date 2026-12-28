@@ -50,6 +50,7 @@ linters:
             - "**/internal/redact/**"
             - "**/internal/memnet/**"
             - "**/internal/exectest/**"
+            - "**/internal/skiptest/**"
           allow:
             - $gostd
             - github.com/devvmhq/devvm/internal/proxy
@@ -61,6 +62,7 @@ linters:
             - github.com/devvmhq/devvm/internal/redact
             - github.com/devvmhq/devvm/internal/memnet
             - github.com/devvmhq/devvm/internal/exectest
+            - github.com/devvmhq/devvm/internal/skiptest
         # The signature checks: the standard library and BLAKE2b alone,
         # and their own test signer.
         minisign:
@@ -108,11 +110,25 @@ linters:
           allow:
             - $gostd
             - github.com/devvmhq/devvm
+        # The repo's own checks, which scripts/ and CI run: the standard
+        # library, the skips' conditions, which the tests write, and their
+        # own, so nothing of devvm's decides which of its checks run; and
+        # the leak checks, which their tests use.
+        testcheck:
+          list-mode: strict
+          files:
+            - "**/internal/testcheck/**"
+          allow:
+            - $gostd
+            - github.com/devvmhq/devvm/internal/skiptest
+            - github.com/devvmhq/devvm/internal/testcheck/testnames
+            - github.com/devvmhq/devvm/internal/leaktest
         main:
           list-mode: strict
           files:
             - $all
             - "!$test"
+            - "!**/internal/testcheck/**"
             - "!**/internal/cosign/**"
             - "!**/cmd/devvm-cosign/**"
             - "!**/internal/basebuild/**"
@@ -127,6 +143,7 @@ linters:
             - "!**/internal/redact/**"
             - "!**/internal/memnet/**"
             - "!**/internal/exectest/**"
+            - "!**/internal/skiptest/**"
           allow:
             - $gostd
             - github.com/devvmhq/devvm
@@ -149,6 +166,7 @@ linters:
           list-mode: strict
           files:
             - $test
+            - "!**/internal/testcheck/**"
             - "!**/internal/proxy/**"
             - "!**/internal/landlock/**"
             - "!**/internal/daemon/**"
@@ -158,6 +176,7 @@ linters:
             - "!**/internal/redact/**"
             - "!**/internal/memnet/**"
             - "!**/internal/exectest/**"
+            - "!**/internal/skiptest/**"
           allow:
             - $gostd
             - github.com/devvmhq/devvm
@@ -265,6 +284,12 @@ linters:
       # its run's context, and logs to its stderr and prints a key on its
       # stdout.
       - path: ^cmd/devvm-basebuild/
+        linters: [forbidigo]
+        text: os\.(Exit|Stdout|Stderr)|context\.(Background|TODO)
+      # testcheck is the repo's own checks, which scripts/ and CI run: its
+      # main exits with its status, makes its run's context, and prints its
+      # answer to stdout and what went wrong to stderr.
+      - path: ^internal/testcheck/main\.go$
         linters: [forbidigo]
         text: os\.(Exit|Stdout|Stderr)|context\.(Background|TODO)
       - path: ^internal/cosign/(github|app)\.go$

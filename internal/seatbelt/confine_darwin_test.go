@@ -17,7 +17,11 @@ import (
 	"github.com/devvmhq/devvm/internal/daemon"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/proxy"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
+
+// profileChild is set in the environment of the test binary run as TestHelperChild.
+const profileChild = "DEVVM_TEST_PROFILE_CHILD"
 
 // The child's profile holds on this Mac: this test's binary, run again under sandbox-exec with
 // the profile of a child whose executable it is (TestHelperChild), writes regular files in its
@@ -28,7 +32,7 @@ import (
 func TestChildProfileConfines(t *testing.T) {
 	t.Parallel()
 	if _, err := os.Stat(Exec); err != nil {
-		t.Skip("no sandbox-exec")
+		skiptest.Skip(t, skiptest.NoTool("sandbox-exec"), "it runs a child under its profile")
 	}
 	// The temporary folder is under /var, a link, as a folder of devvm's can be under one.
 	dir := t.TempDir()
@@ -108,7 +112,7 @@ func TestChildProfileConfines(t *testing.T) {
 	cmd := exec.CommandContext(t.Context(), Exec, args...) //nolint:gosec // G204: this test's own binary, under its own profile
 	// A session of its own, as daemon.Spawn starts the real child, which keeps it from its
 	// parent's arguments, and the connection and the listener it's handed as descriptors 3 and 4.
-	cmd.Env, cmd.Dir, cmd.SysProcAttr = []string{}, "/", &syscall.SysProcAttr{Setsid: true}
+	cmd.Env, cmd.Dir, cmd.SysProcAttr = []string{profileChild + "=1"}, "/", &syscall.SysProcAttr{Setsid: true}
 	cmd.ExtraFiles = []*os.File{givenFile, hlFile}
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "--- PASS: TestHelperChild") {
@@ -135,9 +139,12 @@ func TestChildProfileConfines(t *testing.T) {
 // a connection and a listener as descriptors 3 and 4: it checks each thing the profile allows or
 // refuses.
 func TestHelperChild(t *testing.T) {
+	if os.Getenv(profileChild) == "" {
+		skiptest.Skip(t, skiptest.Helper(profileChild), "TestChildProfileConfines runs it, under the profile")
+	}
 	a := flag.Args()
 	if len(a) != 6 {
-		t.Skip("only under TestChildProfileConfines")
+		t.Fatalf("run with %q, not what TestChildProfileConfines gives it", a)
 	}
 	logs, policy, secret, probe, sock, addr := a[0], a[1], a[2], a[3], a[4], a[5]
 	_, port, _ := net.SplitHostPort(addr)

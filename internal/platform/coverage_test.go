@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // A devvm built with -cover that execs another program writes its coverage
@@ -15,7 +17,7 @@ import (
 // With no GOCOVERDIR it writes none.
 func TestWriteCoverage(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds a program")
+		skiptest.Skip(t, skiptest.Short(), "it builds a program")
 	}
 	t.Parallel()
 	dir := t.TempDir()

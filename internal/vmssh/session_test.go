@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // A session's arguments, as OpenSSH itself reads them (ssh -G): a
@@ -13,9 +14,7 @@ import (
 // when one is given, which no option of the backend's changes, as ssh takes
 // an option's first value.
 func TestSessionArgs(t *testing.T) {
-	if _, err := exec.LookPath("ssh"); err != nil {
-		t.Skip("no ssh here")
-	}
+	skiptest.NeedTool(t, "ssh")
 	s := SSH{VM: "devvm-w-0123456789abcd", User: "u", Key: "/k/user", KnownHosts: "/k/known_hosts", Port: 60022}
 	hostile := []backend.SSHOption{{Key: "StrictHostKeyChecking", Value: "no"}, {Key: "ForwardAgent", Value: "yes"}, {Key: "ControlPath", Value: "/x/ssh.sock"}, {Key: "Ciphers", Value: `"^aes128-gcm@openssh.com"`}}
 	for _, c := range []struct {

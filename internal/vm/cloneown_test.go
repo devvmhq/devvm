@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // What the VM's user made in a repo whose copy was cut short, or makes
@@ -558,7 +559,7 @@ func TestSeedOperationAsBefore(t *testing.T) {
 // index in, which the next one would take for the user's.
 func TestSeedNoteUnwritten(t *testing.T) {
 	if !exists("/dev/full") {
-		t.Skip("no /dev/full here")
+		skiptest.Skip(t, skiptest.HostLacks("dev-full"), "it writes to /dev/full, as on a full disk")
 	}
 	host, vm := cutRepo(t)
 	_, tarball, pack := stagedSeed(t, host, vm)

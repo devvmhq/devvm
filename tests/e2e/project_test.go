@@ -66,7 +66,19 @@ func projectBase(s *S) *webVM {
 	// The shell devvm opens reads its commands from devvm's input: these, then it ends. It's
 	// started from a terminal with 24-bit color, which a fresh VM's first shell gets.
 	args := []string{s.sb.devvm, "--network", "open", "--cpus", "2", "--memory", "3", "--disk", "120"}
-	vm, res, _ := s.launch(Cmd{Args: args, Dir: w.p, Stdin: "pwd; echo e2e-shell-ran; echo colorterm=$COLORTERM\n", Env: []string{"COLORTERM=truecolor"}})
+	var vm string
+	var res Res
+	s.Check("base is there or built here, and devvm launches a VM of it", func() error {
+		var err error
+		vm, res, err = s.launch(Cmd{Args: args, Dir: w.p, Stdin: "pwd; echo e2e-shell-ran; echo colorterm=$COLORTERM\n", Env: []string{"COLORTERM=truecolor"}})
+		if err != nil {
+			return err
+		}
+		if vm == "" || s.Status(vm) != "Running" {
+			return errors.New("no running VM")
+		}
+		return nil
+	}, Setup(), Builds(), Tail(40)) // a failed build's log ends in 25 lines, then devvm's message
 	w.vm, w.launch = vm, res.Out
 	// A running VM, as the golden fixtures have it (--golden), and its overlay disk on Linux.
 	if vm != "" {
@@ -585,19 +597,19 @@ func projectGit(s *S, w *webVM) {
 		}
 		return nil
 	})
-	s.Check("root in the VM can't add a hook", func() error {
+	s.Check("root in the VM can't add a hook to the locked hooks folder", func() error {
 		if _, err := s.Limactl("shell", "--workdir", "/", vm, "sudo", "sh", "-c", "echo x > "+p+"/.git/hooks/pre-commit"); err == nil || Exists(filepath.Join(p, ".git", "hooks", "pre-commit")) {
 			return errors.New("root added a hook")
 		}
 		return nil
 	})
-	s.Check("root in the VM can't change the config", func() error {
+	s.Check("root in the VM can't change the locked config", func() error {
 		if _, err := s.Limactl("shell", "--workdir", "/", vm, "sudo", "sh", "-c", "echo x >> "+p+"/.git/config"); err == nil {
 			return errors.New("root changed the config")
 		}
 		return nil
 	})
-	s.Check("git in the VM can commit", func() error {
+	s.Check("git in the VM can commit with the hooks and config locked", func() error {
 		_, err := s.InVM(vm, "cd "+p+` && for i in 1 2 3 4 5 6 7 8 9 10; do git status >/dev/null 2>&1 && break; sleep 1; done &&
     git add -A && git -c user.email=e@e -c user.name=e commit -qm vm`)
 		return err

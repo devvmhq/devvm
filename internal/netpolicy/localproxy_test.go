@@ -19,6 +19,7 @@ import (
 
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/exectest"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // localProxyScript is the guest setup's devvm-local-proxy as sync.sh writes it, sending to
@@ -135,9 +136,7 @@ func through(t *testing.T, script, req string, then func(net.Conn, *bufio.Reader
 // proxy's 403 reaches the client; what isn't a proxy's request gets 400 and goes nowhere.
 func TestLocalProxy(t *testing.T) {
 	for _, c := range []string{"bash", "socat"} {
-		if _, err := exec.LookPath(c); err != nil {
-			t.Skipf("no %s: %v", c, err)
-		}
+		skiptest.NeedTool(t, c)
 	}
 	up := &fakeProxy{key: "k3y"}
 	l, err := net.Listen("tcp", "127.0.0.1:0") //nolint:noctx // a test's moment

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // The setup's /etc/resolv.conf, as sync.sh's resolver_conf writes it: a
@@ -15,9 +17,7 @@ import (
 // link nor devvm's own is left as it is, and so is a guest without
 // systemd, but for devvm's own file.
 func TestResolverConf(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
+	skiptest.NeedTool(t, "bash")
 	dir := t.TempDir()
 	stub := filepath.Join(dir, "run", "systemd", "resolve", "stub-resolv.conf")
 	conf := filepath.Join(dir, "etc", "resolv.conf")

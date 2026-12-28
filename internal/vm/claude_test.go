@@ -12,6 +12,7 @@ import (
 	"github.com/devvmhq/devvm/internal/agents"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // Claude Code's plugins folder in a VM is the VM's own, where Claude Code writes each plugin's
@@ -233,7 +234,7 @@ func TestCleanSeedsFails(t *testing.T) {
 	}
 
 	if os.Geteuid() == 0 {
-		t.Skip("root removes what it can't write")
+		skiptest.Skip(t, skiptest.Root(), "its last check needs a folder it can't delete from, and root deletes from any")
 	}
 	d := paths.Dirs{Config: t.TempDir(), Data: t.TempDir()}
 	plugins := filepath.Join(agentStore(d, agents.Claude), ".claude/plugins")
@@ -257,9 +258,7 @@ func TestCleanSeedsFails(t *testing.T) {
 // devvm agent save's script sends of the VM's own plugins folder only what a seed has, never
 // what's the VM's own, such as a plugin's data (run with this machine's bash and tar).
 func TestAgentSaveScriptClaudePlugins(t *testing.T) {
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("no jq")
-	}
+	skiptest.NeedTool(t, "jq")
 	home := t.TempDir()
 	claudePluginsHost(t, filepath.Join(home, ".claude/plugins"), home)
 	cmd := exec.CommandContext(t.Context(), "bash", "-c", agentSaveScript([]string{"claude"})) //nolint:gosec // devvm's own script

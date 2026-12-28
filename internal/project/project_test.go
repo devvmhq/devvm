@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
 
@@ -312,7 +313,7 @@ func TestUnsafeIgnoresCase(t *testing.T) {
 	}
 	mkdirs(t, u.Home, u.Config, u.Lima)
 	if _, err := os.Stat(filepath.Join(root, "HOME")); err != nil {
-		t.Skip("this volume tells names apart by case")
+		skiptest.Skip(t, skiptest.FSLacks("case-folding"), "it names a folder in another case")
 	}
 	for _, tc := range []struct{ dir, holds, inside string }{
 		{filepath.Join(root, "HOME"), u.Home, ""},
@@ -387,7 +388,7 @@ func TestUnsafeTempIgnoresCase(t *testing.T) {
 	userT := filepath.Join(root, "folders", "u", "T")
 	mkdirs(t, userT)
 	if _, err := os.Stat(filepath.Join(root, "FOLDERS")); err != nil {
-		t.Skip("this volume tells names apart by case")
+		skiptest.Skip(t, skiptest.FSLacks("case-folding"), "it names a folder in another case")
 	}
 	u := Unsafe{Temps: TempsOf([]string{userT})}
 	for _, tc := range []struct{ dir, temp string }{

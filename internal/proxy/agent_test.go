@@ -23,6 +23,7 @@ import (
 	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/memnet"
 	"github.com/devvmhq/devvm/internal/redact"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // agentExt is an extension request named name.
@@ -330,9 +331,7 @@ func TestAgentRelayAcceptRetries(t *testing.T) {
 func TestAgentRelayOpenSSH(t *testing.T) {
 	t.Parallel()
 	for _, tool := range []string{"ssh-agent", "ssh-add", "ssh-keygen"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " isn't installed")
-		}
+		skiptest.NeedTool(t, tool)
 	}
 	dir := shortAgentDir(t)
 	agentSock, relaySock := filepath.Join(dir, "agent.sock"), filepath.Join(dir, "relay.sock")

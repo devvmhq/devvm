@@ -14,6 +14,7 @@ import (
 	"github.com/devvmhq/devvm/internal/agents"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // opencodeService is a service.json of this machine's opencode, as opencode v2.4.1's
@@ -93,9 +94,7 @@ func TestOpencodeServiceNotStaged(t *testing.T) {
 // with the VM's own password: the VM's stream leaves them out, so the save goes on, and the
 // host refuses them as no setting when a VM sends them anyway.
 func TestOpencodeServiceNotSaved(t *testing.T) {
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("no jq")
-	}
+	skiptest.NeedTool(t, "jq")
 	home := t.TempDir()
 	write(t, filepath.Join(home, agents.OpencodeConfig), opencodeServiceFiles())
 	cmd := exec.CommandContext(t.Context(), "bash", "-c", agentSaveScript([]string{agents.Opencode})) //nolint:gosec // devvm's own script

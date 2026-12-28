@@ -15,6 +15,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/redact"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/stubtest/stubkey"
 )
@@ -388,7 +389,7 @@ func TestMountedKeyIgnoresCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(tmp, "PROJ")); err != nil {
-		t.Skip("this volume tells names apart by case")
+		skiptest.Skip(t, skiptest.FSLacks("case-folding"), "it names the key's folder in another case")
 	}
 	key := filepath.Join(proj, "deploy_key")
 	writeKey(t, key, "deploy")
@@ -512,10 +513,7 @@ func TestRemove(t *testing.T) {
 // skips the test without one.
 func startAgent(t *testing.T, sock string) {
 	t.Helper()
-	path, err := exec.LookPath("ssh-agent")
-	if err != nil {
-		t.Skip("ssh-agent isn't installed")
-	}
+	path := skiptest.NeedTool(t, "ssh-agent")
 	agent := exec.CommandContext(t.Context(), path, "-D", "-a", sock) //nolint:gosec // the test's own socket
 	if err := agent.Start(); err != nil {
 		t.Fatal(err)
@@ -534,9 +532,7 @@ func startAgent(t *testing.T, sock string) {
 // own, whose socket the test names. No other agent is reached.
 func TestRealAgent(t *testing.T) {
 	for _, tool := range []string{"ssh-agent", "ssh-add", "ssh-keygen"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " isn't installed")
-		}
+		skiptest.NeedTool(t, tool)
 	}
 	// /tmp keeps the socket's path short.
 	root, err := os.MkdirTemp("/tmp", "dva.")

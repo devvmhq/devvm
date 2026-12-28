@@ -312,7 +312,7 @@ func sandbox(env *testscript.Env, bin, stubs string) error {
 	// The sandbox's own ports (sandboxPortsLo), and from them its VMs'
 	// ssh ports: as many in place of the ports browsers refuse, which your
 	// own VMs may hold, and which scripts running at once would share.
-	sshPorts, next, err := takePorts(first, first+sandboxTaken, len(ports.SSHPorts()), false)
+	sshPorts, next, err := takePorts(first, first+sandboxTaken, len(ports.SSHPorts()), false, freeHere)
 	if err != nil {
 		return err
 	}

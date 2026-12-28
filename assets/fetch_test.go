@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/devvmhq/devvm/internal/exectest"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // fetchText is devvm-fetch as a build has it in $devvm_fetch_sh.
@@ -45,9 +46,7 @@ type fetcher struct {
 func fetchers(t *testing.T) []*fetcher {
 	t.Helper()
 	for _, tool := range []string{"curl", "sha256sum", "sha512sum"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("no %s: devvm-fetch runs it", tool)
-		}
+		skiptest.NeedTool(t, tool)
 	}
 	var fs []*fetcher
 	for _, sh := range [][]string{{"sh"}, {"dash"}, {"busybox", "sh"}} {

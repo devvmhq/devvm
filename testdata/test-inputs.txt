@@ -1,0 +1,164 @@
+# The map of inputs: which jobs a change to each path needs (scripts/changed.sh; contributing/tests.md,
+# Which jobs a change runs). A line is a glob (** for any depth) or a computed input, then the jobs it
+# triggers; a path's jobs are the union of every line it matches, and a path no line matches runs every
+# job. deps:PKG matches a file of any of the module's packages in go list -deps -test PKG, and e2e-reach
+# the sections whose run reaches a file of tests/e2e. Jobs: carry, e2e:SECTION, e2e:* (every section),
+# e2e-reach, all (every job) and none (the gate and CI's check alone).
+#
+# The carry's stop units, in their shards
+deps:./assets                      carry
+scripts/carry-shards.sh            carry
+scripts/test.sh                    carry
+scripts/guest-real.sh              carry
+.github/workflows/ci.yml           carry e2e:project
+# and devvm's binary: its modules and the Go that builds it
+go.mod                             carry e2e:project e2e:first-run
+go.sum                             carry e2e:project e2e:first-run
+mise.toml                          carry e2e:project e2e:first-run
+mise.lock                          carry e2e:project e2e:first-run
+# Every package of devvm's own binary is on the path project runs
+deps:./cmd/devvm                   e2e:project
+internal/vm/clone*.go              e2e:clone
+internal/gitrepo/**                e2e:clone
+internal/hostgit/**                e2e:clone
+internal/gitprotect/**             e2e:clone
+internal/project/**                e2e:clone
+internal/cli/clone.go              e2e:clone
+internal/cli/gitprotect.go         e2e:clone
+internal/vm/housekeep.go           e2e:gc
+internal/vm/leftovers.go           e2e:gc
+internal/vm/slimgc.go              e2e:gc
+internal/vm/tempgc.go              e2e:gc
+internal/cli/gc*.go                e2e:gc
+internal/backend/lima/slimgc.go    e2e:gc
+internal/backend/lima/leftovers.go e2e:gc
+internal/backend/lima/caches.go    e2e:gc
+internal/pinned/**                 e2e:gc e2e:download
+internal/tools/**                  e2e:tools
+internal/agents/**                 e2e:tools
+internal/agentlogin/**             e2e:tools e2e:network
+internal/vm/agent*.go              e2e:tools
+internal/vm/claude.go              e2e:tools
+internal/vm/opencode.go            e2e:tools
+internal/vm/marketplaces.go        e2e:tools
+internal/vm/tools.go               e2e:tools
+internal/cli/tools.go              e2e:tools
+internal/cli/refreshtools.go       e2e:tools
+internal/backend/lima/tools.go     e2e:tools
+assets/shared-tools/**             e2e:tools
+assets/guest/claude.sh             e2e:tools
+assets/guest/opencode.sh           e2e:tools
+assets/guest/tools.sh              e2e:tools
+internal/proxy/**                  e2e:network
+internal/netpolicy/**              e2e:network
+internal/secrets/**                e2e:network
+internal/trust/**                  e2e:network e2e:first-run
+internal/landlock/**               e2e:network
+internal/seatbelt/**               e2e:network
+internal/fetch/**                  e2e:network e2e:download e2e:mirrors e2e:first-run
+internal/vm/network.go             e2e:network
+internal/vm/secret.go              e2e:network
+internal/vm/transparent.go         e2e:network
+internal/cli/network*.go           e2e:network
+internal/cli/proxy.go              e2e:network
+internal/cli/secret.go             e2e:network
+internal/backend/lima/buildproxy.go e2e:network
+assets/network/**                  e2e:network
+assets/**/*.policy                 e2e:network
+assets/guest/ca.sh                 e2e:network
+assets/guest/transparent.sh        e2e:network
+internal/desktop/**                e2e:desktop
+internal/vm/desktop.go             e2e:desktop
+internal/cli/desktop.go            e2e:desktop
+assets/layers/desktop.*            e2e:desktop
+assets/layers/nix.*                e2e:nix
+assets/slim/devvm-nix-layers*      e2e:nix e2e:slim
+internal/proxy/nixcache.go         e2e:nix
+internal/from/**                   e2e:from
+internal/backend/lima/oci.go       e2e:from
+assets/oci/**                      e2e:from
+internal/vm/link*.go               e2e:link
+internal/vm/groups.go              e2e:link
+internal/cli/link*.go              e2e:link
+internal/cli/group.go              e2e:link
+internal/vmssh/**                  e2e:link
+assets/slim/**                     e2e:slim
+assets/slim.yaml                   e2e:slim
+assets/guest/carry.sh              e2e:slim
+assets/guest/carried.sh            e2e:slim
+assets/guest/prepare.sh            e2e:slim
+internal/kernel/**                 e2e:slim
+internal/backend/lima/slim*.go     e2e:slim
+internal/vm/kernel*.go             e2e:slim
+internal/vm/move.go                e2e:slim
+internal/vm/remake.go              e2e:slim
+internal/vm/carried.go             e2e:slim
+internal/vm/vmdisk.go              e2e:slim
+internal/vm/size*.go               e2e:slim
+internal/vm/disksize.go            e2e:slim
+internal/cli/kernel.go             e2e:slim
+internal/cli/size.go               e2e:slim
+internal/cli/layer.go              e2e:slim
+internal/vm/start.go               e2e:budget
+internal/vm/up.go                  e2e:budget
+internal/vm/lifecycle.go           e2e:budget
+internal/backend/lima/start.go     e2e:budget
+internal/backend/lima/limactlstart.go e2e:budget
+assets/base.yaml                   e2e:budget e2e:images
+internal/ubuntu/**                 e2e:download e2e:images
+internal/build/**                  e2e:download e2e:images
+internal/image/**                  e2e:download e2e:images
+internal/baseindex/**              e2e:download e2e:reproduce
+internal/backend/lima/build.go     e2e:download e2e:images
+internal/backend/lima/cloudimage.go e2e:download
+internal/backend/lima/pin*.go      e2e:download
+internal/cli/pins.go               e2e:download
+internal/cli/images.go             e2e:images
+assets/layers/**                   e2e:images e2e:download
+assets/features/**                 e2e:images
+assets/prelude.sh                  e2e:images
+internal/settings/mirrors.go       e2e:mirrors e2e:first-run
+internal/upgrade/**                e2e:upgrade e2e:first-run
+internal/minisign/**               e2e:upgrade e2e:first-run
+internal/cli/upgrade.go            e2e:upgrade e2e:first-run
+install.sh                         e2e:first-run
+scripts/release.sh                 e2e:first-run
+.goreleaser.yaml                   e2e:first-run
+internal/cli/doctor.go             e2e:first-run
+internal/cli/json.go               e2e:first-run
+internal/backend/lima/check.go     e2e:first-run
+internal/upgrade/upgradetest/**    e2e:mirrors
+packaging/**                       e2e:upgrade e2e:first-run
+cmd/devvm-basebuild/**             e2e:reproduce
+internal/basebuild/**              e2e:reproduce
+scripts/reproduce-base.sh          e2e:reproduce
+scripts/base-builder.digest        e2e:reproduce
+# The end-to-end tests themselves: each file triggers the sections whose run reaches it
+tests/e2e/**                       e2e-reach
+tests/e2e-mise.lock                e2e:*
+# and the package their sandbox's environment comes from
+internal/stubtest/**               e2e:project
+.github/workflows/e2e.yml          e2e:*
+VERSION                            all
+# Not devvm's binary, nor a VM's: the gate and check alone
+cmd/devvm-cosign/**                none
+internal/cosign/**                 none
+internal/structure/**              none
+internal/testcheck/**              none
+internal/cli/docgen/**             none
+internal/msg/gen/**                none
+internal/**/*test/**               none
+internal/leaktest/**               none
+internal/memnet/**                 none
+internal/exectest/**               none
+testdata/**                        none
+docs/**                            none
+.agents/**                         none
+.github/**                         none
+.mise/**                           none
+scripts/**                         none
+*.md                               none
+.*                                 none
+.vale/**                           none
+LICENSE                            none
+skills-lock.json                   none

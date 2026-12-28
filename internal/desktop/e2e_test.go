@@ -7,6 +7,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // TestE2EDesktop checks, on a real VM's desktop as devvm desktop serves
@@ -17,7 +19,7 @@ import (
 func TestE2EDesktop(t *testing.T) {
 	addr, password := os.Getenv("DEVVM_E2E_DESKTOP"), os.Getenv("DEVVM_E2E_PASSWORD")
 	if addr == "" {
-		t.Skip("tests/e2e runs it, on a VM of its own")
+		skiptest.Skip(t, skiptest.E2E("DEVVM_E2E_DESKTOP"), "tests/e2e runs it, on a VM of its own")
 	}
 	if _, res, _ := viewer(t, addr, "RFB 003.008\n", wrong(password)); res == resultOK {
 		t.Fatal("a wrong password got in")

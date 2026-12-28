@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/stubtest"
 	"github.com/devvmhq/devvm/internal/stubtest/stubkey"
 	"github.com/devvmhq/devvm/internal/stubtest/stubstate"
@@ -749,9 +750,7 @@ func TestCloneGit(t *testing.T) {
 		t.Errorf("the worktrees' read ran %q with %q", got, s.extra[2])
 	}
 	s.fails(1, "limactl", "shell", "vm", "cd '/' && exec 'git' '-C' ")
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git here")
-	}
+	skiptest.NeedTool(t, "git")
 	repo := filepath.Join(s.dir, "vmfs", "w")
 	if out, err := stubtest.Git(t.Context(), "init", "-q", repo).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v\n%s", err, out)

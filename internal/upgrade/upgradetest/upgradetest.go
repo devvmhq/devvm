@@ -151,8 +151,9 @@ func (r Release) KeysOnly() Release {
 }
 
 // A Server is GitHub's releases of a repository, as devvm reads them:
-// releases/latest goes to the newest's tag, and releases/download/v<version>/
-// has its files. Its zero Latest has no release.
+// releases/latest goes to the newest's tag, releases/download/v<version>/
+// has its files, and releases/latest/download/ goes to the newest's. Its
+// zero Latest has no release.
 type Server struct {
 	*httptest.Server
 	mu       sync.Mutex
@@ -235,6 +236,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.feed(w)
 	case strings.HasPrefix(p, "/releases/tag/v") && s.listed(strings.TrimPrefix(p, "/releases/tag/v")):
 		w.WriteHeader(http.StatusOK)
+	case strings.HasPrefix(p, "/releases/latest/download/") && s.latest != "":
+		http.Redirect(w, r, "/releases/download/v"+s.latest+"/"+strings.TrimPrefix(p, "/releases/latest/download/"), http.StatusFound) //nolint:gosec // G710: a path on the test's own server
 	case strings.HasPrefix(p, "/releases/download/v"):
 		v, name, _ := strings.Cut(strings.TrimPrefix(p, "/releases/download/v"), "/")
 		body, ok := s.releases[v][name]

@@ -18,6 +18,7 @@ import (
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/pinned"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 )
 
@@ -270,7 +271,7 @@ func TestStalePinned(t *testing.T) {
 // cache, and doesn't fail.
 func TestStalePinnedUnreadable(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root reads any file")
+		skiptest.Skip(t, skiptest.Root(), "it needs a file it can't read, and root reads any")
 	}
 	b, _ := testEnv(t)
 	foo, p := filepath.Join(b.Dirs.Layers(), "foo.sh"), paths.PinnedDownload(b.Dirs, pinOf("stale"))

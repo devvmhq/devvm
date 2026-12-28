@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 var nasty = []string{
@@ -65,7 +67,7 @@ func bashes(t *testing.T) []string {
 		}
 	}
 	if len(found) == 0 {
-		t.Skip("no bash")
+		skiptest.Skip(t, skiptest.NoTool("bash"), "it has bash read what devvm quotes")
 	}
 	return found
 }

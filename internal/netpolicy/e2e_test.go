@@ -13,6 +13,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -24,7 +25,7 @@ import (
 func TestE2ESelfCheck(t *testing.T) {
 	name := os.Getenv("DEVVM_E2E_VM")
 	if name == "" {
-		t.Skip("tests/e2e runs it, on a VM of its own")
+		skiptest.Skip(t, skiptest.E2E("DEVVM_E2E_VM"), "tests/e2e runs it, on a VM of its own")
 	}
 	vm, err := vmname.Parse(name)
 	if err != nil {

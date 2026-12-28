@@ -14,6 +14,7 @@ import (
 	"github.com/devvmhq/devvm/internal/leaktest"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // TestMain makes the test binary devvm's _qemu when it's run as that,
@@ -272,14 +273,14 @@ func TestProbePin(t *testing.T) {
 		return
 	}
 	if limit := platform.UsernsLimit(); limit != "" {
-		t.Skipf("this host limits user namespaces (%s)", limit)
+		skiptest.Skip(t, skiptest.UsernsBlocked(), "it pins in a user namespace, which this host limits ("+limit+")")
 	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := probePins(self); err != nil {
-		t.Skipf("this host can't pin: %v", err)
+		skiptest.Skip(t, skiptest.UsernsBlocked(), "it pins in a user namespace, which fails here: "+strings.Join(strings.Fields(err.Error()), " "))
 	}
 }
 
@@ -319,15 +320,18 @@ func pinnedProject(t *testing.T) (dir, events string) {
 // never pinned, and QEMU doesn't start then. Nothing stays pinned once it
 // ends.
 func TestRunPinned(t *testing.T) {
-	if !platform.HasPins || platform.UsernsLimit() != "" {
-		t.Skip("pins need a Linux host that lets devvm in a user namespace")
+	if !platform.HasPins {
+		skiptest.Skip(t, skiptest.NotOS("linux"), "only Linux has pins")
+	}
+	if limit := platform.UsernsLimit(); limit != "" {
+		skiptest.Skip(t, skiptest.UsernsBlocked(), "it pins in a user namespace, which this host limits ("+limit+")")
 	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := probePins(self); err != nil {
-		t.Skipf("this host can't pin: %v", err)
+		skiptest.Skip(t, skiptest.UsernsBlocked(), "it pins in a user namespace, which fails here: "+strings.Join(strings.Fields(err.Error()), " "))
 	}
 	dir, events := pinnedProject(t)
 	out := filepath.Join(dir, "out")

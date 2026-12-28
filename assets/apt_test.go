@@ -2,10 +2,11 @@ package assets
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // The record apt.sh writes in an image, and the world Alpine's has
@@ -57,10 +58,7 @@ func aptHarness(t *testing.T, status string) *slimHarness {
 // this machine has.
 func cSort(t *testing.T, h *slimHarness) {
 	t.Helper()
-	path, err := exec.LookPath("sort")
-	if err != nil {
-		t.Skip("no sort")
-	}
+	path := skiptest.NeedTool(t, "sort")
 	h.fake(t, "sort", `[ "${LC_ALL-}" = C ] || { echo "sort: not in C order" >&2; exit 2; }
 exec `+shellQuote(path)+` "$@"`)
 }

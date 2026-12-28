@@ -15,6 +15,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // A file's lock is held by one at a time: another waits for it until its
@@ -504,7 +506,7 @@ const lockHelper = "DEVVM_TEST_LOCK_HOLDER"
 func TestLockHolder(t *testing.T) {
 	path := os.Getenv(lockHelper)
 	if path == "" {
-		t.Skip("run by TestLockFileKilled")
+		skiptest.Skip(t, skiptest.Helper(lockHelper), "TestLockFileKilled runs it")
 	}
 	if _, err := LockFileShared(t.Context(), path, nil); err != nil {
 		t.Fatal(err)

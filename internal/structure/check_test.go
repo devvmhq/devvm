@@ -266,7 +266,7 @@ func check(m *module, r rules) []violation {
 		checkExecSites(m, r), checkGuard(m, r), checkEnv(m, r), checkLiterals(m, r), checkNames(m, r), checkSeparators(m, r),
 		checkPaths(m, r), checkCallers(m, r), checkSwitches(m, r), checkEvery(m, r), checkVMNames(m, r), checkHosts(m, r),
 		checkGoroutineSites(m, r), checkSecrets(m, r), checkDroppedErrors(m, r), checkReads(m, r), checkFolderIDs(m, r),
-		checkStatus(m, r), checkSignatures(m, r), checkTemp(m, r), checkMirrors(m, r), checkPrograms(m, r))
+		checkStatus(m, r), checkSignatures(m, r), checkTemp(m, r), checkMirrors(m, r), checkPrograms(m, r), checkSkips(m))
 	slices.SortFunc(vs, func(a, b violation) int { return strings.Compare(a.String(), b.String()) })
 	return vs
 }

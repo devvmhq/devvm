@@ -32,6 +32,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/stubtest"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -1422,7 +1423,7 @@ const shareHolder = "DEVVM_TEST_SHARE_HOLDER"
 func TestShareHolder(t *testing.T) {
 	data := os.Getenv(shareHolder)
 	if data == "" {
-		t.Skip("run by TestLockShareKilled")
+		skiptest.Skip(t, skiptest.Helper(shareHolder), "TestLockShareKilled runs it")
 	}
 	e := &Env{
 		Dirs: paths.Dirs{Data: data}, Reporter: &msg.Fake{},

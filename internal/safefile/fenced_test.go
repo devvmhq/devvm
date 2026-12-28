@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // fencedTree is a fenced folder, dir, beside a folder out, in root, every
@@ -215,7 +217,7 @@ func TestFencedReadYours(t *testing.T) {
 	}
 	other := filepath.Join(ft.root, "P", "f")
 	if _, err := os.Stat(other); err != nil {
-		t.Skip("the volume tells case apart")
+		skiptest.Skip(t, skiptest.FSLacks("case-folding"), "its last checks name the folder in another case")
 	}
 	if _, err := ft.fence.Resolve(other, false); !errors.Is(err, ErrInside) {
 		t.Errorf("another case of the folder's name: %v", err)

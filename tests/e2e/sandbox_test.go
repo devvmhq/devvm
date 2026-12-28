@@ -456,6 +456,7 @@ func (sb *sandbox) build(ctx context.Context) error {
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir, cmd.Env = sb.root, append(slices.Clone(sb.env), "CGO_ENABLED=0")
+	cmd.WaitDelay = killAfter // for the compilers go leaves when it's stopped
 	if b, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("couldn't build devvm: %w\n%s", err, b)
 	}

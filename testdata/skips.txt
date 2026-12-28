@@ -1,0 +1,181 @@
+# Every skip that a run of the tests may report: PACKAGE TEST CONDITION REASON, sorted (contributing/tests.md, Skips).
+# PACKAGE is its folder, and TEST a test's name, whose * is any characters. CONDITION is one of internal/skiptest's, or
+# several that hold together with commas between. mise run test fails on a skip that no line lists, and prints the line to
+# add. A tool that every host of ours has, such as cp, isn't listed, so a host that lost it fails.
+assets * carry-shard its units are in other shards than DEVVM_CARRY_SHARD
+assets * guest-off-linux it runs a guest's script, which a Linux host's gate proves
+assets * no-tool:bash the guest scripts run with the host's own bash
+assets * no-tool:cpio the guest scripts run with the host's own cpio
+assets * no-tool:curl the guest scripts run with the host's own curl
+assets * no-tool:dpkg-query the guest scripts run with the host's own dpkg-query
+assets * no-tool:getfattr the guest scripts run with the host's own getfattr
+assets * no-tool:git the guest scripts run with the host's own git
+assets * no-tool:gzip the guest scripts run with the host's own gzip
+assets * no-tool:jq the guest scripts run with the host's own jq
+assets * no-tool:md5sum the guest scripts run with the host's own md5sum
+assets * no-tool:setfattr the guest scripts run with the host's own setfattr
+assets * no-tool:sha256sum the guest scripts run with the host's own sha256sum
+assets * no-tool:sha512sum the guest scripts run with the host's own sha512sum
+assets * no-tool:tar the guest scripts run with the host's own tar
+assets * no-tool:unshare the guest scripts run with the host's own unshare
+assets TestCarriedCopies fs-lacks:xattr it sets extended attributes, which the temporary folder's file system doesn't keep
+assets TestCarriedCopies tool-lacks:tar:gnu it copies with GNU tar
+assets TestCarriedHostileStreams tool-lacks:tar:gnu it copies with GNU tar
+assets TestCarryHostileNames os:!linux it makes a name that macOS's file system doesn't take
+assets TestCarryMatrix replaced-by-real:DEVVM_CARRY_REAL its fakes run as the real tools do, and the other cases check the tools
+assets TestCarryRealAttributes real-tools:DEVVM_CARRY_REAL it sets what only root on Linux can, with the machine's own commands
+assets TestCarryStateCut os:!linux its fake finds the carry to kill in /proc
+assets TestCarryWeigh own-run:DEVVM_CARRY_WEIGH_FROM scripts/carry-shards.sh weigh runs it, on the run it weighed
+assets TestInitrdIsReproducible tool-lacks:cpio:reproducible mkinitrd.sh runs GNU cpio with --reproducible
+assets TestInitrdIsReproducible tool-lacks:touch:gnu mkinitrd.sh runs GNU touch, with -d @SECONDS
+assets TestRanWhenDone/skipped no-tool:devvm-no-such-tool it checks what a unit that skips leaves
+assets TestSlimPinReal real-tools:DEVVM_PIN_REAL it runs real apt, as root in a throwaway container
+assets TestStopSnapshotLikeTar os:!linux the stop cases run on Linux alone, where tar is GNU's
+internal/backend * no-tool:bash it runs bash
+internal/backend/backendtest TestConformance* backend-lacks:boots the check needs a running VM, and the backend's VMs don't start here
+internal/backend/backendtest TestConformance* backend-lacks:restart the check starts the backend's VMs outside Start, which the test can't
+internal/backend/lima * no-tool:bash it runs bash
+internal/backend/lima * no-tool:limactl it runs real Lima
+internal/backend/lima TestBuildSlimLayer* os:!darwin a build confined as on macOS needs macOS's sandbox-exec
+internal/backend/lima TestBuildToolsSlim/* os:!darwin a build confined as on macOS needs macOS's sandbox-exec
+internal/backend/lima TestBuildsTurnSSHSocketsOff/* os:!darwin a build confined as on macOS needs macOS's sandbox-exec
+internal/backend/lima TestClearPIDs os:!darwin it locks pid files, which devvm does on macOS alone
+internal/backend/lima TestConcurrentStopsTakeTurns os:!darwin it locks pid files, which devvm does on macOS alone
+internal/backend/lima TestConformance/* backend-lacks:boots the check needs a running VM, and the backend's VMs don't start here
+internal/backend/lima TestConformance/* backend-lacks:restart the check starts the backend's VMs outside Start, which the test can't
+internal/backend/lima TestConvertFolderKept root it needs a folder it can't delete from, and root deletes from one of any mode
+internal/backend/lima TestFailedBuild* os:!darwin a build confined as on macOS needs macOS's sandbox-exec
+internal/backend/lima TestForLimactl os:!darwin,os:!linux it needs a process's start time, which devvm reads on macOS and Linux alone
+internal/backend/lima TestLayerBuildCutShort os:!darwin a build confined as on macOS needs macOS's sandbox-exec
+internal/backend/lima TestProbePin userns-blocked it pins in a user namespace, which this host limits or refuses
+internal/backend/lima TestProblems/* root it needs a device it can't open, and root opens any
+internal/backend/lima TestRunPinned os:!linux only Linux has pins
+internal/backend/lima TestRunPinned userns-blocked it pins in a user namespace, which this host limits or refuses
+internal/backend/lima TestSlimLayerFailedStops os:!darwin a build confined as on macOS needs macOS's sandbox-exec
+internal/backend/lima TestSlimLayerPackFails os:!darwin a build confined as on macOS needs macOS's sandbox-exec
+internal/backend/lima TestStartWaitsForAStopsPin os:!darwin it locks pid files, which devvm does on macOS alone
+internal/backend/lima TestUnpinOnlyItsOwn os:!darwin it locks pid files, which devvm does on macOS alone
+internal/backend/registry TestE2EExecQuoting e2e:DEVVM_E2E_VM tests/e2e runs it, on a VM of its own
+internal/build TestStalePinnedUnreadable root it needs a file it can't read, and root reads any
+internal/cli TestReleaseReadsNoOverrides build:test-build it checks a release, and a test build reads the overrides
+internal/cli TestScript/* no-tool:curl it runs curl
+internal/cli TestScript/* no-tool:git it runs git
+internal/cli TestScript/* no-tool:jq it runs jq
+internal/cli TestScript/* no-tool:minisign it runs minisign
+internal/cli TestScript/* os:!darwin,os:!linux a fixture, a layout or a folder of macOS and Linux only
+internal/cli TestScript/devices_over os:darwin,arch:!arm64 nobody has measured an Intel Mac
+internal/cli TestScript/fixture_v010_mount_cache os:!linux it checks a Linux host's cache mode
+internal/cli TestScript/fixture_v010_strict os:!darwin 0.1.0 locked .git on macOS only
+internal/cli TestScript/git_pins os:!linux macOS locks .git on the host, which git_protect checks
+internal/cli TestScript/git_watch os:!linux macOS locks .git, which git_protect checks
+internal/cli/docgen TestNoThirdPartyLoads own-run:DOCS_SITE mise run lint:docs builds the site and runs this test on it
+internal/cosign * no-tool:bwrap it runs bwrap
+internal/cosign TestEmptyDirUnreadable root it needs a folder it can't read, and root reads one of mode 000
+internal/cosign TestSandbox host-lacks:kvm the sandbox gives QEMU /dev/kvm
+internal/cosign TestVMRun os:windows passt's stand-in listens on a unix socket
+internal/desktop TestE2EDesktop e2e:DEVVM_E2E_DESKTOP tests/e2e runs it, on a VM of its own
+internal/exectest TestBusyProgramRefused os:!linux only Linux refuses to run a file that's open for writing
+internal/gitprotect * no-tool:git it runs git
+internal/gitprotect TestNestedNotGone* fs-lacks:case-folding a .GIT is a .git only where names fold case
+internal/gitprotect TestRealLocks os:!darwin it sets macOS's flags with chflags
+internal/hostgit * no-tool:git it runs git
+internal/hostgit TestCommandNoConfigHooks tool-lacks:git:config-hooks it needs a git that runs the hooks a config names, as 2.54 and newer do
+internal/hostsafety * no-tool:git it runs git
+internal/hostsafety TestBareExplicit host-config:git-system-config it needs safe.bareRepository unset, and this machine's system config sets it
+internal/image * no-tool:bash it runs bash
+internal/image * no-tool:sha256sum it runs sha256sum
+internal/landlock TestArchNumbers arch:!amd64,arch:!arm64 devvm has a filter for amd64 and arm64 alone
+internal/landlock TestSelf build:cgo it confines every thread, and Go can't reach cgo's: CI's nocgo job runs it
+internal/netpolicy * no-tool:bash it runs bash
+internal/netpolicy * no-tool:socat it runs socat
+internal/netpolicy TestE2ESelfCheck e2e:DEVVM_E2E_VM tests/e2e runs it, on a VM of its own
+internal/platform TestKeep root it needs a mount to fail, and root's would be this host's
+internal/platform TestLockHolder helper:DEVVM_TEST_LOCK_HOLDER TestLockFileKilled runs it
+internal/platform TestPinChecks root it needs a bind to fail, and root could bind for real here
+internal/platform TestPinWaits os:!linux only Linux has pins
+internal/platform TestPinWhileRenamed os:!linux only Linux has pins
+internal/platform TestPinWhileRenamed userns-blocked it pins in a user namespace, which this host limits or refuses
+internal/platform TestPinsInMemory fs-lacks:birth-times the mounts in memory tell files apart by their birth times
+internal/platform TestPinsInNamespace os:!linux only Linux has pins
+internal/platform TestPinsInNamespace userns-blocked it pins in a user namespace, which this host limits or refuses
+internal/platform TestPinsWithoutNamespace os:!linux only Linux has pins
+internal/platform TestPinsWithoutNamespace root it needs a mount to fail, and root's would be this host's
+internal/platform TestRunPinnedInMemory fs-lacks:birth-times the mounts in memory tell files apart by their birth times
+internal/platform TestStatFolderAndVolumeUUID fs-lacks:apfs it reads the UUID that an APFS volume has
+internal/platform TestWritable root it needs a folder it can't write, and root writes every one
+internal/platform TestWriteCoverage short it builds a program
+internal/project TestUnsafeIgnoresCase fs-lacks:case-folding it names a folder in another case
+internal/project TestUnsafeTempIgnoresCase fs-lacks:case-folding it names a folder in another case
+internal/proxy * no-tool:ssh-add it runs OpenSSH's tools
+internal/proxy * no-tool:ssh-agent it runs OpenSSH's tools
+internal/proxy * no-tool:ssh-keygen it runs OpenSSH's tools
+internal/proxy TestCheckConfined root it needs a file it can't open, and root opens any
+internal/proxy TestDescriptorRoomRunsOut os:!darwin only macOS refuses a descriptor for want of room
+internal/proxy TestWatchedStatRefused root it needs a folder it can't search, and root searches any
+internal/safefile TestFencedReadYours fs-lacks:case-folding its last checks name the folder in another case
+internal/safefile TestWalkErrors root it needs a folder it can't list, and root lists any
+internal/seatbelt * no-tool:sandbox-exec it runs macOS's sandbox-exec
+internal/seatbelt TestHelperChild helper:DEVVM_TEST_PROFILE_CHILD TestChildProfileConfines runs it, under the profile
+internal/shell * no-tool:bash it runs bash
+internal/sshagent * no-tool:ssh-add it runs OpenSSH's tools
+internal/sshagent * no-tool:ssh-agent it runs OpenSSH's tools
+internal/sshagent * no-tool:ssh-keygen it runs OpenSSH's tools
+internal/sshagent TestKeysFileNotWritten root it needs a folder it can't write in, and root writes in any
+internal/sshagent TestMountedKeyIgnoresCase fs-lacks:case-folding it names the key's folder in another case
+internal/sshconfig * no-tool:ssh it runs ssh
+internal/state TestRemoveTemp root it needs a folder of mode 0 to refuse it, and root deletes one as any other
+internal/state TestRemoveTempBounds root it needs a folder of mode 0 to refuse it, and root deletes one as any other
+internal/state TestVMFolderProblems root it needs a folder it can't read, and root reads any
+internal/structure * no-tool:bash it runs bash
+internal/structure * no-tool:shellcheck it runs shellcheck
+internal/stubtest * no-tool:git it runs git
+internal/stubtest * no-tool:uname it runs uname
+internal/stubtest/stub * no-tool:git it runs git
+internal/tools * no-tool:readelf it runs readelf
+internal/tools TestGlibcNeeds host-lacks:glibc-program it reads what a real program needs of glibc
+internal/tools TestShareHolder helper:DEVVM_TEST_SHARE_HOLDER TestLockShareKilled runs it
+internal/trust TestReadRefuses/* root it needs a file or a folder it can't read, and root reads any
+internal/vm * no-tool:bash it runs a VM's script
+internal/vm * no-tool:jq it runs a VM's script
+internal/vm * no-tool:shellcheck it runs shellcheck
+internal/vm * no-tool:sqlite3 it runs a VM's script
+internal/vm * no-tool:tar it runs a VM's script
+internal/vm TestAgentImportCaseOnly fs-lacks:case-folding it saves names that differ only in case as one
+internal/vm TestAgentImportNamesCollide fs-lacks:case-folding it saves names that differ only in case as one
+internal/vm TestAgentImportRefusedOtherCase fs-lacks:case-folding it names a refused place in another case
+internal/vm TestAgentImportUndoFails root it needs a folder it can't write in, and root writes in any
+internal/vm TestAgentSaveCaseOnly fs-lacks:case-folding it saves names that differ only in case as one
+internal/vm TestAgentSaveCaseOnlyHardLink fs-lacks:case-folding it saves names that differ only in case as one
+internal/vm TestAgentSaveNamesCollide fs-lacks:case-folding it saves names that differ only in case as one
+internal/vm TestAgentSaveUndoFails root it needs a folder it can't write in, and root writes in any
+internal/vm TestCleanSeedsFails root its last check needs a folder it can't delete from, and root deletes from any
+internal/vm TestCleanStoreKeyCopyStays root it needs a folder it can't delete from, and root deletes from any
+internal/vm TestCloneRefusesRepo/* tool-lacks:git:reftable it moves a repo's refs to a reftable
+internal/vm TestFolderOf fs-lacks:folder-identity its last check needs a real folder's identity
+internal/vm TestHeldKeysPastWhatItCantRead root it needs a file and a folder it can't read, and root reads any
+internal/vm TestHistoryExportRuns tool-lacks:tar:gnu it runs a VM's script, whose tar is GNU's
+internal/vm TestHistoryImport* tool-lacks:tar:gnu it runs a VM's script, whose tar is GNU's
+internal/vm TestHomeOutCacheLinks tool-lacks:tar:gnu it runs a VM's script, whose tar is GNU's
+internal/vm TestImportLeavesOldFoldersOfAnotherCase fs-lacks:case-folding it saves names that differ only in case as one
+internal/vm TestInitReposOldCutInit tool-lacks:git:reftable it makes a reftable repo
+internal/vm TestKeepScript root its last checks need a path it can't list, and root lists a folder of mode 0
+internal/vm TestListLooksUpVolumesOnce fs-lacks:folder-identity it needs folders whose identity no other has
+internal/vm TestMountedByUnreadableParent root it needs a folder it can't read, and root reads any
+internal/vm TestMoveFails root it needs a file or a folder it can't read, and root reads any
+internal/vm TestMoveGoesOnPastALeftover root it needs a folder it can't write in, and root writes in any
+internal/vm TestNoGitSeesOne os:!linux it finds a process by its name in Linux's /proc, as in a VM
+internal/vm TestRecordFolder* fs-lacks:link-free-path it reads the folder with no link on its path
+internal/vm TestRecordedThroughALink fs-lacks:birth-times it knows a folder on a disk numbered anew by its birth time
+internal/vm TestRemoveStaleTemp root it needs a folder it can't delete, and root deletes one of any mode, in a folder of any mode
+internal/vm TestRenumberedOnAnotherVolume fs-lacks:link-free-path it reads the folder with no link on its path
+internal/vm TestRetireGoesOnPastAnUnreadFolder root it needs a file or a folder it can't read, and root reads any
+internal/vm TestRetireGoesOnPastAnUnreadStore root it needs a file or a folder it can't read, and root reads any
+internal/vm TestRetireReadOnlyFolders root it needs a folder it can't write in, and root writes in any
+internal/vm TestRootOnly root it needs links that only root can change, and as root, none is root's alone
+internal/vm TestSeedNoteUnwritten host-lacks:dev-full it writes to /dev/full, as on a full disk
+internal/vm TestUncheckedOnAnotherVolume fs-lacks:link-free-path it reads the folder with no link on its path
+internal/vm TestUnreadableFolder root it needs a folder it can't read, and root reads any
+internal/vmssh * no-tool:ssh it runs ssh
+packaging TestDocsShowTheKey build:no-release-key it looks for minisign.pub's key in the docs
+tests/e2e TestHarnessKeepDevvmLogsLost root it needs files it can't read, and root reads every one
+tests/e2e TestHarnessKeepLogsLost root it needs files it can't read, and root reads every one

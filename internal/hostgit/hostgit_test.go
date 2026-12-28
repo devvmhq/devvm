@@ -3,7 +3,6 @@ package hostgit
 import (
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/stubtest"
 )
 
@@ -204,7 +204,7 @@ func TestCommandNoConfigHooks(t *testing.T) {
 	git(t, dir, "config", "hook.other.thing.event", "pre-push")
 	git(t, dir, "update-ref", "refs/heads/plain", "HEAD")
 	if !ranOnce(ran) {
-		t.Skip("this git runs no hooks a config names")
+		skiptest.Skip(t, skiptest.ToolLacks("git", "config-hooks"), "it needs a git that runs the hooks a config names, as 2.54 and newer do")
 	}
 	if out, err := Command(t.Context(), "-C", dir, "update-ref", "refs/heads/hardened", "HEAD").CombinedOutput(); err != nil {
 		t.Fatalf("update-ref: %v\n%s", err, out)
@@ -963,9 +963,7 @@ func TestUserFiles(t *testing.T) {
 // UserConfig reads the global file GIT_CONFIG_GLOBAL names, then the
 // system's, which GIT_CONFIG_NOSYSTEM leaves out; else ~/.gitconfig.
 func TestUserConfig(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+	skiptest.NeedTool(t, "git")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))

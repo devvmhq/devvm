@@ -94,10 +94,10 @@ func slimSection(s *S) {
 	sv.authorizedKeysLink(dir, vm)
 	sshRun{sv}.sockets(dir, vm)
 	sv.cleanStop(dir, vm)
-	sv.allocated(vm, 20)
+	slimAllocated(sv, vm, "20 GiB")
 	sv.smallDisks()
 	big := sv.second()
-	sv.allocated(big, 200)
+	slimAllocated(sv, big, "200 GiB")
 	kernelRun{sv}.kernelUpdates(dir, vm, sv.bigDir, big)
 	sv.damagedDisk(dir, vm)
 	fullRun{sv}.fullDisk()
@@ -334,9 +334,9 @@ func (sv *slimVMs) clock(dir, vm string) {
 			return sv.s.Run(Cmd{Args: append([]string{sv.s.sb.devvm}, args...), Dir: dir, Stdin: "exit\n", Env: sv.env})
 		},
 	}
-	c.clockBack("a slim VM")
-	c.agentStopped("a slim VM")
-	c.agentFrozen("a slim VM")
+	clockBack(c, "a slim VM")
+	agentStopped(c, "a slim VM")
+	agentFrozen(c, "a slim VM")
 }
 
 // diskNames is vm's root and modules disks, as its Lima config names them.
@@ -674,7 +674,7 @@ func (sv *slimVMs) plantedHeader(dir, vm string) {
 func (sv *slimVMs) fifoHeader(dir, vm string) {
 	s := sv.s
 	if runtime.GOOS != "darwin" {
-		s.Skip("a header naming a FIFO holds no stop", "only macOS's Lima parses a header a VM wrote")
+		s.SkipCheck("a header naming a FIFO holds no stop", "only macOS's Lima parses a header a VM wrote")
 		return
 	}
 	fifo := filepath.Join(s.sb.work, "fifo")
@@ -771,17 +771,17 @@ func (sv *slimVMs) cleanStop(dir, vm string) {
 // overlay on Linux.
 func (sv *slimVMs) mainDisk(vm string) string { return filepath.Join(sv.s.sb.lima, vm, "disk") }
 
-// allocated: a minute after its first boot, a VM's disk, grown from the
-// template to gib, takes under 100 MB of this machine's.
-func (sv *slimVMs) allocated(vm string, gib int) {
+// slimAllocated: a minute after its first boot, a VM's disk, grown from
+// the template to size, takes under 100 MB of this machine's.
+func slimAllocated(sv *slimVMs, vm, size string) {
 	s := sv.s
-	s.Check(fmt.Sprintf("a VM's %d GiB disk takes under 100 MB here a minute after its first boot", gib), func() error {
+	s.Check("a VM's "+size+" disk takes under 100 MB here a minute after its first boot", func() error {
 		if vm == "" {
 			return errNo
 		}
 		time.Sleep(time.Minute) // what the kernel writes in the background, given its time
 		used, err := allocated(sv.mainDisk(vm))
-		s.Note(fmt.Sprintf("slim: a %d GiB VM's disk takes %d MB here", gib, used>>20))
+		s.Note(fmt.Sprintf("slim: a %s VM's disk takes %d MB here", size, used>>20))
 		if err != nil || used > 100<<20 {
 			return fmt.Errorf("%d bytes: %w", used, err)
 		}

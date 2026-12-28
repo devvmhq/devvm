@@ -1,0 +1,1 @@
+# The checks that compare a branch with its base never reach behind the commit before the last one that changed this file (contributing/tests.md). Changing it, even its wording, moves that start to the change, so CI never checks what came before it again: change it only to reset what CI must cover.

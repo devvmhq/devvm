@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/exectest"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // TestNilawayBaseline runs scripts/nilaway.sh with a stand-in nilaway
@@ -18,9 +19,7 @@ import (
 // often is new (3), and a stale or malformed baseline line, a failed
 // nilaway or output the script can't read fails (1).
 func TestNilawayBaseline(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
+	skiptest.NeedTool(t, "bash")
 	const (
 		a = "internal/x/a.go:10:2: Potential nil panic detected. Observed nil flow from source to dereference point: \n" +
 			"\t- x/a.go:10:2: result 0 of `Stat()` lacking guarding; called `Mode()` via the assignment(s):\n" +

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // diskutil's plist read for its top dictionary's strings, and nothing below it.
@@ -42,7 +44,7 @@ func TestStatFolderAndVolumeUUID(t *testing.T) {
 		t.Fatalf("StatFolder = %+v, FolderID %s", s, id)
 	}
 	if !s.Unique {
-		t.Skipf("not on APFS: %+v", s)
+		skiptest.Skip(t, skiptest.FSLacks("apfs"), "it reads the UUID that an APFS volume has")
 	}
 	vol, err := VolumeUUID(t.Context(), s)
 	if err != nil || !strings.HasPrefix(vol, "uuid:") {

@@ -20,6 +20,7 @@ import (
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/secrets"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // te is an entry of a test's tar stream: a file with its data, a folder
@@ -101,9 +102,7 @@ func TestAgentSaveScript(t *testing.T) {
 // (skipped without jq): its stream reads back with the agents' settings,
 // ~/.claude.json's subset and the home folder, never a login or history.
 func TestAgentSaveScriptRuns(t *testing.T) {
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("no jq")
-	}
+	skiptest.NeedTool(t, "jq")
 	home := t.TempDir()
 	write(t, home, map[string]string{ //nolint:gosec // fake files, no real credentials
 		".claude/settings.json":                    `{"theme":"dark"}`,

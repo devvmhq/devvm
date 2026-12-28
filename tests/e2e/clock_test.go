@@ -106,7 +106,7 @@ func (c clockVM) says(want string, args ...string) error {
 // the VM, whose guest agent has only just started. Lima may set the clock
 // before that launch looks at it, so the 15-second wait is proven by
 // TestWarnGuestAgent and sync.txtar, not here.
-func (c clockVM) clockBack(what string) {
+func clockBack(c clockVM, what string) {
 	c.s.Check(what+" restarts with its clock right, its launch warning of neither its clock nor its guest agent", func() error {
 		if c.vm == "" {
 			return errNo
@@ -139,7 +139,7 @@ func (c clockVM) clockBack(what string) {
 // agentStopped checks that a launch warns while the VM's guest agent is
 // stopped, and that devvm restart, which the warning names, starts it and
 // sets the clock, here an hour behind.
-func (c clockVM) agentStopped(what string) {
+func agentStopped(c clockVM, what string) {
 	c.s.Check("a launch warns that "+what+"'s guest agent is stopped, and devvm restart starts it and sets the clock", func() error {
 		if c.vm == "" {
 			return errNo
@@ -164,7 +164,7 @@ func (c clockVM) agentStopped(what string) {
 // usual end, in case the check runs out of time. The command must leave no
 // frozen guest agent: one beside the new one can keep the clock off, as
 // rc-service restart alone does on Alpine in some tries and not in others.
-func (c clockVM) agentFrozen(what string) {
+func agentFrozen(c clockVM, what string) {
 	c.s.Check("a launch warns that "+what+"'s clock stays off while its guest agent is frozen, and the command it names sets it", func() error {
 		if c.vm == "" {
 			return errNo

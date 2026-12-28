@@ -55,26 +55,26 @@ func reproduceSection(s *S) {
 	_ = os.RemoveAll(p.dir) // a difference's files, kept from the last run
 	s.Defer(p.cleanup)
 	s.Check("the newest published base's index checks out two of three, with a root for this machine", p.published, Tail(20))
-	later := []string{
-		"the root's release builds its devvm from the commit the index names, with the published keys",
-		"the release's devvm downloads the published base into a fresh data folder",
-		"with the downloaded base and its kernel deleted and downloads off, it builds both here at the same snapshot",
-		"a VM on the base built here builds the full set of its kernel's modules",
-		"every file inside the published base's files is the one this machine built",
-	}
+	const (
+		release  = "the root's release builds its devvm from the commit the index names, with the published keys"
+		download = "the release's devvm downloads the published base into a fresh data folder"
+		built    = "with the downloaded base and its kernel deleted and downloads off, it builds both here at the same snapshot"
+		fullSet  = "a VM on the base built here builds the full set of its kernel's modules"
+		same     = "every file inside the published base's files is the one this machine built"
+	)
 	if p.none != "" {
-		for _, t := range later {
-			s.Skip(t, p.none)
+		for _, t := range []string{release, download, built, fullSet, same} {
+			s.SkipCheck(t, p.none)
 		}
 		_ = os.WriteFile(filepath.Join(s.sb.work, reproNoneName), []byte(p.none+"\n"), 0o600)
 		return
 	}
 	fails := s.r.fail
-	s.Check(later[0], p.release, Tail(20))
-	s.Check(later[1], p.download, Tail(20))
-	s.Check(later[2], p.build, Builds(), Tail(20))
-	s.Check(later[3], p.fullSet, Builds(), Tail(20))
-	s.Check(later[4], func() error { return p.comparable(fails) }, Tail(20))
+	s.Check(release, p.release, Tail(20))
+	s.Check(download, p.download, Tail(20))
+	s.Check(built, p.build, Builds(), Tail(20))
+	s.Check(fullSet, p.fullSet, Builds(), Tail(20))
+	s.Check(same, func() error { return p.comparable(fails) }, Tail(20))
 }
 
 // comparable compares the files built here with the published ones, but

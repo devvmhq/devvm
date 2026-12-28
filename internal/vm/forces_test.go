@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/agents"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // forceCase is a settings file of an agent's as the VM has it before its setup (before, nil for
@@ -142,10 +143,7 @@ func jqCompact(t *testing.T, data []byte) string {
 // lines when it's set, and returns what it said.
 func forceRun(t *testing.T, home, agent, lines string) (string, error) {
 	t.Helper()
-	jq, err := exec.LookPath("jq")
-	if err != nil {
-		t.Skip("no jq")
-	}
+	jq := skiptest.NeedTool(t, "jq")
 	var tools []string
 	if agent != "" {
 		tools = []string{agent}

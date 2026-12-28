@@ -91,12 +91,12 @@ func claimPortBlock(dir string, wait time.Duration) (first int, release func(), 
 	}
 }
 
-// takePorts returns n ports from next up to end (not included), each
-// free now on every address, in a row when inARow, and the port to take
-// from after them.
-func takePorts(next, end, n int, inARow bool) (ports []int, after int, err error) {
+// takePorts returns n ports from next up to end (not included), each one
+// that free says is free now (freeHere), in a row when inARow, and the port
+// to take from after them.
+func takePorts(next, end, n int, inARow bool, free func(port int) bool) (ports []int, after int, err error) {
 	for p := next; p < end; p++ {
-		if !freeHere(p) {
+		if !free(p) {
 			if inARow {
 				ports = ports[:0]
 			}
@@ -192,21 +192,43 @@ func TestSandboxPorts(t *testing.T) {
 		r()
 	}
 	// A port taken here is skipped, and breaks a row.
-	var lc net.ListenConfig
-	held, err := lc.Listen(t.Context(), "tcp", ":"+strconv.Itoa(b+1))
-	if err != nil {
-		t.Skipf("port %d: %v", b+1, err)
-	}
-	defer func() { _ = held.Close() }()
-	if got, after, err := takePorts(b, b+sandboxBlock, 2, false); err != nil || !slices.Equal(got, []int{b, b + 2}) || after != b+3 {
+	free := func(port int) bool { return port != b+1 }
+	if got, after, err := takePorts(b, b+sandboxBlock, 2, false, free); err != nil || !slices.Equal(got, []int{b, b + 2}) || after != b+3 {
 		t.Errorf("two ports: %v, after %d, %v", got, after, err)
 	}
-	if got, after, err := takePorts(b, b+sandboxBlock, 2, true); err != nil || !slices.Equal(got, []int{b + 2, b + 3}) || after != b+4 {
+	if got, after, err := takePorts(b, b+sandboxBlock, 2, true, free); err != nil || !slices.Equal(got, []int{b + 2, b + 3}) || after != b+4 {
 		t.Errorf("two in a row: %v, after %d, %v", got, after, err)
 	}
-	if _, after, err := takePorts(b, b+2, 2, false); err == nil || after != b+2 {
+	if _, after, err := takePorts(b, b+2, 2, false, free); err == nil || after != b+2 {
 		t.Errorf("a block run out: %v", err)
 	}
+}
+
+// A port that a program here listens on isn't free, and is again once it's
+// closed. The block is claimed where the sandboxes claim theirs, so no
+// sandbox takes its ports meanwhile.
+func TestFreeHere(t *testing.T) {
+	first, release, err := claimPortBlock(sandboxPortsDir(), sandboxPortsWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	var lc net.ListenConfig
+	for p := first; p < first+sandboxBlock; p++ {
+		held, err := lc.Listen(t.Context(), "tcp", ":"+strconv.Itoa(p))
+		if err != nil {
+			continue // another program's port
+		}
+		taken := !freeHere(p)
+		if err := held.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if !taken || !freeHere(p) {
+			t.Errorf("port %d: taken while it's listened on %v, free once closed %v", p, taken, freeHere(p))
+		}
+		return
+	}
+	t.Fatalf("something outside the tests holds every port from %d to %d", first, first+sandboxBlock-1)
 }
 
 // sandboxTake takes n of the script's sandbox's ports, in a row when
@@ -217,7 +239,7 @@ func sandboxTake(ts *testscript.TestScript, n int, inARow bool) []int {
 	if err1 != nil || err2 != nil {
 		ts.Fatalf("no sandbox ports: SANDBOX_PORT_NEXT %q, SANDBOX_PORT_END %q", ts.Getenv("SANDBOX_PORT_NEXT"), ts.Getenv("SANDBOX_PORT_END"))
 	}
-	ports, after, err := takePorts(next, end, n, inARow)
+	ports, after, err := takePorts(next, end, n, inARow, freeHere)
 	if err != nil {
 		ts.Fatalf("%v", err)
 	}

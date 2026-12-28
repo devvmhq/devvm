@@ -99,8 +99,8 @@ func projectGitPins(s *S, w *webVM) {
 		return nil
 	})
 	for _, c := range []struct{ what, script string }{
-		{"add a hook", "echo x > .git/hooks/pre-commit"},
-		{"change the config", "echo x >> .git/config"},
+		{"add a hook to the pinned hooks folder", "echo x > .git/hooks/pre-commit"},
+		{"change the pinned config", "echo x >> .git/config"},
 		{"replace the config", "cp .git/config /tmp/c && echo x >> /tmp/c && mv -f /tmp/c .git/config"},
 		{"rename .git", "mv .git .git-moved"},
 		{"move the hooks folder", "mv .git/hooks .git/hooks-moved"},
@@ -116,7 +116,7 @@ func projectGitPins(s *S, w *webVM) {
 			return nil
 		})
 	}
-	s.Check("git in the VM can commit", func() error {
+	s.Check("git in the VM can commit with the hooks and config pinned", func() error {
 		_, err := s.InVM(vm, "cd "+p+` && for i in 1 2 3 4 5 6 7 8 9 10; do git status >/dev/null 2>&1 && break; sleep 1; done &&
     git add -A && git -c user.email=e@e -c user.name=e commit -qm vm`)
 		return err

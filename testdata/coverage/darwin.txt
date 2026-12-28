@@ -48,6 +48,7 @@ internal/seatbelt 98.1
 internal/secrets 93.5
 internal/settings 96.7
 internal/shell 100.0
+internal/skiptest 100.0
 internal/sshagent 93.8
 internal/sshconfig 95.0
 internal/state 94.8
@@ -56,6 +57,8 @@ internal/stubtest/stub 92.9
 internal/stubtest/stubkey 96.9
 internal/stubtest/stubstate 93.8
 internal/testbuild 100.0
+internal/testcheck 90.8
+internal/testcheck/testnames 94.9
 internal/tools 91.3
 internal/trust 95.0
 internal/ubuntu 97.9

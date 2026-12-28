@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/exectest"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // fakeOpencode stands in for opencode 2 in guest/opencode.sh's test: its
@@ -42,9 +43,7 @@ esac
 // refused entry names its provider, fails, and records nothing.
 func TestOpencodeScript(t *testing.T) {
 	for _, c := range []string{"bash", "jq"} {
-		if _, err := exec.LookPath(c); err != nil {
-			t.Skipf("no %s: %v", c, err)
-		}
+		skiptest.NeedTool(t, c)
 	}
 	script, err := fs.ReadFile(FS, "guest/opencode.sh")
 	if err != nil {

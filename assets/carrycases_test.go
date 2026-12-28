@@ -1,13 +1,6 @@
 package assets
 
 import (
-	"archive/tar"
-	"cmp"
-	"crypto/sha256"
-	"errors"
-	"fmt"
-	"hash/fnv"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -16,10 +9,11 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // What only the user made comes back at its path with all that it had, an
@@ -276,10 +270,10 @@ func TestCarryMixedFiles(t *testing.T) {
 		"etc/fstab":                aFile("# devvm\n# devvm-init begin\nnew\n# devvm-init end\n"),
 		"root/.docker/config.json": aFile(`{"proxies":{"default":{"httpProxy":"new"}}}`).mode(0o600),
 	})
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("no jq")
-	}
-	c := carried(t, vm)
+	c := newCarrier(t, vm)
+	// The carry reads root's Docker settings with jq, which no other case's VM has, so no other has jq on its PATH.
+	c.lend(t, "jq")
+	c.whole(t)
 	c.everyKind(t)
 	c.expect(t, map[string]expect{
 		"etc/hosts":       {kind: "place", place: "f 644 0:0 127.0.0.1 localhost\n10.0.0.1 db\n127.0.1.1 vm\n192.168.5.2\thost.lima.internal\n# devvm links begin\n127.77.0.1 new\n# devvm links end\n"},
@@ -828,7 +822,7 @@ func TestCarryLeavesWhatThePackLeaves(t *testing.T) {
 // another number now, and a hole.
 func TestCarryRealAttributes(t *testing.T) {
 	if !carryReal() {
-		t.Skip("only as root, with " + carryRealEnv)
+		skiptest.Skip(t, skiptest.RealTools(carryRealEnv), "it sets what only root on Linux can, with the machine's own commands")
 	}
 	c := newCarrier(t, movedVM(forest{"opt/cap": aFile("c").mode(0o755), "opt/acl": aFile("a").mode(0o640), "opt/dir": aDir(), "opt/hole": aFile("x")}))
 	previous := filepath.Join(c.root, carryPrevious)
@@ -1095,13 +1089,11 @@ func TestCarryCutShort(t *testing.T) {
 	}
 }
 
-// The folders that a stop's copy has.
-const carryTops = "etc opt usr var home root"
-
 // A run that stops before any command that changes something leaves what
 // the next run ends as one that never stopped.
 func TestCarryStopped(t *testing.T) {
 	t.Parallel()
+	u := stopCase(t)
 	vm := movedVM(forest{
 		"etc/passwd": aFile(oldUsers + "bob:x:1001:1001::/home/bob:/bin/sh\n"), "etc/group": aFile(oldGroup + "bob:x:1001:\n"),
 		"etc/shadow": aFile(oldShadow + "bob:$y$j9T$bobbobbob:1::::::\n").mode(0o640), "etc/gshadow": aFile("bob:!::\n").mode(0o640), "etc/subuid": aFile("bob:300000:65536\n"),
@@ -1119,14 +1111,14 @@ func TestCarryStopped(t *testing.T) {
 	want := c.shape(t)
 
 	c = newCarrier(t, vm)
-	stops, restore := c.stops(t, "")
-	for _, s := range stops {
+	stops, restore := c.stops(t, u, "")
+	u.each(t, stops, func(t *testing.T, s string) {
 		restore(s)
 		c.whole(t)
 		if got := c.shape(t); got != want {
 			t.Fatalf("stopped at %s, it ends with\n%s\nand without\n%s", filepath.Base(s), missing(got, want), missing(want, got))
 		}
-	}
+	})
 }
 
 // Something that the new system made while the run was stopped, or had
@@ -1134,12 +1126,13 @@ func TestCarryStopped(t *testing.T) {
 // and the report say.
 func TestCarryStoppedByNewFiles(t *testing.T) {
 	t.Parallel()
+	u := stopCase(t)
 	vm := movedVM(forest{"opt/a": aFile("mine"), "opt/dir": aDir().mode(0o700), "opt/dir/in": aFile("mine too")})
 	c := newCarrier(t, vm)
-	stops, restore := c.stops(t, `if [ "${0##*/}" = tar ] && [ ! -e "$T/planted" ]; then
+	stops, restore := c.stops(t, u, `if [ "${0##*/}" = tar ] && [ ! -e "$T/planted" ]; then
   : > "$T/planted"; echo new > "$R/opt/a"; echo new > "$R/opt/dir"
 fi`)
-	for _, s := range stops {
+	u.each(t, stops, func(t *testing.T, s string) {
 		for _, gone := range []bool{false, true} {
 			restore(s)
 			if gone {
@@ -1162,464 +1155,7 @@ fi`)
 				}
 			}
 		}
-	}
-}
-
-// stopsInThePlan, in the harness's folder, has stops also stop in the plan,
-// before it's done.
-const stopsInThePlan = "stops.in-the-plan"
-
-// stopsInWrites, in the harness's folder, has stops also stop as a file of the
-// VM's is written through a redirect.
-const stopsInWrites = "stops.in-writes"
-
-// stops runs a whole carry and returns a copy of the VM as it was before
-// each command that changes something, once the plan is done, in the order
-// that the run came to them, and what puts one back. Stops whose copies are
-// the same are one (distinctStops). first is what each such command does
-// before it runs. It returns only the stops of t's parts in carryShardEnv's
-// shard (stopsLeast's here).
-func (c *carrier) stops(t *testing.T, first string) (stops []string, restore func(stop string)) {
-	t.Helper()
-	all, restore, here := stopsLeast(t, c, first, 20)
-	for _, s := range all {
-		if here(s) {
-			stops = append(stops, s)
-		}
-	}
-	return stops, restore
-}
-
-// stopsEverywhereOnLinux skips t, a case that stops script (the carry, a
-// slim VM's boot) before each command, then goes on from each stop, off
-// Linux (onLinuxAlone), and on Linux unless it's in the shard that
-// carryShardEnv names (carryShard).
-func stopsEverywhereOnLinux(t *testing.T, script string) {
-	t.Helper()
-	onLinuxAlone(t, script)
-	carryShard(t)
-}
-
-// onLinuxAlone skips t, a case that stops script before each command, then
-// goes on from each stop, off Linux: script runs in Linux VMs alone, and the
-// case runs it with the host's own tools, so a Linux host's gate proves it,
-// while a Mac starts the processes of those many runs too slowly for them
-// to end within the gate's time.
-func onLinuxAlone(t *testing.T, script string) {
-	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip(script + " runs in Linux VMs alone, and a case that stops it before each command, then goes on from each stop, runs it with the host's own tools, so a Linux host's gate proves it; a Mac starts the processes of those many runs too slowly for them to end within the gate's time")
-	}
-}
-
-// stopParts is how many parts the stops of a test that goes on from each of
-// the carry's stops are in, each a case in a shard whole (carryShardEnv), as
-// the matrix's runs' cases are (mxParts): a test that goes on from each of
-// its many stops in turn takes longer than a CI job may, and each shard
-// that has one of its parts collects its stops, which takes a few runs'
-// time.
-const stopParts = 6
-
-// stopsInParts is stopsEverywhereOnLinux for a test whose stops go in turn
-// in stopParts parts, each a case of its own, named for the test and the
-// part, such as TestCarryStopped/part2, which no subtest is: it returns
-// which of the parts are in carryShardEnv's shard, after it adds each
-// part's line to carryShardNamesEnv's file, and it skips t when none is.
-func stopsInParts(t *testing.T, script string) []bool {
-	t.Helper()
-	onLinuxAlone(t, script)
-	names := partNames(stopParts)
-	in := carryShardParts(t, names)
-	for i, p := range names {
-		carryShardLine(t, t.Name()+"/"+p, in[i])
-	}
-	return in
-}
-
-// partNames are the names of n parts: part1 to partn.
-func partNames(n int) []string {
-	out := make([]string, n)
-	for p := range out {
-		out[p] = fmt.Sprintf("part%d", p+1)
-	}
-	return out
-}
-
-// inPart says whether a test's stop numbered k is in one of its parts that
-// in says are in this shard: they go in turn, the stop numbered k in part
-// k%len(in).
-func inPart(in []bool, k int) bool { return in[k%len(in)] }
-
-// carryShardEnv splits the cases that stop a script before each command
-// into shards, which CI runs in jobs of their own, as one runner can't run
-// them all within a job's time: i/n runs those in shard i of n, none runs
-// none of them, and unset runs them all, as the gate does. A case's shard is
-// the FNV-1a hash of its full name, modulo n.
-const carryShardEnv = "DEVVM_CARRY_SHARD"
-
-// carryShardNamesEnv names a file that each such case adds a line to, ran
-// or skip and its full name, which scripts/carry-shards.sh reads to check
-// that the shards ran each case once.
-const carryShardNamesEnv = "DEVVM_CARRY_SHARD_NAMES"
-
-// carryShard skips t, a case that stops a script before each command,
-// unless it's in carryShardEnv's shard, after it adds its line to
-// carryShardNamesEnv's file.
-func carryShard(t *testing.T) {
-	t.Helper()
-	in, err := inCarryShard(t.Name(), os.Getenv(carryShardEnv))
-	if err != nil {
-		t.Fatal(err)
-	}
-	carryShardLine(t, t.Name(), in)
-	if !in {
-		t.Skip("in another shard than " + carryShardEnv + "=" + os.Getenv(carryShardEnv))
-	}
-}
-
-// carryShardParts says which of t's cases to come, named parts, each a
-// subtest that calls carryShard or a share of t's stops (stopsInParts),
-// are in carryShardEnv's shard, for a test whose cases need work of its own
-// first, which it skips when none is, after it adds their skip lines to
-// carryShardNamesEnv's file.
-func carryShardParts(t *testing.T, parts []string) []bool {
-	t.Helper()
-	in, err := partsInCarryShard(t.Name(), parts, os.Getenv(carryShardEnv))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(in, true) {
-		for _, p := range parts {
-			carryShardLine(t, t.Name()+"/"+p, false)
-		}
-		t.Skip("its cases are in other shards than " + carryShardEnv + "=" + os.Getenv(carryShardEnv))
-	}
-	return in
-}
-
-// partsInCarryShard reports whether each of the test name's parts, the
-// cases name/part, runs under spec, carryShardEnv's value (inCarryShard).
-func partsInCarryShard(name string, parts []string, spec string) ([]bool, error) {
-	in := make([]bool, len(parts))
-	for i, p := range parts {
-		var err error
-		if in[i], err = inCarryShard(name+"/"+p, spec); err != nil {
-			return nil, err
-		}
-	}
-	return in, nil
-}
-
-// carryShardLine adds the line of the case name to carryShardNamesEnv's
-// file, if it names one: ran when in is true, skip otherwise.
-func carryShardLine(t *testing.T, name string, in bool) {
-	t.Helper()
-	f := os.Getenv(carryShardNamesEnv)
-	if f == "" {
-		return
-	}
-	line := map[bool]string{true: "ran ", false: "skip "}[in] + name + "\n"
-	w, err := os.OpenFile(f, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // G304: the file that the shard's run names
-	must(t, err)
-	// One write of a short line to a file opened for appending, so the parallel cases' lines never mix.
-	_, err = w.WriteString(line)
-	must(t, errors.Join(err, w.Close()))
-}
-
-// carryShardsAny skips t, a test whose cases are carryShard's, when
-// carryShardEnv is none, so it doesn't set up cases that would all be
-// skipped, after it adds a skip line for it to carryShardNamesEnv's file.
-func carryShardsAny(t *testing.T) {
-	t.Helper()
-	if os.Getenv(carryShardEnv) == "none" {
-		carryShard(t)
-	}
-}
-
-// inCarryShard reports whether the case of the full name name runs under
-// spec, carryShardEnv's value.
-func inCarryShard(name, spec string) (bool, error) {
-	switch spec {
-	case "":
-		return true, nil
-	case "none":
-		return false, nil
-	}
-	a, b, _ := strings.Cut(spec, "/")
-	i, errI := strconv.ParseUint(a, 10, 16)
-	n, errN := strconv.ParseUint(b, 10, 16)
-	if errI != nil || errN != nil || i < 1 || i > n {
-		return false, fmt.Errorf("%s=%q: want i/n, shard i of n, from 1 to n, or none", carryShardEnv, spec)
-	}
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(name)) // a hash's Write never fails
-	return h.Sum64()%n == i-1, nil
-}
-
-// Each case is in one shard of any number of them, in all of them with no
-// shard named and in none with none, and a shard that isn't i/n is refused.
-func TestCarryShards(t *testing.T) {
-	t.Parallel()
-	var names []string
-	for i := range 500 {
-		names = append(names, fmt.Sprintf("TestCarryMatrix/run%d-none/%d-file-%t", i%3, i, i%2 == 0), fmt.Sprintf("TestCarryStopped%d", i))
-	}
-	for n := 1; n <= 64; n++ {
-		count := make([]int, n)
-		for _, name := range names {
-			in := 0
-			for i := 1; i <= n; i++ {
-				ok, err := inCarryShard(name, fmt.Sprintf("%d/%d", i, n))
-				must(t, err)
-				if ok {
-					in++
-					count[i-1]++
-				}
-			}
-			if in != 1 {
-				t.Fatalf("%s is in %d of %d shards", name, in, n)
-			}
-		}
-		if slices.Contains(count, 0) {
-			t.Errorf("of %d shards, one has none of %d cases: %v", n, len(names), count)
-		}
-	}
-	for spec, want := range map[string]bool{"": true, "none": false} {
-		if got, err := inCarryShard(names[0], spec); err != nil || got != want {
-			t.Errorf("under %q: %t, %v, want %t", spec, got, err, want)
-		}
-	}
-	for _, spec := range []string{"0/3", "4/3", "1/0", "3", "/3", "1/", "a/b", "1/2/3", "-1/2", " 1/2", "all"} {
-		if _, err := inCarryShard(names[0], spec); err == nil {
-			t.Errorf("%q isn't refused", spec)
-		}
-		if _, err := partsInCarryShard(names[0], partNames(stopParts), spec); err == nil {
-			t.Errorf("%q isn't refused for parts", spec)
-		}
-	}
-}
-
-// Each stop of a test whose stops are in parts (stopsInParts) is in one
-// shard of any number of them, as many as CI's and more, and so is each
-// part, which has its share of the stops; with no shard named, every part,
-// and so every stop, is in, and with none, none is.
-func TestCarryShardsStopParts(t *testing.T) {
-	t.Parallel()
-	parts := partNames(stopParts)
-	for p, got := range parts {
-		if want := fmt.Sprintf("part%d", p+1); len(parts) != stopParts || got != want {
-			t.Fatalf("the parts are %q", parts)
-		}
-	}
-	const stops = 500
-	for _, name := range []string{"TestCarryStopped", "TestCarryInstallsStopped/later", "TestCarryLinkKeptOverRuns/stopped"} {
-		for n := 1; n <= 64; n++ {
-			shards := make([]int, stops)
-			partShards := make([]int, stopParts)
-			for i := 1; i <= n; i++ {
-				in, err := partsInCarryShard(name, parts, fmt.Sprintf("%d/%d", i, n))
-				must(t, err)
-				for p, ok := range in {
-					if ok {
-						partShards[p]++
-					}
-				}
-				for k := range stops {
-					if inPart(in, k) {
-						shards[k]++
-					}
-				}
-			}
-			for p, got := range partShards {
-				if got != 1 {
-					t.Fatalf("of %d shards, %s/%s is in %d", n, name, parts[p], got)
-				}
-			}
-			for k, got := range shards {
-				if got != 1 {
-					t.Fatalf("of %d shards, %s's stop %d is in %d", n, name, k, got)
-				}
-			}
-		}
-		for spec, want := range map[string]bool{"": true, "none": false} {
-			in, err := partsInCarryShard(name, parts, spec)
-			must(t, err)
-			for k := range stops {
-				if inPart(in, k) != want {
-					t.Fatalf("under %q, %s's stop %d is in: %t", spec, name, k, !want)
-				}
-			}
-		}
-	}
-}
-
-// stopsLeast is stops, for a carry that stops least times at the least: one
-// that goes on from a stop can have few commands left. It returns every
-// stop, and here, which says whether a stop is in this shard (inPart). A
-// stop's part is its place among every stop the run made, before those that
-// are the same were made one (distinctStops), whose commands all stay in the
-// snaps folder, never its place in the distinct list: copies that differ only
-// in their times are one only when the times fall in the same second, so a
-// slower shard can have a stop more, and a place in that list would move
-// every stop after it into another part. more are the carry's arguments
-// after user=.
-func stopsLeast(t *testing.T, c *carrier, first string, least int, more ...string) (stops []string, restore func(stop string), here func(stop string) bool) {
-	t.Helper()
-	in := stopsInParts(t, "the carry")
-	start := time.Now()
-	stops, restore = stopsOf(t, c, first, least, more...)
-	t.Logf("%d distinct stops, which took %s to collect", len(stops), time.Since(start))
-	place := stopPlaces(t, filepath.Join(c.dir, "snaps"))
-	return stops, restore, func(s string) bool {
-		k, ok := place[filepath.Base(s)]
-		if !ok {
-			t.Fatalf("%s isn't one of the run's stops", s)
-		}
-		return inPart(in, k)
-	}
-}
-
-// stopPlaces is the place of each stop that a run made in the folder snaps,
-// by its number, in the order that the run came to them: each has its
-// command's file there.
-func stopPlaces(t *testing.T, snaps string) map[string]int {
-	t.Helper()
-	commands, err := filepath.Glob(filepath.Join(snaps, "*.command"))
-	must(t, err)
-	nums := make([]int, 0, len(commands))
-	for _, f := range commands {
-		n, err := strconv.Atoi(strings.TrimSuffix(filepath.Base(f), ".command"))
-		must(t, err)
-		nums = append(nums, n)
-	}
-	slices.Sort(nums)
-	place := make(map[string]int, len(nums))
-	for i, n := range nums {
-		place[strconv.Itoa(n)] = i
-	}
-	return place
-}
-
-// stopsOf is stopsLeast in every shard, for a test whose cases go on from
-// the stops and are carryShard's themselves, such as the matrix's.
-func stopsOf(t *testing.T, c *carrier, first string, least int, more ...string) (stops []string, restore func(stop string)) {
-	t.Helper()
-	snaps := filepath.Join(c.dir, "snaps")
-	must(t, os.Mkdir(snaps, 0o700))
-	tar, err := exec.LookPath("tar")
-	must(t, err)
-	behind := map[string]string{}
-	// Each copy is one archive, as a carry that stops many times would fill a disk of small files.
-	snap := "T=" + shellQuote(c.dir) + "; R=" + shellQuote(c.root) + `
-i=$(/bin/ls "$T/snaps" | /usr/bin/wc -l | /usr/bin/tr -d ' ')
-printf '%s\n' "${0##*/} $*" > "$T/snaps/$i.command"
-` + shellQuote(tar) + ` -cf "$T/snaps/$i.tar" -C "$R" ` + carryTops + ` 2> /dev/null
-[ ! -f "$T/marks" ] || /bin/cp "$T/marks" "$T/snaps/$i.marks"
-`
-	// dpkg can also be stopped between an unpack and what ends it.
-	must(t, os.WriteFile(filepath.Join(c.dir, midwayFile), []byte(snap), 0o600))
-	// What changes a VM's files, and sync, which the script calls after it writes one of its own marks.
-	for _, n := range []string{"mv", "rm", "mkdir", "cp", "chown", "chmod", "setfattr", "ln", "touch", "sync", "tar", "apt-get", "apt-mark", "dpkg"} {
-		behind[n] = c.behind(t, n)
-		c.fake(t, n, `case "${0##*/} $*" in "tar -c"* | *--compare-versions* | *" -s install "* | *--print-uris* | *--print-architecture) ;; *) if [ -e "$R/`+carryMove+`/carry/planned" ] || [ -e "$T/`+stopsInThePlan+`" ]; then
-  `+snap+`
-  `+cmp.Or(first, ":")+`
-fi ;; esac
-exec `+behind[n]+` "$@"`)
-	}
-	// With stopsInWrites, also before cat, awk, tr or paste writes a file of the VM's through a redirect, which has
-	// emptied it or is to add to it: on Linux, where /proc says where the standard output goes.
-	if _, err := os.Stat(filepath.Join(c.dir, stopsInWrites)); err == nil {
-		for _, n := range []string{"cat", "awk", "tr", "paste"} {
-			behind[n] = c.behind(t, n)
-			c.fake(t, n, `o=$(readlink /proc/$$/fd/1 2> /dev/null) || o=''
-case $o in "$R/`+carryMove+`/carry/tmp/"* | "") ;; "$R"/*) if [ -e "$R/`+carryMove+`/carry/planned" ] || [ -e "$T/`+stopsInThePlan+`" ]; then
-  `+snap+`
-  `+cmp.Or(first, ":")+`
-fi ;; esac
-exec `+behind[n]+` "$@"`)
-		}
-	}
-	if out, code := c.carry(t, more...); code != 0 || !strings.HasSuffix(out, "\ndevvm-carry done\n") { // packages may wait after it
-		t.Fatalf("exit %d:\n%s", code, out)
-	}
-	stops, err = filepath.Glob(filepath.Join(snaps, "*.tar"))
-	must(t, err)
-	for i, s := range stops {
-		stops[i] = strings.TrimSuffix(s, ".tar")
-	}
-	if len(stops) < least {
-		t.Fatalf("it stopped only %d times", len(stops))
-	}
-	stops = distinctStops(t, stops)
-	for n, real := range behind {
-		must(t, os.Rename(strings.Trim(real, "'"), filepath.Join(c.bin, n)))
-	}
-	must(t, os.Remove(filepath.Join(c.dir, midwayFile)))
-	return stops, func(s string) {
-		unpackStop(t, c, s)
-		if b, err := os.ReadFile(s + ".marks"); err == nil { //nolint:gosec // G304: the harness's own file
-			must(t, os.WriteFile(filepath.Join(c.dir, "marks"), b, 0o600))
-		}
-		redate(t, c)
-	}
-}
-
-// distinctStops is stops in the order that the run came to them, without
-// those whose copy is the same as an earlier one's, which it deletes. Two
-// copies are the same when every entry of their archives is, with all that
-// tar keeps of it (its times, owner, mode and attributes too), and so are
-// their marks: unpacked, they're the same VM, so a run that goes on from
-// either does the same, and a case checks the same. The one entry that
-// doesn't count is what move/carry/tmp holds, the carry's lists, which every
-// run deletes before it reads any (carry and plan in carry.sh).
-func distinctStops(t *testing.T, stops []string) []string {
-	t.Helper()
-	slices.SortFunc(stops, func(a, b string) int {
-		x, _ := strconv.Atoi(filepath.Base(a))
-		y, _ := strconv.Atoi(filepath.Base(b))
-		return x - y
 	})
-	seen, out := map[string]bool{}, stops[:0]
-	for _, s := range stops {
-		if d := copyOf(t, s); !seen[d] {
-			seen[d] = true
-			out = append(out, s)
-			continue
-		}
-		must(t, os.Remove(s+".tar"))
-	}
-	return out
-}
-
-// copyOf is a digest of a stop's copy: each entry of its archive, but for
-// the carry's lists, as tar has it, and the marks.
-func copyOf(t *testing.T, snap string) string {
-	t.Helper()
-	f, err := os.Open(snap + ".tar") //nolint:gosec // G304: the harness's own file
-	must(t, err)
-	defer func() { must(t, f.Close()) }()
-	h := sha256.New()
-	lists := carryMove + "/carry/tmp"
-	for r := tar.NewReader(f); ; {
-		e, err := r.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		must(t, err)
-		if name := strings.TrimSuffix(strings.TrimPrefix(e.Name, "./"), "/"); name == lists || strings.HasPrefix(name, lists+"/") {
-			continue
-		}
-		fmt.Fprintf(h, "%#v\x00", *e)
-		_, err = io.Copy(h, r) //nolint:gosec // G110: an archive that the harness's own tar made of its own VM
-		must(t, err)
-	}
-	b, err := os.ReadFile(snap + ".marks") //nolint:gosec // G304: the harness's own file
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal(err)
-	}
-	fmt.Fprintf(h, "\x00marks %t %q", err == nil, b)
-	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
 // unpackStop puts the folders of a stop's copy in place of c's root's own.

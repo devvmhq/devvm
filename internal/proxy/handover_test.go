@@ -16,6 +16,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/memnet"
 	"github.com/devvmhq/devvm/internal/redact"
+	"github.com/devvmhq/devvm/internal/skiptest"
 )
 
 // echoServer is a TCP server on loopback that echoes each connection, and a broker whose policy
@@ -269,7 +270,7 @@ func waitHeld(t *testing.T, h *handedOver, n int) {
 func TestDescriptorRoomRunsOut(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "darwin" {
-		t.Skip("only macOS refuses a descriptor for want of room")
+		skiptest.Skip(t, skiptest.NotOS("darwin"), "only macOS refuses a descriptor for want of room")
 	}
 	b, ap := echoServer(t)
 	bfc, cfc := pairOf(t)

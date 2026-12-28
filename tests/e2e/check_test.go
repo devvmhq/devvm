@@ -14,7 +14,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 )
 
-// S is a running section: its checks (Check, Skip) and what they run
+// S is a running section: its checks (Check, SkipCheck) and what they run
 // (cmd_test.go: devvm, limactl, a VM's shell; state_test.go: VMs' state,
 // images' records, project folders). Paths are the sandbox's folders.
 type S struct {
@@ -38,6 +38,7 @@ type CheckOpt func(*checkOpts)
 type checkOpts struct {
 	flaky  string
 	builds bool
+	setup  bool
 	tail   int
 	needs  []backend.Feature
 }
@@ -53,6 +54,15 @@ func Flaky(reason string) CheckOpt { return func(c *checkOpts) { c.flaky = reaso
 // it gets at least an hour, however long its cached build took.
 func Builds() CheckOpt { return func(c *checkOpts) { c.builds = true } }
 
+// Setup marks a check that every later check of its section needs, such as
+// the one that builds base: when it fails, the section stops there, as the
+// rest would only fail again, or build it again, for the same reason.
+func Setup() CheckOpt { return func(c *checkOpts) { c.setup = true } }
+
+// sectionStopped is what Check panics with to stop its section at a failed
+// Setup check, which runner.section recovers.
+type sectionStopped struct{}
+
 // Tail shows n lines of a failed check's output, not 5.
 func Tail(n int) CheckOpt { return func(c *checkOpts) { c.tail = n } }
 
@@ -64,8 +74,10 @@ func Needs(fs ...backend.Feature) CheckOpt {
 
 // Check runs one check, title its label, fn what it checks: it passes when
 // fn returns nil. Its title is its key in the timings, so a changed title
-// starts its times again. A check that fails prints fn's error, then
-// the last lines its commands printed.
+// starts its times again, and it's known without a run
+// (testnames.E2ETitles): what only a run knows goes in a Note. A check
+// that fails prints fn's error, then the last lines its commands printed,
+// then the outage behind it, if there is one (outage).
 func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 	c := checkOpts{needs: slices.Clip(s.needs)}
 	for _, o := range opts {
@@ -76,10 +88,10 @@ func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 	}
 	r := s.r
 	if r.ctx.Err() != nil {
-		return // interrupted: the run ends
+		return // interrupted, or past its deadline: the run ends
 	}
 	if why, ok := r.lacks(c.needs, func() (Res, error) { return s.Devvm("", "doctor", "--json") }); ok {
-		s.Skip(title, why)
+		s.SkipCheck(title, why)
 		return
 	}
 	r.since = r.mark
@@ -90,9 +102,10 @@ func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 	again := ""
 	if late, ok := timedOut(r.window()); ok {
 		err = fmt.Errorf("%s", late)
-	} else if log, err = r.attempt(lim, fn); err != nil && c.flaky != "" {
+	} else if log, err = r.attempt(lim, fn); err != nil && c.flaky != "" && r.ctx.Err() == nil {
 		again = "retried"
 		r.retried = append(r.retried, title)
+		r.found(false, "retried once", title)
 		r.out.line("  RETRY [%d/%s] %s: its first run failed", r.n+1, r.total, title)
 		r.tail(err, log, c.tail)
 		log, err = r.attempt(lim, fn)
@@ -101,6 +114,12 @@ func (s *S) Check(title string, fn func() error, opts ...CheckOpt) {
 	r.result(title, err == nil, again)
 	if err != nil {
 		r.tail(err, log, c.tail)
+		r.outage(title)
+	}
+	r.downloads.forget()
+	if err != nil && c.setup {
+		r.out.line("  STOP  the %s section stops here: its other checks need this one", r.cur)
+		panic(sectionStopped{})
 	}
 }
 
@@ -130,6 +149,7 @@ func (r *runner) result(title string, pass bool, again string) {
 		word = "FAIL"
 		r.fail++
 		r.failed = append(r.failed, title)
+		r.found(true, "failed", title)
 	}
 	r.n++
 	now := time.Now()
@@ -182,9 +202,9 @@ func (r *runner) tail(err error, log string, n int) {
 	keepLogs(r.sb, &r.logs, r.out, filepath.Join(r.sb.keptLogs(), time.Now().Format("150405.000")), r.since)
 }
 
-// Skip counts a check this run has nothing for, why saying so, so runs
-// compare their counts.
-func (s *S) Skip(title, why string) {
+// SkipCheck counts a check this run has nothing for, why saying so, so
+// runs compare their counts.
+func (s *S) SkipCheck(title, why string) {
 	r := s.r
 	if r.ctx.Err() != nil {
 		return

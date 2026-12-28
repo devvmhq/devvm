@@ -261,7 +261,7 @@ func slimFromArchive(s *S, built Res) {
 	const title = "the kernel's packages came from Ubuntu's archive, the snapshot's lists deciding their versions"
 	log := readText(CaptureLine(built.Out, `^ *log_details file=(.*)$`))
 	if why := noArchive(built.Out, log); why != "" {
-		s.Skip(title, why)
+		s.SkipCheck(title, why)
 		return
 	}
 	s.Check(title, func() error { return modulesFromArchive(log) })

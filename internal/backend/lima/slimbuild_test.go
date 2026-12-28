@@ -18,6 +18,7 @@ import (
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/stubtest"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -59,7 +60,7 @@ func (r *stubRecorder) Run(ctx context.Context, step msg.M, cmd *exec.Cmd) error
 func sandboxed(t *testing.T, goos string) {
 	t.Helper()
 	if goos == "darwin" && runtime.GOOS != "darwin" {
-		t.Skip("a build confined as on macOS needs macOS's sandbox-exec")
+		skiptest.Skip(t, skiptest.NotOS("darwin"), "a build confined as on macOS needs macOS's sandbox-exec")
 	}
 }
 

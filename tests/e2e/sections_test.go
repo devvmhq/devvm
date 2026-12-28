@@ -32,6 +32,7 @@ func sections() []section {
 		{name: "budget", guess: 300, run: budgetSection},
 		{name: "download", guess: 1800, tools: downloadTools(), run: downloadSection},
 		{name: "mirrors", guess: 900, tools: downloadTools(), run: mirrorsSection},
+		{name: "first-run", guess: 120, tools: firstRunTools(), run: firstRunSection},
 		{name: "upgrade", guess: 3000, tools: []tool{gitTool()}, run: upgradeSection},
 		{name: "reproduce", guess: 1500, tools: []tool{gitTool()}, run: reproduceSection},
 	}
