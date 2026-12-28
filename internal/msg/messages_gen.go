@@ -3468,7 +3468,7 @@ func LayerKernelOutput(vm vmname.VM) M {
 	return M{id: "layer_kernel_output", vals: []val{{"vm", string(vm)}}}
 }
 
-// LayerLinkViaVM is [layer_link_via_vm]: "The layer {{.layer}}, {{.file}}, leads into or through {{.vm}}'s project folder, where the VM could change what devvm reads, so devvm didn't read it. Copy the script into devvm's layers folder instead of linking to it."
+// LayerLinkViaVM is [layer_link_via_vm]: "The layer {{.layer}} can't be used, because the path to its script, {{.file}}, goes through {{.vm}}'s project folder, which the VM can change. Replace the link with a copy of the script, or delete the VM if that folder holds devvm's layers folder."
 func LayerLinkViaVM(file string, layer string, vm vmname.VM) M {
 	return M{id: "layer_link_via_vm", vals: []val{{"file", file}, {"layer", layer}, {"vm", string(vm)}}}
 }
@@ -3493,7 +3493,7 @@ func LayerRecordUnread(file string, key string, vms string) M {
 	return M{id: "layer_record_unread", vals: []val{{"file", file}, {"key", key}, {"vms", vms}}}
 }
 
-// LayerUnchecked is [layer_unchecked]: "devvm couldn't check that no VM can change where the layer {{.layer}}, {{.file}}, leads ({{.why}}), so it didn't read it. Copy the script into devvm's layers folder instead of linking to it."
+// LayerUnchecked is [layer_unchecked]: "The layer {{.layer}} can't be used, because devvm couldn't check whether a VM can change where its script, {{.file}}, leads ({{.why}}). Replace the link with a copy of the script."
 func LayerUnchecked(file string, layer string, why string) M {
 	return M{id: "layer_unchecked", vals: []val{{"file", file}, {"layer", layer}, {"why", why}}}
 }
@@ -6073,12 +6073,12 @@ func SSHIncludeAdded() M {
 	return M{id: "ssh_include_added"}
 }
 
-// SSHIncludeChanged is [ssh_include_changed]: "~/.ssh/config changed while devvm read it, so devvm didn't add the line. Run the command again, or add it yourself:\n  {{.line}}"
+// SSHIncludeChanged is [ssh_include_changed]: "~/.ssh/config changed while devvm read it, so devvm didn't add the line. Run the command again, or add it yourself at the top:\n  {{.line}}"
 func SSHIncludeChanged(line string) M {
 	return M{id: "ssh_include_changed", vals: []val{{"line", line}}}
 }
 
-// SSHIncludeLinkViaVM is [ssh_include_link_via_vm]: "~/.ssh/config leads into or through {{.vm}}'s project folder, where the VM could change what it leads to, so devvm didn't add the line. Add it yourself to the file you mean:\n  {{.line}}"
+// SSHIncludeLinkViaVM is [ssh_include_link_via_vm]: "The path to ~/.ssh/config goes through {{.vm}}'s project folder, which the VM can change, so devvm didn't add the line. Add it yourself at the top of the file you mean:\n  {{.line}}"
 func SSHIncludeLinkViaVM(line string, vm vmname.VM) M {
 	return M{id: "ssh_include_link_via_vm", vals: []val{{"line", line}, {"vm", string(vm)}}}
 }
@@ -6088,7 +6088,7 @@ func SSHIncludeNeeded(line string) M {
 	return M{id: "ssh_include_needed", vals: []val{{"line", line}}}
 }
 
-// SSHIncludeUnchecked is [ssh_include_unchecked]: "devvm couldn't check that no VM can change where ~/.ssh/config leads ({{.why}}), so it didn't add the line. Add it yourself to the file you mean:\n  {{.line}}"
+// SSHIncludeUnchecked is [ssh_include_unchecked]: "The line isn't in ~/.ssh/config, because devvm couldn't check whether a VM can change where that file leads ({{.why}}). Add it yourself at the top of the file you mean:\n  {{.line}}"
 func SSHIncludeUnchecked(line string, why string) M {
 	return M{id: "ssh_include_unchecked", vals: []val{{"line", line}, {"why", why}}}
 }

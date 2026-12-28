@@ -69,7 +69,7 @@ Test in a Lima VM with nested virtualization, which needs an M3 or newer and mac
    git branch main origin/main
    ```
 
-   A clone has only what's committed, so commit a change before you test it this way. It has no `main` of its own, which `mise run test` compares the branch with, hence the last line.
+   A clone has only what's committed, so commit a change before you test it this way. The last line gives the clone a `main`, which `mise run test` compares the branch with.
 
    On a branch, `mise run test` then [runs the changed tests again](tests.md#the-changed-tests-stress-run), with their temporary files in `DEVVM_STRESS_TMPDIR` when it's set. Set it to a folder on another file system than `/tmp`'s: one in your home folder where `/tmp` is in memory, as on Fedora and Debian, or one in `/dev/shm` where `/tmp` is on the disk, as on Ubuntu 26.04.
 

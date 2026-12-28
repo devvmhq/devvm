@@ -891,11 +891,11 @@ other = "The layer's build in {{.vm}} left kernel modules or a kernel package in
 
 [layer_link_via_vm]
 description = "file is the layer's path in devvm's layers folder; vm is the VM whose project folder holds a link on the way, or the script"
-other = "The layer {{.layer}}, {{.file}}, leads into or through {{.vm}}'s project folder, where the VM could change what devvm reads, so devvm didn't read it. Copy the script into devvm's layers folder instead of linking to it."
+other = "The layer {{.layer}} can't be used, because the path to its script, {{.file}}, goes through {{.vm}}'s project folder, which the VM can change. Replace the link with a copy of the script, or delete the VM if that folder holds devvm's layers folder."
 
 [layer_unchecked]
 description = "file is the layer's path in devvm's layers folder; why is the VM states devvm can't read, or why it can't follow the path"
-other = "devvm couldn't check that no VM can change where the layer {{.layer}}, {{.file}}, leads ({{.why}}), so it didn't read it. Copy the script into devvm's layers folder instead of linking to it."
+other = "The layer {{.layer}} can't be used, because devvm couldn't check whether a VM can change where its script, {{.file}}, leads ({{.why}}). Replace the link with a copy of the script."
 
 [layer_file_flags]
 other = "The layer's build in {{.vm}} locked files with chattr +i or +a, which a layer can't keep, and its build log names each one. Take the chattr out of the layer's script, and run it in the project's VM if a file needs it."
@@ -3025,15 +3025,15 @@ other = "Add it now?"
 
 [ssh_include_link_via_vm]
 description = "line is the Include line for ~/.ssh/config; vm is the VM whose project folder holds a link on the way, or the file"
-other = "~/.ssh/config leads into or through {{.vm}}'s project folder, where the VM could change what it leads to, so devvm didn't add the line. Add it yourself to the file you mean:\n  {{.line}}"
+other = "The path to ~/.ssh/config goes through {{.vm}}'s project folder, which the VM can change, so devvm didn't add the line. Add it yourself at the top of the file you mean:\n  {{.line}}"
 
 [ssh_include_unchecked]
 description = "line is the Include line for ~/.ssh/config; why is the VM states devvm can't read, or why it can't follow the path"
-other = "devvm couldn't check that no VM can change where ~/.ssh/config leads ({{.why}}), so it didn't add the line. Add it yourself to the file you mean:\n  {{.line}}"
+other = "The line isn't in ~/.ssh/config, because devvm couldn't check whether a VM can change where that file leads ({{.why}}). Add it yourself at the top of the file you mean:\n  {{.line}}"
 
 [ssh_include_changed]
 description = "line is the Include line for ~/.ssh/config"
-other = "~/.ssh/config changed while devvm read it, so devvm didn't add the line. Run the command again, or add it yourself:\n  {{.line}}"
+other = "~/.ssh/config changed while devvm read it, so devvm didn't add the line. Run the command again, or add it yourself at the top:\n  {{.line}}"
 
 [ssh_include_added]
 other = "added to ~/.ssh/config"
