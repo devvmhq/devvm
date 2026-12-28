@@ -35,6 +35,15 @@ stderr '^devvm: unsafe_folder_used dir=/\S*/config/devvm/layers holds=\S*/config
 ! stderr 'unsafe_folder_inside'
 stub_calls
 stdout '^limactl clone .* devvm-layers-[0-9a-f]{14} '
+# While that VM is there, the layers in its folder are its to change, so
+# devvm reads none of them for a build: it goes before the checks below.
+project layered
+! exec devvm --network open --layers foo
+stderr '^devvm: layer_link_via_vm file=\S*/config/devvm/layers/foo\.sh layer=foo vm=devvm-layers-[0-9a-f]{14}$'
+stub_calls
+! stdout ' devvm-layered-'
+cd $XDG_CONFIG_HOME/devvm/layers
+exec devvm rm --force --no-export
 
 # Lima can't mount paths with a comma or a control character.
 project a,b

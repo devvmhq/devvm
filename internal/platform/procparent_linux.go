@@ -11,7 +11,7 @@ import (
 // /proc's stat: its fourth field, counted from the last ")", as the
 // command's name can hold spaces and parentheses itself.
 func ProcessParent(pid int) (int, error) {
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat") //nolint:forbidigo // /proc
 	if err != nil {
 		return 0, err
 	}

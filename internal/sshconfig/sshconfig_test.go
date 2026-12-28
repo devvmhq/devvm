@@ -11,12 +11,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/backendtest"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/sshagent"
 	"github.com/devvmhq/devvm/internal/state"
@@ -737,6 +739,127 @@ func TestEnsureIncludeAsked(t *testing.T) {
 	}
 	if got := read(t, target); got != c.IncludeLine()+"\n"+mine {
 		t.Errorf("the linked file: %q", got)
+	}
+}
+
+// ~/.ssh/config can be a link into a dotfiles repo a VM works on: one that
+// leads to a FIFO fails at once, never waited on; and the file it led to
+// swapped for another between the read and the write leaves both as they
+// were, as the Include line would carry one file's lines into the other.
+func TestEnsureIncludeLinkedHostile(t *testing.T) {
+	t.Parallel()
+	c, _ := testConfig(t)
+	c.AddInclude = true
+	home, dotfiles := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dotfiles, "config")
+	if err := syscall.Mkfifo(target, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(home, ".ssh", "config")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.EnsureInclude(home); !errors.Is(err, safefile.ErrNotRegular) {
+		t.Errorf("a link to a FIFO: %v", err)
+	}
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	mine, other := "Host *\n  ForwardAgent no\n", "Host other\n"
+	if err := os.WriteFile(target, []byte(mine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.beforeWrite = func() {
+		if err := os.Rename(target, target+".old"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte(other), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ok, err := c.EnsureInclude(home); ok || err != nil {
+		t.Errorf("swapped before the write: %v, %v", ok, err)
+	}
+	if got, old := read(t, target), read(t, target+".old"); got != other || old != mine {
+		t.Errorf("swapped before the write: the files are %q and %q", got, old)
+	}
+
+	// A config that Resolve refuses, as one leading into a VM's project
+	// folder, gets no line, and the file it leads to is as it was; one
+	// it can't check, with a VM's state unread, neither.
+	c.beforeWrite = nil
+	for vm, want := range map[vmname.VM]string{"devvm-dot-0123456789abc0": "ssh_include_link_via_vm", "": "ssh_include_unchecked"} {
+		var asked []string
+		c.Resolve = func(p string) (string, vmname.VM, string, bool) {
+			asked = append(asked, p)
+			return "", vm, "a state", false
+		}
+		var warned msg.Recorder
+		c.Reporter = &msg.Fake{OnWarn: warned.Add}
+		if ok, err := c.EnsureInclude(home); ok || err != nil {
+			t.Errorf("%s: %v, %v", want, ok, err)
+		}
+		if got := read(t, target); got != other {
+			t.Errorf("%s: the file is %q", want, got)
+		}
+		if p := filepath.Join(home, ".ssh", "config"); !slices.Equal(asked, []string{p}) || !slices.Contains(warned.IDs(), want) {
+			t.Errorf("%s: asked %q, warned %q", want, asked, warned.IDs())
+		}
+	}
+	// What it resolves is what's written, while it's the file read.
+	c.Resolve = func(string) (string, vmname.VM, string, bool) { return target, "", "", true }
+	if ok, err := c.EnsureInclude(home); !ok || err != nil || read(t, target) != c.IncludeLine()+"\n"+other {
+		t.Errorf("resolved: %v, %v, %q", ok, err, read(t, target))
+	}
+}
+
+// A dangling ~/.ssh/config link that Resolve resolves stays a link, and
+// the file is made where it leads, its folder too.
+func TestEnsureIncludeDanglingLinkResolved(t *testing.T) {
+	t.Parallel()
+	c, _ := testConfig(t)
+	c.AddInclude = true
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg, target := filepath.Join(home, ".ssh", "config"), filepath.Join(t.TempDir(), "gone", "config")
+	if err := os.Symlink(target, cfg); err != nil {
+		t.Fatal(err)
+	}
+	c.Resolve = func(string) (string, vmname.VM, string, bool) { return target, "", "", true }
+	if ok, err := c.EnsureInclude(home); !ok || err != nil {
+		t.Fatalf("a dangling link, resolved: %v, %v", ok, err)
+	}
+	if fi, err := os.Lstat(cfg); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link: %v, %v", fi, err)
+	}
+	if fi, err := os.Lstat(target); err != nil || !fi.Mode().IsRegular() || read(t, target) != c.IncludeLine()+"\n" {
+		t.Errorf("the file it leads to: %v, %v", fi, err)
+	}
+}
+
+// With no Resolve, a dangling ~/.ssh/config link is replaced by a file of
+// its own that holds the line, as a config that isn't there yet is made.
+func TestEnsureIncludeDanglingLink(t *testing.T) {
+	t.Parallel()
+	c, _ := testConfig(t)
+	c.AddInclude = true
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(home, ".ssh", "config")
+	if err := os.Symlink(filepath.Join(t.TempDir(), "gone"), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := c.EnsureInclude(home); !ok || err != nil {
+		t.Errorf("a dangling link: %v, %v", ok, err)
+	}
+	if fi, err := os.Lstat(cfg); err != nil || !fi.Mode().IsRegular() || read(t, cfg) != c.IncludeLine()+"\n" {
+		t.Errorf("a dangling link: %v, %v", fi, err)
 	}
 }
 

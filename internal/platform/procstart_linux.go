@@ -11,7 +11,7 @@ import (
 // starttime, in clock ticks since boot, as one word of digits, the same at every read for as long
 // as the process runs.
 func ProcessStart(pid int) (string, error) {
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat") //nolint:forbidigo // /proc
 	if err != nil {
 		return "", err
 	}

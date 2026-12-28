@@ -40,7 +40,7 @@ func ParseLock(data []byte) (Lock, error) {
 // parseLockFile reads and parses the lock file mise wrote at path, in a
 // temporary folder of devvm's.
 func parseLockFile(path string) (Lock, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // devvm's own temporary folder
+	data, err := os.ReadFile(path) //nolint:forbidigo,gosec // host mise's lock, in devvm's temp folder
 	if err != nil {
 		return Lock{}, err
 	}

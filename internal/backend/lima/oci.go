@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -21,6 +22,7 @@ import (
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -43,7 +45,8 @@ const convertedSize = "20G"
 const ociSteps = 5
 
 // converted is a container image converted into what Lima boots
-// directly, in a folder of devvm's own (out/vm). done removes the folder
+// directly, kept in a folder of devvm's own that no mount names
+// (out/kept), its disk, kernel and initrd checked there. done removes it
 // and lets the next conversion go: once base's VM has started, which
 // copies the files in.
 type converted struct {
@@ -195,8 +198,14 @@ func (l *images) convert(ctx context.Context, spec backend.ImageSpec, o origin, 
 		return nil, err
 	}
 	proxyDone(true)
-	// The build VM is gone, so nothing changes them now.
-	c, err := checkConverted(vmOut, f.Ref)
+	// The build VM is gone, but on macOS a process it left in its sandbox
+	// may still write vmOut: what Lima boots is kept in a folder no mount
+	// names, and checked there.
+	kept := filepath.Join(out, "kept")
+	if err := os.Mkdir(kept, 0o700); err != nil {
+		return nil, err
+	}
+	c, err := checkConverted(vmOut, kept, f.Ref)
 	if err != nil {
 		return nil, err
 	}
@@ -298,7 +307,10 @@ func exportIs(file, id string) bool {
 		return false
 	}
 	h := strings.TrimPrefix(id, "sha256:")
-	fh, err := os.Open(file) //nolint:gosec // devvm's own temporary folder
+	// The host's Docker wrote it, into vm/ before the conversion VM
+	// exists, with the image's author's layers in it; no VM mounts the
+	// folder yet, so this refuses only what no real export is.
+	fh, err := safefile.Open(file, safefile.Opts{})
 	if err != nil {
 		return false
 	}
@@ -345,68 +357,85 @@ var cmdlinePattern = regexp.MustCompile(`^[A-Za-z0-9=,./:_ -]+$`)
 // maxSmallOutput caps what's read of the conversion's text files.
 const maxSmallOutput = 4096
 
-// checkConverted checks what the conversion wrote into dir, and returns
-// it: its libc, its glibc version for gnu, and its kernel command line.
-// Each file must be a regular file (a link could point Lima or devvm at a
-// host file); what goes into Lima's config or base's record must be plain
-// text of its shape; the disk must be raw ext4, as build.sh writes it
-// (another format, qcow2 or VMDK, can name host files as its backing file
-// or extents).
-func checkConverted(dir, ref string) (*converted, error) {
+// checkConverted checks what the conversion wrote into out (its vm/
+// folder), keeps what Lima boots in kept, a folder of the conversion's own
+// that no mount names, and returns it: its libc, its glibc version for
+// gnu, and its kernel command line. The conversion VM wrote these, as
+// root, running the image's own code, so each is hostile until checked.
+// It's deleted before this runs, but on macOS a process it left in its
+// sandbox can still write out, so the files Lima reads are kept from
+// their checked descriptors and checked there. Each file must be a
+// regular file, never a link (which could point Lima or devvm at a host
+// file) and never waited on (a FIFO); what goes into Lima's config or
+// base's record must be plain text of its shape, read once and held; the
+// disk must be raw
+// ext4, as build.sh writes it (another format, qcow2 or VMDK, can name
+// host files as its backing file or extents).
+func checkConverted(out, kept, ref string) (*converted, error) {
 	bad := func(file string) error { return msg.ConvertBadOutput(file, ref) }
-	regular := func(f string) bool {
-		fi, err := os.Lstat(filepath.Join(dir, f))
-		return err == nil && fi.Mode().IsRegular()
-	}
-	for _, f := range []string{"disk.raw", "kernel", "initrd", "cmdline", "libc"} {
-		if !regular(f) {
+	// What Lima boots, kept before it's checked.
+	for _, f := range []string{"disk.raw", "kernel", "initrd"} {
+		if err := keepConverted(out, kept, f); err != nil {
 			return nil, bad(f)
 		}
 	}
-	text := func(f string) string {
-		fh, err := os.Open(filepath.Join(dir, f)) //nolint:gosec // devvm's own temporary folder
-		if err != nil {
-			return ""
-		}
-		defer func() { _ = fh.Close() }()
-		data, _ := io.ReadAll(io.LimitReader(fh, maxSmallOutput))
-		return strings.TrimRight(string(data), "\n")
+	c := &converted{dir: kept}
+	cmdline, ok := convertedText(out, "cmdline")
+	if !ok {
+		return nil, bad("cmdline")
 	}
-	c := &converted{dir: dir}
-	if c.libc = text("libc"); c.libc != "gnu" && c.libc != "musl" {
+	if c.libc, ok = convertedText(out, "libc"); !ok || c.libc != "gnu" && c.libc != "musl" {
 		return nil, bad("libc")
 	}
 	if c.libc == "gnu" {
-		// Checked a plain file before it's read: a link could name a host
-		// FIFO, whose read would wait.
-		if !regular("glibc") {
-			return nil, bad("glibc")
-		}
-		if c.glibc = text("glibc"); !image.ValidGlibc(c.glibc) {
+		if c.glibc, ok = convertedText(out, "glibc"); !ok || !image.ValidGlibc(c.glibc) {
 			return nil, bad("glibc")
 		}
 	}
-	if c.cmdline = text("cmdline"); !cmdlinePattern.MatchString(c.cmdline) {
+	if c.cmdline = cmdline; !cmdlinePattern.MatchString(c.cmdline) {
 		return nil, bad("cmdline")
 	}
-	if !ext4(filepath.Join(dir, "disk.raw")) {
+	disk, err := safefile.Open(filepath.Join(kept, "disk.raw"), safefile.Opts{})
+	if err != nil {
+		return nil, bad("disk.raw")
+	}
+	defer func() { _ = disk.Close() }()
+	if !ext4(disk) {
 		return nil, bad("disk.raw")
 	}
 	return c, nil
 }
 
-// ext4 reports whether a file is an ext4 filesystem as mke2fs writes one
-// into a new file: its first 1024 bytes zero, then a superblock with its
-// magic, 0xEF53, at byte 1080. Another format's header (qcow2's, VMDK's)
-// is in those first bytes, and could otherwise sit before a superblock.
-func ext4(path string) bool {
-	fh, err := os.Open(path) //nolint:gosec // devvm's own temporary folder
+// keepConverted opens name in out, a regular file of any size, and keeps
+// it as name in kept (platform.KeepChecked).
+func keepConverted(out, kept, name string) error {
+	from := filepath.Join(out, name)
+	f, err := safefile.Open(from, safefile.Opts{})
 	if err != nil {
-		return false
+		return err
 	}
-	defer func() { _ = fh.Close() }()
+	err = platform.KeepChecked(f.File, from, filepath.Join(kept, name))
+	return errors.Join(err, f.Close())
+}
+
+// convertedText is the conversion's small text file name in dir, its
+// trailing newlines dropped: false for anything but a regular file of at
+// most maxSmallOutput bytes.
+func convertedText(dir, name string) (string, bool) {
+	data, err := safefile.Read(filepath.Join(dir, name), maxSmallOutput, safefile.Opts{})
+	if err != nil {
+		return "", false
+	}
+	return strings.TrimRight(string(data), "\n"), true
+}
+
+// ext4 reports whether f is an ext4 filesystem as mke2fs writes one into a
+// new file: its first 1024 bytes zero, then a superblock with its magic,
+// 0xEF53, at byte 1080. Another format's header (qcow2's, VMDK's) is in
+// those first bytes, and could otherwise sit before a superblock.
+func ext4(f *safefile.File) bool {
 	head := make([]byte, 1082)
-	if _, err := io.ReadFull(fh, head); err != nil {
+	if _, err := f.ReadAt(head, 0); err != nil {
 		return false
 	}
 	return !slices.ContainsFunc(head[:1024], func(b byte) bool { return b != 0 }) && bytes.Equal(head[1080:], []byte{0x53, 0xef})

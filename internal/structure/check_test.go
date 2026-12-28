@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -143,6 +144,14 @@ type rules struct {
 	// go through the user's mirrors, as "file: Func" (siteName), each with
 	// what checks all they download (checkMirrors).
 	mirrorSites map[string]string
+	// rawOpenFree are the files, from the module's root, that
+	// .golangci.yml's safefile exclusion leaves out (safefileExclusion),
+	// nil for none, and rawOpens the functions outside them and tests
+	// whose raw opens a nolint naming forbidigo exempts from it, as "file:
+	// Func" (siteName) or "file: var NAME", each with its classes and
+	// why (checkRawOpens).
+	rawOpenFree *regexp.Regexp
+	rawOpens    map[string]string
 }
 
 // A literalOwner is the package whose string literals alone hold a text,
@@ -266,7 +275,7 @@ func check(m *module, r rules) []violation {
 		checkExecSites(m, r), checkGuard(m, r), checkEnv(m, r), checkLiterals(m, r), checkNames(m, r), checkSeparators(m, r),
 		checkPaths(m, r), checkCallers(m, r), checkSwitches(m, r), checkEvery(m, r), checkVMNames(m, r), checkHosts(m, r),
 		checkGoroutineSites(m, r), checkSecrets(m, r), checkDroppedErrors(m, r), checkReads(m, r), checkFolderIDs(m, r),
-		checkStatus(m, r), checkSignatures(m, r), checkTemp(m, r), checkMirrors(m, r), checkPrograms(m, r), checkSkips(m))
+		checkStatus(m, r), checkSignatures(m, r), checkTemp(m, r), checkMirrors(m, r), checkPrograms(m, r), checkSkips(m), checkRawOpens(m, r))
 	slices.SortFunc(vs, func(a, b violation) int { return strings.Compare(a.String(), b.String()) })
 	return vs
 }

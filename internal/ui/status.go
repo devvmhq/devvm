@@ -302,7 +302,7 @@ func clearLine(drawn, cols int) string {
 
 // tail returns up to the last size bytes of the file at path.
 func tail(path string, size int64) string {
-	f, err := os.Open(path) //nolint:gosec // the run's own log
+	f, err := os.Open(path) //nolint:forbidigo,gosec // the run's own log
 	if err != nil {
 		return ""
 	}

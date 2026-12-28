@@ -214,7 +214,7 @@ func (s *slimTake) write(to string, r io.Reader, size, limit int64) error {
 // (backend.TakeOut), and a large file's flush can take longer than that.
 // state.PlaceReadOnly does, as each file that's kept goes in its place.
 func writeSparse(name string, r io.Reader, limit int64, refused func(string) error) error {
-	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the build's own folder, a checked name
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:forbidigo,gosec // a new file, O_EXCL, in the build's own folder, by a checked name
 	if err != nil {
 		return err
 	}
@@ -270,7 +270,7 @@ func (s *slimTake) check(dir string) (kernel.Record, error) {
 	if s.rootOnly {
 		return kernel.Record{}, s.bound(dir, "")
 	}
-	data, err := os.ReadFile(at(slimBundle))
+	data, err := os.ReadFile(at(slimBundle)) //nolint:forbidigo // a file devvm wrote itself from a build's stream
 	if err != nil {
 		return kernel.Record{}, err
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
 )
@@ -222,12 +223,12 @@ func (s slimStacks) warnNoClones() bool {
 // appended writes the image in from at own's place in the stack's file
 // tmp, which holds the layers below it.
 func appended(from, tmp string, own state.StackLayer) error {
-	in, err := os.Open(from) //nolint:gosec // the image devvm just kept in its own folder, which no VM writes
+	in, err := os.Open(from) //nolint:forbidigo,gosec // an image's file in devvm's images folder
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(tmp, os.O_WRONLY, 0) //nolint:gosec // devvm's own new file, in its own folder
+	out, err := os.OpenFile(tmp, os.O_WRONLY, 0) //nolint:forbidigo,gosec // devvm's new file, in its own folder
 	if err != nil {
 		return err
 	}
@@ -627,6 +628,10 @@ func (s slimStacks) remove(key string) error {
 	return nil
 }
 
+// maxCmdline caps what's read of a VM's kernel.cmdline: Linux keeps a
+// kernel's command line to 2048 bytes on arm64 and x86_64.
+const maxCmdline = 4096
+
 // placeCmdline puts the kernel command line of in's config in the file
 // Lima boots it from, with no edit of the config: a clone keeps its
 // image's file, and one that names no layer would boot a VM on layers
@@ -635,7 +640,9 @@ func (s slimStacks) remove(key string) error {
 func placeCmdline(d paths.Dirs, in instance) error {
 	path := filepath.Join(d.LimaVM(in.Name), "kernel.cmdline")
 	want := withoutSSHSockets(in.Config.Images[0].Kernel.Cmdline)
-	have, err := os.ReadFile(path) //nolint:gosec // Lima's own file in the VM's folder, which no VM writes
+	// In the VM's Lima folder, which its hostagent writes: never a link or
+	// a FIFO, and no longer than a command line can be.
+	have, err := safefile.Read(path, maxCmdline, safefile.Opts{})
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}

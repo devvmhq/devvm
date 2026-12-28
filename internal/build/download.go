@@ -457,7 +457,7 @@ func (f fetched) keepPackages(recDir string, pin state.SnapshotPin, set state.Pa
 		return err
 	}
 	for _, n := range names {
-		data, err := os.ReadFile(n) //nolint:gosec // the record's own folder, a name its take checked
+		data, err := os.ReadFile(n) //nolint:forbidigo,gosec // a record devvm wrote, in its data folder, by a name its take checked
 		if err != nil {
 			return err
 		}
@@ -691,7 +691,7 @@ func contentsOf(file baseindex.File) map[string]baseindex.Inner {
 // unpacks past them is cut short and refused.
 func readTar[T any](name string, file baseindex.File, take func(io.Reader) (T, error)) (T, error) {
 	var zero T
-	r, err := os.Open(name) //nolint:gosec // a path from paths.Dirs: a download checked by its SHA-256
+	r, err := os.Open(name) //nolint:forbidigo,gosec // a download devvm wrote, checked by its SHA-256, at a path from paths.Dirs
 	if err != nil {
 		return zero, err
 	}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/netpolicy"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/tools"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -446,8 +448,14 @@ func (e Lifecycle) Import(ctx context.Context, file string) error {
 			return msg.HistoryNoExport(t.f.Dir)
 		}
 		file = x.Path
-	} else if _, err := os.Stat(file); err != nil {
-		return err
+	} else {
+		// Checked before a stopped VM starts for it; importHistory opens
+		// it again.
+		f, err := openExport(file, int64(cmp.Or(e.HistoryMax, historyMax)))
+		if err != nil {
+			return err
+		}
+		_ = f.Close()
 	}
 	if err := t.ensureRunning(ctx); err != nil {
 		return err
@@ -455,22 +463,47 @@ func (e Lifecycle) Import(ctx context.Context, file string) error {
 	return importHistory(ctx, e.Env, t, file)
 }
 
+// openExport opens the export at file for an import, through safefile: a
+// link at its name, a FIFO, a device or a folder is refused, and so is a
+// file past limit, each as history_import_not_file.
+func openExport(file string, limit int64) (*safefile.File, error) {
+	f, err := safefile.Open(file, safefile.Opts{})
+	if errors.Is(err, safefile.ErrNotRegular) {
+		return nil, msg.HistoryImportNotFile(file).Because(err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if f.Info.Size() > limit {
+		_ = f.Close()
+		return nil, msg.HistoryImportNotFile(file)
+	}
+	return f, nil
+}
+
 // importHistory puts the export of agents' history at file into t's VM,
 // which is running. The file is streamed in as it is, and the VM's tar
 // reads it (historyImport): it comes from a VM, so the host never reads
 // what's in it, and only a VM's own home gets it. An export from a VM on
-// a less strict tier is warned of first (warnTier).
+// a less strict tier is warned of first (warnTier). file may be in a
+// folder a VM writes, such as its project folder, so it's opened through
+// safefile: a link at its name, which could lead to a file of the user's
+// that the import would send into the VM, a FIFO, which would hold the
+// import, and a device, such as /dev/zero, are refused, as is a file past
+// an export's most (history_import_not_file); and what's streamed is cut
+// at that most, should the file grow.
 func importHistory(ctx context.Context, e *Env, t *target, file string) error {
 	vm := t.f.Name
 	defer e.Status(msg.HistoryImporting(vm))()
 	warnTier(e, t, file)
-	f, err := os.Open(file) //nolint:gosec // the export the user named, or the one devvm saved for this folder
+	limit := int64(cmp.Or(e.HistoryMax, historyMax))
+	f, err := openExport(file, limit)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close() }()
 	out := &bounded{max: len(historyUnsafe) + 1}
-	argv, in := onInput(historyImport(), f)
+	argv, in := onInput(historyImport(), io.LimitReader(f, limit))
 	err = t.exec(ctx, argv, backend.ExecOpts{Stdin: in, Stdout: out, Stderr: e.vmLog()})
 	switch {
 	case err == nil:

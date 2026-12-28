@@ -80,9 +80,23 @@ func outLink(home, p string) (linkOut, bool) {
 // the way is, by its physical path, so a link that a VM put in its
 // project folder is seen even when it's the middle of a chain.
 func linkHops(p string) (target string, hops []string, err error) {
+	target, hops, _, err = walkLinks(p, os.Readlink)
+	if err != nil {
+		return "", nil, err
+	}
+	return target, hops, nil
+}
+
+// walkLinks is linkHops' walk: where p leads, physical, and each link on
+// the way, read with readlink (os.Readlink, but in a test). When a name
+// isn't there, or is a link that's gone by the time it's read, it stops
+// with that name's error and returns how far it got: cur, the physical
+// folder it reached, hops so far, that link included, and rest, the names
+// not resolved yet, that name first.
+func walkLinks(p string, readlink func(string) (string, error)) (cur string, hops, rest []string, err error) {
 	const sep = string(filepath.Separator)
 	todo := strings.Split(filepath.Clean(p), sep)
-	cur := sep
+	cur = sep
 	for len(todo) > 0 {
 		name := todo[0]
 		todo = todo[1:]
@@ -96,25 +110,25 @@ func linkHops(p string) (target string, hops []string, err error) {
 		next := filepath.Join(cur, name)
 		fi, err := os.Lstat(next)
 		if err != nil {
-			return "", nil, err
+			return cur, hops, append([]string{name}, todo...), err
 		}
 		if fi.Mode()&fs.ModeSymlink == 0 {
 			cur = next
 			continue
 		}
 		if hops = append(hops, next); len(hops) > linkMaxHops {
-			return "", nil, errors.New(p + ": too many links")
+			return "", nil, nil, errors.New(p + ": too many links")
 		}
-		dest, err := os.Readlink(next)
+		dest, err := readlink(next)
 		if err != nil {
-			return "", nil, err
+			return cur, hops, append([]string{name}, todo...), err
 		}
 		if filepath.IsAbs(dest) {
 			cur = sep
 		}
 		todo = append(strings.Split(dest, sep), todo...)
 	}
-	return cur, hops, nil
+	return cur, hops, nil, nil
 }
 
 // linkMaxHops is the most links a path may lead through, as the kernel's
@@ -493,6 +507,49 @@ func throughVM(vms []projectVM, target string, hops []string) vmname.VM {
 		}
 	}
 	return ""
+}
+
+// ownTarget resolves path, a file of yours that may be a link, such as
+// ~/.ssh/config or a layer of yours, to where it leads now, a physical path
+// with no link on it (linkHops), when no VM can change that path, by the
+// VMs d's states name. It's refused (ok false) when a link on the way, or
+// the target itself, is in a VM's project folder, which vm names; and,
+// with vm "" and why saying so, when a link you could change is on the
+// way while a VM's state can't be read (why is those states' paths), or
+// when the path can't be resolved, such as past PATH_MAX (why is the
+// error). A VM can change only what's in its folder, so once the target
+// and every link that led to it are outside every VM's folder, what's at
+// the target stays the file its caller reads or writes, however a VM
+// swaps links in its folder meanwhile; a target in a VM's folder could be
+// swapped for a link to any file of yours between devvm's look and its
+// use. A name that isn't there resolves to the folder the walk reached,
+// with that name and the rest after it, as a write would make them, and
+// the folders on the way to it count as the target does.
+func ownTarget(d paths.Dirs) func(path string) (target string, vm vmname.VM, why string, ok bool) {
+	return ownTargetWith(d, os.Readlink)
+}
+
+// ownTargetWith is ownTarget, reading each link with readlink, which a
+// test changes a link in, as a VM could while devvm resolves it.
+func ownTargetWith(d paths.Dirs, readlink func(string) (string, error)) func(path string) (target string, vm vmname.VM, why string, ok bool) {
+	return func(path string) (string, vmname.VM, string, bool) {
+		cur, hops, rest, err := walkLinks(path, readlink)
+		// An error with no names left says nothing of where path leads.
+		if err != nil && (!errors.Is(err, fs.ErrNotExist) || len(rest) == 0 || slices.Contains(rest, "..")) {
+			return "", "", err.Error(), false
+		}
+		target := filepath.Join(append([]string{cur}, rest...)...)
+		folders, _ := readProjectFolders(d)
+		for _, v := range folders.vms {
+			if paths.In(target, v.dir) || slices.ContainsFunc(hops, func(h string) bool { return paths.In(h, v.dir) }) {
+				return "", v.name, "", false
+			}
+		}
+		if len(folders.unread) > 0 && slices.ContainsFunc(hops, func(h string) bool { return !rootOnly(h) }) {
+			return "", "", strings.Join(folders.unread, ", "), false
+		}
+		return target, "", "", true
+	}
 }
 
 // projects returns a warning for each VM whose project folder target, a

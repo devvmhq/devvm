@@ -8,11 +8,13 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/state"
 )
 
@@ -58,6 +60,37 @@ https = "http://alice@proxy.corp.example:3128"
 http = "proxy.corp.example:3128"
 no-proxy = "localhost,.corp.example"
 `
+
+// config.toml can be a link into a dotfiles repo, which a VM may work on:
+// one linked to a file is read, and one linked to a FIFO, or past its cap,
+// fails at once, never waited on.
+func TestReadConfigLinked(t *testing.T) {
+	d := testDirs(t)
+	dotfiles := filepath.Join(t.TempDir(), "config.toml")
+	write(t, dotfiles, "network = \"none\"\n")
+	if err := os.MkdirAll(filepath.Dir(d.ConfigFile()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dotfiles, d.ConfigFile()); err != nil {
+		t.Fatal(err)
+	}
+	if def, err := Read(d); err != nil || def.Network.Value != "none" {
+		t.Errorf("a linked config: %+v, %v", def.Network, err)
+	}
+	write(t, dotfiles, strings.Repeat("#\n", configMax))
+	if _, err := Read(d); !errors.Is(err, safefile.ErrTooLong) {
+		t.Errorf("a linked config past its cap: %v", err)
+	}
+	if err := os.Remove(dotfiles); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(dotfiles, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Read(d); !errors.Is(err, safefile.ErrNotRegular) {
+		t.Errorf("a config linked to a FIFO: %v", err)
+	}
+}
 
 // Every key of config.toml is read, checked and in effect, from
 // config.toml; with no files each default is devvm's built-in.

@@ -102,7 +102,7 @@ func keep(r io.Reader, to string) error {
 		}
 		return nil
 	}
-	f, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // G302, G304: a new file of what's published, in --out
+	f, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:forbidigo,gosec // G302, G304: a new file in --out, of what's published
 	if err != nil {
 		return err
 	}
@@ -170,7 +170,7 @@ func (p publish) write(root build.Root) error {
 // writeNew writes data to a new file at name, readable by all as what's
 // published is: never through a file or a link already there.
 func writeNew(name string, data []byte) error {
-	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // G302, G304: a new file of what's published, in --out
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:forbidigo,gosec // G302, G304: a new file in --out, of what's published
 	if err != nil {
 		return err
 	}

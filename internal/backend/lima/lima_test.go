@@ -31,6 +31,7 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/stubtest"
 	"github.com/devvmhq/devvm/internal/ubuntu"
@@ -1248,6 +1249,30 @@ func TestSSH(t *testing.T) {
 		if c != "limactl list --json" {
 			t.Errorf("ran %q", c)
 		}
+	}
+}
+
+// What a hostagent the VM took over can leave at its ssh config, a FIFO
+// or a file past its cap made of short lines, fails SSH at once, never
+// waiting on the FIFO.
+func TestSSHConfigHostile(t *testing.T) {
+	l, f, _ := testLima(t, "darwin")
+	cfg := filepath.Join(t.TempDir(), "ssh.config")
+	f.out["limactl list --json"] = `{"name":"v","status":"Running","sshLocalPort":41083,"sshConfigFile":"` + cfg + `"}`
+	if err := syscall.Mkfifo(cfg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.SSH(t.Context(), "v"); !errors.Is(err, safefile.ErrNotRegular) {
+		t.Errorf("SSH with a FIFO for its config: %v", err)
+	}
+	if err := os.Remove(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, []byte(strings.Repeat("  Port 22\n", sshConfigMax/10+1)+"  User cj\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.SSH(t.Context(), "v"); !errors.Is(err, safefile.ErrTooLong) {
+		t.Errorf("SSH with a config past its cap: %v", err)
 	}
 }
 

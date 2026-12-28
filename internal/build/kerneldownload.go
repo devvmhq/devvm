@@ -244,7 +244,7 @@ func (f fetched) takeFullSet(name string, file baseindex.File, key string) error
 		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	r, err := os.Open(name) //nolint:gosec // a path from paths.Dirs: a download checked by its SHA-256
+	r, err := os.Open(name) //nolint:forbidigo,gosec // a download devvm wrote, checked by its SHA-256, at a path from paths.Dirs
 	if err != nil {
 		return err
 	}

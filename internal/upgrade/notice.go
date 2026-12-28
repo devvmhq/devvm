@@ -33,7 +33,7 @@ type Known struct {
 // announced as the newest release: the next check writes it again.
 func ReadKnown(path string) Known {
 	var k Known
-	data, err := os.ReadFile(path) //nolint:gosec // paths come from paths.Dirs
+	data, err := os.ReadFile(path) //nolint:forbidigo,gosec // a record devvm wrote, in its data folder, at a path from paths.Dirs
 	if err != nil || json.Unmarshal(data, &k) != nil || (k.Latest != "" && (!Valid(k.Latest) || Prerelease(k.Latest))) ||
 		(k.Newest != "" && !Valid(k.Newest)) {
 		return Known{}

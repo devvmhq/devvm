@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/sshagent"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmname"
@@ -35,6 +37,19 @@ type Config struct {
 	msg.Reporter
 	// AddInclude adds the Include line without asking (--ssh-config).
 	AddInclude bool
+	// Resolve resolves ~/.ssh/config, which may be a link into a dotfiles
+	// repo, to the file the line is written to, when no VM can change
+	// where it leads (internal/vm's ownTarget): ok is false when a link on
+	// the way, or the file, is in a VM's project folder, which vm names,
+	// or, with vm "", when devvm can't check that, as why says (a VM's
+	// state unread, or a path it can't resolve). Such a config gets no
+	// line, as a VM could swap what it leads to between devvm's look and
+	// its write. nil resolves it as filepath.EvalSymlinks does.
+	Resolve func(path string) (target string, vm vmname.VM, why string, ok bool)
+	// beforeWrite, when a test sets it, runs in EnsureInclude between the
+	// read of ~/.ssh/config and its write, where the test swaps the file
+	// as a VM could.
+	beforeWrite func()
 }
 
 // New returns the ssh config for the VMs of the backends in reg.
@@ -245,8 +260,8 @@ func (c *Config) EnsureInclude(home string) (bool, error) {
 	line := c.IncludeLine()
 	sshDir := filepath.Join(home, ".ssh")
 	path := filepath.Join(sshDir, "config")
-	data, err := os.ReadFile(path) //nolint:gosec // the user's ssh config
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	target, data, read, err := readUserConfig(path)
+	if err != nil {
 		return false, err
 	}
 	if bytes.Contains(data, []byte(line)) {
@@ -269,16 +284,78 @@ func (c *Config) EnsureInclude(home string) (bool, error) {
 	if err := os.MkdirAll(sshDir, 0o700); err != nil {
 		return false, err
 	}
+	// A linked config (a dotfiles repo) stays linked: the file it leads to
+	// is written, when no VM can change where it leads, and only while
+	// it's still the file that was read, so what's written is what was
+	// read, back where it came from.
+	if c.Resolve != nil {
+		t, vm, why, ok := c.Resolve(path)
+		switch {
+		case !ok && vm != "":
+			c.Warn(msg.SSHIncludeLinkViaVM(line, vm))
+			return false, nil
+		case !ok:
+			c.Warn(msg.SSHIncludeUnchecked(line, why))
+			return false, nil
+		}
+		target = t
+	}
 	if err := os.Chmod(sshDir, 0o700); err != nil { //nolint:gosec // a folder: owner-only with search
 		return false, err
 	}
-	// A linked config (a dotfiles repo) stays linked: its file is written.
-	if target, err := filepath.EvalSymlinks(path); err == nil {
-		path = target
+	if c.beforeWrite != nil {
+		c.beforeWrite()
 	}
-	if err := state.WriteFile(path, append([]byte(line+"\n"), data...)); err != nil {
+	if !unchanged(target, read) {
+		c.Warn(msg.SSHIncludeChanged(line))
+		return false, nil
+	}
+	if err := state.WriteFile(target, append([]byte(line+"\n"), data...)); err != nil {
 		return false, err
 	}
 	c.Info(msg.SSHIncludeAdded())
 	return true, nil
+}
+
+// sshConfigFileMax caps what's read of your ~/.ssh/config.
+const sshConfigFileMax = 1 << 20
+
+// readUserConfig reads your ssh config at path, which may be a link, such
+// as into a dotfiles repo a VM works on: resolved once to target, the file
+// it leads to, which is read through safefile, so a FIFO, a device, a link
+// put at target since, or a file past sshConfigFileMax is refused, never
+// waited on. read is what fstat said of the file it read, nil when there's
+// none yet, and target is then path.
+func readUserConfig(path string) (target string, data []byte, read fs.FileInfo, err error) {
+	target, err = filepath.EvalSymlinks(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return path, nil, nil, nil
+	}
+	if err != nil {
+		return "", nil, nil, err
+	}
+	f, err := safefile.Open(target, safefile.Opts{})
+	if err != nil {
+		return "", nil, nil, err
+	}
+	defer func() { _ = f.Close() }()
+	data, err = f.ReadAll(sshConfigFileMax)
+	return target, data, f.Info, err
+}
+
+// unchanged reports whether target is still the file read was, or, for
+// read nil, still nothing. With Resolve set, target is then where a link
+// that leads nowhere would lead, and the write makes that file, so the
+// link stays. With Resolve nil, target is ~/.ssh/config itself, which may
+// be such a link, and the write replaces it with a file of its own.
+func unchanged(target string, read fs.FileInfo) bool {
+	fi, err := os.Lstat(target)
+	if read == nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+		_, serr := os.Stat(target)
+		return err == nil && fi.Mode()&fs.ModeSymlink != 0 && errors.Is(serr, fs.ErrNotExist)
+	}
+	return err == nil && os.SameFile(fi, read)
 }

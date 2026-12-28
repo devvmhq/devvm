@@ -218,8 +218,8 @@ linters:
           msg: devvm's environment never changes, as every command and process it starts inherits it; set a command's own (exec.Cmd's Env), as a VM's SSH agent is (backend.ExecOpts.Agent). Only daemon.Ready takes its status file out.
         - pattern: ^unicode\.(IsGraphic|IsPrint|IsControl|Bidi_Control)$
           msg: ask msg.Safe which characters reach the terminal (msg.Printable and msg.OneLine drop the rest); a check that isn't about the terminal says why in a nolint.
-        - pattern: ^(os\.(Open|OpenFile|ReadFile|OpenRoot|OpenInRoot|DirFS)|os\.Root\.(Open|OpenFile|ReadFile|FS))$
-          msg: read a file a VM can write through internal/safefile (Read, Open, OpenRoot), which never waits on a FIFO or follows a link it wasn't asked to, and reads only a regular file within its cap; what opens a file to write, or a folder, says why in a nolint.
+        - pattern: ^(os\.(Open|OpenFile|ReadFile|OpenRoot|OpenInRoot|DirFS)|os\.Root\.(Open|OpenFile|OpenRoot|ReadFile|FS))$
+          msg: read a file a VM can write through internal/safefile (Read, Open, OpenRoot), which never waits on a FIFO or follows a link it wasn't asked to, and reads only a regular file within its cap; what opens a file to write, or a folder, or a file no VM can write or swap, says why in a nolint, and the structure test's rawOpens lists its function.
         - pattern: ^os\.(Chmod|Chtimes|Chown|Lchown|Truncate)$
           msg: change a file through what opened it (os.File's Chmod, Chown and Truncate, or an os.Root's methods), never by its path, which a VM can swap for a link between the open and the change; a path only devvm writes, such as a socket it just made, says why in a nolint.
         - pattern: ^netip\.Addr\.IsPrivate$
@@ -374,17 +374,22 @@ linters:
       - path: ^internal/daemon/status\.go$|_test\.go$
         linters: [forbidigo]
         text: devvm's environment never changes
-      # The readers of files a VM can write, or swap, are held to
-      # internal/safefile: the project folder's (devcontainer.json, its
-      # default.nix, .git's, and what gitrepo reads and writes of a repo
-      # itself), devvm agent save's store, devvm paste's copied
-      # file, the agents' logins and the policy files, the logs a VM drives
-      # (vmlog, and the proxy's rotate.go) and the Nix cache. Tests make
-      # their own fixtures.
-      - path-except: ^internal/(gitprotect/|gitrepo/|hostgit/|vm/(devcontainer|detect|paste|hostrepo|agentsave[a-z_]*)\.go$|agentlogin/|netpolicy/rules\.go$|proxy/(config|policy|rotate|nixcache)\.go$|vmlog/)|^testdata/lint/
-        linters: [forbidigo]
-        text: internal/safefile
-      - path: _test\.go$
+      # Every read of a file a VM can write or swap goes through
+      # internal/safefile, in every package but these: safefile itself, the
+      # owner; the co-signer (cmd/devvm-cosign, internal/cosign), which
+      # depguard keeps to the standard library, toml, minisign and
+      # baseindex, so it can't import safefile, and whose one read of what
+      # its build VM writes, the output disk, is opened before QEMU starts
+      # and checked by hand (internal/cosign/vm.go's BaseBuild); the test
+      # stubs (internal/stubtest); the build tools (internal/msg/gen,
+      # internal/cli/docgen), which read the repo; and the repo's own
+      # checks (internal/testcheck), which read the repo and their own
+      # run's files, no part of devvm, and which depguard keeps to the
+      # standard library and skiptest.
+      # Any other open says why in a nolint, and the structure test's
+      # raw-opens lists its function (rawOpens). Tests make their own
+      # fixtures.
+      - path: ^(cmd/devvm-cosign|internal/(cosign|safefile|stubtest|msg/gen|cli/docgen|testcheck))/|_test\.go$
         linters: [forbidigo]
         text: internal/safefile
       # The packages that change files a VM can write or swap (the proxy's

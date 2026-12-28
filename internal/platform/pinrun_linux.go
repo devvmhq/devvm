@@ -222,7 +222,7 @@ func (m mounts) probePin(dir string) error {
 // readOnlyFS reports whether opening path to write fails as a read-only
 // file system's does (nil), or how it doesn't.
 func readOnlyFS(path string) error {
-	w, err := os.OpenFile(path, os.O_WRONLY, 0) //nolint:gosec // the probe's own file, in its own folder
+	w, err := os.OpenFile(path, os.O_WRONLY, 0) //nolint:forbidigo,gosec // the probe's own file, in its own folder, opened to write
 	if err == nil {
 		_ = w.Close()
 		return errors.New("a pinned file is writable")

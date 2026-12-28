@@ -889,6 +889,14 @@ other = "{{.script}} in {{.vm}} reached Ubuntu's archive but not Ubuntu's snapsh
 [layer_kernel_output]
 other = "The layer's build in {{.vm}} left kernel modules or a kernel package in the image, which the VMs made from it can't use, as they boot devvm's kernel: its build log names each. Install DKMS modules and kernel packages in the project's VM instead."
 
+[layer_link_via_vm]
+description = "file is the layer's path in devvm's layers folder; vm is the VM whose project folder holds a link on the way, or the script"
+other = "The layer {{.layer}}, {{.file}}, leads into or through {{.vm}}'s project folder, where the VM could change what devvm reads, so devvm didn't read it. Copy the script into devvm's layers folder instead of linking to it."
+
+[layer_unchecked]
+description = "file is the layer's path in devvm's layers folder; why is the VM states devvm can't read, or why it can't follow the path"
+other = "devvm couldn't check that no VM can change where the layer {{.layer}}, {{.file}}, leads ({{.why}}), so it didn't read it. Copy the script into devvm's layers folder instead of linking to it."
+
 [layer_file_flags]
 other = "The layer's build in {{.vm}} locked files with chattr +i or +a, which a layer can't keep, and its build log names each one. Take the chattr out of the layer's script, and run it in the project's VM if a file needs it."
 
@@ -1891,6 +1899,9 @@ other = "Importing the agent history in {{.file}} into {{.vm}} failed."
 
 [history_import_unsafe]
 other = "{{.file}} holds paths outside the agents' history folders, so devvm imported nothing from it."
+
+[history_import_not_file]
+other = "{{.file}} isn't a regular file of at most 2 GiB, so devvm imported nothing from it. Name the export itself, not a link to it."
 
 [history_import_less_strict]
 description = "from and tier are network tiers: open, internet, allowlist or none; tier is vm's"
@@ -3011,6 +3022,18 @@ other = "devvm couldn't ask here, so it didn't add the line. Add it yourself, or
 
 [add_it_now]
 other = "Add it now?"
+
+[ssh_include_link_via_vm]
+description = "line is the Include line for ~/.ssh/config; vm is the VM whose project folder holds a link on the way, or the file"
+other = "~/.ssh/config leads into or through {{.vm}}'s project folder, where the VM could change what it leads to, so devvm didn't add the line. Add it yourself to the file you mean:\n  {{.line}}"
+
+[ssh_include_unchecked]
+description = "line is the Include line for ~/.ssh/config; why is the VM states devvm can't read, or why it can't follow the path"
+other = "devvm couldn't check that no VM can change where ~/.ssh/config leads ({{.why}}), so it didn't add the line. Add it yourself to the file you mean:\n  {{.line}}"
+
+[ssh_include_changed]
+description = "line is the Include line for ~/.ssh/config"
+other = "~/.ssh/config changed while devvm read it, so devvm didn't add the line. Run the command again, or add it yourself:\n  {{.line}}"
 
 [ssh_include_added]
 other = "added to ~/.ssh/config"

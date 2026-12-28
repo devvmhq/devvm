@@ -269,6 +269,23 @@ func (r *Root) OpenDir(name string) (*Root, error) {
 // link's target's.
 func (r *Root) ReadDir() ([]fs.DirEntry, error) { return fs.ReadDir(r.root.FS(), ".") }
 
+// ReadDirN lists at most n entries of the root's own folder, in the
+// folder's order, as os.File's ReadDir(n) does, each entry's type its own,
+// so a folder a VM filled is read no further than its caller needs. It
+// reads the folder through the root's descriptor (Dir), never its name.
+func (r *Root) ReadDirN(n int) ([]fs.DirEntry, error) {
+	d, err := r.Dir()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = d.Close() }()
+	es, err := d.ReadDir(n)
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	return es, err
+}
+
 // Stat is what the root's own folder is, as it was opened.
 func (r *Root) Stat() (fs.FileInfo, error) { return r.root.Stat(".") }
 

@@ -151,7 +151,7 @@ func (d Resumable) keep(p *part) error {
 // limit is started again.
 func openPart(path string, limit int64) (*part, error) {
 	p := &part{path: path, h: sha256.New()}
-	f, err := os.Open(path) //nolint:gosec // the caller's own path: a download's part
+	f, err := os.Open(path) //nolint:forbidigo,gosec // a download's part, at its caller's path in devvm's data or cache folder
 	if errors.Is(err, os.ErrNotExist) {
 		return p, nil
 	} else if err != nil {
@@ -232,7 +232,7 @@ func (d Resumable) try(ctx context.Context, c *Client, p *part) error {
 	if !appending {
 		flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC //nolint:forbidigo // a download streamed into its part, kept only once it checks out
 	}
-	f, err := os.OpenFile(p.path, flags, 0o600)
+	f, err := os.OpenFile(p.path, flags, 0o600) //nolint:forbidigo // a download's part, opened to write
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrWrite, err)
 	}

@@ -55,6 +55,16 @@ stderr '^devvm: import_failed reason=.*nope\.tar\.gz.*$'
 stub_calls
 ! stdout 'IFS= read -r n '
 
+# A link at FILE's name, as a VM that writes the folder FILE is in could
+# leave one to a file of yours, is refused, and nothing goes into the VM.
+symlink link.tar.gz -> mine.tar.gz
+stub_reset
+! exec devvm history import link.tar.gz
+stderr '^devvm: history_import_not_file file=\S*/agent/link\.tar\.gz$'
+stub_calls
+! stdout 'IFS= read -r n '
+rm link.tar.gz
+
 # The VM's tar finds a path outside the agents' history: nothing imported.
 # Its tar failing otherwise is a failed import.
 exec sh -c ': > "$STUB_DIR/history-unsafe"'

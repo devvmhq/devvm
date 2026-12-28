@@ -17,6 +17,7 @@ import (
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/pinned"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/trust"
 )
@@ -63,7 +64,19 @@ func (t Share) Built(file string) bool {
 		return false
 	}
 	rec, err := state.ReadToolImage(t.Dirs, file)
-	return err == nil && (rec.Format != "" || !cutShort(t.Dirs.ToolImage(file)))
+	if err != nil {
+		return false
+	}
+	if rec.Format != "" {
+		return true
+	}
+	// An image it can't open isn't cut short: the record decides.
+	f, err := safefile.Open(t.Dirs.ToolImage(file), safefile.Opts{})
+	if err != nil {
+		return true
+	}
+	defer func() { _ = f.Close() }()
+	return !cutShort(f)
 }
 
 // The EROFS superblock, 1024 bytes into an image: its magic, then at 12
@@ -75,25 +88,18 @@ const (
 	erofsBlocks    = 36
 )
 
-// cutShort reports whether path, an EROFS tool image (build.sh's own
-// format), ends before its superblock does (empty included), or is
+// cutShort reports whether f, an EROFS tool image (build.sh's own
+// format), open, ends before its superblock does (empty included), or is
 // shorter than its superblock says: what Linux's 9p client can leave of a
 // file written into a mount with Lima's mmap cache, as builds were before
 // devvm chose none. Such an image counts as not built (Built), so the next
 // build makes it again. A file long enough whose superblock isn't EROFS's
-// is left to the guest's mount to refuse.
-func cutShort(path string) bool {
-	f, err := os.Open(path) //nolint:gosec // a tool image in devvm's own share
-	if err != nil {
-		return false
-	}
-	defer func() { _ = f.Close() }()
-	fi, err := f.Stat()
-	if err != nil {
-		return false
-	}
+// is left to the guest's mount to refuse. It reads f at an offset, so
+// f's own offset doesn't move.
+func cutShort(f *safefile.File) bool {
 	sb := make([]byte, erofsBlocks+4)
-	if fi.Size() < erofsSuper+int64(len(sb)) {
+	size := f.Info.Size()
+	if size < erofsSuper+int64(len(sb)) {
 		return true // empty, or ending before its superblock does
 	}
 	if _, err := f.ReadAt(sb, erofsSuper); err != nil || binary.LittleEndian.Uint32(sb) != erofsMagic {
@@ -103,7 +109,7 @@ func cutShort(path string) bool {
 	if bits < 9 || bits > 16 {
 		return false
 	}
-	return int64(binary.LittleEndian.Uint32(sb[erofsBlocks:]))<<bits > fi.Size()
+	return int64(binary.LittleEndian.Uint32(sb[erofsBlocks:]))<<bits > size
 }
 
 // Build builds the tool images these files name that the share lacks,
@@ -313,17 +319,31 @@ func (t Share) buildOne(ctx context.Context, b backend.Backend, base string, tg 
 	return t.moveIn(b, out, tg, file, d.Used())
 }
 
-// moveIn moves the tool image file that a build wrote into out, its VM
-// gone, so nothing changes out now, into the share, with its record. Plain
-// files only (a link could name a host file). Only the image leaves out;
-// its hash is written in the share, never through a name the VM could
-// have planted. downloads are the pinned files the build used.
+// moveIn moves the tool image file that a build wrote into out into the
+// share, with its record. The build VM wrote out, running the tool's
+// install code; it's deleted now, but on macOS a process it left in its
+// sandbox can still write out. So the image is opened once in out, as a
+// regular file (a link could name a host file, and a FIFO would hold the
+// open), and kept from that descriptor in a folder of its own, which no
+// VM mounts (platform.KeepChecked); what's checked and hashed is the kept
+// file, which is what the share gets. Only the image leaves out; its hash
+// is written in the share, never through a name the VM could have
+// planted. downloads are the pinned files the build used.
 func (t Share) moveIn(b backend.Backend, out string, tg Target, file string, downloads []string) error {
-	src := filepath.Join(out, file)
-	if fi, err := os.Lstat(src); err != nil || !fi.Mode().IsRegular() || tg.Format == "" && cutShort(src) {
+	kept, err := os.MkdirTemp(t.Dirs.Data, paths.ToolsBuildPrefix)
+	if err != nil {
+		return err
+	}
+	defer t.working(kept)()
+	img, err := keepImage(filepath.Join(out, file), filepath.Join(kept, file))
+	if err != nil {
 		return msg.ToolBadOutput(file)
 	}
-	sum, err := image.SHA256File(src)
+	defer func() { _ = img.Close() }()
+	if tg.Format == "" && cutShort(img) {
+		return msg.ToolBadOutput(file)
+	}
+	sum, _, err := image.SHA256Of(img)
 	if err != nil {
 		return err
 	}
@@ -334,10 +354,25 @@ func (t Share) moveIn(b backend.Backend, out string, tg Target, file string, dow
 			return msg.ToolBadOutput(file + ".glibc")
 		}
 	}
-	if err := os.Rename(src, t.Dirs.ToolImage(file)); err != nil {
+	if err := os.Rename(img.Name(), t.Dirs.ToolImage(file)); err != nil {
 		return err
 	}
 	return state.WriteToolImage(t.Dirs, file, rec)
+}
+
+// keepImage opens the image a build wrote at src, a regular file, and
+// keeps it at to (platform.KeepChecked), then opens what it kept, which
+// its caller checks, hashes and closes.
+func keepImage(src, to string) (*safefile.File, error) {
+	f, err := safefile.Open(src, safefile.Opts{})
+	if err != nil {
+		return nil, err
+	}
+	err = platform.KeepChecked(f.File, src, to)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return nil, err
+	}
+	return safefile.Open(to, safefile.Opts{})
 }
 
 // maxGlibcOutput caps what's read of build.sh's FILE.glibc: one version.
@@ -345,17 +380,11 @@ const maxGlibcOutput = 64
 
 // neededGlibc reads what build.sh measured of a gnu tool image, FILE.glibc
 // in the build's folder: the newest glibc version its programs and
-// libraries need, or nothing when they need none. It must be a plain file
-// holding just that (image.ValidGlibc).
+// libraries need, or nothing when they need none. It must be a regular
+// file of at most maxGlibcOutput bytes holding just that
+// (image.ValidGlibc), never read through a link or waiting on a FIFO.
 func neededGlibc(path string) (string, error) {
-	fi, err := os.Lstat(path)
-	if err != nil {
-		return "", err
-	}
-	if !fi.Mode().IsRegular() || fi.Size() > maxGlibcOutput {
-		return "", errors.New("not a version")
-	}
-	data, err := os.ReadFile(path) //nolint:gosec // devvm's own build folder, checked to be a plain file
+	data, err := safefile.Read(path, maxGlibcOutput, safefile.Opts{})
 	if err != nil {
 		return "", err
 	}

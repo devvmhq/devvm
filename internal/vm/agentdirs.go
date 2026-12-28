@@ -92,7 +92,7 @@ func strays(d paths.Dirs, agent string) ([]string, error) {
 	var out []string
 	var look func(dir string) error
 	look = func(dir string) error {
-		es, err := fs.ReadDir(root.FS(), dir)
+		es, err := fs.ReadDir(root.FS(), dir) //nolint:forbidigo // the agent store, in devvm's config folder
 		if err != nil {
 			return err
 		}
@@ -705,7 +705,7 @@ func (m agentMove) copy(ctx context.Context, s *storeStage, agent, rel string) e
 			return s.root.Symlink(target, at)
 		}
 		mode := fi.Mode().Perm()&0o755 | 0o600
-		f, err := root.Open(p)
+		f, err := root.Open(p) //nolint:forbidigo // the agent store, in devvm's config folder
 		if err != nil {
 			return err
 		}
@@ -749,7 +749,7 @@ func treeHash(ctx context.Context, root *os.Root, rel string, edit moved) (strin
 			_, err = fmt.Fprintf(h, "link %q %q\n", p, target)
 			return err
 		}
-		f, err := root.Open(p)
+		f, err := root.Open(p) //nolint:forbidigo // the agent store, in devvm's config folder
 		if err != nil {
 			return err
 		}
@@ -776,7 +776,8 @@ func treeHash(ctx context.Context, root *os.Root, rel string, edit moved) (strin
 // names: but what is each machine's own (agents.MachineOwn), which no VM
 // gets, macOS's .DS_Store, and sockets and the like. It ends with ctx.
 func eachEntry(ctx context.Context, root *os.Root, rel string, fn func(p string, fi fs.FileInfo) error) error {
-	return fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+	store := root.FS() //nolint:forbidigo // the agent store, in devvm's config folder
+	return fs.WalkDir(store, ".", func(p string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
@@ -882,7 +883,7 @@ func (m agentMove) deletable(ctx context.Context, agent, rel string) error {
 		if fi.Mode()&fs.ModeSymlink != 0 {
 			return nil
 		}
-		f, err := root.Open(p)
+		f, err := root.Open(p) //nolint:forbidigo // the agent store, in devvm's config folder
 		if err != nil {
 			return err
 		}

@@ -52,6 +52,9 @@ type AgentImport struct {
 	// betweenOpens, when set, runs between read's two opens of an agent's
 	// folder, where a test swaps the folder as a VM could.
 	betweenOpens func()
+	// statted, when set, runs between read's Stat of an agent's folder and
+	// its first open, where a test swaps the folder as a VM could.
+	statted func()
 }
 
 // hostAgent is what the home folder has of an agent: the files and
@@ -59,7 +62,7 @@ type AgentImport struct {
 // and its login file, read as the store keeps it.
 type hostAgent struct {
 	agent string
-	root  *os.Root // its folder in the home folder; nil when it has none
+	root  *safefile.Root // its folder in the home folder; nil when it has none
 	// physical is that folder's path, every link resolved.
 	physical string
 	dirs     []string
@@ -204,8 +207,8 @@ func (h *hostAgent) grew(p string, size, n int) bool {
 // sameFolder fails unless root and safe, the agent's folder opened as a
 // root and one folder at a time (openPhysical), are one folder, path: a VM
 // whose project folder holds it could swap it between the two opens.
-func sameFolder(root *os.Root, safe *safefile.Root, path string) error {
-	a, err := root.Stat(".")
+func sameFolder(root, safe *safefile.Root, path string) error {
+	a, err := root.Stat()
 	if err != nil {
 		return err
 	}
@@ -358,7 +361,12 @@ func (im AgentImport) read(ctx context.Context, agent string, folders *projectFo
 	}
 	if fi, err := os.Stat(target); lerr == nil && !chosen && err == nil && fi.IsDir() {
 		h.physical = target
-		if h.root, err = os.OpenRoot(target); err != nil {
+		if im.statted != nil {
+			im.statted()
+		}
+		// Opened as a folder alone: a FIFO swapped in since the Stat fails
+		// at once, where os.OpenRoot would wait on it.
+		if h.root, err = safefile.OpenRoot(target); err != nil {
 			return nil, err
 		}
 		if im.betweenOpens != nil {
@@ -582,7 +590,7 @@ func (im AgentImport) listEntry(h *hostAgent, home, p string, d fs.DirEntry) {
 		}
 		h.list(p, l)
 	case d.Type()&fs.ModeSymlink != 0:
-		if fi, err := h.root.Stat(filepath.FromSlash(p)); err == nil && fi.Mode().IsRegular() {
+		if fi, err := fs.Stat(h.root.FS(), p); err == nil && fi.Mode().IsRegular() {
 			link := filepath.Join(home, filepath.FromSlash(p))
 			target, ok := linkToSetting(h.agent, home, p)
 			if target == "" {
@@ -900,7 +908,7 @@ func sweepStages(config, store, prefix string) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	es, err := fs.ReadDir(root.FS(), ".")
+	es, err := fs.ReadDir(root.FS(), ".") //nolint:forbidigo // the agent store, in devvm's config folder
 	if err != nil {
 		return err
 	}
@@ -1089,7 +1097,7 @@ func (im AgentImport) apply(s *storeStage) error {
 	for _, rel := range old.rels {
 		markKept(keep, rel)
 	}
-	return pruneIn(s.root.FS(), keep, append(old.rels, s.tmp), s.moveAside)
+	return pruneIn(s.root.FS(), keep, append(old.rels, s.tmp), s.moveAside) //nolint:forbidigo // the agent store, in devvm's config folder
 }
 
 // place runs put, which renames what s staged into the store or what's
@@ -1132,7 +1140,7 @@ func (s *storeStage) moveAside(rel string) error {
 // store, has that isn't kept, by its path relative to rel (pruneIn), for
 // undo to move back.
 func (s *storeStage) pruneFolder(rel string, keep map[string]bool) error {
-	folder, err := fs.Sub(s.root.FS(), rel)
+	folder, err := fs.Sub(s.root.FS(), rel) //nolint:forbidigo // the agent store, in devvm's config folder
 	if err != nil {
 		return err
 	}

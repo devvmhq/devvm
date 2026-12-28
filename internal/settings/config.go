@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/devvmhq/devvm/internal/image"
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/state"
 )
 
@@ -116,10 +116,16 @@ func readConfig(path string) (Values, error) {
 	return cf.values(), nil
 }
 
-// decodeConfig reads config.toml at path whole, as readConfig does.
+// configMax caps what's read of config.toml, a file of settings.
+const configMax = 1 << 20
+
+// decodeConfig reads config.toml at path whole, as readConfig does. It
+// can be a link into a dotfiles repo, which a VM may work on, so it's
+// read through safefile, following the link: a FIFO or a device there is
+// refused, never waited on, and so is a file past configMax.
 func decodeConfig(path string) (*configFile, error) {
 	var cf configFile
-	data, err := os.ReadFile(path) //nolint:gosec // paths come from paths.Dirs
+	data, err := safefile.Read(path, configMax, safefile.Opts{Follow: true})
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return &cf, nil

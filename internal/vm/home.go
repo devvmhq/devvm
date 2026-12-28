@@ -286,7 +286,7 @@ func (e remaking) saveHome(ctx context.Context, t *target, command string) error
 // can't set, such as one of a folder its user can't write, so devvm warns.
 func (e remaking) restoreHome(ctx context.Context, t *target) error {
 	vm := t.f.Name
-	f, err := os.Open(e.Dirs.VM(vm).Saved().Home())
+	f, err := os.Open(e.Dirs.VM(vm).Saved().Home()) //nolint:forbidigo // a file devvm wrote itself from the VM's stream, in its data folder
 	if err != nil {
 		_, _ = fmt.Fprintf(e.LogWriter(), "devvm: the saved home folder: %v\n", err)
 		return msg.RemakeRestoreFailed(vm)

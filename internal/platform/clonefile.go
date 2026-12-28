@@ -32,7 +32,7 @@ func CloneFileIn(root *os.Root, name string, src *os.File, perm os.FileMode) err
 	} else if !fi.Mode().IsRegular() {
 		return errors.New(src.Name() + " isn't a regular file")
 	}
-	dir, err := root.Open(filepath.Dir(name))
+	dir, err := root.Open(filepath.Dir(name)) //nolint:forbidigo // a folder, for its descriptor
 	if err != nil {
 		return err
 	}
@@ -41,7 +41,7 @@ func CloneFileIn(root *os.Root, name string, src *os.File, perm os.FileMode) err
 	if err == nil {
 		return root.Chmod(name, perm)
 	}
-	out, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	out, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:forbidigo // a new file, O_EXCL
 	if err != nil {
 		return err
 	}
@@ -85,7 +85,7 @@ func regular(path string) error {
 // copyFile copies src, a regular file that isn't a link, into dst, a new
 // file of mode perm.
 func copyFile(src, dst string, perm os.FileMode) error {
-	in, err := os.OpenFile(src, os.O_RDONLY|noFollow, 0) //nolint:gosec // the caller's own file
+	in, err := os.OpenFile(src, os.O_RDONLY|noFollow, 0) //nolint:forbidigo,gosec // its callers' files, devvm's images, opened through no link
 	if err != nil {
 		return err
 	}
@@ -97,7 +97,7 @@ func copyFile(src, dst string, perm os.FileMode) error {
 	if !fi.Mode().IsRegular() {
 		return errors.New(src + " isn't a regular file")
 	}
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL|noFollow, perm) //nolint:gosec // the caller's own new file
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL|noFollow, perm) //nolint:forbidigo,gosec // a new file, its caller's
 	if err != nil {
 		return err
 	}

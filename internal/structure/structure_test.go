@@ -93,7 +93,7 @@ func devvm() rules {
 		envOwners: map[string]string{"HOME": "internal/paths/dirs.go"},
 		vmNames:   devvmVMNames(), hosts: devvmHosts(), secretOwner: "internal/redact", signatureOwner: "internal/minisign", signatureFree: devvmSignatureFree(),
 		tempSites: devvmTempSites(), tempFree: devvmTempFree(), mirrorSites: devvmMirrorSites(), programSites: devvmProgramSites(),
-		layers: slices.Concat(devvmLayers(), checksLayers()),
+		layers: slices.Concat(devvmLayers(), checksLayers()), rawOpens: devvmRawOpens(),
 	}
 }
 
@@ -530,6 +530,136 @@ func devvmUnboundedReads() map[string]string {
 	}
 }
 
+// devvmRawOpens are the functions with a raw open that a nolint naming
+// forbidigo exempts from the safefile rule, each with its classes and
+// why: what it opens is never a file a VM can write or swap.
+func devvmRawOpens() map[string]string {
+	const (
+		store   = "own: the agent store, in devvm's config folder, mounted read-only into VMs and written only by devvm"
+		record  = "own: a record devvm wrote, in its data folder"
+		newExcl = "write: a new file, O_EXCL"
+		out     = "write: a new file in --out"
+		lockF   = "lock: a lock file of devvm's"
+		lockD   = "lock: a folder, locked, never read"
+		proc    = "system: /proc"
+		procSys = "system: /proc/sys"
+		toolsLk = "own: the tools lock, in devvm's data folder"
+		stream  = "own: a file devvm wrote itself from a build's stream"
+		pkgs    = "own: the package cache, in devvm's data folder"
+		pinnedC = "own: the pinned cache, in devvm's data folder"
+		dl      = "own: a download devvm wrote, checked by its SHA-256"
+		vmSaved = "own: a file devvm wrote itself from the VM's stream, in its data folder"
+	)
+	return map[string]string{ //nolint:gosec // G101: functions and why they open what they open, no credentials
+		"internal/backend/lima/caches.go: limaCache.templated":      "own: Lima's own templates, in the folders limactl info names, which no VM writes",
+		"internal/backend/lima/check.go: host.kvmProblem":           "system: /dev/kvm, opened to see whether the user may, never read",
+		"internal/backend/lima/cloudimage.go: copyHashed":           newExcl,
+		"internal/backend/lima/pins.go: addPinEvent":                "write: the pin events file, appended to, in the VM's run folder",
+		"internal/backend/lima/pins.go: qemuMounts":                 "system: /proc/PID/mountinfo",
+		"internal/backend/lima/slimstack.go: appended":              "own, write: an image's file in devvm's images folder; and devvm's new file",
+		"internal/backend/lima/start.go: readStartRecord":           "own: the start record in the VM's run folder, outside lima-tmp, the only part of it a hostagent writes",
+		"internal/basebuild/index.go: copyChecked":                  out,
+		"internal/basebuild/publish.go: keep":                       out,
+		"internal/basebuild/publish.go: writeNew":                   out,
+		"internal/build/basebuild.go: taken.record":                 stream,
+		"internal/build/download.go: fetched.keepPackages":          record,
+		"internal/build/download.go: readTar":                       dl,
+		"internal/build/kerneldownload.go: fetched.takeFullSet":     dl,
+		"internal/build/packages.go: cache.sendCached":              pkgs,
+		"internal/build/packages.go: hashFile":                      pkgs,
+		"internal/build/packages.go: readArchiveList":               "own: a list devvm wrote itself from a build's stream",
+		"internal/build/packages.go: readRecordSet":                 record,
+		"internal/build/packages.go: taken.keep":                    newExcl,
+		"internal/build/packages.go: taken.keepList":                newExcl,
+		"internal/build/packages.go: taken.recordRelease":           record,
+		"internal/build/packageshare.go: writeIndex":                newExcl,
+		"internal/build/pinned.go: Images.StalePinned":              toolsLk,
+		"internal/build/slim.go: slimTake.check":                    stream,
+		"internal/build/slim.go: writeSparse":                       newExcl,
+		"internal/build/snapshots.go: readStored":                   "own: a file devvm stored, by its SHA-256's name",
+		"internal/build/snapshots.go: snapshotPins.keepRecord":      record,
+		"internal/cli/overrides.go: keyOverlay.Open":                "named: a test build's DEVVM_ARCHIVE_KEY",
+		"internal/cli/upgrade.go: app.upgrader":                     "named: --ca's file, parsed as certificates here and sent nowhere",
+		"internal/daemon/proc.go: writeLine":                        "write: a line in devvm's own run folder, a part-way one reading as none",
+		"internal/fetch/fetch.go: Download":                         "write: the caller's own path, a download streamed into it, removed on any failure",
+		"internal/fetch/resume.go: openPart":                        "own: a download's part, at its caller's path in devvm's data or cache folder",
+		"internal/fetch/resume.go: Resumable.try":                   "write: a download's part",
+		"internal/gitprotect/gitprotect.go: Protector.lock":         "write: a new empty file, checked by realInDir, never read",
+		"internal/gitrepo/mirror.go: linkDir":                       "folder: the mirror's own folder, for linkat",
+		"internal/gitrepo/mirror.go: Mirror.linkObjects":            "folder: the mirror's own folder, which no VM reaches",
+		"internal/gitrepo/repo.go: EditConfigIn":                    "own: devvm's own temp file, which only git config wrote",
+		"internal/image/tool.go: SHA256File":                        "own: its callers' files, devvm's executable and a VM's CA; a tool build's image is hashed from its descriptor instead",
+		"internal/kernel/check.go: ReadKnown":                       record,
+		"internal/pinned/pinned.go: check":                          pinnedC,
+		"internal/pinned/pinned.go: copyFile":                       "own, write: the pinned cache, in devvm's data folder; and a new file, O_EXCL",
+		"internal/platform/clipboard_darwin.go: Clipboard.readClip": "own: a file devvm had made in a folder of mode 700 it just made",
+		"internal/platform/clonefile_linux.go: cloneFile":           "own, write: its callers' files, devvm's images, opened through no link; and a new file",
+		"internal/platform/clonefile.go: CloneFileIn":               "folder, write: a folder, for its descriptor; and a new file",
+		"internal/platform/clonefile.go: copyFile":                  "own, write: its callers' files, devvm's images, opened through no link; and a new file",
+		"internal/platform/keep_darwin.go: KeepChecked":             "folder: a folder its caller just made, which no sandbox opens",
+		"internal/platform/lock_unix.go: LockDir":                   lockD,
+		"internal/platform/lock_unix.go: lockedFile":                lockF,
+		"internal/platform/lock_unix.go: LockHeld":                  lockF,
+		"internal/platform/lock_unix.go: TryLockDir":                lockD,
+		"internal/platform/lock_unix.go: TryLockFile":               lockF,
+		"internal/platform/pin_linux.go: UsernsLimit":               procSys,
+		"internal/platform/pinrun_linux.go: readOnlyFS":             "write: the probe's own file, opened to write",
+		"internal/platform/ports_linux.go: ephemeralFirst":          procSys,
+		"internal/platform/procargs_linux.go: ProcessArgs":          proc,
+		"internal/platform/procparent_linux.go: ProcessParent":      proc,
+		"internal/platform/procstart_linux.go: ProcessStart":        proc,
+		"internal/platform/unlock_other.go: CreateLocked":           newExcl,
+		"internal/ports/ports.go: recordedPort":                     record,
+		"internal/proxy/broker.go: selfSum":                         "system: this process's own executable",
+		"internal/proxy/confine.go: checkConfined":                  "probe: the broker's config, opened only to see it refused",
+		"internal/proxy/nixcache.go: lockNixWithin":                 "lock: the Nix cache's own lock, opened to lock, never through a link or waiting on a FIFO, and checked once open",
+		"internal/proxy/rotate.go: lockOf":                          "lock: the proxy's own log, opened only to lock, never through a link or waiting on a FIFO, and checked to be the file it writes",
+		"internal/proxy/rotate.go: openLog":                         "write: a log of devvm's own, opened to write, never through a link or waiting on a FIFO, and checked once open",
+		"internal/secrets/secrets.go: Store.saved":                  "own: a secret's file, in devvm's config folder",
+		"internal/settings/saved.go: readSaved":                     "own: settings.json, in devvm's config folder",
+		"internal/sshagent/keys.go: Agent.read":                     "own: agent-keys.json, in devvm's config folder",
+		"internal/state/file.go: PlaceReadOnly":                     "write: devvm's new file, opened to sync it",
+		"internal/state/file.go: WriteFileIn":                       newExcl,
+		"internal/state/json.go: readJSON":                          "own: devvm's state, in its data folder",
+		"internal/state/layout.go: readVersion":                     "own: devvm's layout version, in its data folder",
+		"internal/state/vm.go: VM.load":                             "own: vm.json, in devvm's data folder",
+		"internal/tools/list.go: Versions.ReadLock":                 toolsLk,
+		"internal/tools/lock.go: parseLockFile":                     "own: host mise's lock, in devvm's temp folder",
+		"internal/tools/mise.go: logSays":                           "own: host mise's log, in devvm's temp folder",
+		"internal/tools/mise.go: unpackMise":                        "own, write: mise's download, in a folder of devvm's own; and a new file, O_EXCL",
+		"internal/tools/tools.go: Versions.Lock":                    "own: the tools lock and its config, in devvm's data folder",
+		"internal/tools/tools.go: Versions.RefreshDaily":            "write: the daily check's log, which it writes as it runs, each check's starting empty",
+		"internal/trust/ca.go: readPair":                            "own: the VM's CA and its key, in its run folder: the CA copied into the VM, never mounted, and its key never in the VM",
+		"internal/trust/trust.go: CAs.Host":                         "system: the host's CA bundle, as programs read it",
+		"internal/trust/trust.go: readFile":                         "own: the user's CAs, in devvm's config folder, a link refused first",
+		"internal/ui/runlog.go: createLog":                          "write: a new log",
+		"internal/ui/status.go: tail":                               "own: the run's own log",
+		"internal/upgrade/notice.go: ReadKnown":                     record,
+		"internal/upgrade/unpack.go: unpack":                        "own: the archive this run downloaded and checked",
+		"internal/upgrade/unpack.go: writeEntry":                    newExcl,
+		"internal/vm/agentdirs.go: agentMove.copy":                  store,
+		"internal/vm/agentdirs.go: agentMove.deletable":             store,
+		"internal/vm/agentdirs.go: eachEntry":                       store,
+		"internal/vm/agentdirs.go: strays":                          store,
+		"internal/vm/agentdirs.go: treeHash":                        store,
+		"internal/vm/agentimport.go: AgentImport.apply":             store,
+		"internal/vm/agentimport.go: storeStage.pruneFolder":        store,
+		"internal/vm/agentimport.go: sweepStages":                   store,
+		"internal/vm/agentkeys.go: takeKeyCopies":                   store,
+		"internal/vm/agentkeys.go: warnHeldKeys":                    store,
+		"internal/vm/agents.go: storeOwn":                           store,
+		"internal/vm/agentstore.go: makeStoreDir":                   "own: devvm's config folder, the store's root",
+		"internal/vm/agentstore.go: openStoreDir":                   "own: devvm's config folder, the store's root, and a folder of the store in it",
+		"internal/vm/carried.go: carried.restore":                   vmSaved,
+		"internal/vm/cloneworktree.go: seedTree.write":              "own: devvm's temporary index, in its temp folder",
+		"internal/vm/exports.go: Exports.record":                    "own: the .folder file devvm wrote, in its exports folder",
+		"internal/vm/home.go: remaking.restoreHome":                 vmSaved,
+		"internal/vm/sync.go: hostTZ":                               "system: /etc/timezone",
+		"internal/vm/sync.go: syncer.stageSecrets":                  "own: the VM's CA certificates, in its run folder",
+		"internal/vmssh/hostkeys.go: recordedStart":                 "own: devvm's record, in the VM's run folder",
+	}
+}
+
 // devvmStatusFree are the folders whose code shows no status line, each
 // with why.
 func devvmStatusFree() map[string]string {
@@ -860,7 +990,9 @@ func TestStructure(t *testing.T) {
 	if len(m.files) == 0 {
 		t.Fatal("no Go files found")
 	}
-	for _, v := range check(m, devvm()) {
+	r := devvm()
+	r.rawOpenFree = safefileExclusion(t)
+	for _, v := range check(m, r) {
 		t.Error(v)
 	}
 }

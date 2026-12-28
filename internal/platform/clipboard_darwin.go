@@ -126,7 +126,7 @@ func (c Clipboard) readClip(ctx context.Context, limit int64, pasteboard string)
 	case found.Type == "":
 		return Clip{}, ErrClipEmpty
 	}
-	f, err := os.Open(file) //nolint:gosec // devvm's own file, in a folder of mode 700 it just made
+	f, err := os.Open(file) //nolint:forbidigo,gosec // a file devvm had made in a folder of mode 700 it just made
 	if err != nil {
 		return Clip{}, err
 	}

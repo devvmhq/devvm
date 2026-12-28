@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -255,6 +256,15 @@ func TestMountPoints(t *testing.T) {
 	}
 	if ro, all := qemuMounts(pid); ro != nil || all != nil {
 		t.Errorf("no pid: %q, %q", ro, all)
+	}
+	// A FIFO in its place, as a hostagent could leave one, is no QEMU,
+	// at once.
+	fifo := filepath.Join(t.TempDir(), "qemu.pid")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ro, all := qemuMounts(fifo); ro != nil || all != nil {
+		t.Errorf("a FIFO: %q, %q", ro, all)
 	}
 	if unescapeMount(`a\040b\`) != `a b\` {
 		t.Error("escapes")

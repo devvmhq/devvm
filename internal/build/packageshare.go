@@ -137,7 +137,7 @@ func cachedPackages(dir string) (map[string]bool, error) {
 
 // writeIndex writes the share's Packages, which apt reads as its own user.
 func writeIndex(name string, data []byte) error {
-	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // G302: the build's share, read in its VM by apt's own user
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:forbidigo,gosec // G302: a new file, O_EXCL, in the build's share, read in its VM by apt's own user
 	if err != nil {
 		return err
 	}

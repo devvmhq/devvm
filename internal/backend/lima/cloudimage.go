@@ -16,6 +16,7 @@ import (
 	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/ubuntu"
 )
 
@@ -165,20 +166,16 @@ func (l *Lima) fromLimaCache(ctx context.Context, img ubuntu.Image, sum, path, r
 // copyHashed copies the regular file src to a new file dst, mode 600, no
 // more than limit bytes, returning the SHA-256 of what it wrote: the
 // bytes dst holds, whatever src holds by then. It stops once ctx ends.
+// src is in Lima's download cache, which a project folder may be or hold,
+// so it's opened through safefile: never through a link, and never
+// waiting on a FIFO.
 func copyHashed(ctx context.Context, src, dst string, limit int64) (string, error) {
-	in, err := os.Open(src) //nolint:gosec // Lima's cache, read only
+	in, err := safefile.Open(src, safefile.Opts{})
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = in.Close() }()
-	fi, err := in.Stat()
-	if err != nil {
-		return "", err
-	}
-	if !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("%s isn't a regular file", src)
-	}
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // devvm's own new file, checked before it's kept
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:forbidigo,gosec // a new file, O_EXCL
 	if err != nil {
 		return "", err
 	}

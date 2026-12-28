@@ -34,11 +34,13 @@ import (
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/settings"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/tools"
 	"github.com/devvmhq/devvm/internal/trust"
 	"github.com/devvmhq/devvm/internal/ubuntu"
+	"github.com/devvmhq/devvm/internal/vmname"
 )
 
 // Env is what images on one backend are built with, shared by Builds,
@@ -54,6 +56,13 @@ type Env struct {
 	// From is the container image base starts from (--from); "" for the
 	// backend's own Ubuntu. Its images are apart from other bases'.
 	From string
+	// Resolve resolves a user's layer, which may be a link, to the file
+	// read, when no VM can change where it leads (internal/vm's
+	// ownTarget): ok is false when a link on the way, or the script, is in
+	// a VM's project folder, which vm names, or, with vm "", when devvm
+	// can't check that, as why says. nil follows the layer's links as it
+	// reads it.
+	Resolve func(path string) (target string, vm vmname.VM, why string, ok bool)
 	// Layout is the layout new images get (ImageLayout): the run's
 	// (vm.Env.Layout), slim but for a test build's DEVVM_LAYOUT=legacy;
 	// legacy when it's left unset.
@@ -163,7 +172,7 @@ type Env struct {
 // keeps for itself. TestWithReporter fails on a field it doesn't name.
 func withReporter(e *Env, r msg.Reporter) *Env {
 	return &Env{
-		Dirs: e.Dirs, Assets: e.Assets, Backend: e.Backend, Review: e.Review, Tools: e.Tools, From: e.From, Layout: e.Layout,
+		Dirs: e.Dirs, Assets: e.Assets, Backend: e.Backend, Review: e.Review, Tools: e.Tools, From: e.From, Resolve: e.Resolve, Layout: e.Layout,
 		Snapshots: e.Snapshots, SnapshotAt: e.SnapshotAt, SnapshotURL: e.SnapshotURL, Net: e.Net, GitRepos: e.GitRepos, ArchiveURL: e.ArchiveURL,
 		BaseURL: e.BaseURL, Local: e.Local, BaseKeys: e.BaseKeys, Now: e.Now, Version: e.Version, Lookup: e.Lookup, Reporter: r, Pick: e.Pick,
 		Force: e.Force, NoShares: e.NoShares, FreeSpace: e.FreeSpace, Building: e.Building, Arch: e.Arch, templateSize: e.templateSize,
@@ -483,14 +492,37 @@ func userLayers(b *Env) ([]string, error) {
 	return names, errors.Join(errs...)
 }
 
+// layerScriptMax caps a user's layer, a shell script that goes on a
+// build's standard input.
+const layerScriptMax = 1 << 20
+
 // LayerData is a layer's script as its build runs it: devvm's own for a
 // built-in layer, else the user's, each with the prelude before it. A
-// user's layer that's gone is an error matching fs.ErrNotExist.
+// user's layer that's gone is an error matching fs.ErrNotExist. A user's
+// layer can be a link (isLayer takes one), which can lead into a project
+// folder, so it's read through safefile, following the link: a FIFO or a
+// device there is refused, never waited on, and so is a script past
+// layerScriptMax. One that leads into or through a VM's project folder is
+// refused before it's read (layer_link_via_vm, layer_unchecked), as
+// that VM could swap what it leads to for a key of yours, whose bytes
+// would go into a build VM; with Resolve, what's read is the file it
+// resolved, through no link.
 func (b *Env) LayerData(layer string) ([]byte, error) {
 	if image.IsBuiltin(layer) {
 		return image.OwnScript(b.Assets, "layers/"+layer+".sh")
 	}
-	data, err := os.ReadFile(b.userLayer(layer))
+	path, o := b.userLayer(layer), safefile.Opts{Follow: true}
+	if b.Resolve != nil {
+		target, vm, why, ok := b.Resolve(path)
+		switch {
+		case !ok && vm != "":
+			return nil, msg.LayerLinkViaVM(path, layer, vm)
+		case !ok:
+			return nil, msg.LayerUnchecked(path, layer, why)
+		}
+		path, o = target, safefile.Opts{}
+	}
+	data, err := safefile.Read(path, layerScriptMax, o)
 	if err != nil {
 		return nil, err
 	}

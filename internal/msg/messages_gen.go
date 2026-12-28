@@ -2948,6 +2948,11 @@ func HistoryImportLessStrict(file string, from string, tier string, vm vmname.VM
 	return M{id: "history_import_less_strict", vals: []val{{"file", file}, {"from", from}, {"tier", tier}, {"vm", string(vm)}}}
 }
 
+// HistoryImportNotFile is [history_import_not_file]: "{{.file}} isn't a regular file of at most 2 GiB, so devvm imported nothing from it. Name the export itself, not a link to it."
+func HistoryImportNotFile(file string) M {
+	return M{id: "history_import_not_file", vals: []val{{"file", file}}}
+}
+
 // HistoryImportTierUnknown is [history_import_tier_unknown]: "{{.file}} has no record of the network tier it comes from, so credentials and data its agents read on a less strict tier than {{.vm}}'s {{.tier}} may come along."
 func HistoryImportTierUnknown(file string, tier string, vm vmname.VM) M {
 	return M{id: "history_import_tier_unknown", vals: []val{{"file", file}, {"tier", tier}, {"vm", string(vm)}}}
@@ -3463,6 +3468,11 @@ func LayerKernelOutput(vm vmname.VM) M {
 	return M{id: "layer_kernel_output", vals: []val{{"vm", string(vm)}}}
 }
 
+// LayerLinkViaVM is [layer_link_via_vm]: "The layer {{.layer}}, {{.file}}, leads into or through {{.vm}}'s project folder, where the VM could change what devvm reads, so devvm didn't read it. Copy the script into devvm's layers folder instead of linking to it."
+func LayerLinkViaVM(file string, layer string, vm vmname.VM) M {
+	return M{id: "layer_link_via_vm", vals: []val{{"file", file}, {"layer", layer}, {"vm", string(vm)}}}
+}
+
 // LayerNameInvalid is [layer_name_invalid]: "{{.layer}} can't be a layer's name. Use lowercase letters, digits and dashes, starting with a letter or a digit."
 func LayerNameInvalid(layer string) M {
 	return M{id: "layer_name_invalid", vals: []val{{"layer", layer}}}
@@ -3481,6 +3491,11 @@ func LayerNewFailed(reason string) M {
 // LayerRecordUnread is [layer_record_unread]: "The image {{.key}} stays and its VMs ({{.vms}}) can't start, because its record {{.file}} can't be read. Put that file back from a copy, or run devvm rebuild with the layer's name to build the layer again for new VMs."
 func LayerRecordUnread(file string, key string, vms string) M {
 	return M{id: "layer_record_unread", vals: []val{{"file", file}, {"key", key}, {"vms", vms}}}
+}
+
+// LayerUnchecked is [layer_unchecked]: "devvm couldn't check that no VM can change where the layer {{.layer}}, {{.file}}, leads ({{.why}}), so it didn't read it. Copy the script into devvm's layers folder instead of linking to it."
+func LayerUnchecked(file string, layer string, why string) M {
+	return M{id: "layer_unchecked", vals: []val{{"file", file}, {"layer", layer}, {"why", why}}}
 }
 
 // LayersHelp is [layers_help]: "Pick the layers new VMs get. Use up and down to move, space to toggle and enter to confirm."
@@ -6058,9 +6073,24 @@ func SSHIncludeAdded() M {
 	return M{id: "ssh_include_added"}
 }
 
+// SSHIncludeChanged is [ssh_include_changed]: "~/.ssh/config changed while devvm read it, so devvm didn't add the line. Run the command again, or add it yourself:\n  {{.line}}"
+func SSHIncludeChanged(line string) M {
+	return M{id: "ssh_include_changed", vals: []val{{"line", line}}}
+}
+
+// SSHIncludeLinkViaVM is [ssh_include_link_via_vm]: "~/.ssh/config leads into or through {{.vm}}'s project folder, where the VM could change what it leads to, so devvm didn't add the line. Add it yourself to the file you mean:\n  {{.line}}"
+func SSHIncludeLinkViaVM(line string, vm vmname.VM) M {
+	return M{id: "ssh_include_link_via_vm", vals: []val{{"line", line}, {"vm", string(vm)}}}
+}
+
 // SSHIncludeNeeded is [ssh_include_needed]: "To reach VMs by name with ssh or VS Code's Remote-SSH, ~/.ssh/config needs this line at the top:\n  {{.line}}"
 func SSHIncludeNeeded(line string) M {
 	return M{id: "ssh_include_needed", vals: []val{{"line", line}}}
+}
+
+// SSHIncludeUnchecked is [ssh_include_unchecked]: "devvm couldn't check that no VM can change where ~/.ssh/config leads ({{.why}}), so it didn't add the line. Add it yourself to the file you mean:\n  {{.line}}"
+func SSHIncludeUnchecked(line string, why string) M {
+	return M{id: "ssh_include_unchecked", vals: []val{{"line", line}, {"why", why}}}
 }
 
 // SSHIncludeYourself is [ssh_include_yourself]: "devvm couldn't ask here, so it didn't add the line. Add it yourself, or run the command again with --ssh-config."
@@ -7653,6 +7683,7 @@ var specs = map[string]spec{
 	"history_import_ask":               {fields: []string{"file", "vm"}},
 	"history_import_later":             {fields: []string{"file", "vm"}},
 	"history_import_less_strict":       {fields: []string{"file", "from", "tier", "vm"}},
+	"history_import_not_file":          {fields: []string{"file"}},
 	"history_import_tier_unknown":      {fields: []string{"file", "tier", "vm"}},
 	"history_import_unsafe":            {fields: []string{"file"}},
 	"history_importing":                {fields: []string{"vm"}},
@@ -7756,10 +7787,12 @@ var specs = map[string]spec{
 	"layer_kernel_declaration_bad":     {fields: []string{"layer", "line", "text"}},
 	"layer_kernel_feature_missing":     {fields: []string{"layer", "option", "version"}},
 	"layer_kernel_output":              {fields: []string{"vm"}},
+	"layer_link_via_vm":                {fields: []string{"file", "layer", "vm"}},
 	"layer_name_invalid":               {fields: []string{"layer"}},
 	"layer_name_reserved":              {fields: []string{"layer"}},
 	"layer_new_failed":                 {fields: []string{"reason"}},
 	"layer_record_unread":              {fields: []string{"file", "key", "vms"}},
+	"layer_unchecked":                  {fields: []string{"file", "layer", "why"}},
 	"layers_help":                      {},
 	"layers_too_many":                  {fields: []string{"image", "layers", "max"}},
 	"layout_migrating":                 {},
@@ -8275,7 +8308,10 @@ var specs = map[string]spec{
 	"ssh_failed":                       {fields: []string{"reason"}},
 	"ssh_host_info":                    {fields: []string{"dir", "host"}},
 	"ssh_include_added":                {},
+	"ssh_include_changed":              {fields: []string{"line"}},
+	"ssh_include_link_via_vm":          {fields: []string{"line", "vm"}},
 	"ssh_include_needed":               {fields: []string{"line"}},
+	"ssh_include_unchecked":            {fields: []string{"line", "why"}},
 	"ssh_include_yourself":             {},
 	"ssh_remote_hint":                  {fields: []string{"vm"}},
 	"stacking_layer":                   {fields: []string{"image"}},

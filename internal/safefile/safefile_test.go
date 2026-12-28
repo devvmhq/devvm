@@ -544,3 +544,57 @@ func TestRootWrites(t *testing.T) {
 		t.Errorf("Dir: %v, %v", fi, err)
 	}
 }
+
+// ReadDirN reads at most n entries of a folder with more, all of one with
+// fewer, each a link's own type, and only the root's own folder; a FIFO in
+// the folder's place fails OpenRoot at once.
+func TestReadDirN(t *testing.T) {
+	dir, _ := folder(t)
+	r, err := OpenRoot(dir)
+	must(t, err)
+	defer func() { _ = r.Close() }()
+	es, err := r.ReadDirN(3)
+	if err != nil || len(es) != 3 {
+		t.Errorf("ReadDirN(3) of nine names: %d, %v", len(es), err)
+	}
+	all, err := r.ReadDirN(100)
+	names := make([]string, 0, len(all))
+	for _, e := range all {
+		names = append(names, e.Name())
+		if e.Name() == "out" && e.Type()&fs.ModeSymlink == 0 {
+			t.Errorf("out is %v, want a link", e.Type())
+		}
+	}
+	slices.Sort(names)
+	want := []string{"big", "fifo", "file", "link", "out", "outdir", "sub", "sublink", "zero"}
+	if err != nil || !slices.Equal(names, want) {
+		t.Errorf("ReadDirN(100) = %q, %v, want %q", names, err, want)
+	}
+	empty, err := OpenRoot(t.TempDir())
+	must(t, err)
+	defer func() { _ = empty.Close() }()
+	if es, err := empty.ReadDirN(3); len(es) != 0 || err != nil {
+		t.Errorf("ReadDirN of an empty folder: %v, %v", es, err)
+	}
+	// A folder its user can't read is its error, as os.File's ReadDir gives.
+	locked := t.TempDir()
+	shut, err := OpenRoot(locked)
+	must(t, err)
+	defer func() { _ = shut.Close() }()
+	must(t, os.Chmod(locked, 0))
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) //nolint:gosec // G302: a folder, owner-only, given back for the test's cleanup
+	if _, err := shut.ReadDirN(3); err == nil && os.Geteuid() != 0 {
+		t.Error("ReadDirN of a folder of mode 000")
+	}
+	fifo := filepath.Join(t.TempDir(), "fifo")
+	must(t, syscall.Mkfifo(fifo, 0o600))
+	if err := within(t, "OpenRoot of a FIFO", func() error {
+		r, err := OpenRoot(fifo)
+		if err == nil {
+			_ = r.Close()
+		}
+		return err
+	}); err == nil {
+		t.Error("OpenRoot of a FIFO")
+	}
+}

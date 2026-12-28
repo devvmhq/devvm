@@ -610,7 +610,7 @@ func (t *seedTree) blobHasher(size int64) hash.Hash {
 // file, never through a link, with its mode, or a link, as it is; last,
 // tree.rec, the record (record).
 func (t *seedTree) write(tw *tar.Writer) error {
-	idx, err := os.Open(t.index)
+	idx, err := os.Open(t.index) //nolint:forbidigo // devvm's temporary index, in its temp folder
 	if err != nil {
 		return err
 	}

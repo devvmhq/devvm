@@ -246,7 +246,7 @@ func ReadVM(d paths.Dirs, name vmname.VM) (*VM, error) {
 
 // load reads the VM's state file again, into v.
 func (v *VM) load() error {
-	data, err := os.ReadFile(v.file.State())
+	data, err := os.ReadFile(v.file.State()) //nolint:forbidigo // vm.json, in devvm's data folder
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		*v = VM{name: v.name, file: v.file, claims: v.claims}

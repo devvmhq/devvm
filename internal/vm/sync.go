@@ -577,7 +577,7 @@ func claudeMoved(from, dir string) []byte {
 func (e syncer) stageSecrets(ctx context.Context, s *stage, store *secrets.Store, vm vmname.VM, tools []string, salt string) error {
 	ca := e.Dirs.VM(vm).CA()
 	for _, f := range [][2]string{{"ca/devvm-proxy.crt", ca.Cert()}, {"ca/devvm-proxy-next.crt", ca.NextCert()}} {
-		cert, err := os.ReadFile(f[1])
+		cert, err := os.ReadFile(f[1]) //nolint:forbidigo // the VM's CA certificates, in its run folder
 		if err != nil {
 			return err
 		}
@@ -674,7 +674,7 @@ func hostTZ() string {
 			return tz
 		}
 	}
-	b, _ := os.ReadFile("/etc/timezone")
+	b, _ := os.ReadFile("/etc/timezone") //nolint:forbidigo // /etc/timezone, the system's
 	return strings.TrimSpace(string(b))
 }
 

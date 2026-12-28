@@ -180,7 +180,7 @@ func createLog(dir string, now time.Time, pid int) (*os.File, error) {
 		}
 	}
 	name := now.Format("20060102-150405") + "-" + strconv.Itoa(pid) + ".log"
-	return os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) //nolint:gosec // devvm's own folder
+	return os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) //nolint:forbidigo,gosec // a new log, in devvm's own folder
 }
 
 // runLogsMax is as much as the run logs in the folder take together: past

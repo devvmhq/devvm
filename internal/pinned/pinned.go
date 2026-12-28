@@ -188,13 +188,13 @@ func (c Cache) logf(format string, args ...any) {
 
 // copyFile gives dst, a new file, src's bytes.
 func copyFile(ctx context.Context, src, dst string) error {
-	in, err := os.Open(src) //nolint:gosec // a file of the cache's, by a checked name
+	in, err := os.Open(src) //nolint:forbidigo,gosec // the pinned cache, in devvm's data folder, by a checked name
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
 	// Readable by anyone in the build VM, as a link is (Share.Link).
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o444) //nolint:gosec // G302: in the build's own folder, which the user's alone holds
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o444) //nolint:forbidigo,gosec // G302: a new file, O_EXCL, in the build's own folder, which the user's alone holds
 	if err != nil {
 		return err
 	}
@@ -209,7 +209,7 @@ func copyFile(ctx context.Context, src, dst string) error {
 // check returns an error unless the file at path is what name says: its
 // bytes' checksum, or the bundle of its commit.
 func check(ctx context.Context, path, name string) error {
-	f, err := os.Open(path) //nolint:gosec // a file of the cache's, by a checked name
+	f, err := os.Open(path) //nolint:forbidigo,gosec // the pinned cache, in devvm's data folder, by a checked name
 	if err != nil {
 		return err
 	}

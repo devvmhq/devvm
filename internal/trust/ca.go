@@ -105,11 +105,11 @@ type pair struct {
 // readPair reads the CA in certPath and keyPath: a certificate and its
 // key, which must match.
 func readPair(certPath, keyPath string) (pair, error) {
-	certPEM, err := os.ReadFile(certPath) //nolint:gosec // the VM's CA folder (paths.VM.CA)
+	certPEM, err := os.ReadFile(certPath) //nolint:forbidigo,gosec // the VM's CA, in its run folder (paths.VM.CA), copied into the VM, never mounted
 	if err != nil {
 		return pair{}, err
 	}
-	keyPEM, err := os.ReadFile(keyPath) //nolint:gosec // the VM's CA folder (paths.VM.CA)
+	keyPEM, err := os.ReadFile(keyPath) //nolint:forbidigo,gosec // the VM's CA key, in its run folder (paths.VM.CA), never in the VM
 	if err != nil {
 		return pair{}, err
 	}

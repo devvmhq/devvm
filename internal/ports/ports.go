@@ -254,7 +254,7 @@ func building(d paths.Dirs) map[int]bool {
 // recordedPort is the port a record of one (Build's, hold's) holds: 0 for
 // none, or a file that isn't one.
 func recordedPort(path string) int {
-	data, err := os.ReadFile(path) //nolint:gosec // devvm's own records, in its data folder
+	data, err := os.ReadFile(path) //nolint:forbidigo,gosec // a record devvm wrote, in its data folder
 	if err != nil {
 		return 0
 	}

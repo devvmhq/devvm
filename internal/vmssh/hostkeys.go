@@ -177,7 +177,7 @@ func currentStart(ctx context.Context, b backend.Backend, vm vmname.VM) (string,
 // recordedStart is the start the record at path is of: "" for none, or
 // a file that isn't a record.
 func recordedStart(path string) (string, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // devvm's own file
+	data, err := os.ReadFile(path) //nolint:forbidigo,gosec // devvm's record, in the VM's run folder
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	} else if err != nil {

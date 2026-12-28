@@ -167,7 +167,7 @@ func (b cache) checkCached(set state.PackageSet) error {
 }
 
 func hashFile(name string) (sum string, size int64, err error) {
-	f, err := os.Open(name) //nolint:gosec // a path from paths.Dirs
+	f, err := os.Open(name) //nolint:forbidigo,gosec // the package cache, in devvm's data folder, at a path from paths.Dirs
 	if err != nil {
 		return "", 0, err
 	}
@@ -218,7 +218,7 @@ func closeWith(tw *tar.Writer, extra func(*tar.Writer) error) error {
 
 // sendCached sends p's file from the cache, checked again as it goes.
 func (b cache) sendCached(tw *tar.Writer, p state.Package) error {
-	f, err := os.Open(b.PackageFile(p.SHA256))
+	f, err := os.Open(b.PackageFile(p.SHA256)) //nolint:forbidigo // the package cache, in devvm's data folder
 	if err != nil {
 		return msg.PackagesMissing(p.Name, p.Version).Because(err)
 	}
@@ -381,7 +381,7 @@ func (t *taken) keepList(r io.Reader, name string) error {
 		t.releases = append(t.releases, b)
 		return nil
 	}
-	f, err := os.OpenFile(filepath.Join(t.dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the folder's own, a checked name
+	f, err := os.OpenFile(filepath.Join(t.dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:forbidigo,gosec // a new file, O_EXCL, in the folder's own, by a checked name
 	if err != nil {
 		return err
 	}
@@ -601,7 +601,7 @@ func (b cache) checkRecord(dir, at string, now time.Time) (state.SnapshotPin, st
 // time when's, its signature checked at now; it's kept in t and its
 // SHA-256 in pin.
 func (t *taken) recordRelease(name string, when, now time.Time, pin state.SnapshotPin) error {
-	f, err := os.Open(name) //nolint:gosec // the record's own folder, a checked name
+	f, err := os.Open(name) //nolint:forbidigo,gosec // a record devvm wrote, in its data folder, by a checked name
 	if err != nil {
 		return err
 	}
@@ -628,7 +628,7 @@ func (t *taken) recordRelease(name string, when, now time.Time, pin state.Snapsh
 // readRecordSet reads a record's packages.json: a set whose every
 // package has its name, version, architecture, SHA-256 and size.
 func readRecordSet(name string) (state.PackageSet, error) {
-	f, err := os.Open(name) //nolint:gosec // the record's own folder
+	f, err := os.Open(name) //nolint:forbidigo,gosec // a record devvm wrote, in its data folder
 	if err != nil {
 		return state.PackageSet{}, err
 	}
@@ -770,7 +770,7 @@ type archiveList struct {
 // readArchiveList reads one of the archive's package lists, whose SHA-256
 // a verified InRelease gives, for the packages of want (by SHA-256).
 func readArchiveList(name string, want map[string]int64) (archiveList, error) {
-	f, err := os.Open(name) //nolint:gosec // in the build's own folder, a checked name
+	f, err := os.Open(name) //nolint:forbidigo,gosec // a list devvm wrote itself from a build's stream, in the build's own folder, by a checked name
 	if err != nil {
 		return archiveList{}, err
 	}
@@ -796,7 +796,7 @@ func readArchiveList(name string, want map[string]int64) (archiveList, error) {
 // keep writes one package file from r into the folder, checking that its
 // content's SHA-256 is sum, and returns its size.
 func (t *taken) keep(r io.Reader, sum string) (int64, error) {
-	f, err := os.OpenFile(t.dir+"/"+sum+".deb", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the folder's own, a checked name
+	f, err := os.OpenFile(t.dir+"/"+sum+".deb", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:forbidigo,gosec // a new file, O_EXCL, in the folder's own, by a checked name
 	if err != nil {
 		return 0, err
 	}

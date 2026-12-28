@@ -45,7 +45,7 @@ type Listed struct {
 // ReadLock reads the tools lock as it is, never resolving it: nil when
 // there's none yet (the zero Lock), a CorruptError when it isn't TOML.
 func (t Versions) ReadLock() (Lock, error) {
-	data, err := os.ReadFile(t.Dirs.ToolLock())
+	data, err := os.ReadFile(t.Dirs.ToolLock()) //nolint:forbidigo // the tools lock, in devvm's data folder
 	if errors.Is(err, fs.ErrNotExist) {
 		return Lock{}, nil
 	} else if err != nil {

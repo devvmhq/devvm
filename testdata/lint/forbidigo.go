@@ -1,4 +1,5 @@
-// Package lint breaks each of .golangci.yml's forbidigo rules once, on a
+// Package lint breaks each of .golangci.yml's forbidigo rules, once or
+// once for each form its pattern names that a mistake could take, on a
 // line ending in "// want forbidigo". mise run lint:code checks that
 // forbidigo reports those lines and no others.
 package lint
@@ -8,6 +9,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/netip"
 	"os"
@@ -57,6 +59,12 @@ func creates() (*os.File, error) { return os.Create("f") } // want forbidigo
 func truncates() int { return os.O_WRONLY | os.O_TRUNC } // want forbidigo
 
 func reads() ([]byte, error) { return os.ReadFile("f") } // want forbidigo
+
+func rootReads(r *os.Root) ([]byte, error) { return r.ReadFile("f") } // want forbidigo
+
+func rootFS(r *os.Root) fs.FS { return r.FS() } // want forbidigo
+
+func rootRoot(r *os.Root) (*os.Root, error) { return r.OpenRoot("d") } // want forbidigo
 
 func setsEnv() error { return os.Setenv("SSH_AUTH_SOCK", "/s") } // want forbidigo
 

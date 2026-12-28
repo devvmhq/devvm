@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/ubuntu"
 )
@@ -234,5 +237,29 @@ func TestDevvmCacheOwnImages(t *testing.T) {
 	}
 	if err := l.DeleteCache(t.Context(), []backend.CacheEntry{{Path: stale}}); err == nil || !regular(stale) {
 		t.Errorf("DeleteCache with an unreadable pin: %v, want its error and the image kept", err)
+	}
+}
+
+// What a VM whose project folder is or holds Lima's download cache can
+// leave there, a FIFO at an entry's url or at its image, is no entry of
+// devvm's and isn't copied, at once.
+func TestLimaCacheFIFO(t *testing.T) {
+	entry := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(entry, "url"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(entry, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := (limaCache{}).devvmEntry(entry, recorded{}, map[string]bool{}); ok {
+		t.Error("an entry whose url is a FIFO is devvm's")
+	}
+	src := filepath.Join(t.TempDir(), "data")
+	if err := syscall.Mkfifo(src, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := copyHashed(t.Context(), src, filepath.Join(t.TempDir(), "image"), 1<<20); !errors.Is(err, safefile.ErrNotRegular) {
+		t.Errorf("copyHashed from a FIFO: %v", err)
 	}
 }

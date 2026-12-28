@@ -14,7 +14,6 @@ import (
 	"io"
 	"io/fs"
 	"math"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -788,7 +787,9 @@ func (v vmLFS) have(ctx context.Context, objs []lfsObject) ([]lfsObject, error) 
 // that didn't come otherwise (failed), such as every one past the point
 // where the stream isn't what devvm asked for.
 func (v vmLFS) bring(ctx context.Context, common string, objs []lfsObject) (invalid, failed []string, err error) {
-	root, err := os.OpenRoot(common)
+	// A VM that writes the project folder can put a FIFO in the common
+	// dir's place, which this fails on at once.
+	root, err := safefile.OpenRoot(common)
 	if err != nil {
 		return nil, shorts(objs), err
 	}
@@ -811,15 +812,26 @@ func (v vmLFS) bring(ctx context.Context, common string, objs []lfsObject) (inva
 	return invalid, failed, err
 }
 
-// lfsMkdir makes a folder in root, as git-lfs makes its own.
-func lfsMkdir(root *os.Root) func(string) error {
-	return func(d string) error { return root.Mkdir(d, 0o755) }
+// lfsMkdir makes a folder in root, as git-lfs makes its own. What's there
+// already, a folder or not, is fs.ErrExist, for lfsCheckDirs to judge by
+// its Lstat (errLFSLink for anything but a folder).
+func lfsMkdir(root *safefile.Root) func(string) error {
+	return func(d string) error {
+		sub, err := root.MakeDir(d, 0o755)
+		if err == nil {
+			return sub.Close()
+		}
+		if _, lerr := root.Lstat(d); lerr == nil {
+			return fs.ErrExist
+		}
+		return err
+	}
 }
 
 // lfsReadStream reads objs from r, lfsSend's output, into the common dir
 // root (lfsReceive), as vmLFS.bring says, with the first error past an
 // object's.
-func lfsReadStream(root *os.Root, r *bufio.Reader, objs []lfsObject) (invalid, failed []string, err error) {
+func lfsReadStream(root *safefile.Root, r *bufio.Reader, objs []lfsObject) (invalid, failed []string, err error) {
 	for i, o := range objs {
 		got, herr := lfsHeader(r, o)
 		if herr != nil {
@@ -877,9 +889,9 @@ func lfsHeader(r *bufio.Reader, o lfsObject) (lfsState, error) {
 // way made where they aren't (mkdir) and checked (lfsCheckDirs), when its
 // SHA-256 is o's oid (else errLFSObject); the file goes otherwise. synced
 // reports whether r is past o, so the next object can be read.
-func lfsReceive(root *os.Root, r io.Reader, mkdir func(string) error, o lfsObject) (synced bool, err error) {
+func lfsReceive(root *safefile.Root, r io.Reader, mkdir func(string) error, o lfsObject) (synced bool, err error) {
 	tmp := filepath.Join("lfs", "tmp", "devvm-"+rand.Text())
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := root.Create(tmp, 0o600)
 	if err != nil {
 		return false, err
 	}

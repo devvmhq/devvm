@@ -431,7 +431,7 @@ func ParseToolFile(file string) (tool, version string, ok bool) {
 
 // SHA256File is the SHA-256 of a file, in hex.
 func SHA256File(path string) (string, error) {
-	f, err := os.Open(path) //nolint:gosec // the caller names the file
+	f, err := os.Open(path) //nolint:forbidigo,gosec // its callers' files, devvm's executable and a VM's CA; the tool build's image is hashed from its descriptor instead
 	if err != nil {
 		return "", err
 	}

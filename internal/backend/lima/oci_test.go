@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,7 +50,8 @@ func writeTar(t *testing.T, path string, files ...[2]string) {
 	}
 }
 
-// Docker's own image store names the config, containerd's the manifest.
+// Docker's own image store names the config, containerd's the manifest;
+// what isn't a regular file at the export's name is no export.
 func TestExportIs(t *testing.T) {
 	dir := t.TempDir()
 	h, m := strings.Repeat("a", 64), strings.Repeat("b", 64)
@@ -58,6 +60,15 @@ func TestExportIs(t *testing.T) {
 		[2]string{"index.json", `{"manifests":[{"digest":"sha256:` + m + `"}]}`})
 	old := filepath.Join(dir, "old.tar")
 	writeTar(t, old, [2]string{"manifest.json", `[{"Config":"` + h + `.json"}]`})
+	// Neither is an export docker save writes: a FIFO would hold the read,
+	// and a link leads elsewhere.
+	fifo, link := filepath.Join(dir, "fifo.tar"), filepath.Join(dir, "link.tar")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(both, link); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		file, id string
 		want     bool
@@ -70,6 +81,8 @@ func TestExportIs(t *testing.T) {
 		{old, "sha256:" + h, true},
 		{old, "sha256:" + m, false},
 		{filepath.Join(dir, "none.tar"), "sha256:" + h, false},
+		{fifo, "sha256:" + h, false},
+		{link, "sha256:" + h, false},
 	} {
 		if got := exportIs(c.file, c.id); got != c.want {
 			t.Errorf("exportIs(%s, %s) = %v", filepath.Base(c.file), c.id, got)
@@ -502,30 +515,144 @@ func writeConverted(t *testing.T, dir string) {
 	}
 }
 
+// convertedDirs are a conversion's vm and kept folders, vm holding what a
+// good conversion writes, kept empty, as convert makes them.
+func convertedDirs(t *testing.T) (vm, kept string) {
+	t.Helper()
+	out := t.TempDir()
+	vm, kept = filepath.Join(out, "vm"), filepath.Join(out, "kept")
+	writeConverted(t, vm)
+	if err := os.Mkdir(kept, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return vm, kept
+}
+
+// What a conversion wrote is checked, and what Lima boots is kept in the
+// kept folder, which is what converted's dir names; gnu has its glibc
+// version.
 func TestCheckConverted(t *testing.T) {
-	dir := t.TempDir()
-	writeConverted(t, dir)
-	if c, err := checkConverted(dir, "node:24"); err != nil || c.libc != "musl" || c.glibc != "" || c.cmdline != "root=/dev/vda rw console=hvc0" || c.dir != dir {
+	vm, kept := convertedDirs(t)
+	if c, err := checkConverted(vm, kept, "node:24"); err != nil || c.libc != "musl" || c.glibc != "" || c.cmdline != "root=/dev/vda rw console=hvc0" || c.dir != kept {
 		t.Fatalf("checkConverted = %+v, %v", c, err)
 	}
-	// gnu: with its glibc version.
-	gnu := t.TempDir()
-	writeConverted(t, gnu)
+	for _, f := range []string{"disk.raw", "kernel", "initrd"} {
+		if fi, err := os.Lstat(filepath.Join(kept, f)); err != nil || !fi.Mode().IsRegular() {
+			t.Errorf("kept %s: %v, %v", f, fi, err)
+		}
+	}
+	gnu, gnuKept := convertedDirs(t)
 	writeTestFile(t, filepath.Join(gnu, "libc"), "gnu\n")
 	writeTestFile(t, filepath.Join(gnu, "glibc"), "2.36\n")
-	if c, err := checkConverted(gnu, "node:24"); err != nil || c.libc != "gnu" || c.glibc != "2.36" {
+	if c, err := checkConverted(gnu, gnuKept, "node:24"); err != nil || c.libc != "gnu" || c.glibc != "2.36" {
 		t.Fatalf("checkConverted (gnu) = %+v, %v", c, err)
 	}
+}
+
+// A real build's disk is gigabytes and its kernel and initrd megabytes:
+// none of them has a cap.
+func TestCheckConvertedLarge(t *testing.T) {
+	vm, kept := convertedDirs(t)
+	for name, size := range map[string]int64{"disk.raw": 20 << 30, "kernel": 64 << 20, "initrd": 64 << 20} {
+		if err := os.Truncate(filepath.Join(vm, name), size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := checkConverted(vm, kept, "node:24"); err != nil {
+		t.Fatalf("large files: %v", msg.NamesOf(err))
+	}
+}
+
+// Whatever the conversion VM leaves in place of one of its files, a link
+// to a host file, a FIFO or a text file past its cap, is refused, naming
+// the file, without waiting on the FIFO, and the host file is unchanged.
+func TestCheckConvertedHostile(t *testing.T) {
 	secret := filepath.Join(t.TempDir(), "secret")
 	writeTestFile(t, secret, "hostile")
+	gnu := func(d string) { writeTestFile(t, filepath.Join(d, "libc"), "gnu\n") }
+	type plant struct {
+		name, file string
+		bad        func(dir string)
+	}
+	var cases []plant
+	for _, f := range []string{"disk.raw", "kernel", "initrd", "cmdline", "libc", "glibc"} {
+		replace := func(d string, with func(string) error) {
+			if f == "glibc" {
+				gnu(d)
+			}
+			_ = os.Remove(filepath.Join(d, f))
+			if err := with(filepath.Join(d, f)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cases = append(cases,
+			plant{"a link to a host file", f, func(d string) {
+				replace(d, func(p string) error { return os.Symlink(secret, p) })
+			}},
+			plant{"a FIFO", f, func(d string) {
+				replace(d, func(p string) error { return syscall.Mkfifo(p, 0o600) })
+			}})
+	}
+	long := strings.Repeat("\n", maxSmallOutput)
+	cases = append(cases,
+		plant{"musl, then newlines past the cap", "libc", func(d string) { writeTestFile(t, filepath.Join(d, "libc"), "musl"+long) }},
+		plant{"2.36, then newlines past the cap", "glibc", func(d string) {
+			gnu(d)
+			writeTestFile(t, filepath.Join(d, "glibc"), "2.36"+long)
+		}},
+		plant{"a command line of its pattern's characters past the cap", "cmdline", func(d string) {
+			writeTestFile(t, filepath.Join(d, "cmdline"), strings.Repeat("a", maxSmallOutput+1))
+		}})
+	for _, c := range cases {
+		vm, kept := convertedDirs(t)
+		c.bad(vm)
+		_, err := checkConverted(vm, kept, "node:24")
+		if want := "convert_bad_output file=" + c.file + " from=node:24"; err == nil || msg.NamesOf(err) != want {
+			t.Errorf("%s at %s: %v, want %s", c.name, c.file, err, want)
+		}
+	}
+	if data, _ := os.ReadFile(secret); string(data) != "hostile" { //nolint:gosec // the test's own file
+		t.Error("the host file changed")
+	}
+}
+
+// A process the conversion left behind that holds vm/disk.raw open can't
+// change what Lima boots once it's checked: converted's dir is kept, and
+// on macOS a write through the old file's descriptor, as a qcow2 header,
+// doesn't reach the kept disk; on Linux the kept disk is vm's own file,
+// renamed, as nothing confines a build there.
+func TestCheckConvertedKept(t *testing.T) {
+	vm, kept := convertedDirs(t)
+	held, err := os.OpenFile(filepath.Join(vm, "disk.raw"), os.O_WRONLY, 0) //nolint:gosec // the test's own file
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	c, err := checkConverted(vm, kept, "node:24")
+	if err != nil || c.dir != kept {
+		t.Fatalf("checkConverted = %+v, %v", c, err)
+	}
+	if runtime.GOOS != "darwin" {
+		if _, err := os.Lstat(filepath.Join(vm, "disk.raw")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("vm still holds disk.raw: %v", err)
+		}
+		return
+	}
+	if _, err := held.WriteAt([]byte("QFI\xfb"), 0); err != nil {
+		t.Fatal(err)
+	}
+	disk, err := os.ReadFile(filepath.Join(kept, "disk.raw")) //nolint:gosec // the test's own file
+	if err != nil || len(disk) < 4 || string(disk[:4]) == "QFI\xfb" {
+		t.Errorf("the write reached the kept disk: %q, %v", disk[:min(len(disk), 4)], err)
+	}
+}
+
+// What a conversion gets wrong is refused, naming the file.
+func TestCheckConvertedBad(t *testing.T) {
 	for _, c := range []struct {
 		name, file string
 		bad        func(dir string)
 	}{
-		{"a symlink to a host file", "disk.raw", func(d string) {
-			_ = os.Remove(filepath.Join(d, "disk.raw"))
-			_ = os.Symlink(secret, filepath.Join(d, "disk.raw"))
-		}},
 		{"a folder", "kernel", func(d string) {
 			_ = os.Remove(filepath.Join(d, "kernel"))
 			_ = os.Mkdir(filepath.Join(d, "kernel"), 0o700)
@@ -563,16 +690,12 @@ func TestCheckConverted(t *testing.T) {
 			_ = os.Symlink(fifo, filepath.Join(d, "glibc"))
 		}},
 	} {
-		d := t.TempDir()
-		writeConverted(t, d)
-		c.bad(d)
-		_, err := checkConverted(d, "node:24")
+		vm, kept := convertedDirs(t)
+		c.bad(vm)
+		_, err := checkConverted(vm, kept, "node:24")
 		if want := "convert_bad_output file=" + c.file + " from=node:24"; err == nil || msg.NamesOf(err) != want {
 			t.Errorf("%s: %v, want %s", c.name, err, want)
 		}
-	}
-	if data, _ := os.ReadFile(secret); string(data) != "hostile" { //nolint:gosec // the test's own file
-		t.Error("the host file changed")
 	}
 }
 

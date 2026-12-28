@@ -231,7 +231,7 @@ func addPinEvent(file string, e backend.PinEvent) error {
 		return nil
 	}
 	b, _ := json.Marshal(e)
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) //nolint:gosec // devvm's own, in the VM's run folder
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) //nolint:forbidigo,gosec // the pin events file, appended to, in the VM's run folder
 	if err != nil {
 		return err
 	}
@@ -264,7 +264,9 @@ func Drop(qemu string, args []string) error {
 // read-only (backend.Run.ReadOnly), and all of them (Mounted), what its
 // pins hold. nil when there's no such QEMU to read.
 func qemuMounts(pidFile string) (readOnly, mounted []string) {
-	b, err := os.ReadFile(pidFile) //nolint:gosec // Lima's own, in the VM's Lima folder
+	// In the VM's Lima folder, which its hostagent writes: never a link, a
+	// FIFO or more than a pid.
+	b, err := safefile.Read(pidFile, pidFileMax, safefile.Opts{})
 	if err != nil {
 		return nil, nil
 	}
@@ -272,7 +274,7 @@ func qemuMounts(pidFile string) (readOnly, mounted []string) {
 	if err != nil || pid <= 0 {
 		return nil, nil
 	}
-	info, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/mountinfo")
+	info, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/mountinfo") //nolint:forbidigo // /proc/PID/mountinfo
 	if err != nil {
 		return nil, nil
 	}

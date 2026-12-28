@@ -144,7 +144,7 @@ type keyOverlay struct {
 // name in devvm's files.
 func (o keyOverlay) Open(name string) (fs.File, error) {
 	if name == ubuntu.ArchiveKeyring {
-		return os.Open(o.key)
+		return os.Open(o.key) //nolint:forbidigo // a test build's DEVVM_ARCHIVE_KEY
 	}
 	return o.FS.Open(name)
 }

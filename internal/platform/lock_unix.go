@@ -66,7 +66,7 @@ func LockFileInherited(ctx context.Context, path string, waiting Waiting) (f *os
 // holds the lock, shared or exclusive.
 func TryLockFile(path string) (unlock func(), ok bool, err error) {
 	for {
-		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // devvm's own lock file
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600) //nolint:forbidigo,gosec // a lock file of devvm's
 		if err != nil {
 			return nil, false, err
 		}
@@ -89,7 +89,7 @@ func TryLockFile(path string) (unlock func(), ok bool, err error) {
 // LockHeld reports whether another process holds path's lock
 // exclusively; false when there's no such file.
 func LockHeld(path string) (bool, error) {
-	f, err := os.OpenFile(path, os.O_RDWR, 0) //nolint:gosec // devvm's own lock file
+	f, err := os.OpenFile(path, os.O_RDWR, 0) //nolint:forbidigo,gosec // a lock file of devvm's
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	} else if err != nil {
@@ -122,7 +122,7 @@ func lockedFile(ctx context.Context, path string, how int, waiting Waiting) (*os
 		}
 	}()
 	for {
-		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // devvm's own lock file
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600) //nolint:forbidigo,gosec // a lock file of devvm's
 		if err != nil {
 			return nil, err
 		}
@@ -150,7 +150,7 @@ func LockDir(ctx context.Context, dir string, waiting Waiting) (unlock func(), e
 			end()
 		}
 	}()
-	f, err := os.Open(dir) //nolint:gosec // a folder, locked, never read
+	f, err := os.Open(dir) //nolint:forbidigo,gosec // a folder, locked, never read
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +164,7 @@ func LockDir(ctx context.Context, dir string, waiting Waiting) (unlock func(), e
 // TryLockDir is LockDir without waiting: ok is false while another holds
 // the lock.
 func TryLockDir(dir string) (unlock func(), ok bool, err error) {
-	f, err := os.Open(dir) //nolint:gosec // a folder, locked, never read
+	f, err := os.Open(dir) //nolint:forbidigo,gosec // a folder, locked, never read
 	if err != nil {
 		return nil, false, err
 	}

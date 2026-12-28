@@ -11,7 +11,7 @@ import (
 // first, from /proc. One that's ending, or ended and not yet reaped, has
 // none there: an error, as on macOS.
 func ProcessArgs(pid int) ([]string, error) {
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline") //nolint:forbidigo // /proc
 	if err != nil {
 		return nil, err
 	}

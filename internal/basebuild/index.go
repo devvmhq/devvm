@@ -193,7 +193,7 @@ func copyChecked(from, to string, f baseindex.File) error {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	o, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // G302, G304: a new file of what's published, in --out
+	o, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:forbidigo,gosec // G302, G304: a new file in --out, of what's published
 	if err != nil {
 		return err
 	}

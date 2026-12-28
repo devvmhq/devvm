@@ -83,7 +83,7 @@ func (Exports) writeFolder(export, dir string, tier netpolicy.Tier) error {
 // record reads the file beside an export: the project folder it names,
 // "" without one, and the network tier its VM had, "" without one.
 func (Exports) record(export string) (string, netpolicy.Tier) {
-	data, err := os.ReadFile(paths.ExportFolder(export))
+	data, err := os.ReadFile(paths.ExportFolder(export)) //nolint:forbidigo // the .folder file devvm wrote, in its exports folder
 	if err != nil {
 		return "", ""
 	}

@@ -98,7 +98,7 @@ func (a *app) upgrader() (upgrade.Upgrader, error) {
 	}
 	src.Client.Trust(pool) // nil keeps this machine's own CAs alone
 	if o.CA != "" {
-		pem, err := os.ReadFile(o.CA)
+		pem, err := os.ReadFile(o.CA) //nolint:forbidigo // --ca's file, parsed as certificates here and sent nowhere
 		if err != nil {
 			return upgrade.Upgrader{}, err
 		}

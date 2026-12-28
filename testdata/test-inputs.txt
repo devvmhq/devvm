@@ -77,6 +77,7 @@ internal/proxy/nixcache.go         e2e:nix
 internal/from/**                   e2e:from
 internal/backend/lima/oci.go       e2e:from
 assets/oci/**                      e2e:from
+internal/platform/keep*.go         e2e:from e2e:tools
 internal/vm/link*.go               e2e:link
 internal/vm/groups.go              e2e:link
 internal/cli/link*.go              e2e:link

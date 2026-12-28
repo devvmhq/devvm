@@ -20,7 +20,7 @@ func Lock(*os.File) error { return nil }
 // (os.ErrExist). staging is macOS's; with times, the file gets its
 // modification time.
 func CreateLocked(path, _ string, data []byte, times os.FileInfo) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // a new file made where nothing was, never through a link there (O_EXCL)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:forbidigo,gosec // a new file made where nothing was, never through a link there (O_EXCL)
 	if err != nil {
 		return err
 	}

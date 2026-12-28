@@ -145,7 +145,7 @@ func (l *host) kvmProblem() (backend.Problem, bool) {
 	if _, err := os.Stat(l.KVM); err != nil {
 		return backend.Problem{Key: "kvm", Msg: msg.NoKVM()}, true
 	}
-	f, err := os.OpenFile(l.KVM, os.O_RDWR, 0)
+	f, err := os.OpenFile(l.KVM, os.O_RDWR, 0) //nolint:forbidigo // /dev/kvm, opened to see whether the user may, never read
 	if err == nil {
 		_ = f.Close()
 		return backend.Problem{}, false

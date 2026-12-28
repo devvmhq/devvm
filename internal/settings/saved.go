@@ -15,7 +15,7 @@ import (
 // field devvm doesn't know is ignored, and one devvm can't use is a
 // state.CorruptError naming the file and the field.
 func readSaved(path string) (Values, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // paths come from paths.Dirs
+	data, err := os.ReadFile(path) //nolint:forbidigo,gosec // settings.json, in devvm's config folder, at a path from paths.Dirs
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return Values{}, nil

@@ -47,7 +47,7 @@ type Known struct {
 // the next check writes again.
 func ReadKnown(d paths.Dirs) Known {
 	var k Known
-	data, err := os.ReadFile(d.KernelCheck())
+	data, err := os.ReadFile(d.KernelCheck()) //nolint:forbidigo // a record devvm wrote, in its data folder
 	word := func(s string) bool { return s == "" || baseindex.IsBundleWord(s) }
 	if err != nil || json.Unmarshal(data, &k) != nil || !word(k.Newest) || !word(k.Published) {
 		return Known{}

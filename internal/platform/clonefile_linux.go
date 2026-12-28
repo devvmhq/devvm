@@ -14,12 +14,12 @@ const noFollow = unix.O_NOFOLLOW
 // blocks on a file system that has them (Btrfs, XFS), a link at src not
 // followed: elsewhere it fails, leaving no dst.
 func cloneFile(src, dst string) error {
-	in, err := os.OpenFile(src, os.O_RDONLY|noFollow, 0) //nolint:gosec // the caller's own file
+	in, err := os.OpenFile(src, os.O_RDONLY|noFollow, 0) //nolint:forbidigo,gosec // its callers' files, devvm's images, opened through no link
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL|noFollow, 0o600) //nolint:gosec // the caller's own new file
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL|noFollow, 0o600) //nolint:forbidigo,gosec // a new file, its caller's
 	if err != nil {
 		return err
 	}

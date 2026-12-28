@@ -654,7 +654,7 @@ func storeOwn(config, store, rel string, keep func(fs.DirEntry) bool, take bool)
 		return nil, err
 	}
 	defer func() { _ = dir.Close() }()
-	es, err := fs.ReadDir(dir.FS(), ".")
+	es, err := fs.ReadDir(dir.FS(), ".") //nolint:forbidigo // the agent store, in devvm's config folder
 	if err != nil {
 		return nil, err
 	}

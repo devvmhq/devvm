@@ -313,7 +313,7 @@ func (s snapshotPins) keepRecord(pin state.SnapshotPin, dir string) error {
 		return err
 	}
 	for _, n := range ins {
-		b, err := os.ReadFile(n) //nolint:gosec // the record's own folder, a name its take checked
+		b, err := os.ReadFile(n) //nolint:forbidigo,gosec // a record devvm wrote, in its data folder, by a name its take checked
 		if err != nil {
 			return err
 		}
@@ -334,7 +334,7 @@ func (s snapshotPins) keepRecord(pin state.SnapshotPin, dir string) error {
 		return err
 	}
 	for _, n := range names {
-		b, err := os.ReadFile(n) //nolint:gosec // the record's own folder, a name its take checked
+		b, err := os.ReadFile(n) //nolint:forbidigo,gosec // a record devvm wrote, in its data folder, by a name its take checked
 		if err != nil {
 			return err
 		}
@@ -481,7 +481,7 @@ func (s snapshotPins) names(at string, named map[string]bool) error {
 // readStored reads the stored file at name, unpacked, which must have the
 // SHA-256 sum.
 func readStored(name, sum string) ([]byte, error) {
-	f, err := os.Open(name) //nolint:gosec // a path from paths.Dirs, a SHA-256's name
+	f, err := os.Open(name) //nolint:forbidigo,gosec // a file devvm stored, by its SHA-256's name, at a path from paths.Dirs
 	if err != nil {
 		return nil, err
 	}

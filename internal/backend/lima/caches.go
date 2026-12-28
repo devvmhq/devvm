@@ -20,6 +20,7 @@ import (
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/ubuntu"
 )
@@ -218,7 +219,7 @@ func (l limaCache) templated(dir string) (map[string]bool, error) {
 			// Not a template devvm can read whole.
 			return nil, fmt.Errorf("lima: template %s is over %d bytes", p, templateMax)
 		}
-		data, err := os.ReadFile(p) //nolint:gosec // Lima's own templates, read only
+		data, err := os.ReadFile(p) //nolint:forbidigo,gosec // Lima's own templates, in the folders limactl info names, which no VM writes
 		if err != nil {
 			return nil, err
 		}
@@ -281,6 +282,9 @@ func limaTemplates() string {
 	return filepath.Join(filepath.Dir(filepath.Dir(path)), "share", "lima", "templates")
 }
 
+// cacheURLMax caps what's read of a cache entry's url file: one address.
+const cacheURLMax = 64 << 10
+
 // devvmEntry reports whether a cache entry is devvm's to free, with its
 // address: a folder, unchanged for an hour, whose url hashes to its name
 // and is devvm's address for a cloud image that a record of devvm's
@@ -296,7 +300,9 @@ func (l limaCache) devvmEntry(path string, keep recorded, tmpl map[string]bool) 
 	if err != nil || !fi.IsDir() || time.Since(fi.ModTime()) < cacheRecent {
 		return "", false
 	}
-	data, err := os.ReadFile(filepath.Join(path, "url")) //nolint:gosec // Lima's cache, read only
+	// Lima's download cache, which a project folder may be or hold: never
+	// read through a link or waiting on a FIFO.
+	data, err := safefile.Read(filepath.Join(path, "url"), cacheURLMax, safefile.Opts{})
 	if err != nil {
 		return "", false
 	}

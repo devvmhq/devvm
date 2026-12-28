@@ -186,7 +186,7 @@ func WriteFileIn(root *os.Root, name string, data []byte, mode os.FileMode) erro
 		return fmt.Errorf("writing %s: %w", name, err)
 	}
 	tmp := filepath.Join(dir, "."+filepath.Base(name)+".tmp-"+rand.Text())
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:forbidigo // a new file, O_EXCL
 	if err != nil {
 		return fmt.Errorf("writing %s: %w", name, err)
 	}
@@ -198,7 +198,7 @@ func WriteFileIn(root *os.Root, name string, data []byte, mode os.FileMode) erro
 // written after, never outlives them in a power cut. It can take as long
 // as the disk needs for the whole file.
 func PlaceReadOnly(from, to string) error {
-	f, err := os.OpenFile(from, os.O_RDWR, 0) //nolint:gosec // devvm's own new file, in its own folder
+	f, err := os.OpenFile(from, os.O_RDWR, 0) //nolint:forbidigo,gosec // devvm's new file, in its own folder, opened to sync it
 	if err != nil {
 		return err
 	}

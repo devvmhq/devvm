@@ -21,7 +21,7 @@ const unpackCap = 512 << 20
 // 644. An archive with anything else in it (a link, a folder below top, a
 // path out of it) is refused, and so is one without devvm.
 func unpack(archive, top, dir string) (err error) {
-	f, err := os.Open(archive) //nolint:gosec // the archive this run downloaded and checked
+	f, err := os.Open(archive) //nolint:forbidigo,gosec // the archive this run downloaded and checked
 	if err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func writeEntry(r io.Reader, path string, exe bool) error {
 	if exe {
 		mode = 0o755
 	}
-	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) //nolint:gosec // a new file in the folder unpack made
+	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) //nolint:forbidigo,gosec // a new file, O_EXCL, in the folder unpack made
 	if err != nil {
 		return err
 	}

@@ -182,7 +182,7 @@ var errNoMise = errors.New("no " + miseInArchive + " in mise's archive")
 // pin names (sum): hashed again through the descriptor it's then read by,
 // so the bytes it unpacks are the ones it checked.
 func unpackMise(archive, sum, out string) error {
-	f, err := os.Open(archive) //nolint:gosec // devvm's own download, in a folder of its own
+	f, err := os.Open(archive) //nolint:forbidigo,gosec // mise's download, in a folder of devvm's own
 	if err != nil {
 		return err
 	}
@@ -217,7 +217,7 @@ func unpackMise(archive, sum, out string) error {
 		}
 		// What a killed run left goes first.
 		_ = os.Remove(out)
-		w, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // devvm's own folder
+		w, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:forbidigo,gosec // a new file, O_EXCL, in devvm's own folder
 		if err != nil {
 			return err
 		}
@@ -455,7 +455,7 @@ func (t Versions) lockTool(ctx context.Context, mise, dir, tool string, platform
 
 // logSays reports whether the log of mise's runs in dir has text.
 func logSays(dir, text string) bool {
-	log, err := os.ReadFile(filepath.Join(dir, miseLog)) //nolint:gosec // mise's log, in devvm's own folder
+	log, err := os.ReadFile(filepath.Join(dir, miseLog)) //nolint:forbidigo,gosec // host mise's log, in devvm's temp folder
 	return err == nil && bytes.Contains(log, []byte(text))
 }
 

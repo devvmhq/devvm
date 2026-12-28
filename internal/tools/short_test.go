@@ -2,11 +2,13 @@ package tools
 
 import (
 	"encoding/binary"
+	"io"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/devvmhq/devvm/internal/paths"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/state"
 )
 
@@ -41,12 +43,17 @@ func TestCutShort(t *testing.T) {
 	} {
 		p := filepath.Join(dir, tc.name)
 		write(t, p, tc.data)
-		if got := cutShort(p); got != tc.short {
+		f, err := safefile.Open(p, safefile.Opts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cutShort(f); got != tc.short {
 			t.Errorf("%s: cut short %v, want %v", tc.name, got, tc.short)
 		}
-	}
-	if cutShort(filepath.Join(dir, "missing")) {
-		t.Error("a missing file is cut short")
+		if at, err := f.Seek(0, io.SeekCurrent); err != nil || at != 0 {
+			t.Errorf("%s: read from offset %d, %v", tc.name, at, err)
+		}
+		_ = f.Close()
 	}
 }
 

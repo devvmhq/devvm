@@ -6,6 +6,7 @@ package lima
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/x509"
@@ -34,6 +35,7 @@ import (
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/ports"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/settings"
 	"github.com/devvmhq/devvm/internal/shell"
 	"github.com/devvmhq/devvm/internal/state"
@@ -1028,6 +1030,10 @@ func sshLogin() []backend.SSHOption {
 	}
 }
 
+// sshConfigMax caps what's read of a VM's ssh.config, which Lima writes in
+// a few hundred bytes.
+const sshConfigMax = 64 << 10
+
 // SSH returns how ssh reaches a running VM: this machine's loopback at
 // the ssh port Lima lists for it, Lima's own key (_config/user), its
 // login options (sshLogin), and the user in the ssh config Lima keeps for
@@ -1045,12 +1051,13 @@ func (l *machines) SSH(ctx context.Context, vm vmname.VM) (backend.SSHTarget, er
 	if in.SSHConfigFile == "" {
 		return t, nil
 	}
-	f, err := os.Open(in.SSHConfigFile)
+	// Read through safefile, as a hostagent the VM took over could leave a
+	// FIFO or a link there.
+	data, err := safefile.Read(in.SSHConfigFile, sshConfigMax, safefile.Opts{})
 	if err != nil {
 		return backend.SSHTarget{}, err
 	}
-	defer func() { _ = f.Close() }()
-	s := bufio.NewScanner(f)
+	s := bufio.NewScanner(bytes.NewReader(data))
 	for s.Scan() {
 		k, raw, _ := strings.Cut(strings.TrimSpace(s.Text()), " ")
 		if strings.EqualFold(k, "user") {

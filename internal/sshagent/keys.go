@@ -78,7 +78,7 @@ func (f keysFile) with(keys []AddedKey, loaded string) keysFile {
 // state.CorruptError naming the file.
 func (a *Agent) read() (keysFile, error) {
 	path := a.Dirs.AgentKeys()
-	data, err := os.ReadFile(path) //nolint:gosec // paths come from paths.Dirs
+	data, err := os.ReadFile(path) //nolint:forbidigo,gosec // agent-keys.json, in devvm's config folder, at a path from paths.Dirs
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return keysFile{}, nil

@@ -102,7 +102,7 @@ func checkLayout(ctx context.Context, d paths.Dirs, current int, ms []Migration)
 // readVersion reads a layout version file: a whole number from 1 up. A
 // missing file is an error that matches fs.ErrNotExist.
 func readVersion(path string) (int, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // paths come from paths.Dirs
+	data, err := os.ReadFile(path) //nolint:forbidigo,gosec // devvm's layout version, in its data folder, at a path from paths.Dirs
 	if err != nil {
 		return 0, err
 	}

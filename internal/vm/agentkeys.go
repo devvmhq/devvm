@@ -301,14 +301,17 @@ func (ks *keyFiles) add(k keyFile, fi fs.FileInfo) {
 }
 
 // readSome returns a folder's entries: none when it can't be read, and an
-// error when it has more than most, of which it reads no more.
+// error when it has more than most, of which it reads no more. A VM whose
+// project folder holds an agent's folder can put something else in its
+// place, so it's opened as a folder alone (safefile.OpenRoot), and a FIFO
+// there fails at once.
 func readSome(dir string, most int) ([]fs.DirEntry, error) {
-	f, err := os.Open(dir) //nolint:gosec // an agent's folder in the home folder
+	r, err := safefile.OpenRoot(dir)
 	if err != nil {
 		return nil, nil // not there, or not the user's to read, so no link leads into it either
 	}
-	defer func() { _ = f.Close() }()
-	es, _ := f.ReadDir(most + 1) // what was read before an error counts
+	defer func() { _ = r.Close() }()
+	es, _ := r.ReadDirN(most + 1) // what was read before an error counts
 	if len(es) > most {
 		return nil, errFolderTooMany
 	}
@@ -560,7 +563,7 @@ func takeKeyCopies(ctx context.Context, d paths.Dirs, r msg.Reporter, a string, 
 	defer func() { _ = root.Close() }()
 	// read is what's at p, nil for what isn't there or isn't the user's to read.
 	read := func(p string) ([]byte, error) {
-		data, err := fs.ReadFile(root.FS(), p)
+		data, err := fs.ReadFile(root.FS(), p) //nolint:forbidigo // the agent store, in devvm's config folder
 		if errors.Is(err, fs.ErrPermission) || errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
@@ -608,7 +611,7 @@ func takeKeyCopies(ctx context.Context, d paths.Dirs, r msg.Reporter, a string, 
 		if !inStore(d.Config, store, rel) {
 			continue
 		}
-		if err := fs.WalkDir(root.FS(), rel, visit); err != nil {
+		if err := fs.WalkDir(root.FS(), rel, visit); err != nil { //nolint:forbidigo // the agent store, in devvm's config folder
 			return err
 		}
 	}
@@ -677,7 +680,7 @@ func warnHeldKeys(ctx context.Context, d paths.Dirs, r msg.Reporter, a string) e
 		if !inStore(d.Config, store, rel) {
 			continue
 		}
-		err := fs.WalkDir(root.FS(), rel, func(p string, e fs.DirEntry, err error) error {
+		err := fs.WalkDir(root.FS(), rel, func(p string, e fs.DirEntry, err error) error { //nolint:forbidigo // the agent store, in devvm's config folder
 			switch {
 			case ctx.Err() != nil:
 				return ctx.Err()
@@ -686,7 +689,7 @@ func warnHeldKeys(ctx context.Context, d paths.Dirs, r msg.Reporter, a string) e
 			case err != nil || !e.Type().IsRegular():
 				return err
 			}
-			data, err := fs.ReadFile(root.FS(), p)
+			data, err := fs.ReadFile(root.FS(), p) //nolint:forbidigo // the agent store, in devvm's config folder
 			if errors.Is(err, fs.ErrPermission) {
 				return nil
 			} else if err != nil {

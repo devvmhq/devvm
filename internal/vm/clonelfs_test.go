@@ -12,9 +12,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/safefile"
 )
 
 // lfsFile writes an LFS pointer for content at name in the repo at dir,
@@ -134,6 +136,42 @@ func TestLFSHeader(t *testing.T) {
 		if (err != nil) != c.fail || !c.fail && got != c.want {
 			t.Errorf("%q: %v, %v", c.in, got, err)
 		}
+	}
+}
+
+// A FIFO in the common dir's place, as a VM that writes the project folder
+// can leave, fails bring at once, every object failed; and lfsMkdir makes
+// a folder, takes one that's there, and leaves anything else, a link to a
+// folder included, for lfsCheckDirs to refuse (errLFSLink).
+func TestLFSBringNotFolder(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "common")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	objs := []lfsObject{{oid: strings.Repeat("a", 64), size: 1}}
+	if _, failed, err := (vmLFS{}).bring(t.Context(), fifo, objs); err == nil || len(failed) != 1 {
+		t.Errorf("bring into a FIFO: %q, %v", failed, err)
+	}
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "there"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	root, err := safefile.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := lfsCheckDirs(root.Lstat, lfsMkdir(root), "new", "there"); err != nil {
+		t.Errorf("a new folder and one there: %v", err)
+	}
+	if fi, err := os.Lstat(filepath.Join(dir, "new")); err != nil || !fi.IsDir() {
+		t.Errorf("made %v, %v", fi, err)
+	}
+	if err := lfsCheckDirs(root.Lstat, lfsMkdir(root), "link"); !errors.Is(err, errLFSLink) {
+		t.Errorf("a link to a folder: %v", err)
 	}
 }
 

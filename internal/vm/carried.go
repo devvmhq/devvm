@@ -111,7 +111,7 @@ func (e carried) restore(ctx context.Context, t *target, n int64) error {
 	e.Info(msg.RestoringCarried(carriedDir, vm))
 	defer e.Status(msg.RestoringCarried(carriedDir, vm))()
 	failed := msg.RemakeCarriedRestoreFailed(carriedDir, vm)
-	f, err := os.Open(e.Dirs.VM(vm).Saved().Carried())
+	f, err := os.Open(e.Dirs.VM(vm).Saved().Carried()) //nolint:forbidigo // a file devvm wrote itself from the VM's stream, in its data folder
 	if err != nil {
 		return e.failed(ctx, err, failed)
 	}

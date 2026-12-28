@@ -8,13 +8,17 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
 	"github.com/devvmhq/devvm/internal/backend/backendtest"
 	"github.com/devvmhq/devvm/internal/image"
+	"github.com/devvmhq/devvm/internal/msg"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/state"
+	"github.com/devvmhq/devvm/internal/vmname"
 )
 
 // keyEnv is testEnv with devvm's features fzf, omb and tools, devvm's
@@ -281,6 +285,63 @@ func TestUserLayerGetsThePrelude(t *testing.T) {
 	remove(t, filepath.Join(b.Dirs.Layers(), "foo.sh"))
 	if _, err := b.LayerData("foo"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a deleted layer: %v", err)
+	}
+}
+
+// A user's layer can be a link, which can lead into a project folder: one
+// that leads to a FIFO fails at once, never waited on, and one past its
+// cap is refused; one that leads to a script is read.
+func TestUserLayerLinked(t *testing.T) {
+	b := keyEnv(t, "")
+	layer := filepath.Join(b.Dirs.Layers(), "foo.sh")
+	remove(t, layer)
+	dir := t.TempDir()
+	script := filepath.Join(dir, "foo.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/bash\necho foo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(script, layer); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := b.LayerData("foo"); err != nil || string(data) != ran("#!/bin/bash\necho foo\n") {
+		t.Errorf("a linked layer: %q, %v", data, err)
+	}
+	if err := os.WriteFile(script, make([]byte, layerScriptMax+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.LayerData("foo"); !errors.Is(err, safefile.ErrTooLong) {
+		t.Errorf("a layer past its cap: %v", err)
+	}
+	remove(t, script)
+	if err := syscall.Mkfifo(script, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.LayerData("foo"); !errors.Is(err, safefile.ErrNotRegular) {
+		t.Errorf("a link to a FIFO: %v", err)
+	}
+	// One that Resolve refuses, as one leading into a VM's project folder
+	// or one it can't check, isn't read; one it resolves is read where it
+	// resolved, following no link there.
+	remove(t, script)
+	if err := os.WriteFile(script, []byte("#!/bin/bash\necho foo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for vm, want := range map[vmname.VM]string{
+		"devvm-dot-0123456789abc0": "layer_link_via_vm file=" + layer + " layer=foo vm=devvm-dot-0123456789abc0",
+		"":                         "layer_unchecked file=" + layer + " layer=foo why=a state",
+	} {
+		b.Resolve = func(string) (string, vmname.VM, string, bool) { return "", vm, "a state", false }
+		if _, err := b.LayerData("foo"); msg.NamesOf(err) != want {
+			t.Errorf("refused: %v, want %s", msg.NamesOf(err), want)
+		}
+	}
+	b.Resolve = func(string) (string, vmname.VM, string, bool) { return layer, "", "", true }
+	if _, err := b.LayerData("foo"); !errors.Is(err, safefile.ErrNotRegular) {
+		t.Errorf("resolved to the link itself, which isn't followed: %v", err)
+	}
+	b.Resolve = func(string) (string, vmname.VM, string, bool) { return script, "", "", true }
+	if data, err := b.LayerData("foo"); err != nil || string(data) != ran("#!/bin/bash\necho foo\n") {
+		t.Errorf("resolved: %q, %v", data, err)
 	}
 }
 

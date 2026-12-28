@@ -177,10 +177,13 @@ func programs(ctx context.Context, s snapshot) []string {
 			out = append(out, key)
 		}
 	}
+	// The hooks folder of a repo the VM made, for its first names alone:
+	// opened as a folder (safefile.OpenRoot), so a FIFO there fails at once,
+	// and a link to a folder is followed, as git follows it.
 	var entries []os.DirEntry
-	if f, err := os.Open(filepath.Join(common, "hooks")); err == nil { //nolint:gosec,forbidigo // a folder, for its first names alone: no file in it is read
-		entries, _ = f.ReadDir(maxWatchEntries)
-		_ = f.Close()
+	if r, err := safefile.OpenRoot(filepath.Join(common, "hooks")); err == nil {
+		entries, _ = r.ReadDirN(maxWatchEntries)
+		_ = r.Close()
 	}
 	slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 	for _, e := range entries {

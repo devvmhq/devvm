@@ -16,7 +16,7 @@ devvm writes these entries to `~/.local/share/devvm/ssh_config` each time it lau
 Include ~/.local/share/devvm/ssh_config
 ```
 
-You can also point ssh at the file, as in `ssh -F ~/.local/share/devvm/ssh_config devvm-website`. `devvm host`, `devvm code`, `devvm cursor` and a new [`--clone`](clone.md) VM offer to add the line in a terminal, and without one, they show it.
+You can also point ssh at the file, as in `ssh -F ~/.local/share/devvm/ssh_config devvm-website`. `devvm host`, `devvm code`, `devvm cursor` and a new [`--clone`](clone.md) VM offer to add the line in a terminal, and without one, they show it. When `~/.ssh/config` is a link, such as into a dotfiles repo, devvm adds the line to the file it leads to. It shows the line for you to add yourself instead when that file, or a link on the way, is in a VM's project folder, because that VM could change which file of yours gets the line, when devvm can't read every VM's state to check, and when the file changes while devvm reads it.
 
 - **Only running VMs are listed.** A stopped VM's port is free for any program on this machine to take, so an entry for it could hand your connection, and your agent, to that program. Start the VM with `devvm host` or `devvm` before you connect from an editor.
 - **Each entry checks the VM's own host keys,** which devvm reads from the VM once each time it starts and keeps in the VM's folder, `~/.local/share/devvm/vms/<hash>/run/known_hosts`. ssh refuses a host key that doesn't match, and a VM whose keys devvm can't read gets no entry.

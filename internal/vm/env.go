@@ -272,6 +272,7 @@ func (e *Env) Builder(b backend.Backend, fromRef string) *build.Env {
 		Dirs: e.Dirs, Assets: e.Assets, Backend: b, Review: e.Registry.Review, Tools: e.Tools, From: fromRef, Layout: e.Layout, Version: e.Version,
 		Reporter: e.Reporter, Pick: e.PickFeatures, FreeSpace: e.FreeSpace, SnapshotAt: e.SnapshotAt, SnapshotURL: e.SnapshotURL,
 		Net: e.Net, ArchiveURL: e.ArchiveURL, BaseURL: e.BaseURL, BaseKeys: e.BaseKeys, GitRepos: e.GitRepos,
+		Resolve: ownTarget(e.Dirs),
 	}
 }
 
@@ -428,7 +429,7 @@ func (e *Env) mounts(context.Context) ([]sshagent.Mount, error) {
 // sshConfig is the ssh config for every backend's VMs.
 func (e *Env) sshConfig() *sshconfig.Config {
 	c := sshconfig.New(e.Dirs, e.Registry)
-	c.Reporter, c.AddInclude = e.Reporter, e.AddInclude
+	c.Reporter, c.AddInclude, c.Resolve = e.Reporter, e.AddInclude, ownTarget(e.Dirs)
 	return c
 }
 

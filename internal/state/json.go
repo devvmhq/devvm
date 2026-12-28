@@ -11,7 +11,7 @@ import (
 // JSON is a CorruptError naming it. A missing file is an error that
 // matches fs.ErrNotExist.
 func readJSON(path string, v any) error {
-	data, err := os.ReadFile(path) //nolint:gosec // paths come from paths.Dirs
+	data, err := os.ReadFile(path) //nolint:forbidigo,gosec // devvm's state, in its data folder, at a path from paths.Dirs
 	if err != nil {
 		return err
 	}

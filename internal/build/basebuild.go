@@ -246,7 +246,7 @@ func (t *taken) record(set state.PackageSet, at string) ([]byte, error) {
 			continue
 		}
 		files[name] = func() ([]byte, error) {
-			return os.ReadFile(filepath.Join(t.dir, name)) //nolint:gosec // the build's own folder, a name the take checked
+			return os.ReadFile(filepath.Join(t.dir, name)) //nolint:forbidigo,gosec // a file devvm wrote itself from a build's stream, by a name the take checked
 		}
 	}
 	files["packages.json"] = func() ([]byte, error) { return json.MarshalIndent(set, "", "  ") }

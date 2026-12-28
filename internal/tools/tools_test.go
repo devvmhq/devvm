@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1201,6 +1202,79 @@ func TestBuildHostileOutput(t *testing.T) {
 		t.Error("devvm wrote through the planted link")
 	}
 	e.checkHashes(t, node)
+}
+
+// The folder an image is kept in is the run's to delete, as the build's
+// own folder is: an interrupted run's cleanup deletes each, and a moveIn
+// that fails once the image is kept, here at the move into the share,
+// leaves neither, and no record.
+func TestMoveInKeptFolder(t *testing.T) {
+	e := newEnv(t)
+	e.locked(t, fixture(t))
+	builds := func() []string {
+		ms, _ := filepath.Glob(filepath.Join(e.Dirs.Data, paths.ToolsBuildPrefix+"*"))
+		return ms
+	}
+	registered := 0
+	e.Reporter.(*msg.Fake).OnCleanup = func(c func(context.Context)) func() {
+		before := builds()
+		c(t.Context()) // as an interrupt runs it
+		if after := builds(); len(after) == len(before)-1 {
+			registered++ // it deleted a build's folder
+		}
+		// The run wasn't interrupted: the folder it deleted is back.
+		for _, p := range before {
+			if err := os.MkdirAll(p, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return func() {}
+	}
+	node := e.files(t, "node")
+	write(t, filepath.Join(e.Dirs.ToolImage(node[0]), "in-the-way"), nil)
+	f := fake()
+	f.ToolsBuild = func(_ context.Context, spec backend.ToolsSpec) error {
+		write(t, filepath.Join(spec.Out, spec.Args[2]), backendtest.ToolImage(spec.Args[2]))
+		write(t, filepath.Join(spec.Out, spec.Args[2]+".glibc"), nil)
+		return nil
+	}
+	if err := e.Build(t.Context(), backend.Review{}, f, baseKey, gnuT, node); err == nil {
+		t.Fatal("moved an image over a folder")
+	}
+	if registered != 2 {
+		t.Errorf("%d cleanups registered, want the build's folder's and the kept image's", registered)
+	}
+	if _, err := os.Lstat(e.Dirs.ToolRecord(node[0])); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a record for an image that didn't move in: %v", err)
+	}
+	e.noLeftovers(t)
+}
+
+// A build that leaves a FIFO or a folder in its image's place is refused
+// at once, the FIFO never opened to wait, and nothing reaches the share.
+func TestBuildImageNotFile(t *testing.T) {
+	for name, plant := range map[string]func(string) error{
+		"a FIFO":   func(p string) error { return syscall.Mkfifo(p, 0o600) },
+		"a folder": func(p string) error { return os.Mkdir(p, 0o700) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.locked(t, fixture(t))
+			f := fake()
+			f.ToolsBuild = func(_ context.Context, spec backend.ToolsSpec) error {
+				write(t, filepath.Join(spec.Out, spec.Args[2]+".glibc"), nil)
+				return plant(filepath.Join(spec.Out, spec.Args[2]))
+			}
+			node := e.files(t, "node")
+			if err := e.Build(t.Context(), backend.Review{}, f, baseKey, gnuT, node); msg.NamesOf(err) != "tool_bad_output file="+node[0] {
+				t.Errorf("Build = %v", msg.NamesOf(err))
+			}
+			if _, err := os.Lstat(e.Dirs.ToolImage(node[0])); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("it reached the share: %v", err)
+			}
+			e.noLeftovers(t)
+		})
+	}
 }
 
 // A gnu tool image builds in a slim base as in a legacy one, under the

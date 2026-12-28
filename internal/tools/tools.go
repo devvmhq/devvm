@@ -219,8 +219,8 @@ func (t Versions) Lock(ctx context.Context) (Lock, error) {
 		return Lock{}, err
 	}
 	want := LockSource(config)
-	data, lerr := os.ReadFile(t.Dirs.ToolLock())
-	from, ferr := os.ReadFile(t.Dirs.ToolLockConfig())
+	data, lerr := os.ReadFile(t.Dirs.ToolLock())       //nolint:forbidigo // the tools lock, in devvm's data folder
+	from, ferr := os.ReadFile(t.Dirs.ToolLockConfig()) //nolint:forbidigo // the tools lock's config, in devvm's data folder
 	if lerr == nil && ferr == nil && bytes.Equal(from, want) {
 		if lock, err := ParseLock(data); err == nil {
 			return lock, nil

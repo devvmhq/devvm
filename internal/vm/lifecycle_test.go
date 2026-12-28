@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/backend"
@@ -345,6 +346,93 @@ func TestImportWarnsOfTier(t *testing.T) {
 	fake(e2).OnWarn = func(m msg.M) { t.Errorf("open VM: warned %s", m.Names()) }
 	if err := (Lifecycle{e2}).Import(t.Context(), mine); err != nil {
 		t.Fatal(msg.NamesOf(err))
+	}
+}
+
+// devvm history import FILE, where FILE can be in a folder a VM writes,
+// refuses what that VM could put at FILE's name: a link to a file of the
+// user's, which would go into the VM, and a FIFO, which would hold the
+// import, each refused at once with nothing sent; and a file past an
+// export's most. One that grows while it streams is cut at that most.
+func TestImportNotFile(t *testing.T) {
+	t.Parallel()
+	e, f, _ := upEnv(t, allNative())
+	e.HistoryMax = 1024
+	vm := existingVM(t, e, Options{Agents: &[]string{"claude"}, Network: "open"}).Name()
+	var sent bytes.Buffer
+	var during func()
+	f.ExecFunc = func(_ vmname.VM, argv []string, o backend.ExecOpts) error {
+		if argv[0] == "curl" {
+			return errors.New("curl: (7) Failed to connect")
+		}
+		if slices.Equal(argv, []string{"bash", "-c", onInputCmd}) && o.Stdin != nil {
+			if during != nil {
+				during()
+			}
+			_, err := io.Copy(&sent, o.Stdin)
+			return err
+		}
+		return nil
+	}
+	lc := Lifecycle{e}
+	dir := t.TempDir()
+	key := filepath.Join(t.TempDir(), "id_ed25519")
+	if err := os.WriteFile(key, []byte("PRIVATE KEY"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link, fifo, big := filepath.Join(dir, "link.tar.gz"), filepath.Join(dir, "fifo.tar.gz"), filepath.Join(dir, "big.tar.gz")
+	if err := os.Symlink(key, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(big, bytes.Repeat([]byte("x"), 1025), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{link, fifo, big} {
+		sent.Reset()
+		if err := lc.Import(t.Context(), file); msg.NamesOf(err) != "history_import_not_file file="+file {
+			t.Errorf("%s: %v", filepath.Base(file), msg.NamesOf(err))
+		}
+		if bytes.Contains(sent.Bytes(), []byte("PRIVATE KEY")) || sent.Len() != 0 {
+			t.Errorf("%s: sent %d bytes into the VM", filepath.Base(file), sent.Len())
+		}
+	}
+	// A stopped VM isn't started for a FILE that's refused.
+	in := f.Instances[vm]
+	in.Status = backend.StatusStopped
+	f.Instances[vm] = in
+	if err := lc.Import(t.Context(), link); msg.IDOf(err) != "history_import_not_file" {
+		t.Errorf("a stopped VM: %v", msg.NamesOf(err))
+	}
+	if f.Instances[vm].Status != backend.StatusStopped {
+		t.Error("started a stopped VM for a FILE it refused")
+	}
+	in.Status = backend.StatusRunning
+	f.Instances[vm] = in
+
+	grows := filepath.Join(dir, "grows.tar.gz")
+	export := bytes.Repeat([]byte("e"), 1024)
+	if err := os.WriteFile(grows, export, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	during = func() {
+		w, err := os.OpenFile(grows, os.O_WRONLY|os.O_APPEND, 0) //nolint:gosec // the test's own file
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = w.WriteString("more")
+		if err := errors.Join(err, w.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sent.Reset()
+	if err := lc.Import(t.Context(), grows); err != nil {
+		t.Fatal(msg.NamesOf(err))
+	}
+	if !bytes.HasSuffix(sent.Bytes(), export) || bytes.Contains(sent.Bytes(), []byte("more")) {
+		t.Errorf("sent %q at its end, want 1024 bytes of the export", sent.Bytes()[max(0, sent.Len()-8):])
 	}
 }
 

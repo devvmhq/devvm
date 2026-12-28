@@ -791,7 +791,7 @@ func selfSum() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	f, err := os.Open(p) //nolint:gosec // this process's own executable
+	f, err := os.Open(p) //nolint:forbidigo,gosec // this process's own executable
 	if err != nil {
 		return "", err
 	}

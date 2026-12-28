@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/devvmhq/devvm/internal/hostsafety"
@@ -648,5 +649,34 @@ func TestRepoGitDir(t *testing.T) {
 		if got, out := repoGitDir(fence, f.path(dir)); got != want || out {
 			t.Errorf("%s: %q, outside %v, want %q", dir, got, out, want)
 		}
+	}
+}
+
+// A nested repo's hooks folder, which the VM that made the repo writes,
+// is read for its names alone: a FIFO there gives the repo's other
+// programs at once and no hooks, and a link to a folder of hooks still
+// names them, as git runs them.
+func TestProgramsHooks(t *testing.T) {
+	needGit(t)
+	f := newFixture(t, "p")
+	f.evilGitDir(f.path("sub/.git"))
+	hooks := f.path("sub/.git/hooks")
+	if err := syscall.Mkfifo(hooks, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := tree{Dir: f.dir, Root: f.path("sub")}.scan(t.Context())
+	if got := programs(t.Context(), s); !slices.Equal(got, []string{"core.fsmonitor"}) {
+		t.Errorf("hooks a FIFO: %q", got)
+	}
+	if err := os.Remove(hooks); err != nil {
+		t.Fatal(err)
+	}
+	mkdirs(t, f.path("h"))
+	write(t, f.path("h/pre-commit"), "#!/bin/sh\n")
+	if err := os.Symlink(f.path("h"), hooks); err != nil {
+		t.Fatal(err)
+	}
+	if got := programs(t.Context(), s); !slices.Equal(got, []string{"core.fsmonitor", "hooks/pre-commit"}) {
+		t.Errorf("hooks a link to a folder: %q", got)
 	}
 }

@@ -66,7 +66,7 @@ func openStoreDir(config, dir string) (*os.Root, error) {
 	if err != nil || !filepath.IsLocal(rel) {
 		return nil, fmt.Errorf("%s isn't in %s", dir, config)
 	}
-	root, err := os.OpenRoot(config)
+	root, err := os.OpenRoot(config) //nolint:forbidigo // devvm's config folder, the store's root
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	} else if err != nil {
@@ -77,7 +77,7 @@ func openStoreDir(config, dir string) (*os.Root, error) {
 	if err != nil || fi == nil {
 		return nil, err
 	}
-	d, err := root.OpenRoot(rel)
+	d, err := root.OpenRoot(rel) //nolint:forbidigo // a folder of the agent store, in devvm's config folder
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +106,7 @@ func makeStoreDir(config, dir string) (*os.Root, error) {
 	if err := os.MkdirAll(config, 0o700); err != nil {
 		return nil, err
 	}
-	root, err := os.OpenRoot(config)
+	root, err := os.OpenRoot(config) //nolint:forbidigo // devvm's config folder, the store's root
 	if err != nil {
 		return nil, err
 	}

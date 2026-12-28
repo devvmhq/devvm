@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -77,6 +78,13 @@ func TestBuildGlibcRefused(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
+		// It would hold the read for ever.
+		"a FIFO": func(t *testing.T, p string) {
+			if err := syscall.Mkfifo(p, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"past its cap": func(t *testing.T, p string) { write(t, p, []byte("2.28\n"+strings.Repeat("\n", maxGlibcOutput))) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)

@@ -349,7 +349,7 @@ func WatchFolders(dirs []string) (<-chan struct{}, func(), error) {
 // (user.max_user_namespaces 0), or "" for none of those.
 func UsernsLimit() string {
 	return usernsLimit(func(path string) string {
-		b, err := os.ReadFile(path) //nolint:gosec // the kernel's own settings
+		b, err := os.ReadFile(path) //nolint:forbidigo,gosec // /proc/sys, the kernel's own settings
 		if err != nil {
 			return ""
 		}

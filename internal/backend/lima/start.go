@@ -17,6 +17,7 @@ import (
 	"github.com/devvmhq/devvm/internal/daemon"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/redact"
+	"github.com/devvmhq/devvm/internal/safefile"
 	"github.com/devvmhq/devvm/internal/seatbelt"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/vmlog"
@@ -584,7 +585,10 @@ func (l *machines) guestEnv(c backend.Confinement) map[string]string {
 // a process's arguments, is the user's alone (devvm writes it 0600).
 func (l *machines) fillPassword(vm vmname.VM, c backend.Confinement) error {
 	path := filepath.Join(l.Dirs.LimaVM(vm), "lima.yaml")
-	data, err := os.ReadFile(path) //nolint:gosec // the VM's own config, in devvm's Lima home
+	// In the VM's Lima folder, which its hostagent writes: never a link or
+	// a FIFO, and at most a template's size, as it's base.yaml with
+	// devvm's settings.
+	data, err := safefile.Read(path, templateMax, safefile.Opts{})
 	if err != nil {
 		return err
 	}
@@ -659,7 +663,7 @@ func (r startRecord) pidOf() (int, bool) {
 // readStartRecord reads the start record at path, a VM's
 // (paths.VM.Started); os.ErrNotExist when there's none.
 func readStartRecord(path string) (startRecord, error) {
-	b, err := os.ReadFile(path) //nolint:gosec // devvm's own record, in the VM's run folder, which no sandbox opens
+	b, err := os.ReadFile(path) //nolint:forbidigo,gosec // the start record in the VM's run folder, outside lima-tmp, the only part of it a hostagent writes
 	if err != nil {
 		return startRecord{}, err
 	}

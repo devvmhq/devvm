@@ -468,6 +468,16 @@ func TestFillPassword(t *testing.T) {
 			t.Errorf("%s: changed to %q", tc.name, b)
 		}
 	}
+	// A FIFO in lima.yaml's place fails it at once.
+	if err := os.Remove(yaml); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(yaml, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.fillPassword("v", c); err == nil {
+		t.Error("filled a FIFO")
+	}
 }
 
 // A VM whose config already matches gets no edit: an edit means new ssh host

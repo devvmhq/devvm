@@ -282,7 +282,7 @@ func within(wait time.Duration, f func() (Confinement, error)) (Confinement, err
 // read: an open that's refused for want of permission, and nothing else, says what confines it
 // holds. An open that works is closed at once, unread.
 func checkConfined(probe string) error {
-	f, err := os.Open(probe) //nolint:gosec // the broker's config, opened only to see it refused, never read
+	f, err := os.Open(probe) //nolint:forbidigo,gosec // the broker's config, opened only to see it refused, never read
 	if err == nil {
 		_ = f.Close()
 		return fmt.Errorf("the child could open %s", probe)

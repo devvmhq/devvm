@@ -475,7 +475,7 @@ func (s *Store) saved(ctx context.Context, name string) (redact.Secret, error) {
 			return redact.Secret{}, err
 		}
 	} else {
-		b, err := os.ReadFile(s.File(name))
+		b, err := os.ReadFile(s.File(name)) //nolint:forbidigo // a secret's file, in devvm's config folder
 		if errors.Is(err, os.ErrNotExist) {
 			return redact.Secret{}, ErrNone
 		} else if err != nil {

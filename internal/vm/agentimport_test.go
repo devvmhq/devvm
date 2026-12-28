@@ -812,7 +812,7 @@ func TestAgentImportPluginsGrow(t *testing.T) {
 // the two opens, as a VM whose project folder holds it could, fails.
 func TestSameFolder(t *testing.T) {
 	a, b := paths.Physical(t.TempDir()), paths.Physical(t.TempDir())
-	root, err := os.OpenRoot(a)
+	root, err := safefile.OpenRoot(a)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -845,6 +845,56 @@ func TestSameFolder(t *testing.T) {
 	}
 	if msg.IDOf(err) != "agent_import_read_failed" || !strings.Contains(msg.NamesOf(err), "file="+claude) {
 		t.Errorf("swapped between the opens: %v", msg.NamesOf(err))
+	}
+}
+
+// An agent's folder swapped for a FIFO between the import's Stat of it and
+// its open, as a VM whose project folder holds it could, fails the import
+// at once, naming the folder, and the store is as it was.
+func TestAgentImportFolderSwappedForFIFO(t *testing.T) {
+	im := newImporter(t)
+	home, store := im.Dirs.Home, agentStore(im.Dirs, "claude")
+	write(t, store, map[string]string{".claude/CLAUDE.md": "old"})
+	write(t, home, map[string]string{".claude/CLAUDE.md": "new"})
+	claude := filepath.Join(home, ".claude")
+	im.statted = func() {
+		if err := os.Rename(claude, claude+".old"); err != nil {
+			t.Fatal(err)
+		}
+		if err := syscall.Mkfifo(claude, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := im.read(t.Context(), "claude", nil)
+	if err == nil {
+		h.close()
+		t.Fatal("read a FIFO as the agent's folder")
+	}
+	if !strings.Contains(err.Error(), claude) {
+		t.Errorf("the error doesn't name the folder: %v", err)
+	}
+	if got := readFile(t, filepath.Join(store, ".claude", "CLAUDE.md")); got != "old" {
+		t.Errorf("the store's file is %q", got)
+	}
+}
+
+// An import whose agent's folder is a FIFO, as a VM whose project folder
+// holds it can leave, reads it as no folder, at once.
+func TestReadSomeFIFO(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "agent")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if es, err := readSome(fifo, 10); es != nil || err != nil {
+		t.Errorf("readSome of a FIFO: %v, %v", es, err)
+	}
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"a": "", "b": "", "c": ""})
+	if es, err := readSome(dir, 3); len(es) != 3 || err != nil {
+		t.Errorf("readSome of three: %d, %v", len(es), err)
+	}
+	if _, err := readSome(dir, 2); !errors.Is(err, errFolderTooMany) {
+		t.Errorf("readSome of three, two at most: %v", err)
 	}
 }
 

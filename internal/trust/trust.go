@@ -137,7 +137,7 @@ func readFile(path string) ([]byte, bool, error) {
 	case !fi.Mode().IsRegular():
 		return nil, false, nil
 	}
-	data, err := os.ReadFile(path) //nolint:gosec // the user's own CA folder
+	data, err := os.ReadFile(path) //nolint:forbidigo,gosec // the user's CAs, in devvm's config folder, a link refused first
 	if err != nil {
 		return nil, false, msg.CAUnreadable(path).Because(err)
 	}
@@ -196,7 +196,7 @@ func (c CAs) Host(path string, getenv func(string) string) (bundle []byte, env [
 		own = firstThere(hostBundles())
 	}
 	if own != "" {
-		data, err := os.ReadFile(own) //nolint:gosec // the host's own CA bundle, as the program would read it
+		data, err := os.ReadFile(own) //nolint:forbidigo,gosec // the host's CA bundle, as programs read it
 		switch {
 		case err == nil:
 			bundle = append(bytes.TrimRight(data, "\n"), '\n')

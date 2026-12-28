@@ -129,7 +129,7 @@ func (b Images) StalePinned(gone pinned.Gone, now time.Time) (pinned.Stale, erro
 	if err != nil {
 		return pinned.Stale{}, err
 	}
-	lock, err := os.ReadFile(b.Dirs.ToolLock())
+	lock, err := os.ReadFile(b.Dirs.ToolLock()) //nolint:forbidigo // the tools lock, in devvm's data folder
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return pinned.Stale{}, err
 	}
