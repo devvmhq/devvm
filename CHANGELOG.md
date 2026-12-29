@@ -2,6 +2,24 @@
 
 What's changed on `main` since the latest release is in [Unreleased](#unreleased), at the bottom of this page.
 
+## 0.2.3
+
+Released 2026-12-29.
+
+0.2.3 is a small release that fixes how VMs start on some Macs. When you upgrade from 0.2.2, your VMs stay as they are, and there's nothing to update or build again. From 0.2.1 or older, follow [what to do for 0.2.2](https://devvm.dev/docs/releases/0.2.2/#what-to-do), and from anything older than 0.2.1, follow [what to do for 0.2.1](https://devvm.dev/docs/releases/0.2.1/#what-to-do) first. Install it with `brew upgrade devvm`, or with `devvm upgrade` or the install script. If you installed a release candidate with Homebrew, run `brew upgrade devvm-rc` instead.
+
+Each change links its section on [the 0.2.3 page](https://devvm.dev/docs/releases/0.2.3/), which has its full story.
+
+### Highlights
+
+- On a Mac where devvm had never started a VM, the first one now starts, where 0.2.2 failed with `networks.yaml: operation not permitted` ([details](https://devvm.dev/docs/releases/0.2.3/#the-first-vm-on-a-new-mac), [21f84e3](https://github.com/devvmhq/devvm/commit/21f84e3a261284a1c8532b5271138517d5068341)).
+- On a Mac with Homebrew's QEMU, VMs and shared tools' builds start again, where 0.2.2 failed with `Library not loaded` ([details](https://devvm.dev/docs/releases/0.2.3/#homebrews-qemu-and-openssh), [a233b66](https://github.com/devvmhq/devvm/commit/a233b66c35f5d4f1c8fc1c039c249c618e2059cb)).
+- On a Mac with Homebrew's OpenSSH, a VM's start no longer waits ten minutes and then warns ([details](https://devvm.dev/docs/releases/0.2.3/#homebrews-qemu-and-openssh), [a233b66](https://github.com/devvmhq/devvm/commit/a233b66c35f5d4f1c8fc1c039c249c618e2059cb)).
+
+### Fixed
+
+- On devvm.dev, choosing macOS or Linux in one set of tabs now switches every set, and the choice stays as you move between pages ([details](https://devvm.dev/docs/releases/0.2.3/#the-docs-tabs), [#101](https://github.com/devvmhq/devvm/issues/101), [915c2a8](https://github.com/devvmhq/devvm/commit/915c2a838f09acb0c99095642d1298478e78d074)).
+
 ## 0.2.2
 
 Released 2026-12-28.
@@ -434,10 +452,3 @@ The first release of devvm, which gives each project folder an isolated VM of it
 ## Unreleased
 
 These changes are on `main` and go out in the next release.
-
-### Fixed
-
-- On a Mac where devvm had never started a VM, the first one now starts, where 0.2.2 failed with `networks.yaml: operation not permitted` ([details](https://devvm.dev/docs/releases/0.2.3/#the-first-vm-on-a-new-mac)).
-- On a Mac with Homebrew's QEMU, VMs and shared tools' builds start again, where 0.2.2 failed with `Library not loaded` ([details](https://devvm.dev/docs/releases/0.2.3/#homebrews-qemu-and-openssh)).
-- On a Mac with Homebrew's OpenSSH, a VM's start no longer waits ten minutes and then warns ([details](https://devvm.dev/docs/releases/0.2.3/#homebrews-qemu-and-openssh)).
-- On devvm.dev, choosing macOS or Linux in one set of tabs now switches every set, and the choice stays as you move between pages ([details](https://devvm.dev/docs/releases/0.2.3/#the-docs-tabs), [#101](https://github.com/devvmhq/devvm/issues/101)).
