@@ -45,6 +45,7 @@ import (
 // start fails on a broken instance whose driver runs (its pids, list
 // --json's hostAgentPID and driverPID, are the state's), as Lima's QEMU
 // can't open a disk the one left running holds. Otherwise it writes the
+// Lima home's networks.yaml, when it isn't there, as network list does, the
 // VM's ha.pid (devvm's pid, which runs and is soon gone,
 // or $STUB_DIR/hostagent's, a pid that lasts), which stop removes, its ssh
 // config ($LIMA_HOME/<name>/ssh.config, Lima's own options, host keys
@@ -213,6 +214,8 @@ func (l *lima) command() (code int, done bool) {
 		return l.shell(), true
 	case "disk":
 		return l.disk(), true
+	case "network":
+		return l.status(networks(l.getenv("LIMA_HOME"))), true
 	}
 	return 0, false
 }
@@ -687,11 +690,24 @@ func namedDisk(st *stubstate.State, disk string) bool {
 	return false
 }
 
+// networks makes networks.yaml in the Lima home, as Lima does, unless it's
+// there.
+func networks(home string) error {
+	file := filepath.Join(home, "_config", "networks.yaml")
+	if exists(file) {
+		return nil
+	}
+	return writeFile(file, []byte("networks: {}\n"))
+}
+
 // start runs the VM: running, its ha.pid and ssh config written.
 func (l *lima) start() error {
 	if l.on("start-hangs") {
 		l.hang()
 		return nil
+	}
+	if err := networks(l.getenv("LIMA_HOME")); err != nil {
+		return err
 	}
 	vm := l.name(0)
 	if err := l.replaceWithLink("start-links"); err != nil {

@@ -128,6 +128,8 @@ scripts/release.sh                 e2e:first-run
 internal/cli/doctor.go             e2e:first-run
 internal/cli/json.go               e2e:first-run
 internal/backend/lima/check.go     e2e:first-run
+internal/backend/lima/start.go     e2e:first-run
+internal/backend/lima/seatbelt.go  e2e:first-run
 internal/upgrade/upgradetest/**    e2e:mirrors
 packaging/**                       e2e:upgrade e2e:first-run
 cmd/devvm-basebuild/**             e2e:reproduce

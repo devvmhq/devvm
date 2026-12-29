@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -643,17 +642,7 @@ func reproReport(r reproRun, diffs []reproDiff, why string) string {
 // checkout, and the section's folder unless it found a difference.
 func (p *repro) cleanup(ctx context.Context) {
 	if p.lima != "" {
-		env := append(os.Environ(), "LIMA_HOME="+p.lima)
-		list := exec.CommandContext(ctx, "limactl", "list", "-q")
-		list.Env = env
-		if out, err := list.Output(); err == nil {
-			for n := range strings.FieldsSeq(string(out)) {
-				del := exec.CommandContext(ctx, "limactl", "delete", "-f", n)
-				del.Env = env
-				_ = del.Run()
-			}
-		}
-		_ = os.RemoveAll(p.lima)
+		deleteLimaHome(ctx, p.lima)
 	}
 	if p.src != "" {
 		_ = stubtest.Git(ctx, "-C", p.s.sb.root, "worktree", "remove", "--force", p.src).Run()

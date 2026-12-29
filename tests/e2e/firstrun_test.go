@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -28,10 +29,11 @@ import (
 // one that ships but for the release keys it trusts, which are the run's
 // own, and it reaches the release over HTTPS, through the redirects GitHub
 // makes, from a stand-in whose certificate the run's CA signed. Then the
-// devvm it installed runs, and each release that install.sh must refuse
-// is offered to it: one signed with too few keys, with another key, for
-// another version or not at all, one changed after it was signed, and
-// one reached without TLS that checks out. No real key is read.
+// devvm it installed runs, on macOS to its first VM, and each release that
+// install.sh must refuse is offered to it: one signed with too few keys,
+// with another key, for another version or not at all, one changed after it
+// was signed, and one reached without TLS that checks out. No real key is
+// read.
 func firstRunSection(s *S) {
 	dir := filepath.Join(s.sb.work, "first-run")
 	madeFile(s.sb, dir)
@@ -44,6 +46,10 @@ func firstRunSection(s *S) {
 	s.Check("the README's install command installs this release in a new home, over GitHub's redirects", f.first, Tail(20))
 	s.Check("devvm doctor, as installed, finds nothing missing on this machine", f.doctor, Tail(20))
 	s.Check("install.sh reads each problem that the installed devvm's doctor --json reports", f.doctorFixes)
+	if runtime.GOOS == "darwin" {
+		// Before upgrade's check, which gives this home settings.
+		s.Check("the installed devvm opens a new Mac user's first VM, from an empty Lima home", f.vm, Builds(), Tail(20))
+	}
 	s.Check("the installed devvm knows install.sh installed it, and finds the newest release", f.upgrade)
 	f.accepted()
 	f.refusals()

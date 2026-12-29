@@ -1,7 +1,9 @@
 package lima
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -240,6 +242,55 @@ func diskContract(t *testing.T) {
 	}
 	if !slices.Equal(got[0], got[1]) {
 		t.Errorf("Lima:\n%s\nthe stub:\n%s", strings.Join(got[0], "\n"), strings.Join(got[1], "\n"))
+	}
+}
+
+// The stub makes networks.yaml in Lima's home when real Lima does:
+// limactl create, info and list don't, and network list does, leaving one
+// that's there as it is.
+func TestLimactlStubNetworksContract(t *testing.T) {
+	skiptest.NeedTool(t, "limactl")
+	for _, side := range []string{"lima", "stub"} {
+		t.Run(side, func(t *testing.T) {
+			var l *Lima
+			if side == "lima" {
+				l, _ = dummyLima(t, sandboxDirs(t), realRunner{t})
+			} else {
+				stubtest.New(t)
+				l, _ = dummyLima(t, sandboxDirs(t), stubtest.ExecRunner{})
+			}
+			yaml, err := fs.ReadFile(l.Assets, originConfig)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := l.createFromUbuntu(t.Context(), dummyBase, yaml, backend.Size{CPUs: 2, MemoryGiB: 3}); err != nil {
+				t.Fatal(err)
+			}
+			run := func(args ...string) {
+				if _, err := l.Runner.Output(l.limactl(t.Context(), args...)); err != nil {
+					t.Fatalf("limactl %q: %v", args, err)
+				}
+			}
+			run("info")
+			run("list", "--json")
+			file := filepath.Join(l.Dirs.Lima, "_config", "networks.yaml")
+			if _, err := os.Stat(file); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("before network list: %v", err)
+			}
+			run("network", "list")
+			made, err := os.ReadFile(file) //nolint:gosec // the test's own Lima home
+			if err != nil {
+				t.Fatal(err)
+			}
+			mine := append([]byte("# mine\n"), made...)
+			if err := os.WriteFile(file, mine, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			run("network", "list")
+			if got, err := os.ReadFile(file); err != nil || !bytes.Equal(got, mine) { //nolint:gosec // the test's own Lima home
+				t.Errorf("network list changed it: %v\n%s", err, got)
+			}
+		})
 	}
 }
 

@@ -60,6 +60,7 @@ func TestBuildToolsSlot(t *testing.T) {
 		`limactl clone --tty=false --mount-none --set .mounts = [{"location":"` + out +
 			`","mountPoint":"/mnt/devvm-tools","writable":true,"9p":{"cache":"none"}}] --cpus=2 --memory=2 devvm-img-` + baseKey + " devvm-tools-build-3",
 		"limactl edit --tty=false devvm-tools-build-3 --set .ssh.localPort=",
+		"limactl network list",
 		"sandbox-exec ",
 		"limactl shell --start=false --workdir / devvm-tools-build-3 bash -s -- node 24.21.0 node-24.21.0-0123456789ab.erofs",
 		"limactl delete -f devvm-tools-build-3",

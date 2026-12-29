@@ -712,6 +712,7 @@ func devvmStatusSites() map[string]string {
 		"internal/backend/lima/answer.go: inGuest":                "Exec's, which its callers show a status line around, and mountedCache's, under the start's status line (starting)",
 		"internal/backend/lima/lima.go: Lima.diskInfo":            "qemu-img info, under its caller's status line: a new VM's (creating) and an image's delete (deleting)",
 		"internal/backend/lima/seatbelt.go: install":              "limactl info, which answers at once from Lima's own install, under the start's status line (starting)",
+		"internal/backend/lima/start.go: networksFile":            "limactl network list, which answers at once from Lima's own files, under the start's status line (starting)",
 		"internal/from/from.go: DockerID":                         build,
 		"internal/from/from.go: DockerRunning":                    build,
 		"internal/from/registry.go: Registry.token":               build,

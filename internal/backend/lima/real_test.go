@@ -10,9 +10,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
@@ -31,7 +33,8 @@ import (
 // tests do: an instance whose image is a small local file, which can't
 // boot, but which limactl creates, clones, edits, lists and deletes. They
 // run in a sandbox of their own (a Lima home under /tmp, devvm's folders,
-// HOME), never start a VM, and skip when limactl isn't on PATH.
+// HOME), and skip when limactl isn't on PATH. None boots a VM: those that
+// start one, on macOS alone, give it a kernel that can't boot (bootless).
 
 // realLima returns the backend on a sandbox with the real limactl, and
 // the folders and files its dummy instances use.
@@ -279,6 +282,84 @@ func (r realRunner) Output(cmd *exec.Cmd) ([]byte, error) {
 }
 
 func (realRunner) Attach(cmd *exec.Cmd) error { return cmd.Run() }
+
+// keptRunner is realRunner, keeping in out what the commands Run runs print.
+type keptRunner struct {
+	realRunner
+	out *bytes.Buffer
+}
+
+func (r keptRunner) Run(_ context.Context, _ msg.M, cmd *exec.Cmd) error {
+	cmd.Stdout, cmd.Stderr = r.out, r.out
+	return cmd.Run()
+}
+
+// bootless is the backend on a sandbox with the real limactl and a new
+// dummy instance, dummyBase, of a 64 MiB disk that the driver takes and a
+// kernel that it can't boot, with extra, lines of its config. startLog
+// starts it.
+func bootless(t *testing.T, extra string) *Lima {
+	t.Helper()
+	l, fx := realLima(t)
+	raw := filepath.Join(l.Dirs.Home, "raw.img")
+	if err := errors.Join(os.WriteFile(raw, nil, 0o600), os.Truncate(raw, 64<<20)); err != nil {
+		t.Fatal(err)
+	}
+	yaml := "vmType: vz\nimages: [{location: " + raw + ", arch: " + limaArch(l.Arch) +
+		", kernel: {location: " + filepath.Join(fx.converted, "kernel") + ", cmdline: x}}]\n" +
+		"disk: 64MiB\nmemory: 512MiB\ncpus: 1\nmounts: []\nmountType: virtiofs\ncontainerd: {system: false, user: false}\n" + extra
+	cmd := l.limactl(t.Context(), "create", "--tty=false", "--name="+dummyBase.String(), "-")
+	cmd.Stdin = strings.NewReader(yaml)
+	if err := l.Runner.Run(t.Context(), msg.M{}, cmd); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx := context.WithoutCancel(t.Context()) // it has ended by now
+		_ = l.Runner.Run(ctx, msg.M{}, l.limactl(ctx, "delete", "-f", dummyBase.String()))
+	})
+	return l
+}
+
+// startLog starts bootless's instance confined, with no network, which
+// must fail at the driver, once it's given the kernel, and returns what
+// limactl start and the VM's hostagent said.
+func startLog(t *testing.T, l *Lima) string {
+	t.Helper()
+	var out bytes.Buffer
+	l.Runner = keptRunner{realRunner{t}, &out}
+	defer func() { l.Runner = realRunner{t} }()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	if err := l.start(ctx, dummyBase, nil, backend.Confinement{Net: backend.NetNone}); err == nil || ctx.Err() != nil {
+		t.Errorf("a kernel that can't boot started, or its start hung: %v", err)
+	}
+	// None when the start failed before it ran its hostagent.
+	ha, _ := os.ReadFile(filepath.Join(l.Dirs.LimaVM(dummyBase), "ha.stderr.log"))
+	log := out.String() + string(ha)
+	if !strings.Contains(log, "VZErrorDomain") {
+		t.Errorf("the start failed before the driver had the kernel:\n%s", log)
+	}
+	return log
+}
+
+// The first start in an empty Lima home gets past devvm's sandbox on
+// macOS, to the kernel, which this one can't boot, though the sandbox
+// lets no start write Lima's _config, where a home's first start makes
+// networks.yaml.
+func TestFirstStartConfined(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		skiptest.Skip(t, skiptest.NotOS("darwin"), "a start confined as on macOS needs macOS's sandbox-exec")
+	}
+	l := bootless(t, "")
+	networks := filepath.Join(l.Dirs.Lima, "_config", "networks.yaml")
+	if _, err := os.Stat(networks); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("limactl create made networks.yaml: %v", err)
+	}
+	startLog(t, l)
+	if _, err := os.Stat(networks); err != nil {
+		t.Error(err)
+	}
+}
 
 // validate runs limactl validate on the Lima config of each instance in
 // l's Lima home, and returns those it found.

@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -605,18 +604,7 @@ func (d *pubBase) refused() error {
 // for the next run.
 func (d *pubBase) cleanup(ctx context.Context) {
 	for i := 1; i < len(d.homes); i += 2 {
-		env := append(os.Environ(), "LIMA_HOME="+d.homes[i])
-		list := exec.CommandContext(ctx, "limactl", "list", "-q")
-		list.Env = env
-		out, err := list.Output()
-		if err != nil {
-			continue
-		}
-		for n := range strings.FieldsSeq(string(out)) {
-			del := exec.CommandContext(ctx, "limactl", "delete", "-f", n)
-			del.Env = env
-			_ = del.Run()
-		}
+		deleteLimaHome(ctx, d.homes[i])
 	}
 	for _, p := range d.homes {
 		_ = os.RemoveAll(p)

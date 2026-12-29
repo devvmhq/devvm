@@ -611,6 +611,22 @@ func (sb *sandbox) dropDisks(ctx context.Context) {
 	}
 }
 
+// deleteLimaHome deletes home, a Lima home that a section made for itself,
+// once every VM in it is gone.
+func deleteLimaHome(ctx context.Context, home string) {
+	env := append(os.Environ(), "LIMA_HOME="+home)
+	list := exec.CommandContext(ctx, "limactl", "list", "-q")
+	list.Env = env
+	if out, err := list.Output(); err == nil {
+		for n := range strings.FieldsSeq(string(out)) {
+			del := exec.CommandContext(ctx, "limactl", "delete", "-f", n)
+			del.Env = env
+			_ = del.Run()
+		}
+	}
+	_ = os.RemoveAll(home)
+}
+
 // unlock takes .git's lock off a project folder (macOS), so it can go.
 func unlock(ctx context.Context, dir string) {
 	if runtime.GOOS == "darwin" {

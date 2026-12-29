@@ -64,6 +64,7 @@ func limaSince() map[string]string {
 		"limactl edit --tty":              "0.18",
 		"limactl list":                    undated,
 		"limactl list --json":             undated,
+		"limactl network list":            "1.2",
 		"limactl shell":                   undated,
 		"limactl shell --start":           "2.0",
 		"limactl shell --workdir":         undated,
@@ -165,7 +166,8 @@ func TestMinLima(t *testing.T) {
 
 // startUses adds the edits that a start on host goos makes to a VM, of
 // each tier with a proxy and without (startSets): to one with none of
-// Lima's settings set, and to one that the tier with the most set has.
+// Lima's settings set, and to one that the tier with the most set has;
+// and on macOS what a sandboxed one asks of Lima first (networksFile).
 func startUses(t *testing.T, goos string, uses limaUses) {
 	t.Helper()
 	l, _, _ := testLima(t, goos)
@@ -180,6 +182,12 @@ func startUses(t *testing.T, goos string, uses limaUses) {
 					t.Fatal(err)
 				}
 			}
+		}
+	}
+	if goos == "darwin" {
+		l.Runner = uses
+		if err := networksFile(t.Context(), l); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
@@ -325,7 +333,7 @@ func (u limaUses) read(cmd *exec.Cmd) error {
 	}
 	args := all[1:]
 	name := "limactl " + args[0]
-	if args[0] == "disk" {
+	if args[0] == "disk" || args[0] == "network" {
 		name, args = name+" "+args[1], args[1:]
 	}
 	u[name] = true

@@ -14,9 +14,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/devvmhq/devvm/internal/backend"
@@ -209,6 +211,106 @@ func TestStartConfined(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A sandboxed start in a Lima home without networks.yaml has Lima make it
+// first, outside the sandbox, on each tier. A home that has it, an open
+// VM's start and one on Linux don't, and a start whose networks.yaml can't
+// be made doesn't run.
+func TestStartNetworksFile(t *testing.T) {
+	const list = "limactl network list"
+	for _, tc := range []struct {
+		name, os string
+		net      backend.Net
+		has      bool // the home has the file
+		want     bool // Lima is asked to make it
+	}{
+		{name: "the proxy", os: "darwin", net: backend.NetProxy, want: true},
+		{name: "no network", os: "darwin", net: backend.NetNone, want: true},
+		{name: "a build with the internet", os: "darwin", net: backend.NetInternet, want: true},
+		{name: "a home that has it", os: "darwin", net: backend.NetProxy, has: true},
+		{name: "an open VM", os: "darwin", net: backend.NetDirect},
+		{name: "Linux", os: "linux", net: backend.NetProxy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l, f, _ := testLima(t, tc.os)
+			stoppedWithYAML(t, l, f)
+			if tc.has {
+				file := filepath.Join(l.Dirs.Lima, "_config", "networks.yaml")
+				if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o700), os.WriteFile(file, nil, 0o600)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c := backend.Confinement{Net: tc.net, SSHPort: 2222}
+			if tc.net == backend.NetProxy {
+				c.ProxyPort, c.ProxyPassword = 23456, redact.NewSecret("0123456789abcdef0123456789abcdef")
+			}
+			if err := l.start(t.Context(), "v", nil, c); err != nil {
+				t.Fatal(err)
+			}
+			at := slices.IndexFunc(f.calls, func(c call) bool { return c.line() == list })
+			start := slices.IndexFunc(f.calls, func(c call) bool { return slices.Contains(c.argv, "start") })
+			if (at >= 0) != tc.want || at > start {
+				t.Errorf("%s is call %d, and the start call %d, of %q; want it: %v", list, at, start, f.lines(), tc.want)
+			}
+			if at >= 0 && (f.calls[at].signalsOnly || f.calls[at].dir != l.Dirs.Data) {
+				t.Errorf("%s ran in %s, under a profile: %v", list, f.calls[at].dir, f.calls[at].signalsOnly)
+			}
+			if !tc.want {
+				return
+			}
+			f.calls, f.fail = nil, []string{list}
+			if err := l.start(t.Context(), "v", nil, c); err == nil || slices.ContainsFunc(f.calls, func(c call) bool { return slices.Contains(c.argv, "start") }) {
+				t.Errorf("with a failed %s: %v, after %q", list, err, f.lines())
+			}
+		})
+	}
+}
+
+// Tools' builds that start side by side in a new Lima home have Lima make
+// networks.yaml once, and none goes on before it's whole. A build that is
+// interrupted doesn't wait for another's.
+func TestNetworksFileOnce(t *testing.T) {
+	l, _, _ := testLima(t, "darwin")
+	synctest.Test(t, func(t *testing.T) {
+		l.networks = make(chan struct{}, 1) // the bubble's own
+		r := &networksRunner{file: filepath.Join(l.Dirs.Lima, "_config", "networks.yaml")}
+		l.Runner = r
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				err := networksFile(t.Context(), l)
+				if b, rerr := os.ReadFile(r.file); err != nil || rerr != nil || string(b) != "whole" {
+					t.Errorf("networksFile: %v, and the file holds %q, %v", err, b, rerr)
+				}
+			})
+		}
+		synctest.Wait()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := networksFile(ctx, l); !errors.Is(err, context.Canceled) {
+			t.Errorf("interrupted while another makes it: %v", err)
+		}
+		wg.Wait()
+		if n := r.ran.Load(); n != 1 {
+			t.Errorf("limactl network list ran %d times", n)
+		}
+	})
+}
+
+// networksRunner is a limactl network list that takes a while to write
+// file.
+type networksRunner struct {
+	fakeRunner
+	file string
+	ran  atomic.Int32
+}
+
+func (r *networksRunner) Output(*exec.Cmd) ([]byte, error) {
+	r.ran.Add(1)
+	err := errors.Join(os.MkdirAll(filepath.Dir(r.file), 0o700), os.WriteFile(r.file, nil, 0o600))
+	time.Sleep(time.Second)
+	return nil, errors.Join(err, os.WriteFile(r.file, []byte("whole"), 0o600))
 }
 
 // A build VM starts with an ssh port the ports allocator chooses, on

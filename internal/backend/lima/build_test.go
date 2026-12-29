@@ -143,6 +143,7 @@ func TestBuildImageBase(t *testing.T) {
 			` --set .images = [{"location":"` + l.Dirs.UbuntuImage(testUbuntuSum) + `","arch":"aarch64","digest":"sha256:` + testUbuntuSum + `"}]` +
 			" --cpus=4 --memory=8 --disk=20 -",
 		"limactl edit --tty=false " + inst + " --set .ssh.localPort=",
+		"limactl network list",
 		"sandbox-exec -f " + l.Dirs.VM(inst).Profile() + " ",
 		"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
 		"limactl shell --start=false " + inst + " bash -s",
@@ -272,10 +273,14 @@ func TestBuildSlimBase(t *testing.T) {
 				t.Errorf("counted %v steps, ran %d and took the files out", totals, f.labelled)
 			}
 			chroot := "limactl shell --start=false --workdir / " + inst + " sudo chroot " + backend.SlimRoot + " /usr/bin/env HOME=/etc/skel USER=root LOGNAME=root "
-			checkLines(t, f.lines(), []string{
+			start := []string{"limactl start --tty=false " + inst}
+			if goos == "darwin" {
+				start = []string{"limactl network list", "sandbox-exec "}
+			}
+			checkLines(t, f.lines(), slices.Concat([]string{
 				"limactl create --tty=false --mount-none --name=" + inst + " --set .images = [{\"location\":\"" + l.Dirs.UbuntuImage(strings.Repeat("1", 64)),
 				"limactl edit --tty=false " + inst + " --set .ssh.localPort=",
-				"",
+			}, start, []string{
 				"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
 				"limactl shell --start=false --workdir / " + inst + " sudo sh -s",
 				"limactl shell --start=false --workdir / " + inst + " sudo bash -s -- root 20261128T000000Z",
@@ -292,7 +297,7 @@ func TestBuildSlimBase(t *testing.T) {
 				"limactl delete -f " + inst,
 				"limactl create --tty=false --mount-none --name=" + inst + " --set .images = [{\"location\":\"" + files.Template + "\",\"arch\":\"" +
 					limaArch(l.Arch) + "\",\"kernel\":{\"location\":\"" + files.Kernel + "\",\"cmdline\":\"" + console,
-			})
+			}))
 			last := f.lines()[len(f.lines())-1]
 			if !strings.Contains(last, " devvm.base="+rootKey+" devvm.image="+baseKey+"\"},\"initrd\":{\"location\":\""+files.Initrd+"\"}}]") || !strings.Contains(last, " --disk=4 ") {
 				t.Errorf("the image's instance: %s", last)

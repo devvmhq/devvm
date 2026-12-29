@@ -145,6 +145,9 @@ func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k bac
 		if files.Install, err = install(ctx, l.Lima); err != nil {
 			return err
 		}
+		if err := networksFile(ctx, l.Lima); err != nil {
+			return err
+		}
 		cmd.Dir = l.Dirs.LimaVM(vm)
 	}
 	wrap, env, err := l.confine(vm, c, sshPort, forwarding, files)
@@ -176,6 +179,28 @@ func boot(ctx context.Context, l *machines, vm vmname.VM, w *backend.Want, k bac
 	}
 	if check {
 		return remountProject(ctx, l, vm, *w, remount)
+	}
+	return nil
+}
+
+// networksFile has Lima make networks.yaml in its home's _config when it
+// isn't there: Lima's defaults for its named networks, which a home's
+// first start makes and no later one changes. A sandboxed start can't make
+// it, as the sandbox lets no VM's Lima process write _config, which holds
+// Lima's login key and settings that every VM's start reads. Tools' builds
+// start side by side, so one makes it and the others wait until it's whole.
+func networksFile(ctx context.Context, l *Lima) error {
+	select {
+	case l.networks <- struct{}{}:
+		defer func() { <-l.networks }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if _, err := os.Lstat(filepath.Join(l.Dirs.Lima, "_config", "networks.yaml")); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if _, err := l.Runner.Output(l.limactl(ctx, "network", "list")); err != nil {
+		return fmt.Errorf("limactl network list: %w", err)
 	}
 	return nil
 }
