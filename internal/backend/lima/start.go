@@ -378,6 +378,18 @@ func (l *machines) degraded(ctx context.Context, was instance, agent string, sta
 // children, which Lima's start logs and goes on past.
 const signalsOnly = "(version 1)(allow default)(deny signal)(allow signal (target self))(allow signal (target children))"
 
+// systemFirst is path, a PATH, with macOS's own program folders first, which
+// the sandbox opens. So Lima runs macOS's ssh and not one of yours, such as
+// Homebrew's, whose files the sandbox closes. What macOS doesn't have is
+// still found on path.
+func systemFirst(path string) string {
+	const system = "/usr/bin:/bin:/usr/sbin:/sbin"
+	if path == "" {
+		return system // no empty entry, which is the folder it runs in
+	}
+	return system + ":" + path
+}
+
 // confine returns how limactl start runs confined: the command it runs
 // under (sandbox-exec and its profile, which opens s's to it; none), and
 // the environment it adds (KEY=value, or a bare KEY to remove).
@@ -418,7 +430,7 @@ func (l *machines) confine(vm vmname.VM, c backend.Confinement, sshPort int, for
 		if err := state.PrivateDir(s.Temp); err != nil {
 			return nil, nil, err
 		}
-		env = append(env, "TMPDIR="+s.Temp+"/")
+		env = append(env, "TMPDIR="+s.Temp+"/", "PATH="+systemFirst(os.Getenv("PATH")), "SSH")
 		p, err := newProfile(s)
 		if err != nil {
 			return nil, nil, err

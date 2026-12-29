@@ -41,6 +41,7 @@ internal/backend/lima TestBuildToolsSlim/* os:!darwin a build confined as on mac
 internal/backend/lima TestBuildsTurnSSHSocketsOff/* os:!darwin a build confined as on macOS needs macOS's sandbox-exec
 internal/backend/lima TestClearPIDs os:!darwin it locks pid files, which devvm does on macOS alone
 internal/backend/lima TestConcurrentStopsTakeTurns os:!darwin it locks pid files, which devvm does on macOS alone
+internal/backend/lima TestConfinedStartRunsMacOSPrograms os:!darwin a start confined as on macOS needs macOS's sandbox-exec
 internal/backend/lima TestConformance/* backend-lacks:boots the check needs a running VM, and the backend's VMs don't start here
 internal/backend/lima TestConformance/* backend-lacks:restart the check starts the backend's VMs outside Start, which the test can't
 internal/backend/lima TestConvertFolderKept root it needs a folder it can't delete from, and root deletes from one of any mode
@@ -50,6 +51,7 @@ internal/backend/lima TestForLimactl os:!darwin,os:!linux it needs a process's s
 internal/backend/lima TestLayerBuildCutShort os:!darwin a build confined as on macOS needs macOS's sandbox-exec
 internal/backend/lima TestProbePin userns-blocked it pins in a user namespace, which this host limits or refuses
 internal/backend/lima TestProblems/* root it needs a device it can't open, and root opens any
+internal/backend/lima TestProfileHidesQEMU os:!darwin it runs macOS's sandbox-exec
 internal/backend/lima TestRunPinned os:!linux only Linux has pins
 internal/backend/lima TestRunPinned userns-blocked it pins in a user namespace, which this host limits or refuses
 internal/backend/lima TestSlimLayerFailedStops os:!darwin a build confined as on macOS needs macOS's sandbox-exec

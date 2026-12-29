@@ -95,12 +95,16 @@ type profile struct {
 // set-id bits, which keeps .git protection's locks (chflags uchg) on the
 // project's files, in rules last, so no folder it mounts opens them again.
 // The look of any path (its metadata) stays, as a lookup through the
-// system's links reads it. /etc/resolv.conf is Lima's network's for the
-// queries its DNS forwards. Of /dev, only the devices every program
-// reads, its own terminal (/dev/tty) and /dev/fd, a process's own
-// descriptors, which a program Lima runs opens: your terminals' ptys, which
-// you can read, would give it what you type in them. Connecting to a unix socket needs no file
-// rule, only its network one.
+// system's links reads it, but for a qemu-img outside the folders it
+// mounts: Lima runs one it finds on PATH, which can't read its own
+// libraries here, and does the work itself when it finds none. A folder of
+// that name stays, as a project can be below it, but a link of that name
+// doesn't. /etc/resolv.conf is Lima's network's for the queries its DNS
+// forwards. Of /dev, only the devices every program reads, its own terminal
+// (/dev/tty) and /dev/fd, a process's own descriptors, which a program Lima
+// runs opens: your terminals' ptys, which you can read, would give it what
+// you type in them. Connecting to a unix socket needs no file rule, only its
+// network one.
 var profileTmpl = template.Must(template.New("sb").Funcs(template.FuncMap{"sb": seatbelt.String, "path": seatbelt.Path}).Parse(`(version 1)
 (allow default)
 (deny lsopen)
@@ -132,6 +136,7 @@ var profileTmpl = template.Must(template.New("sb").Funcs(template.FuncMap{"sb": 
 (allow network-bind (local unix-socket (subpath {{sb .LimaDir}})))
 (deny file-read* file-write*)
 (allow file-read-metadata)
+(deny file-read-metadata (require-all (regex #"/qemu-img$") (require-not (vnode-type DIRECTORY))))
 (import "dyld-support.sb")
 (allow file-read* file-map-executable (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin"))
 (deny file-read* file-map-executable (subpath "/usr/local"))
@@ -150,10 +155,10 @@ var profileTmpl = template.Must(template.New("sb").Funcs(template.FuncMap{"sb": 
 (allow file-read* file-write* (subpath {{sb .}}))
 {{- end}}
 {{- range .ReadOnly}}
-(allow file-read* (subpath {{sb .}}))
+(allow file-read* file-read-metadata (subpath {{sb .}}))
 {{- end}}
 {{- range .ReadWrite}}
-(allow file-read* file-write* (subpath {{sb .}}))
+(allow file-read* file-read-metadata file-write* (subpath {{sb .}}))
 {{- end}}
 (deny file-write*{{range .Fixed}} (literal {{sb .}}){{end}})
 (deny file-write* (require-all (subpath {{sb .LimaDir}}) (regex #"\.[dD][rR][vV]\.[pP][iI][dD]$")))

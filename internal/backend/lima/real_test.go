@@ -18,11 +18,13 @@ import (
 
 	"github.com/devvmhq/devvm/assets"
 	"github.com/devvmhq/devvm/internal/backend"
+	"github.com/devvmhq/devvm/internal/exectest"
 	"github.com/devvmhq/devvm/internal/fetch"
 	"github.com/devvmhq/devvm/internal/msg"
 	"github.com/devvmhq/devvm/internal/paths"
 	"github.com/devvmhq/devvm/internal/platform"
 	"github.com/devvmhq/devvm/internal/redact"
+	"github.com/devvmhq/devvm/internal/seatbelt"
 	"github.com/devvmhq/devvm/internal/skiptest"
 	"github.com/devvmhq/devvm/internal/state"
 	"github.com/devvmhq/devvm/internal/ubuntu"
@@ -296,9 +298,8 @@ func (r keptRunner) Run(_ context.Context, _ msg.M, cmd *exec.Cmd) error {
 
 // bootless is the backend on a sandbox with the real limactl and a new
 // dummy instance, dummyBase, of a 64 MiB disk that the driver takes and a
-// kernel that it can't boot, with extra, lines of its config. startLog
-// starts it.
-func bootless(t *testing.T, extra string) *Lima {
+// kernel that it can't boot. startLog starts it.
+func bootless(t *testing.T) *Lima {
 	t.Helper()
 	l, fx := realLima(t)
 	raw := filepath.Join(l.Dirs.Home, "raw.img")
@@ -307,7 +308,7 @@ func bootless(t *testing.T, extra string) *Lima {
 	}
 	yaml := "vmType: vz\nimages: [{location: " + raw + ", arch: " + limaArch(l.Arch) +
 		", kernel: {location: " + filepath.Join(fx.converted, "kernel") + ", cmdline: x}}]\n" +
-		"disk: 64MiB\nmemory: 512MiB\ncpus: 1\nmounts: []\nmountType: virtiofs\ncontainerd: {system: false, user: false}\n" + extra
+		"disk: 64MiB\nmemory: 512MiB\ncpus: 1\nmounts: []\nmountType: virtiofs\ncontainerd: {system: false, user: false}\n"
 	cmd := l.limactl(t.Context(), "create", "--tty=false", "--name="+dummyBase.String(), "-")
 	cmd.Stdin = strings.NewReader(yaml)
 	if err := l.Runner.Run(t.Context(), msg.M{}, cmd); err != nil {
@@ -350,7 +351,7 @@ func TestFirstStartConfined(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		skiptest.Skip(t, skiptest.NotOS("darwin"), "a start confined as on macOS needs macOS's sandbox-exec")
 	}
-	l := bootless(t, "")
+	l := bootless(t)
 	networks := filepath.Join(l.Dirs.Lima, "_config", "networks.yaml")
 	if _, err := os.Stat(networks); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("limactl create made networks.yaml: %v", err)
@@ -358,6 +359,84 @@ func TestFirstStartConfined(t *testing.T) {
 	startLog(t, l)
 	if _, err := os.Stat(networks); err != nil {
 		t.Error(err)
+	}
+}
+
+// A confined start with a qemu-img and an ssh of your own first on PATH,
+// and named by SSH, runs neither, as the sandbox lets no program of yours
+// read its own files: Lima grows the main disk and reads the extra one
+// itself, and runs macOS's ssh.
+func TestConfinedStartRunsMacOSPrograms(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		skiptest.Skip(t, skiptest.NotOS("darwin"), "a start confined as on macOS needs macOS's sandbox-exec")
+	}
+	l := bootless(t)
+	if err := networksFile(t.Context(), l); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"disk", "import", "--tty=false", "devvm-extra", filepath.Join(l.Dirs.Home, "raw.img")},
+		{"edit", "--tty=false", dummyBase.String(), "--disk=1", "--set", `.additionalDisks = [{"name":"devvm-extra","format":false}]`},
+	} {
+		if err := l.Runner.Run(t.Context(), msg.M{}, l.limactl(t.Context(), args...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mine := filepath.Join(l.Dirs.Home, "mine")
+	if err := os.Mkdir(mine, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"qemu-img", "ssh"} {
+		if err := exectest.WriteFile(filepath.Join(mine, name), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", mine+":"+os.Getenv("PATH"))
+	t.Setenv("SSH", filepath.Join(mine, "ssh"))
+	if log := startLog(t, l); strings.Contains(log, mine) {
+		t.Errorf("Lima ran a program of yours:\n%s", log)
+	}
+	if fi, err := os.Stat(filepath.Join(l.Dirs.LimaVM(dummyBase), "disk")); err != nil || fi.Size() != 1<<30 {
+		t.Errorf("the main disk didn't grow to 1 GiB: %v, %v", fi, err)
+	}
+}
+
+// Under the real sandbox, a program called qemu-img, and a link to one,
+// can't be looked up, while other programs, a folder of that name and what
+// is in it, and a file of that name in a folder the VM mounts can.
+func TestProfileHidesQEMU(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		skiptest.Skip(t, skiptest.NotOS("darwin"), "it runs macOS's sandbox-exec")
+	}
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(p string) string { return filepath.Join(tmp, p) }
+	for _, f := range []string{"cellar/qemu-img", "cellar/other", "qemu-img/proj/file", "rw/qemu-img", "ro/qemu-img", "lima/vm/x", "t/x"} {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(at(f)), 0o700), os.WriteFile(at(f), nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(os.Mkdir(at("bin"), 0o700), os.Symlink("../cellar/qemu-img", at("bin/qemu-img")), os.Symlink("../cellar/other", at("bin/other"))); err != nil {
+		t.Fatal(err)
+	}
+	p, err := newProfile(sandboxFiles{
+		LimaHome: at("lima"), LimaDir: at("lima/vm"), Temp: at("t"),
+		Mounts: []mount{{Location: at("qemu-img/proj"), Writable: ptr(true)}, {Location: at("rw"), Writable: ptr(true)}, {Location: at("ro")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.SSHPort = 2222
+	for f, seen := range map[string]bool{
+		"cellar/qemu-img": false, "bin/qemu-img": false,
+		"cellar/other": true, "bin/other": true, "qemu-img": true, "qemu-img/proj/file": true, "rw/qemu-img": true, "ro/qemu-img": true,
+	} {
+		out, err := exec.CommandContext(t.Context(), seatbelt.Exec, "-p", p.render(), "/usr/bin/stat", "-L", at(f)).CombinedOutput() //nolint:gosec // the test's own profile and files
+		if (err == nil) != seen {
+			t.Errorf("%s can be looked up: %v, want %v: %s", f, err == nil, seen, out)
+		}
 	}
 }
 

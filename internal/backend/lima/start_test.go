@@ -213,6 +213,44 @@ func TestStartConfined(t *testing.T) {
 	}
 }
 
+// A sandboxed start on macOS finds the system's own programs before yours,
+// and no ssh of yours by the variable Lima reads. With no PATH of your own,
+// it has no empty entry, which would be the folder it runs in. Any other
+// start keeps your PATH and SSH.
+func TestStartPrograms(t *testing.T) {
+	const system = "/usr/bin:/bin:/usr/sbin:/sbin"
+	for _, tc := range []struct {
+		name, os, path string
+		net            backend.Net
+		want           []string // of PATH and SSH, what confine sets or removes
+	}{
+		{"macOS, the proxy", "darwin", "/mine", backend.NetProxy, []string{"PATH=" + system + ":/mine", "SSH"}},
+		{"macOS, no network", "darwin", "/mine", backend.NetNone, []string{"PATH=" + system + ":/mine", "SSH"}},
+		{"macOS, a build with the internet", "darwin", "/mine", backend.NetInternet, []string{"PATH=" + system + ":/mine", "SSH"}},
+		{"macOS, no PATH", "darwin", "", backend.NetNone, []string{"PATH=" + system, "SSH"}},
+		{"macOS, open", "darwin", "/mine", backend.NetDirect, nil},
+		{"Linux", "linux", "/mine", backend.NetNone, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l, _, _ := testLima(t, tc.os)
+			t.Setenv("PATH", tc.path)
+			_, env, err := l.confine("v", backend.Confinement{Net: tc.net}, 2222, false, sandboxFiles{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, kv := range env {
+				if k, _, _ := strings.Cut(kv, "="); k == "PATH" || k == "SSH" {
+					got = append(got, kv)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("confine sets %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // A sandboxed start in a Lima home without networks.yaml has Lima make it
 // first, outside the sandbox, on each tier. A home that has it, an open
 // VM's start and one on Linux don't, and a start whose networks.yaml can't
@@ -1098,8 +1136,8 @@ func TestProfileFiles(t *testing.T) {
 		`(allow file-read* (literal "` + resolved("lima") + `") (subpath "` + resolved("lima") + `/_config"))`,
 		`(allow file-read* file-write* (subpath "` + resolved("lima/vm1") + `") (subpath "` + resolved("t") + `"))`,
 		`(allow file-read* file-write* (subpath "` + resolved("lima/_disks/d1") + `"))`,
-		`(allow file-read* file-write* (subpath "` + resolved("proj") + `"))`,
-		`(allow file-read* (subpath "` + resolved("tools") + `"))`,
+		`(allow file-read* file-read-metadata file-write* (subpath "` + resolved("proj") + `"))`,
+		`(allow file-read* file-read-metadata (subpath "` + resolved("tools") + `"))`,
 		`(allow file-read* file-map-executable (literal "` + filepath.Join(tmp, "opt/lima/bin/limactl") + `"))`,
 		`(allow file-read* file-map-executable (subpath "` + filepath.Join(tmp, "opt/lima/share/lima") + `"))`,
 		`(allow file-read* file-map-executable (subpath "` + filepath.Join(tmp, "opt/lima/libexec/lima") + `"))`,
@@ -1210,6 +1248,10 @@ func TestProfileHardening(t *testing.T) {
 		}
 		if i, j := slices.Index(got, `(deny file-read* file-map-executable (subpath "/usr/local"))`), slices.Index(got, `(allow file-read* file-map-executable (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin"))`); i != j+1 || j < 0 {
 			t.Errorf("internet %v: /usr/local not closed right after /usr in\n%s", internet, p.render())
+		}
+		hide := `(deny file-read-metadata (require-all (regex #"/qemu-img$") (require-not (vnode-type DIRECTORY))))`
+		if i := slices.Index(got, "(allow file-read-metadata)"); i < 0 || got[i+1] != hide {
+			t.Errorf("internet %v: qemu-img not hidden right after every path's look in\n%s", internet, p.render())
 		}
 		want := []string{
 			`(deny file-write* (literal "/l/vm/lima.yaml") (literal "/l/vm/kernel") (literal "/l/vm/initrd") (literal "/l/vm/kernel.cmdline") (literal "/l/vm") (literal "/r/t") (literal "/l/_disks/d"))`,
