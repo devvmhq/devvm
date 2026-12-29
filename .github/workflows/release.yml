@@ -57,7 +57,7 @@ jobs:
         run: git fetch --no-tags --force origin "+refs/tags/$TAG:refs/tags/$TAG"
       # Only minisign, which signs, as the pinned mise.lock has it, and no cache, as a release builds
       # from nothing a branch's run could have left.
-      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
           version: 2026.12.20
           install_args: minisign

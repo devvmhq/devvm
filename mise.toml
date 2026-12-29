@@ -10,7 +10,7 @@ golangci-lint = "2.16.0"
 gotestsum = "1.13.0"
 "go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"
 # nilaway has no releases: a pseudo-version, its newest commit's.
-"go:go.uber.org/nilaway/cmd/nilaway" = "0.0.0-20261228022306-5a29d8c0e87c"
+"go:go.uber.org/nilaway/cmd/nilaway" = "0.0.0-20261229021302-541f9f7fa021"
 goreleaser = "2.20.7"
 hugo = "0.172.4"
 vale = "3.33.2"

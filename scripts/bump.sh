@@ -47,10 +47,11 @@
 # list (.github/dependabot.yml: pflag stays below 1.1.0, whose help prints every boolean flag with
 # [=true|false]); the rest are holds below.
 # NAME BOUND...: node stays on its major, 24, which is an LTS release; hugo stays below 0.173, whose
-# templates may no longer read .FileInfo.Meta, which Hextra v0.13.0's toc.html does: the docs build
-# fails. Once a Hextra release builds with it, drop hugo's pair here, then run scripts/bump.sh
-# hextra dev-tools and build the site (mise run docs).
-holds="node 25 hugo 0.173"
+# templates may no longer read .FileInfo.Meta, which Hextra's toc.html did before v0.13.1: to move it,
+# drop hugo's pair here, then run scripts/bump.sh dev-tools and build the site (mise run docs); lychee
+# stays below 0.25, as 0.25.0 has no build for Apple silicon or for musl, so mise lock refuses it: once
+# a release has them, drop lychee's pair here.
+holds="node 25 hugo 0.173 lychee 0.25"
 # The shared tools themselves (node, claude, ...) and Ubuntu's cloud image aren't pinned for users:
 # devvm resolves them per user. Only e2e pins them, so its cached images stay valid between runs.
 # Left as they are, on purpose:
